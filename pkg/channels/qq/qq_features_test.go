@@ -530,3 +530,24 @@ func TestIgnoredFullMessage_DoesNotBlockAT(t *testing.T) {
 		t.Fatalf("MessageID = %q", inbound.MessageID)
 	}
 }
+
+func TestQQGroupAttachments_PreferVoiceWavURL(t *testing.T) {
+	msg := &qqGroupMessageData{
+		Attachments: []*qqMessageAttachment{{
+			URL:         "https://example.com/voice.silk",
+			FileName:    "voice.silk",
+			ContentType: "voice",
+			VoiceWavURL: "https://example.com/voice.wav",
+		}},
+	}
+	attachments := msg.botgoAttachments()
+	if len(attachments) != 1 {
+		t.Fatalf("attachments = %d", len(attachments))
+	}
+	if attachments[0].URL != "https://example.com/voice.wav" {
+		t.Fatalf("URL = %q, want WAV URL", attachments[0].URL)
+	}
+	if attachments[0].ContentType != "audio/wav" {
+		t.Fatalf("ContentType = %q", attachments[0].ContentType)
+	}
+}

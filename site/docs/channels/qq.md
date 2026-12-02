@@ -135,7 +135,7 @@ With `notify_group_events=true`, PicoClaw sends best-effort notices for:
 - bot added to / removed from a group;
 - group member joined / left;
 - group join request;
-- C2C message receiving enabled / disabled;
+- C2C and group message receiving enabled / disabled;
 - friend added / removed.
 
 Notifications are active messages, not passive replies. They do not enter long-term

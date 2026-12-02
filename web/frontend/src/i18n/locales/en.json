@@ -596,7 +596,7 @@
         "requestCaps": "IRC capability list requested on connect.",
         "receiveAllGroupMessages": "Receive every group message, not only @mentions. Enable QQ's receive-all permission first; group_trigger still applies.",
         "notifyGroupEvents": "Send notices for group membership, join requests, friends and C2C receive changes. Does not enter memory extraction.",
-        "transport": "WebSocket (default) or Webhook callback transport.",
+        "transport": "WebSocket (default) or Webhook callback transport. Webhook requires the shared gateway HTTP server and a public HTTPS callback URL.",
         "sendMarkdown": "Send Markdown messages instead of plain text.",
         "maxMessageLength": "Split outbound messages longer than this many characters.",
         "maxBase64FileSizeMiB": "Maximum size in MiB for converting local files to base64 before upload. 0 means unlimited. Applies only to local files, not URL uploads.",

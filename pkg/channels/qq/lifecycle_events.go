@@ -29,7 +29,8 @@ type qqLifecycleEvent struct {
 func (c *QQChannel) handleLifecycleEventRaw(eventType dto.EventType, message []byte) error {
 	switch eventType {
 	case eventGroupAddRobot, eventGroupDelRobot, eventGroupMemberAdd,
-		eventGroupMemberRemove, eventGroupJoinRequest, eventC2CMsgReceive, eventC2CMsgReject:
+		eventGroupMemberRemove, eventGroupJoinRequest, eventC2CMsgReceive, eventC2CMsgReject,
+		eventGroupMsgReceive, eventGroupMsgReject:
 	default:
 		logger.DebugCF("qq", "Ignoring unhandled QQ event", map[string]any{
 			"event_type": string(eventType),
@@ -82,6 +83,10 @@ func (c *QQChannel) handleLifecycleEvent(eventType dto.EventType, data *qqLifecy
 		c.sendSystemNotice(data.OpenID, "direct", "[system] C2C message receiving was enabled.")
 	case eventC2CMsgReject:
 		c.sendSystemNotice(data.OpenID, "direct", "[system] C2C message receiving was disabled.")
+	case eventGroupMsgReceive:
+		c.sendSystemNotice(data.GroupOpenID, "group", "[system] Group message receiving was enabled.")
+	case eventGroupMsgReject:
+		c.sendSystemNotice(data.GroupOpenID, "group", "[system] Group message receiving was disabled.")
 	}
 }
 

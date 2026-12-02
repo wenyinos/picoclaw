@@ -76,7 +76,7 @@ App Secret 只显示一次。快速入口创建的机器人仅供创建者个人
 | 撤回 | `QQChannel.RecallMessage`，支持群聊与 C2C |
 | Markdown 模板 | `dto.Markdown` 的 `custom_template_id` 与 `params` |
 | 引用消息 | `dto.MessageReference` |
-| 生命周期事件 | 机器人入群/退群、成员增删、入群申请、好友事件、C2C 接收/拒绝 |
+| 生命周期事件 | 机器人入群/退群、成员增删、入群申请、好友事件、C2C/群消息接收开关 |
 | Webhook | 可选 HTTP 回调，支持 Ed25519 验证；WebSocket 仍为默认 |
 
 ## 群触发行为

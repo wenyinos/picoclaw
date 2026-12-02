@@ -204,7 +204,8 @@ func (c *QQChannel) dispatchWebhookEvent(eventType dto.EventType, data json.RawM
 func isQQLifecycleEvent(eventType dto.EventType) bool {
 	switch eventType {
 	case eventGroupAddRobot, eventGroupDelRobot, eventGroupMemberAdd,
-		eventGroupMemberRemove, eventGroupJoinRequest, eventC2CMsgReceive, eventC2CMsgReject:
+		eventGroupMemberRemove, eventGroupJoinRequest, eventC2CMsgReceive, eventC2CMsgReject,
+		eventGroupMsgReceive, eventGroupMsgReject:
 		return true
 	default:
 		return false

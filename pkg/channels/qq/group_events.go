@@ -25,6 +25,8 @@ const (
 	eventGroupJoinRequest   = dto.EventType("GROUP_JOIN_REQUEST")
 	eventC2CMsgReceive      = dto.EventType("C2C_MSG_RECEIVE")
 	eventC2CMsgReject       = dto.EventType("C2C_MSG_REJECT")
+	eventGroupMsgReceive    = dto.EventType("GROUP_MSG_RECEIVE")
+	eventGroupMsgReject     = dto.EventType("GROUP_MSG_REJECT")
 
 	// qqIntentGroupMemberEvent is GROUP_MEMBER_EVENT (1<<24), missing from
 	// botgo's intent constants.
@@ -124,10 +126,20 @@ func (m *qqGroupMessageData) botgoAttachments() []*dto.MessageAttachment {
 		if a == nil {
 			continue
 		}
+		url := a.URL
+		filename := a.FileName
+		contentType := a.ContentType
+		if a.VoiceWavURL != "" {
+			url = a.VoiceWavURL
+			if filename == "" {
+				filename = "voice.wav"
+			}
+			contentType = "audio/wav"
+		}
 		out = append(out, &dto.MessageAttachment{
-			URL:         a.URL,
-			FileName:    a.FileName,
-			ContentType: a.ContentType,
+			URL:         url,
+			FileName:    filename,
+			ContentType: contentType,
 			Height:      a.Height,
 			Width:       a.Width,
 			Size:        int(a.Size),

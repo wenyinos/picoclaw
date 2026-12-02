@@ -596,7 +596,7 @@
         "requestCaps": "连接时请求的 IRC 扩展能力列表",
         "receiveAllGroupMessages": "接收群内所有消息，而不仅是 @机器人。需先在 QQ 平台开启接收全部消息权限；仍受 group_trigger 过滤。",
         "notifyGroupEvents": "发送群成员、入群申请、好友与 C2C 接收状态变化通知；不进入记忆抽取。",
-        "transport": "WebSocket（默认）或 Webhook 回调传输。",
+        "transport": "WebSocket（默认）或 Webhook 回调传输。Webhook 需要共享 gateway HTTP 服务与公网 HTTPS 回调地址。",
         "sendMarkdown": "使用 Markdown 消息而不是纯文本。",
         "maxMessageLength": "超过该字符数的出站消息会拆分。",
         "maxBase64FileSizeMiB": "本地文件转为 base64 上传的最大体积，单位 MiB；0 表示不限制，仅影响本地文件，不影响 URL 直传",

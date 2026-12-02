@@ -82,7 +82,7 @@ and do not support group chats; create or configure a bot on the
 | Recall | `QQChannel.RecallMessage` for group and C2C |
 | Markdown templates | `dto.Markdown` with `custom_template_id` and `params` |
 | Message references | `dto.MessageReference` |
-| Lifecycle events | Bot added/removed, member add/remove, join request, friend events, C2C receive/reject |
+| Lifecycle events | Bot added/removed, member add/remove, join request, friend events, C2C/group message receive switches |
 | Webhook mode | Optional HTTP callbacks with Ed25519 validation; WebSocket remains the default |
 
 ## Group trigger behavior
