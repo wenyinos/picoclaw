@@ -1,0 +1,78 @@
+---
+id: changelog
+title: 更新日志
+---
+
+# 更新日志
+
+## 0.7.26 —— 当前稳定版
+
+### 一次性修复向导
+
+- **数据库修复 → 一次性升级向导**，处理 0.7.20 → 0.7.25 常见的 `default_domain_missing`、`entries_without_domain` 与历史 `cancelled_cleanup_jobs`。
+- 修改前只读预览 Schema、默认域、孤儿条目、历史清理任务和所有剩余阻塞项。
+- 执行前要求 owner 显式确认（`confirm=true`）。
+- 强制对 `memory.db` 与 `forget-ledger.db` 执行 `VACUUM INTO` 备份；备份失败即停止。
+- 需要时执行 v3 → v4，并只恢复已知的 `legacy_unassigned` 默认域，不猜 owner。
+- 把 `cancelled`、`blocked`、`failed` 清理任务结案为 `legacy_closed`，审计 operation 为 `legacy_cleanup_close`，reason code 为 `legacy_cleanup_unverified`。报告保留 `residual_risk`，不宣称副本已验证删除。
+- 存在 pending/running cleanup、pending/blocked ledger intent、不支持的 Schema 或账本不可用时拒绝完成。
+- 重新计算恢复门禁，并返回 `restart_required=true`。
+
+### 运行时与界面修复
+
+- `/memory` 展示向导步骤、阻塞原因、备份路径、历史结案数量和残余风险，并提示重启 gateway/launcher。
+- `runRecoveryPreflight` 不再关闭 `OpenForWorkspace` 返回的进程级缓存 Store，修复预检后 `sql: database is closed`。
+- 设置保存不再回传只读字段 `available_channels`，修复 `json: unknown field "available_channels"`。保存后仍需 `/reload` 或重启，因为 `gateway.hot_reload` 默认关闭。
+- 新增 `GET /api/memory/upgrade/preview` 与 `POST /api/memory/upgrade/apply`。
+- 任务状态新增 `legacy_closed`；恢复状态显示历史结案数，但不把它当作阻塞。
+
+## 0.7.25
+
+- **恢复门禁**：未决 intent、未完成清理、缺默认域或账本不可用时，长期记忆故障关闭；普通聊天可在无记忆状态下运行。
+- **账本回执**：按 `backend + locator_key` 记录 `forget_receipts`，状态包括 `removed/verified_absent/unavailable/outcome_unknown`；缺回执或 `removed=0` 不算完成。
+- **Replay 门禁**：manifest v2 保存 domain 与 `expected_revision`；blocked、unsupported、unapproved intent 不执行。
+- **任务重排**：`memory requeue-job` 为 blocked/failed/cancelled 任务创建 successor，并把旧行标记 `superseded`。
+- **Realm 与导入隔离**：群聊/公开会话只接受 `realm=real`；HTTP 导入返回 `410`，CLI 导入默认 private/pending/legacy。
+- **来源事件**：入站抽取和 `memory` 工具由宿主生成 `origin_event_id`，保留多个 sources。
+- **清理与运行时**：修复 Seahorse race、渠道停止死锁，转义 LIKE，真实赋值 `FixedUsage`，补全 egress 检查。
+
+## 0.7.20
+
+- 强制执行 Correct 墓碑检查；`Update` 不能改正文、生命周期状态或直接提升 pinned。
+- 模型治理改为 owner-only，写入 DTO 严格校验，补齐 actor/request/reason 审计。
+- Seahorse 会话隔离与逐条消息清理。
+- egress 覆盖 `/btw`、摘要与子代理循环。
+- 来源根证据与 `LIMIT` 前的 TTL/layer 过滤。
+
+## 0.7.10
+
+- 在 prompt 与工具路径执行 chat-kind 约束。
+- `Store.Add` 层拒绝秘密内容。
+- 账本备份与 `ledger-verify`。
+- 单 Provider egress 修复。
+- `Correct`、摘要与清理一致性修复。
+
+## 0.7.4
+
+- 恢复已废弃的 `private_channels` 字段，确保 0.7.2 配置仍可加载，并修复 0.7.3 启动阻塞。
+
+## 0.7.3
+
+- 私密渠道可见性改为排除制：`private_channel_exclusions`。
+- 群聊/公开会话跳过自动抽取。
+
+## 0.7.2
+
+- 显式 v3 → v4 迁移；v3 或缺对象的 v4 库故障关闭。
+- v1/v2 库必须先用 0.6.x 构建升级。
+
+## 0.7.1
+
+- 为 fallback 与流式调用增加初始 egress 门禁。
+- JSONL 遗忘清理与治理 dashboard。
+
+## 0.7.0
+
+- 记忆 Schema v4：归属域、actor binding、处理授权、独立遗忘账本、来源事件、摘要证据、承诺/回忆与持久任务。
+
+更早版本见 [GitHub Releases](https://github.com/wenyinos/picoclaw/releases)。

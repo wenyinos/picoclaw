@@ -1,0 +1,48 @@
+---
+id: roadmap
+title: 路线图与边界
+---
+
+# 路线图与边界
+
+本页区分 0.7.26 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效。
+
+## 0.7.26 已交付
+
+- SQLite 长期记忆 schema v4，包含归属域、复核队列与版本化人设。
+- 显式 v3 → v4 迁移，对数据库与账本执行 `VACUUM INTO` 备份。
+- 独立遗忘账本、HMAC 选择器、分后端回执与 `recovery-status`。
+- 故障关闭的恢复门禁；普通聊天可在无记忆状态下运行。
+- 主调用、fallback、重试、流式、`/btw`、子代理与后台摘要的发送点 egress 检查。
+- 混合检索，状态/域/realm/受众/TTL 在 `LIMIT` 之前由 SQL 过滤。
+- `/memory` owner 控制台：总览、搜索、复核、关系/人设、设置、迁移、修复与 0.7.26 升级向导。
+- 42 个模型 Provider ID、22 种渠道类型、工具、MCP、Skills、Cron、Hooks、Heartbeat 与子代理。
+
+## 已预留但未接线
+
+以下内容以配置字段、表或 API 形式存在，但在 0.7.26 中不是生产可用能力：
+
+- 完整的持久化 `MemoryUseManifest`。
+- 临时无记忆会话。
+- 外部 LLM 抽取；当前自动抽取基于规则。
+- Embedding 与向量检索；语义召回尚未接线。
+- MMR 等多样性重排。
+- 主动投递调度。recall 表与 CRUD 存在，但没有调度器发送消息。
+- 完整的多域 relationship 支持。
+- 超出确定性时间解析器的长文档分块与事件时间抽取。
+- V4 策略开关 `summary_enabled`、`llm_extraction_enabled`、`semantic_retrieval_enabled`、`proactive_recall_enabled`、`allow_tool_forwarding`。`sensitivity_capture` 默认 `explicit_only`；只有 `allowed_chat_recipients` 会被强制执行。
+
+## 明确边界
+
+- 记忆不是安全边界。同 UID 且可访问文件系统的进程可以绕过应用层。
+- 账本中的 `applied` 只表示主库阶段完成，不代表所有外部副本已删除。
+- `legacy_closed` 表示义务不再阻塞记忆，不代表已验证删除。
+- 群聊/公开会话看不到私密记忆，但渠道的 `allow_from` 是访问控制，不是记忆权限。
+- `budget_tokens=0` 不是可靠的关闭记忆方式；请使用显式启用与权限控制。
+- `allowed_chat_recipients` 为空是兼容模式，不是严格默认拒绝。
+
+## 如何跟踪变更
+
+- [更新日志](./changelog.md) —— 版本级变更。
+- [GitHub Releases](https://github.com/wenyinos/picoclaw/releases) —— 二进制与发布说明。
+- [长期记忆](/docs/memory) —— 记忆契约。

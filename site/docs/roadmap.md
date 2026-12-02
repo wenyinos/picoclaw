@@ -1,0 +1,66 @@
+---
+id: roadmap
+title: Roadmap and boundaries
+---
+
+# Roadmap and boundaries
+
+This page separates what is shipped in 0.7.26 from what is explicitly not wired. A
+config field or database table is not proof that a capability is active.
+
+## Shipped in 0.7.26
+
+- SQLite long-term memory at schema v4 with ownership domains, review queue and
+  versioned personas.
+- Explicit v3 → v4 migration with `VACUUM INTO` backups of the database and ledger.
+- Independent forget ledger with HMAC selectors, per-backend receipts and
+  `recovery-status`.
+- Fail-closed recovery gate and ordinary chat without memory.
+- Send-point egress checks for primary, fallback, retry, streaming, `/btw`, subagents
+  and background summaries.
+- Hybrid retrieval with SQL-level status/domain/realm/audience/TTL filtering before
+  `LIMIT`.
+- Owner dashboard at `/memory`: overview, search, review, relationship/persona,
+  settings, migration, repair and the 0.7.26 upgrade wizard.
+- 42 model provider IDs, 22 channel types, tools, MCP, skills, cron, hooks, heartbeat
+  and subagents.
+
+## Reserved but not wired
+
+The following exist as configuration fields, tables or APIs, but are not active
+production capabilities in 0.7.26:
+
+- Full persistent `MemoryUseManifest`.
+- Temporary no-memory sessions.
+- External LLM extraction; automatic extraction is rule-based.
+- Embeddings and vector retrieval; semantic recall is not wired.
+- MMR and other diversity re-ranking.
+- Proactive delivery scheduling. Recall tables/CRUD exist, but no scheduler sends
+  messages.
+- Full multi-domain relationship support.
+- Long-document chunking and event-time extraction beyond the deterministic time
+  parser.
+- The V4 policy switches `summary_enabled`, `llm_extraction_enabled`,
+  `semantic_retrieval_enabled`, `proactive_recall_enabled` and
+  `allow_tool_forwarding`. `sensitivity_capture` defaults to `explicit_only`; only
+  `allowed_chat_recipients` is enforced.
+
+## Explicit boundaries
+
+- Memory is not a security boundary. A process with the same UID and filesystem access
+  can bypass the application layer.
+- `applied` in the ledger means the main-database stage, not that every external copy
+  was deleted.
+- `legacy_closed` means the obligation no longer blocks memory, not that deletion was
+  verified.
+- Group and public chats never see private memories, but a channel's `allow_from` list
+  is access control, not memory permission.
+- `budget_tokens=0` is not a reliable way to disable memory; use explicit enablement
+  and permission controls.
+- An empty `allowed_chat_recipients` list is compatibility mode, not strict default-deny.
+
+## How to track changes
+
+- [Changelog](./changelog.md) — release-level changes.
+- [GitHub Releases](https://github.com/wenyinos/picoclaw/releases) — binaries and notes.
+- [Long-term memory](./memory.md) — the memory contract.

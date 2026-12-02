@@ -1,0 +1,107 @@
+---
+id: index
+title: Chat Channels
+sidebar_label: Overview
+---
+
+# Chat Channels
+
+Connect PicoClaw to messaging platforms through **gateway** mode:
+
+```bash
+picoclaw gateway
+```
+
+## Configuration shape
+
+Channels live under the top-level `channel_list` key (config schema version 3). Every
+entry has a `type` and keeps channel-specific fields under `settings`:
+
+```json
+{
+  "channel_list": {
+    "telegram": {
+      "enabled": true,
+      "type": "telegram",
+      "allow_from": ["123456789"],
+      "settings": {
+        "token": "YOUR_TOKEN"
+      }
+    }
+  }
+}
+```
+
+<a id="common-channel-fields"></a>
+
+### Common channel fields
+
+Common fields stay at the channel entry level:
+
+| Field | Description |
+| --- | --- |
+| `enabled` | Start the channel when the gateway starts |
+| `type` | Channel type from the table below |
+| `allow_from` | Sender allowlist; empty allows all, `["*"]` is also accepted |
+| `reasoning_channel_id` | Route reasoning output to a separate chat |
+| `group_trigger` | Group behavior: `mention_only`, `prefixes` |
+| `typing` | Typing indicator settings |
+| `placeholder` | Placeholder message settings |
+| `settings` | Channel-specific fields such as tokens and endpoints |
+
+The legacy top-level `channels` key and the flat channel layout are migrated to
+`channel_list` + `settings` when a version 2 config is loaded. New configs should use
+the current shape directly.
+
+## Supported channel types
+
+| Type | Channel | Notes |
+| --- | --- | --- |
+| `telegram` | Telegram | Recommended. Long polling, MarkdownV2 option, voice transcription. |
+| `discord` | Discord | Bot token, message intents, group trigger. |
+| `slack` | Slack | Socket Mode, no public IP needed. |
+| `qq` | QQ | Official QQ bot API (`app_id` + `app_secret`). |
+| `dingtalk` | DingTalk | Stream mode, no public IP needed. |
+| `wecom` | WeCom | AI Bot over WebSocket, streaming and media. |
+| `weixin` | WeChat | Native QR login through the Tencent iLink API. |
+| `feishu` | Feishu / Lark | Enterprise collaboration; set `is_lark` for the international service. |
+| `line` | LINE | HTTPS webhook through the shared gateway server. |
+| `onebot` | OneBot | NapCat / Go-CQHTTP compatible WebSocket. |
+| `matrix` | Matrix | Federated protocol, optional E2EE fields. |
+| `whatsapp` | WhatsApp bridge | Connects to a WhatsApp bridge URL. |
+| `whatsapp_native` | WhatsApp native | Native mode, requires a build with the `whatsapp_native` tag. |
+| `maixcam` | MaixCam | Sipeed AI camera integration. |
+| `vk` | VK | Community bot over the Long Poll API. |
+| `irc` | IRC | Server, TLS, SASL/NickServ and channel list. |
+| `mqtt` | MQTT | Publish/subscribe through a broker. |
+| `deltachat` | Delta Chat | Email-based, end-to-end encrypted chat over JSON-RPC. |
+| `teams_webhook` | Microsoft Teams | Output-only webhook targets. |
+| `slack_webhook` | Slack webhook | Output-only Slack Incoming Webhooks. |
+| `pico` | Pico | Native PicoClaw WebSocket server channel. |
+| `pico_client` | Pico client | Connects PicoClaw to a remote Pico endpoint. |
+
+Webhook-based channels share the gateway HTTP server (`gateway.host` and
+`gateway.port`, default port `18790`). Socket, stream and polling channels do not
+depend on that shared server: Telegram, Discord, Slack Socket Mode, Feishu, DingTalk,
+WeCom, Matrix, IRC, MQTT and Delta Chat manage their own connections.
+
+## Access control and privacy
+
+`allow_from` restricts who may talk to the bot. An empty list allows all senders;
+`["*"]` is an explicit allow-all and logs a warning at startup.
+
+Channel visibility is separate from access control:
+
+- Private memories are readable in every channel by default. Use
+  `memory.private_channel_exclusions` to opt specific channels out.
+- Group and public chats never receive `audience=private` memories in prompts or in
+  the `memory` tool, and never enter automatic memory extraction.
+- Group and public chats only accept `realm=real`. Explicit `fictional` or `work`
+  retrieval is rejected with `ErrRealmNotAllowed`.
+- The deprecated `memory.private_channels` field is accepted for config
+  compatibility but ignored. Use `memory.private_channel_exclusions`.
+
+## Logging
+
+`gateway.log_level` controls gateway verbosity. Default is `warn`; supported values are
+`debug`, `info`, `warn`, `error` and `fatal`.

@@ -1,0 +1,247 @@
+---
+id: memory
+title: Long-term memory
+sidebar_label: Overview
+slug: /memory
+---
+
+# Long-term memory
+
+PicoClaw keeps long-term facts in a local SQLite database instead of a free-form
+`MEMORY.md`. The database is the only runtime source. `MEMORY.md` is an optional,
+regenerable export produced by `picoclaw memory render`; PicoClaw never reads it at
+runtime, including when `memory.enabled` is `false`.
+
+The current schema is **v4**. Schema v4 is unchanged in 0.7.25 and 0.7.26; those
+releases only add tables to the independent forget ledger.
+
+## Directory layout
+
+```text
+workspace/
+├── memory/
+│   ├── memory.db          # SQLite database (WAL)
+│   ├── forget-ledger.db   # independent forget ledger (HMAC identity)
+│   ├── backups/           # VACUUM INTO snapshots (database + ledger)
+│   ├── MEMORY.md          # optional export, never read at runtime
+│   └── import-report.md   # one-shot legacy import report
+└── sessions/              # append-only JSONL session history
+```
+
+For a portable workspace:
+
+- `agents.defaults.workspace` may be relative (`"workspace"`). It is resolved against
+  `PICOCLAW_HOME`, not against the repository or the config file directory.
+- Stop the process and keep `memory.db` and `forget-ledger.db` together. Restoring an
+  older database with an older ledger can resurrect forgotten content.
+- The workspace itself contains no machine-specific absolute paths.
+
+## Configuration
+
+```json
+{
+  "memory": {
+    "enabled": true,
+    "db_path": "memory/memory.db",
+    "budget_tokens": 1200,
+    "auto_extract": true,
+    "private_channel_exclusions": [],
+    "inject_fictional": false,
+    "review_required": true,
+    "episodic_retention_days": 365
+  }
+}
+```
+
+The `memory` block is optional. Config files written before 0.4.0 load with safe
+defaults.
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `true` | Disables long-term memory injection and writes when `false`. There is no Markdown fallback. |
+| `db_path` | `memory/memory.db` | Database path, relative to the workspace unless absolute. |
+| `budget_tokens` | `1200` | Total injection budget. The fixed block normally receives 50%; base content is capped at 70% of that fixed block. The first core boundary may overflow the fixed allocation. |
+| `auto_extract` | `true` | Runs rule-based extraction after a turn. Group and public chats are skipped. |
+| `review_required` | `true` | Uncertain memories wait in `pending_review` and are not injected until approved. |
+| `private_channel_exclusions` | `[]` | Every channel reads `audience=private` memories by default; list the channels to opt out. |
+| `inject_fictional` | `false` | Whether role-play memories may enter real conversations. |
+| `episodic_retention_days` | `365` | Retention for episodic entries. `0` keeps them. |
+| `ledger_path` | `memory/forget-ledger.db` | Independent forget ledger path. |
+| `allowed_chat_recipients` | `[]` | When non-empty, every actual provider call must match a listed `provider` or `provider/model`. An empty list is compatibility mode, not strict default-deny. |
+
+The deprecated `private_channels` field is still accepted so old config files load, but
+its value is ignored. Use `private_channel_exclusions` instead.
+
+Several V4 policy switches are opt-in and default to off: `sensitivity_capture`,
+`summary_enabled`, `llm_extraction_enabled`, `semantic_retrieval_enabled`,
+`proactive_recall_enabled`, `proactive_daily_limit`,
+`proactive_topic_cooldown_days` and `allow_tool_forwarding`. A missing field keeps the
+safe default; an old config never silently enables external processing. Automatic
+extraction and summarization are local rules by default; external LLM extraction,
+embeddings and vector retrieval are not wired in 0.7.26.
+
+## Memory model
+
+| Field | Values | Meaning |
+| --- | --- | --- |
+| `realm` | `real` / `fictional` / `work` / `unknown` | real user facts / role-play / procedures / pending classification |
+| `layer` | `persona` / `profile` / `relationship` / `episodic` / `procedural` / `boundary` | character / profile / relationship / event / procedure / boundary |
+| `status` | `active` / `pending_review` / `superseded` / `archived` | lifecycle |
+
+`relationship_state` stores names, stage, intimacy, anniversaries and boundaries as
+versioned current values. `personas` stores versioned character definitions. A
+`predicate` uses a controlled vocabulary and `facet` distinguishes different sides of
+the same predicate; only scalar profile facts or an explicit `supersedes_id`
+automatically replace old values.
+
+Schema v4 adds ownership domains, actor bindings, processing grants, origin events,
+summary evidence, commitments, recalls, durable jobs and change plans. Every entry
+carries a `domain_id`; dedupe, near-duplicate merging and scalar replacement never
+cross domains.
+
+## Automatic extraction
+
+After a turn, only explicit user statements are considered: `记住` / `记一下` /
+`别忘了` at the start of a sentence, preferred names, preferences and allergies,
+birthdays and anniversaries, and dated events. Ordinary chat, role-play keywords
+(`设定` / `扮演` / `剧情` / `人设` / `世界观` / `虚构` / `故事线`) and assistant replies
+are never auto-saved.
+
+A write firewall runs before those branches:
+
+- Dialogue or setting documents (quotes or `【...】` covering a meaningful share of the
+  text) are skipped entirely.
+- `记住` only counts at the beginning of a sentence, so role-play text does not become
+  a profile fact.
+- Name extraction ignores quotes and interrogatives such as 「你叫我什么？」.
+- Emotional one-liners (`今天好累`, `抱抱`, `想你了`) only update `current_mood` with a
+  24-hour TTL; they do not create entries.
+
+With `auto_extract` enabled, the turn end enqueues a durable extraction job in
+`memory_jobs`. Its payload stores only the session, origin event and a keyed digest of
+the source text, never the chat body. A worker reloads the persisted session, verifies
+the digest and writes a text-free governance receipt on success. Invalid permanent
+input becomes `blocked`; transient failures retry with backoff. Jobs left by a process
+exit remain available to a later worker.
+
+## Deduplication and conflicts
+
+Writes are processed in order:
+
+1. Normalize and check the SHA-256 exact hash.
+2. Fold known templates (for example repeated legacy extraction prompts).
+3. Merge near-duplicates using Chinese bigram Jaccard ≥ 0.75 or SimHash Hamming
+   distance ≤ 3.
+4. Supersede conflicting values with the same `realm + subject + predicate`.
+5. Send `unknown` entries to review.
+
+All of these operate inside one ownership domain. The unique index is
+`(domain_id, content_hash) WHERE status = 'active'`.
+
+## Search and visibility
+
+The `memory` tool's search covers all layers by default and supports `realm`, `layer`,
+`predicate`, `facet` and `status` filters. It uses the real request channel and the
+same visibility rules as prompt injection:
+
+- Private memories are visible in every channel that is not excluded through
+  `private_channel_exclusions`, and never in group or public chats.
+- Group and public chats accept only `realm=real`. An explicit `fictional` or `work`
+  request returns `ErrRealmNotAllowed`; the low-level Store enforces the same
+  intersection in SQL.
+- Status, domain, realm, audience and TTL filters are applied before the candidate
+  `LIMIT`, including the FTS and LIKE paths.
+
+Prompt injection uses a narrower retrieval path: active relationship, episodic and
+procedural entries, relevance-filtered, with audience, channel and fictional isolation
+still applied. At most two relationship entries are injected per turn.
+
+Hybrid retrieval shares one candidate set:
+
+1. **Anchor** — exact or contains match on `facet`, `predicate`, `subject`, or a
+   first-line `【...】` title.
+2. **FTS5** — phrase match for queries of three or more runes.
+3. **LIKE** — one- and two-character Chinese queries, and a recall fallback.
+4. **Temporal** — relative-time phrases become an interval that overlaps `event_at`
+   or `valid_from` / `valid_to`.
+5. **1-Hop** — related, caused, fulfilled and next-scene edges from the top seeds;
+   targets are re-checked for status, realm, scope and audience.
+
+The fixed block (base content plus boundary) normally receives 50% of the total
+budget, and base content is capped at 70% of that fixed block. Boundaries participate
+in the fixed-block budget, but the first core rule is always kept even if it alone
+overflows; in that case the fixed block can exceed its allocation and retrieval gets
+zero budget. Cuts and overflow are exposed through `FixedUsage.BoundaryCut`,
+`OverflowTokens` and `CoreOverflow`.
+
+## Review and governance
+
+- The human review queue is `/memory` → Review. Uncertain memories wait in
+  `pending_review` and are not injected.
+- Governance actions are `inspect`, `confirm`, `correct`, `archive`, `restore` and
+  `forget`. A content change creates a new version and keeps the old evidence.
+- Models keep a controlled allowlist: `add`, `search`, `inspect`, non-core `correct`,
+  legacy capsule and `forget` preview. Confirmation, archive/restore, relationship
+  updates and every force, pinned or boundary change are owner-only.
+- Passwords, verification codes, API keys, private keys and common credential formats
+  are rejected at `Store.Add`, not at one caller.
+- Every owner write records the host actor, request ID, reason code and policy
+  revision. Model-supplied `force` or `confirmed` flags do not grant approval.
+
+## Dashboard
+
+Open `/memory` in the launcher:
+
+- **Overview** — entry counts, database size, relationship state and pending reviews.
+- **Database migration** — schema version, pending objects, relationship count, FTS
+  rows and tokenizer, one-click backup and migration.
+- **Memory library** — server-side pagination, search, filters, edit, archive and
+  restore.
+- **Review** — confirm real, mark fictional, mark work, ignore.
+- **Relationship and persona** — names, stage, anniversaries, boundaries and persona
+  versions.
+- **Settings** — budget, auto-extraction, private channel exclusions and retention.
+- **Database repair** — preview and bulk reclassification, plus the 0.7.26 one-time
+  upgrade wizard.
+
+## CLI
+
+```bash
+picoclaw memory migrate
+picoclaw memory repair --dry-run
+picoclaw memory inspect <id>
+picoclaw memory rebuild-fts
+picoclaw memory forget <id> --yes --expected-revision <r>
+picoclaw memory forget-audit --limit 1000
+picoclaw memory replay-forget [--yes]
+picoclaw memory cleanup
+picoclaw memory requeue-job <job-id> --yes
+picoclaw memory recovery-status
+picoclaw memory ledger-verify --backup <ledger snapshot>
+picoclaw memory capsule --preset t0_compact
+picoclaw memory import --from /path/to/old-workspace
+picoclaw memory audit
+picoclaw memory stats
+picoclaw memory compact --retention-days 365
+picoclaw memory export --out memories.jsonl
+picoclaw memory render
+```
+
+`memory forget` without `--yes` is a dry run. `memory replay-forget` is also dry-run by
+default. `memory import` is the only command that reads a legacy `MEMORY.md`, and it is
+CLI-only; HTTP `POST /api/memory/import` returns `410`.
+
+See [Schema v4 and migration](./memory-schema-v4.md) and
+[Memory operations](./memory-operations.md) for the full procedures.
+
+## Explicit boundaries
+
+The 0.7.26 build does not wire the full persistent `MemoryUseManifest`, temporary
+no-memory sessions, external LLM extraction, embeddings or vector retrieval, MMR,
+proactive delivery scheduling, full multi-domain relationship support, or
+long-document chunking and time extraction. Configuration fields for some future V4
+capabilities exist, but presence of a field is not proof that the capability is wired.
+
+Long-term memory is not a security boundary by itself: a process with the same UID and
+filesystem access can bypass the application layer. Use host isolation and trusted
+approval separately from prompt-level controls.

@@ -1,0 +1,95 @@
+---
+id: index
+title: 聊天通道
+sidebar_label: 概览
+---
+
+# 聊天通道
+
+通过 **gateway** 模式把 PicoClaw 连接到即时通讯平台：
+
+```bash
+picoclaw gateway
+```
+
+## 配置结构
+
+通道位于顶层 `channel_list` 下（配置 schema 版本 3）。每个条目都有 `type`，渠道专属字段放在 `settings` 中：
+
+```json
+{
+  "channel_list": {
+    "telegram": {
+      "enabled": true,
+      "type": "telegram",
+      "allow_from": ["123456789"],
+      "settings": {
+        "token": "YOUR_TOKEN"
+      }
+    }
+  }
+}
+```
+
+<a id="通用通道字段"></a>
+
+### 通用通道字段
+
+公共字段保留在通道条目这一层：
+
+| 字段 | 说明 |
+| --- | --- |
+| `enabled` | gateway 启动时是否启用该通道 |
+| `type` | 下表中的通道类型 |
+| `allow_from` | 发送者白名单；空数组允许所有人，也接受 `["*"]` |
+| `reasoning_channel_id` | 把思考过程输出到单独会话 |
+| `group_trigger` | 群聊行为：`mention_only`、`prefixes` |
+| `typing` | 正在输入状态配置 |
+| `placeholder` | 占位消息配置 |
+| `settings` | token、endpoint 等渠道专属字段 |
+
+旧版顶层 `channels` 与平铺通道结构会在加载版本 2 配置时迁移为 `channel_list` + `settings`。新配置应直接使用当前结构。
+
+## 支持的通道类型
+
+| 类型 | 通道 | 说明 |
+| --- | --- | --- |
+| `telegram` | Telegram | 推荐。长轮询、可选 MarkdownV2、语音转写。 |
+| `discord` | Discord | Bot token、消息 intent、群聊触发。 |
+| `slack` | Slack | Socket Mode，无需公网 IP。 |
+| `qq` | QQ | 官方 QQ Bot API（`app_id` + `app_secret`）。 |
+| `dingtalk` | 钉钉 | Stream 模式，无需公网 IP。 |
+| `wecom` | 企业微信 | 基于 WebSocket 的 AI Bot，支持流式与媒体。 |
+| `weixin` | 微信 | 通过腾讯 iLink API 扫码登录。 |
+| `feishu` | 飞书 / Lark | 企业协作；国际版需设置 `is_lark`。 |
+| `line` | LINE | 通过共享 gateway HTTP 服务的 HTTPS webhook。 |
+| `onebot` | OneBot | 兼容 NapCat / Go-CQHTTP 的 WebSocket。 |
+| `matrix` | Matrix | 联邦协议，可选 E2EE 字段。 |
+| `whatsapp` | WhatsApp bridge | 连接 WhatsApp bridge URL。 |
+| `whatsapp_native` | WhatsApp 原生 | 原生模式，需要使用 `whatsapp_native` 构建标签。 |
+| `maixcam` | MaixCam | Sipeed AI 摄像头集成。 |
+| `vk` | VK | 通过 Long Poll API 的社区机器人。 |
+| `irc` | IRC | 服务器、TLS、SASL/NickServ 与频道列表。 |
+| `mqtt` | MQTT | 通过 broker 发布/订阅。 |
+| `deltachat` | Delta Chat | 基于邮件、端到端加密，通过 JSON-RPC 通信。 |
+| `teams_webhook` | Microsoft Teams | 只输出 webhook 目标。 |
+| `slack_webhook` | Slack webhook | 只输出 Slack Incoming Webhook。 |
+| `pico` | Pico | 原生 PicoClaw WebSocket 服务端通道。 |
+| `pico_client` | Pico client | 把 PicoClaw 连接到远程 Pico 端点。 |
+
+Webhook 类通道共享 gateway HTTP 服务（`gateway.host`、`gateway.port`，默认端口 `18790`）。Socket、Stream 与轮询通道不依赖该共享服务：Telegram、Discord、Slack Socket Mode、飞书、钉钉、企业微信、Matrix、IRC、MQTT 与 Delta Chat 各自维护连接。
+
+## 访问控制与隐私
+
+`allow_from` 限制谁可以与机器人对话。空数组允许所有发送者；`["*"]` 是显式允许全部，并在启动时记录警告。
+
+通道可见性与访问控制是两件事：
+
+- 默认所有通道都能读取 `audience=private` 的记忆；用 `memory.private_channel_exclusions` 排除指定通道。
+- 群聊与公开会话在 prompt 和 `memory` 工具中都看不到私密记忆，也不会进入自动抽取。
+- 群聊与公开会话只接受 `realm=real`。显式请求 `fictional` 或 `work` 会返回 `ErrRealmNotAllowed`。
+- 已废弃的 `memory.private_channels` 仅为配置兼容而保留，值会被忽略。请使用 `memory.private_channel_exclusions`。
+
+## 日志
+
+`gateway.log_level` 控制 gateway 日志级别。默认 `warn`，支持 `debug`、`info`、`warn`、`error`、`fatal`。
