@@ -277,16 +277,6 @@ function getChannelDocSlug(channelName: string): string {
   return channelName.replaceAll("_", "-")
 }
 
-const CHANNELS_WITHOUT_DOCS = new Set([
-  "pico",
-  "wecom",
-  "matrix",
-  "irc",
-  "whatsapp",
-  "whatsapp_native",
-  "mqtt",
-])
-
 export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
   const { t, i18n } = useTranslation()
   const { state: gatewayState } = useGateway()
@@ -399,15 +389,14 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
 
   const docsUrl = useMemo(() => {
     if (!channel) return ""
-    if (CHANNELS_WITHOUT_DOCS.has(channel.name)) return ""
     const language = (
       i18n.resolvedLanguage ??
       i18n.language ??
       ""
     ).toLowerCase()
     const base = language.startsWith("zh")
-      ? "https://docs.picoclaw.io/zh-Hans/docs/channels"
-      : "https://docs.picoclaw.io/docs/channels"
+      ? "https://wenyinos.github.io/picoclaw/zh-Hans/docs/channels"
+      : "https://wenyinos.github.io/picoclaw/docs/channels"
     return `${base}/${getChannelDocSlug(channel.name)}`
   }, [channel, i18n.language, i18n.resolvedLanguage])
 

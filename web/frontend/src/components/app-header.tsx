@@ -44,6 +44,12 @@ import { useTheme } from "@/hooks/use-theme.ts"
 
 export function AppHeader() {
   const { i18n, t } = useTranslation()
+  const docsHomeUrl = React.useMemo(() => {
+    const language = (i18n.resolvedLanguage ?? i18n.language ?? "").toLowerCase()
+    return language.startsWith("zh")
+      ? "https://wenyinos.github.io/picoclaw/zh-Hans/docs/"
+      : "https://wenyinos.github.io/picoclaw/docs/"
+  }, [i18n.language, i18n.resolvedLanguage])
   const { theme, toggleTheme } = useTheme()
   const {
     state: gwState,
@@ -272,7 +278,7 @@ export function AppHeader() {
           data-tour="docs-button"
           asChild
         >
-          <a href="https://docs.picoclaw.io" target="_blank" rel="noreferrer">
+          <a href={docsHomeUrl} target="_blank" rel="noreferrer">
             <IconBook className="size-4.5" />
           </a>
         </Button>
