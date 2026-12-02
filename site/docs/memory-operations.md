@@ -79,7 +79,7 @@ as a pair and run `ledger-verify` first.
 ## Requeue unresolved cleanup
 
 `blocked`, `failed` and `cancelled` jobs cannot be edited into success and are not
-automatically retried. In 0.7.26 the command validates the job state but not the job
+automatically retried. In 0.7.30 the command validates the job state but not the job
 kind, so treat it as an operator tool for cleanup jobs, not a general job editor.
 
 ```bash
@@ -102,8 +102,8 @@ non-zero when it is not. Startup preflight and the status command aggregate:
 
 When any of these remain, long-term memory returns `ErrMemoryNotReady` instead of
 serving stale state. Ordinary chat can run without memory. Before 0.7.26, the startup
-preflight could close the process-wide cached Store; 0.7.26 keeps that shared Store
-open.
+preflight could close the process-wide cached Store; 0.7.26 and later keep that shared
+Store open.
 
 `picoclaw memory cleanup` drains queued `forget_cleanup` jobs. It refuses to run while a
 gateway PID is live, covers both JSONL and Seahorse, and exits non-zero when there is a
@@ -217,6 +217,6 @@ Before an upgrade:
 2. Back up `memory.db` and `forget-ledger.db` together.
 3. Run `picoclaw memory recovery-status`.
 4. Run `picoclaw memory migrate` or the dashboard migration when v3 is reported.
-5. Run the 0.7.26 upgrade wizard when domain or legacy cleanup blockers remain.
+5. Run the one-time upgrade wizard when domain or legacy cleanup blockers remain.
 6. Restart the gateway and recheck `recovery-status`.
 7. Run `picoclaw memory cleanup` and inspect the receipts before claiming completion.

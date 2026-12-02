@@ -1,5 +1,28 @@
 # 变更日志
 
+## v0.7.30
+
+### QQ 渠道
+
+- **群全量消息**：新增 `GROUP_MESSAGE_CREATE` 支持，`receive_all_group_messages` 默认关闭；开启后遵循 `group_trigger`，与 @ 消息共用去重。
+- **群 OpenID 路由**：群消息与 @ 消息改用官方 `group_openid` / `member_openid`，修复群聊回复目标。
+- **消息操作与互动**：新增群/C2C 撤回、键盘按钮、引用消息、Markdown 模板、Ark/Embed；处理 `INTERACTION_CREATE`，按钮与快捷菜单回应 `PUT /interactions/{id}`，消息反馈只写审计。
+- **生命周期事件**：可选通知机器人入群/退群、群成员增删、入群申请、好友增删、C2C 接收/拒绝；通知不进入长期记忆抽取。
+- **Webhook 模式**：新增 `transport=webhook`、`webhook_path`，实现 `op=13` 回调验证、`X-Bot-Appid` 与 Ed25519 签名校验；WebSocket 仍为默认。
+
+### 文档
+
+- 新增 Docusaurus 中英双语文档站 <https://wenyinos.github.io/picoclaw/>，移除葡萄牙语。
+- 首页重写，突出 0.7 记忆治理与 0.7.30 QQ 能力。
+- 全站逐页核对配置 Schema v3、`channel_list`、Provider/渠道数量、记忆 Schema v4、CLI、迁移与 Dashboard 认证。
+- Launcher 托盘、顶栏文档按钮、渠道配置页“配置文档”链接指向新站。
+
+### 升级与边界
+
+- 主库仍为 Schema v4，配置 Schema 仍为 v3；无需迁移，新增 QQ 字段全部可选。
+- QQ 频道/Guild、群管理写接口、群/C2C 表情回应与历史消息未接入。
+- Webhook 签名头、互动回应体与主动通知额度需真实 QQ 环境验证。
+
 ## v0.7.26
 
 ### 一次性升级向导

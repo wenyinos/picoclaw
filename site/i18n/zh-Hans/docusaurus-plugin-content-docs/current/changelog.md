@@ -5,7 +5,26 @@ title: 更新日志
 
 # 更新日志
 
-## 0.7.26 —— 当前稳定版
+## 0.7.30 —— 当前稳定版
+
+### QQ 群聊与单聊
+
+- **群全量消息**：`receive_all_group_messages` 可选开启 `GROUP_MESSAGE_CREATE`，遵循 `group_trigger`，并与 @ 消息共用去重；群路由使用官方 `group_openid` / `member_openid`。
+- **消息操作**：群聊/C2C 撤回；支持键盘、引用、Markdown 模板、Ark 与 Embed 的结构化发送。
+- **互动**：按钮与快捷菜单的 `INTERACTION_CREATE` 使用 `PUT /interactions/{id}` 回应；消息反馈只写审计。
+- **生命周期事件**：可选通知机器人入退群、成员变化、入群申请、好友与 C2C 接收开关；通知不进入记忆抽取。
+- **Webhook**：`transport=webhook`，支持 `op=13` 验证、`X-Bot-Appid` 与 Ed25519 签名校验；WebSocket 仍为默认。
+
+### 文档
+
+- 新增中英双语文档站 [wenyinos.github.io/picoclaw](https://wenyinos.github.io/picoclaw/)，移除葡萄牙语。
+- 首页与当前版本页面同步更新；Launcher 文档链接指向新站。
+
+### 升级
+
+- 主库 Schema 不变（v4），配置无需迁移（schema v3）；新增 QQ 配置全部可选，默认保持原行为。
+
+## 0.7.26
 
 ### 一次性修复向导
 

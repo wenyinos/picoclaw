@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '0.7.26',
+    value: '0.7.30',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -34,31 +34,31 @@ const stats = [
 const releaseHighlights = [
   {
     number: '01',
-    titleId: 'release.wizard.title',
-    title: 'One-time repair wizard',
-    bodyId: 'release.wizard.body',
-    body: 'Preview every blocker, confirm as the owner, then take a mandatory backup of memory.db and forget-ledger.db before any repair. It never runs during startup.',
+    titleId: 'release.group.title',
+    title: 'QQ group full messages',
+    bodyId: 'release.group.body',
+    body: 'GROUP_MESSAGE_CREATE support is opt-in, follows group_trigger, and shares dedup with @ messages. Group routing now uses the official group_openid and member_openid fields.',
   },
   {
     number: '02',
-    titleId: 'release.legacy.title',
-    title: 'Honest legacy closure',
-    bodyId: 'release.legacy.body',
-    body: 'Unverifiable historical cleanup jobs close as legacy_closed with a legacy_cleanup_unverified audit record. The report keeps residual_risk; it never claims a source copy was verified deleted.',
+    titleId: 'release.interaction.title',
+    title: 'Buttons and interactions',
+    bodyId: 'release.interaction.body',
+    body: 'Send keyboards, message references, Markdown templates, Ark and Embed payloads. INTERACTION_CREATE callbacks from buttons and quick menus are acknowledged with PUT /interactions/{id}.',
   },
   {
     number: '03',
-    titleId: 'release.restart.title',
-    title: 'Ready is not reloaded',
-    bodyId: 'release.restart.body',
-    body: 'The wizard returns restart_required. Database readiness only means the files are usable; restart the gateway or launcher so the running process reloads memory.',
+    titleId: 'release.lifecycle.title',
+    title: 'Lifecycle notifications',
+    bodyId: 'release.lifecycle.body',
+    body: 'Optionally notify when the bot joins or leaves a group, members join or leave, join requests arrive, friends change, or C2C receiving is enabled or disabled. Notices never enter memory extraction.',
   },
   {
     number: '04',
-    titleId: 'release.settings.title',
-    title: 'Settings save fixed',
-    bodyId: 'release.settings.body',
-    body: 'The read-only available_channels field is no longer written back, so saving settings stops failing with an unknown field. Saved changes still need /reload or a restart because hot reload is off by default.',
+    titleId: 'release.webhook.title',
+    title: 'Optional QQ webhook mode',
+    bodyId: 'release.webhook.body',
+    body: 'transport=webhook adds op=13 callback validation plus Ed25519 and X-Bot-Appid checks. WebSocket remains the default, and the two transports are mutually exclusive.',
   },
 ];
 
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 0.7.26: a self-hosted personal AI assistant in Go with governed SQLite long-term memory, a forget ledger, send-point egress controls and a portable workspace."
+      description="PicoClaw 0.7.30: a self-hosted personal AI assistant in Go with governed SQLite long-term memory, QQ group and C2C capabilities, and a portable workspace."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v0.7.26 · Current stable</Translate>
+            <Translate id="homepage.badge">v0.7.30 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,13 +251,14 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 0.7.26</Translate>
+                <Translate id="release.title">New in 0.7.30</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  A one-time repair path for upgrades from 0.7.20–0.7.25, built
-                  around explicit owner confirmation, mandatory backups and an
-                  honest report of what could not be verified.
+                  QQ group and C2C support reaches the official Bot API v2:
+                  full-message opt-in, buttons and interactions, lifecycle
+                  events, recall, structured sends and an optional webhook
+                  transport.
                 </Translate>
               </p>
             </div>
@@ -364,7 +365,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 0.7.26 release. The upstream project is sipeed/picoclaw.
+                the 0.7.30 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

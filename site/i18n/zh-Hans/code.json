@@ -1,6 +1,6 @@
 {
   "homepage.badge": {
-    "message": "v0.7.26 · 当前稳定版"
+    "message": "v0.7.30 · 当前稳定版"
   },
   "homepage.title": {
     "message": "PicoClaw"
@@ -30,10 +30,34 @@
     "message": "版本重点"
   },
   "release.title": {
-    "message": "0.7.26 新特性"
+    "message": "0.7.30 新特性"
   },
   "release.subtitle": {
-    "message": "面向 0.7.20–0.7.25 升级的一次性修复路径：显式 owner 确认、强制备份，并如实报告无法验证的部分。"
+    "message": "QQ 群聊与 C2C 能力补齐官方 Bot API v2：全量消息可选接入、按钮互动、生命周期事件、撤回与结构化发送，以及可选 Webhook 传输。"
+  },
+  "release.group.title": {
+    "message": "QQ 群全量消息"
+  },
+  "release.group.body": {
+    "message": "GROUP_MESSAGE_CREATE 可选开启，遵循 group_trigger，并与 @ 消息共用去重。群路由改用官方 group_openid 与 member_openid。"
+  },
+  "release.interaction.title": {
+    "message": "按钮与互动"
+  },
+  "release.interaction.body": {
+    "message": "支持键盘、引用、Markdown 模板、Ark 与 Embed。按钮与快捷菜单的 INTERACTION_CREATE 会用 PUT /interactions/{id} 回应。"
+  },
+  "release.lifecycle.title": {
+    "message": "生命周期通知"
+  },
+  "release.lifecycle.body": {
+    "message": "可选择通知机器人入群/退群、成员增删、入群申请、好友变化和 C2C 接收开关；通知不进入记忆抽取。"
+  },
+  "release.webhook.title": {
+    "message": "可选 QQ Webhook"
+  },
+  "release.webhook.body": {
+    "message": "transport=webhook 增加 op=13 回调验证、Ed25519 与 X-Bot-Appid 校验。WebSocket 仍为默认，两种传输互斥。"
   },
   "release.wizard.title": {
     "message": "一次性修复向导"
@@ -165,7 +189,7 @@
     "message": "项目链接"
   },
   "community.body": {
-    "message": "本站文档对应 wenyinos/picoclaw fork 与 0.7.26 版本；上游项目为 sipeed/picoclaw。"
+    "message": "本站文档对应 wenyinos/picoclaw fork 与 0.7.30 版本；上游项目为 sipeed/picoclaw。"
   },
   "community.issues": {
     "message": "问题反馈"

@@ -9,7 +9,7 @@ slug: /
 
 PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记本、家庭服务器或小板上，接入你常用的聊天应用，执行工具，并维护一个属于你的 workspace。
 
-本站文档对应 **`wenyinos/picoclaw` fork** 的 **0.7.26** 版本。上游项目为 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。
+本站文档对应 **`wenyinos/picoclaw` fork** 的 **0.7.30** 版本。上游项目为 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。
 
 ## 这个分支的重点
 
@@ -25,15 +25,15 @@ PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记
 | 🖥️ **陪伴控制台** | `/memory` 提供总览、搜索、复核、关系/人设编辑、设置、迁移、修复以及 0.7.26 升级向导。 |
 | 📦 **可迁移 workspace** | 相对路径、成对迁移 `memory.db` + `forget-ledger.db`，不写入机器相关绝对路径。 |
 
-## 0.7.26 新特性
+## 0.7.30 新特性
 
-- 一次性 **数据库修复** 向导：预览、owner 显式确认、强制备份主库与账本。
-- 无法验证的历史清理以 `legacy_closed` 结案，记录 `legacy_cleanup_unverified` reason code，并保留残余风险。
-- 向导完成后返回 `restart_required`：数据库就绪不等于运行中的 gateway 已重载。
-- 修复只读字段 `available_channels` 导致的设置保存失败。
-- 启动预检不再关闭共享 Store。
+- **QQ 群全量消息**：`GROUP_MESSAGE_CREATE` 可选开启，遵循 `group_trigger`，并使用正确的 `group_openid` / `member_openid` 路由。
+- **按钮与互动**：支持键盘、引用、Markdown 模板、Ark/Embed，并用 `PUT /interactions/{id}` 回应 `INTERACTION_CREATE`。
+- **生命周期通知**：群成员、入群申请、好友与 C2C 接收状态变化可通知，不进入记忆抽取。
+- **可选 QQ Webhook**：`op=13` 验证、`X-Bot-Appid` 与 Ed25519 签名校验；WebSocket 仍为默认。
+- 中英双语文档站：[wenyinos.github.io/picoclaw](https://wenyinos.github.io/picoclaw/)。
 
-完整 0.7 系列变更见[更新日志](./changelog.md)。
+0.7.26 的一次性数据库修复向导仍然可用。完整 0.7 系列变更见[更新日志](./changelog.md)。
 
 ## 核心能力
 

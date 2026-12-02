@@ -5,10 +5,10 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 0.7.26 from what is explicitly not wired. A
+This page separates what is shipped in 0.7.30 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active.
 
-## Shipped in 0.7.26
+## Shipped in 0.7.30
 
 - SQLite long-term memory at schema v4 with ownership domains, review queue and
   versioned personas.
@@ -22,13 +22,17 @@ config field or database table is not proof that a capability is active.
   `LIMIT`.
 - Owner dashboard at `/memory`: overview, search, review, relationship/persona,
   settings, migration, repair and the 0.7.26 upgrade wizard.
+- QQ group full messages, button/keyboard interactions, message recall, structured
+  sends, lifecycle notifications and optional webhook mode.
 - 42 model provider IDs, 22 channel types, tools, MCP, skills, cron, hooks, heartbeat
   and subagents.
+- A bilingual Docusaurus documentation site at
+  [wenyinos.github.io/picoclaw](https://wenyinos.github.io/picoclaw/).
 
 ## Reserved but not wired
 
 The following exist as configuration fields, tables or APIs, but are not active
-production capabilities in 0.7.26:
+production capabilities in 0.7.30:
 
 - Full persistent `MemoryUseManifest`.
 - Temporary no-memory sessions.

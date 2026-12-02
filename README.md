@@ -25,7 +25,7 @@
 
 PicoClaw is a small, self-hosted AI assistant that runs on a laptop, a home server, or a $10 board. It connects to the chat apps and model providers you already use, executes tools, and keeps a workspace you own.
 
-**0.7.26 is the current stable release.** The 0.7 line turns the memory V4 foundation into a governed, fail-closed memory system: ownership domains, an independent forget ledger with backups, evidence-bound summaries, durable per-backend cleanup receipts, and a send-point egress gate that also covers `/btw`, subagent calls and background summaries. 0.7.26 adds a one-time migration/repair wizard in “Database repair” for legacy domain and cleanup blockers. Instead of asking the model to rewrite a Markdown file, PicoClaw keeps structured memories in SQLite, deduplicates them, separates real facts from role-play, and injects only what is relevant to the current conversation.
+**0.7.30 is the current stable release.** The 0.7 line turns the memory V4 foundation into a governed, fail-closed memory system: ownership domains, an independent forget ledger with backups, evidence-bound summaries, durable per-backend cleanup receipts, and a send-point egress gate that also covers `/btw`, subagent calls and background summaries. 0.7.30 adds QQ group full-message, interaction, lifecycle-event and webhook support, and moves the documentation to a bilingual site at <https://wenyinos.github.io/picoclaw/>. The 0.7.26 one-time migration/repair wizard remains available in “Database repair”. Instead of asking the model to rewrite a Markdown file, PicoClaw keeps structured memories in SQLite, deduplicates them, separates real facts from role-play, and injects only what is relevant to the current conversation.
 
 ### 0.7 progress
 
@@ -39,9 +39,10 @@ PicoClaw is a small, self-hosted AI assistant that runs on a laptop, a home serv
 | 0.7.10 | released | Chat-kind enforcement across prompts/tools, tool governance, storage-level secret rejection, single-provider egress, ledger backup/verify, FTS/LIKE permission before `LIMIT`, Correct/summary/cleanup consistency |
 | 0.7.20 | released | Correct tombstone enforcement, owner-only model governance, strict write DTOs, audit actors/request IDs, atomic fresh bootstrap and repair backup, Seahorse conversation isolation and per-message cleanup, evidence roots, full egress send-point coverage, pre-`LIMIT` TTL/layer filtering |
 | 0.7.25 | released | Replay blocked/revision gates, recovery readiness gate, per-locator ledger receipts, successor cleanup jobs, origin-event production wiring, durable extraction references, realm/import isolation, Seahorse race fix, budget/LIKE/egress corrections, OpenAPI 3.1 |
-| 0.7.26 | current stable | One-time repair wizard in Database repair: preview/confirm, mandatory main+ledger backup, safe default-domain restoration, legacy cleanup closure with residual audit, and recovery recheck; test side-effect cleanup |
+| 0.7.26 | released | One-time repair wizard in Database repair: preview/confirm, mandatory main+ledger backup, safe default-domain restoration, legacy cleanup closure with residual audit, and recovery recheck; test side-effect cleanup |
+| 0.7.30 | current stable | QQ group full messages, buttons/interactions, recall and structured send, lifecycle notifications, optional webhook mode; bilingual Docusaurus documentation site and Launcher docs links |
 
-There is no main-database schema change after v4; 0.7.26 builds on 0.7.25 internal forget-ledger receipts and recovery gates. Remaining boundaries are explicit: the full persistent MemoryUseManifest, temporary no-memory sessions, external LLM extraction, embeddings/vector retrieval, MMR, proactive delivery scheduling, full multi-domain relationship support, and long-document chunking/time extraction are not wired.
+There is no main-database schema change after v4; 0.7.30 builds on the 0.7.25 ledger receipts and recovery gates. Remaining boundaries are explicit: the full persistent MemoryUseManifest, temporary no-memory sessions, external LLM extraction, embeddings/vector retrieval, MMR, proactive delivery scheduling, full multi-domain relationship support, and long-document chunking/time extraction are not wired.
 
 ### Memory that lasts
 
@@ -246,7 +247,7 @@ See [Long-term memory](docs/guides/memory.md) for the data model, deduplication 
 
 Notes:
 
-- The v0.4.6 tag remains available; install 0.7.26 to get schema v4, the fail-closed forget ledger, per-locator cleanup receipts, recovery readiness gating, the one-time repair wizard and the Launcher migration page.
+- The v0.4.6 tag remains available; install 0.7.30 to get schema v4, the fail-closed forget ledger, per-locator cleanup receipts, recovery readiness gating, the one-time repair wizard, the Launcher migration page and the 0.7.30 QQ channel capabilities.
 - After restoring a database backup, verify the ledger pair with `picoclaw memory ledger-verify --backup <forget-ledger snapshot>` before replaying forgets. Check `picoclaw memory recovery-status` before enabling long-term memory again.
 - If an upgraded database shows `default_domain_missing`, `entries_without_domain`, or historical `cancelled_cleanup_jobs`, use `/memory` → “Database repair” → “One-time upgrade wizard”. It previews, backs up, repairs the default domain, closes unverifiable legacy cleanup obligations as `legacy_closed`, and rechecks readiness. `legacy_closed` is not a verified deletion.
 - Historical 0.3.x → 0.4.0 guide: [migration/0.4.0.md](docs/migration/0.4.0.md).
@@ -285,7 +286,7 @@ Chat channels include Telegram, Discord, Slack, Feishu/Lark, WeCom, WeChat, QQ, 
 
 ## About this repository
 
-This repository maintains PicoClaw 0.7.26 with the SQLite memory V4 system (permission domains, independent forget ledger and receipt backends, recovery readiness gate, one-time repair wizard, evidence-bound summaries, owner-only governance, evidence-root cleanup across JSONL and Seahorse, full send-point egress, hybrid retrieval and scene capsules), QQ channel fixes, and OpenCode Go session-header support. Release binaries are published from this repository.
+This repository maintains PicoClaw 0.7.30 with the SQLite memory V4 system (permission domains, independent forget ledger and receipt backends, recovery readiness gate, one-time repair wizard, evidence-bound summaries, owner-only governance, evidence-root cleanup across JSONL and Seahorse, full send-point egress, hybrid retrieval and scene capsules), QQ group/C2C capabilities and OpenCode Go session-header support. Release binaries are published from this repository.
 
 ## License
 

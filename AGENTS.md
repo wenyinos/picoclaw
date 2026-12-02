@@ -2,7 +2,7 @@
 
 本文件是 PicoClaw 仓库的工程规范，供人和 AI 代理共同遵守。与全局 `~/.zcode/AGENTS.md` 同时生效；冲突时以更具体、更严格的本文件为准。
 
-**本次核查基线：0.7.26，代码提交 `ad3b710f`，分支 `fix/0.7.26-recovery-store`；主库 Schema v4，0.7.26 新增「数据库修复」一次性升级向导，不改变主库版本。** 该基线用于说明实现状态，不是后续任务可以跳过源码核对的依据。
+**本次核查基线：0.7.30，代码以 `v0.7.30` tag 为准，分支 `main`；主库 Schema v4，0.7.26 引入的「数据库修复」一次性升级向导仍保留且不改变主库版本。** 该基线用于说明实现状态，不是后续任务可以跳过源码核对的依据。
 
 ## 0. 开始工作前
 
@@ -241,6 +241,22 @@ pnpm run format
 - 新增/移动文档后运行 `make lint-docs`；它只检查部分布局、翻译命名和源文件对应关系，不验证所有链接、内容、示例或文档站构建，需另外核对相关项。
 - 工程指令应足够精确且可执行；命令标明工作目录、参数和副作用，数字标明基线/条件。不要把设计目标、计划命令、历史测试输出或配置字段存在写成已验收事实。
 
+### 6.1 文档站同步（强制）
+
+`site/` 是发布到 GitHub Pages 的 Docusaurus 文档站；仓库 `docs/` 与 `site/` 是两套源，必须同步更新，不能只改一边。
+
+- **版本或发布相关变更**必须同步：
+  - 首页版本徽标、新特性区与描述：`site/src/pages/index.js` + `site/i18n/zh-Hans/code.json`
+  - 版本入口与当前稳定版说明：`site/docs/intro.md` / 中文对应页
+  - 更新日志：`site/docs/changelog.md` / 中文对应页
+  - 路线图与当前边界：`site/docs/roadmap.md` / 中文对应页
+  - 当前行为、迁移或限制：`site/docs/memory*.md`、`site/docs/migration/*.md` 等
+- 英文页面放 `site/docs/`，中文翻译放 `site/i18n/zh-Hans/docusaurus-plugin-content-docs/current/`；每个英文页面必须有同名中文页，只保留英文与简体中文，不新增 pt-BR 等语言。
+- 历史发布说明 `docs/releases/v<version>.md` 是发布记录，不因新版本改写；版本号、当前稳定版、升级步骤与能力边界按当前版本更新。
+- QQ、渠道、Provider、配置字段或 CLI 行为变化，必须同步对应的仓库文档与站点页面；Launcher 后台文档入口（托盘、顶栏、渠道配置页）必须指向发布站点。
+- 发布前必须通过：`make lint-docs`、`cd site && npm run build`；站点构建不得有断链或 warning，并人工核对首页、更新日志目标版本和中文镜像页。
+- `site/build/`、`site/node_modules/`、`web/backend/dist/` 是构建产物，不作为源码提交；嵌入资源用 `pnpm run build:backend` 重建。
+
 ---
 
 ## 7. 发布流程
@@ -249,16 +265,17 @@ pnpm run format
 
 1. 通过测试：目标包 `go test -tags 'goolm stdjson' ... -count=1`，前端 `lint` + `build`。
 2. 写中文发布说明 `docs/releases/v<version>.md`（缺失会导致 Release workflow 直接失败）。
-3. 更新 `CHANGELOG.md` 顶部为新版本，按“新增/修复/升级/已知边界”组织。
-4. 提交（一次一件事）→ 带 `-m` 说明的 annotated tag → push `main` 与 tag；避免打开交互式编辑器，不强制移动已有 tag。
-5. 手动触发 Release workflow（tag push 不会自动发布）；把下例的版本占位替换成已存在、已核验的实际 tag 后执行：
+3. 同步 `site/` 文档站（第 6.1 节）：首页版本与新特性、intro、changelog、roadmap、当前行为页面及中文镜像；运行 `make lint-docs` 与 `cd site && npm run build`，确认无断链/warning。
+4. 更新 `CHANGELOG.md` 顶部为新版本，按“新增/修复/升级/已知边界”组织。
+5. 提交（一次一件事）→ 带 `-m` 说明的 annotated tag → push `main` 与 tag；避免打开交互式编辑器，不强制移动已有 tag。
+6. 手动触发 Release workflow（tag push 不会自动发布）；把下例的版本占位替换成已存在、已核验的实际 tag 后执行：
 
    ```sh
    gh workflow run release.yml -f tag="v<version>"
    ```
 
-6. Release workflow 会 checkout tag 构建 GoReleaser 资产并校验中文发布说明；触发后不轮询、不手改 release notes。发布说明必须在打 tag 前提交，tag 必须指向包含它的提交。
-7. 发布范围只到本地提交与 GitHub push/tag/release；**禁止通过 SSH 登录或操作服务器**，线上部署由用户手动完成。
+7. Release workflow 会 checkout tag 构建 GoReleaser 资产并校验中文发布说明；触发后不轮询、不手改 release notes。发布说明必须在打 tag 前提交，tag 必须指向包含它的提交。
+8. 发布范围只到本地提交与 GitHub push/tag/release；**禁止通过 SSH 登录或操作服务器**，线上部署由用户手动完成。
 
 Release workflow 是构建/发布流程，不替代测试门禁。普通 main push、文档站部署和 nightly 有各自 workflow 触发条件，不能把这些运行等同于正式 Release，也不为一次文档提交手动 dispatch 发布。
 

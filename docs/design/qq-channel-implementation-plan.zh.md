@@ -1,6 +1,6 @@
 # QQ 渠道（群聊 + 单聊）完整实施计划
 
-> 基线：`main` @ `49b3b182`，PicoClaw 0.7.26。
+> 基线：PicoClaw 0.7.30（QQ 实施提交 `b4e0aa50`）。
 > 范围：**只接入 QQ 群聊与 C2C 单聊能力；不接入 QQ 频道（Guild）相关功能。**
 > 事实源：QQ 机器人官方 API v2 文档（`bot.q.qq.com/wiki/develop/api-v2/`，页面版本 2026-07/11）、当前代码 `pkg/channels/qq/`、botgo `v0.2.1`。
 

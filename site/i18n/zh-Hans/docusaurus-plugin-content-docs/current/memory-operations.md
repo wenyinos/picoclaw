@@ -61,7 +61,7 @@ JSONL 清理依赖 session locator，并对完整 `Content` / `ReasoningContent`
 picoclaw memory requeue-job <job-id> --yes
 ```
 
-命令创建 successor 任务，并把旧行标记 `superseded`。原始审计行与账本批准保持不变。API 等价接口为 `POST /api/memory/jobs/{id}/requeue`。0.7.26 只校验任务状态，不校验 job kind；请把它当作清理任务的操作工具，而不是通用任务编辑器。
+命令创建 successor 任务，并把旧行标记 `superseded`。原始审计行与账本批准保持不变。API 等价接口为 `POST /api/memory/jobs/{id}/requeue`。0.7.30 只校验任务状态，不校验 job kind；请把它当作清理任务的操作工具，而不是通用任务编辑器。
 
 ## 恢复门禁
 
@@ -72,7 +72,7 @@ picoclaw memory requeue-job <job-id> --yes
 - 缺失默认域或孤儿 domain 行；
 - 账本不可用或损坏。
 
-存在任一情况时，长期记忆返回 `ErrMemoryNotReady`，而不是返回旧状态。普通聊天可以在无记忆状态下运行。0.7.26 之前启动预检可能关闭进程级缓存 Store；0.7.26 会保持该共享 Store 打开。
+存在任一情况时，长期记忆返回 `ErrMemoryNotReady`，而不是返回旧状态。普通聊天可以在无记忆状态下运行。0.7.26 之前启动预检可能关闭进程级缓存 Store；0.7.26 及以后会保持该共享 Store 打开。
 
 `picoclaw memory cleanup` 排空 `forget_cleanup` 队列。gateway PID 存活时拒绝运行；覆盖 JSONL 与 Seahorse；存在 pending/running/blocked/cancelled 积压或回执不完整时非零退出。
 
@@ -160,6 +160,6 @@ POST   /api/memory/jobs/{id}/requeue
 2. 成对备份 `memory.db` 与 `forget-ledger.db`。
 3. 运行 `picoclaw memory recovery-status`。
 4. 报告 v3 时运行 `picoclaw memory migrate` 或使用 dashboard 迁移。
-5. 仍有 domain 或历史 cleanup 阻塞时运行 0.7.26 升级向导。
+5. 仍有 domain 或历史 cleanup 阻塞时运行一次性升级向导。
 6. 重启 gateway 并重新检查 `recovery-status`。
 7. 运行 `picoclaw memory cleanup`，在声称完成前检查回执。

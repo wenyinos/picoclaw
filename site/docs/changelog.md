@@ -5,7 +5,35 @@ title: Changelog
 
 # Changelog
 
-## 0.7.26 — current stable
+## 0.7.30 — current stable
+
+### QQ group and C2C capabilities
+
+- **Group full messages**: `GROUP_MESSAGE_CREATE` is opt-in through
+  `receive_all_group_messages`, follows `group_trigger`, and shares dedup with @
+  messages. Group routing uses the official `group_openid` / `member_openid` fields.
+- **Message actions**: recall for groups and C2C; structured sends with keyboards,
+  message references, Markdown templates, Ark and Embed.
+- **Interactions**: `INTERACTION_CREATE` for buttons and quick menus is acknowledged with
+  `PUT /interactions/{id}`; message feedback is audit-only.
+- **Lifecycle events**: optional notices for bot join/leave, member changes, join
+  requests, friends and C2C receive switches. Notices never enter memory extraction.
+- **Webhook mode**: `transport=webhook` with `op=13` validation, `X-Bot-Appid` and
+  Ed25519 signature checks. WebSocket remains the default.
+
+### Documentation
+
+- New bilingual Docusaurus site at [wenyinos.github.io/picoclaw](https://wenyinos.github.io/picoclaw/); Portuguese is
+  removed.
+- Homepage and all current-version pages updated; Launcher docs links point to the new
+  site.
+
+### Upgrade
+
+- No main-database Schema change (v4) and no required config migration (schema v3). New
+  QQ settings are optional and default to the previous behavior.
+
+## 0.7.26
 
 ### One-time repair wizard
 
