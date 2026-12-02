@@ -5,7 +5,7 @@ title: QQ
 
 # QQ
 
-PicoClaw 通过 [QQ 开放平台](https://q.qq.com/)的官方机器人 API 支持 QQ，使用 WebSocket 模式实现实时通信。
+PicoClaw 通过 [QQ 开放平台](https://q.qq.com/) Bot API v2 接入 QQ 群聊与 C2C 单聊。默认使用 WebSocket，也可选 Webhook 模式。QQ 频道（Guild）不在本接入范围内。
 
 ## 设置流程
 
@@ -46,7 +46,12 @@ PicoClaw 通过 [QQ 开放平台](https://q.qq.com/)的官方机器人 API 支�
       },
       "settings": {
         "app_id": "YOUR_APP_ID",
-        "app_secret": "YOUR_APP_SECRET"
+        "app_secret": "YOUR_APP_SECRET",
+        "send_markdown": false,
+        "receive_all_group_messages": false,
+        "notify_group_events": false,
+        "transport": "websocket",
+        "webhook_path": "/webhook/qq"
       }
     }
   }
@@ -68,24 +73,32 @@ picoclaw gateway
 | `allow_from` | array | 否 | 用户 ID 白名单（空数组 = 允许所有用户） |
 | `group_trigger` | object | 否 | 群聊触发设置（见[通用通道字段](../#通用通道字段)） |
 | `reasoning_channel_id` | string | 否 | 将推理过程输出到单独的聊天 |
+| `send_markdown` | bool | 否 | 使用 Markdown 而不是纯文本 |
+| `receive_all_group_messages` | bool | 否 | 接收群内所有消息（`GROUP_MESSAGE_CREATE`），需要平台权限 |
+| `notify_group_events` | bool | 否 | 把群/好友生命周期事件通知到会话 |
+| `transport` | string | 否 | `websocket`（默认）或 `webhook` |
+| `webhook_path` | string | 否 | Webhook 模式在共享 gateway 上的路径（默认 `/webhook/qq`） |
 
 ## 工作原理
 
 ### 消息类型
 
-PicoClaw 处理两种 QQ 机器人消息类型：
+PicoClaw 处理以下 QQ 机器人消息类型：
 
 | 类型 | 场景 | 触发条件 |
 | --- | --- | --- |
 | **C2C** | 私聊（一对一） | 用户的任意消息 |
-| **GroupAT** | 群聊 | 用户必须 @提及机器人 |
+| **GroupAT** | 群聊 | 用户 @机器人 |
+| **群全量** | 群聊 | `receive_all_group_messages=true` 时的所有消息，遵循 `group_trigger` |
+| **互动** | 群聊/C2C | 按钮、快捷菜单或消息反馈回调 |
 
 ### 关键行为
 
-- **群聊必须 @提及**：在群聊中，只有 @机器人 才会触发响应（GroupAT 意图）。这是 QQ 平台的规定。
+- **群聊默认 @提及**：AT 事件始终视为 mention；群全量消息遵循 `group_trigger`，未配置触发条件时会响应所有消息。
 - **消息去重**：PicoClaw 跟踪已处理的消息 ID，防止重复处理
 - **Token 自动刷新**：Bot SDK 自动管理 access token 的续期
 - **WebSocket 模式**：使用 QQ Bot SDK 的 WebSocket 连接实现实时消息投递
+- **被动回复**：回复复用入站 `msg_id`（或互动的 `event_id`）并递增 `msg_seq`
 
 ### 沙箱 vs 正式环境
 
@@ -94,3 +107,43 @@ PicoClaw 处理两种 QQ 机器人消息类型：
 | 访问范围 | 仅沙箱注册的用户/群 | 所有用户 |
 | 启用条件 | 新机器人默认 | 审核通过后 |
 | 用途 | 开发和测试 | 正式上线 |
+
+## 消息操作与互动
+
+除通用渠道接口外，`QQChannel` 还暴露 QQ 原生操作：
+
+| 操作 | 方法 | 说明 |
+| --- | --- | --- |
+| 撤回消息 | `RecallMessage(ctx, chatID, messageID)` | 自动路由到群聊或 C2C 撤回 |
+| 发送键盘 | `SendStructured` + `Keyboard` | 模板 ID 或自定义 rows |
+| 发送 Markdown 模板 | `SendStructured` + `Markdown` | `custom_template_id` + `params` |
+| 引用消息 | `SendStructured` + `Reference` | `message_reference` |
+| 发送 Ark/Embed | `SendStructured` + `Ark` / `Embed` | 需要平台能力 |
+
+按钮与快捷菜单回调以 `INTERACTION_CREATE` 到达。type 11（内联键盘）与 type 12（快捷菜单）会调用 `PUT /interactions/{id}` 回应；`button_data` 或 `feature_id` 作为普通用户输入进入 agent。type 13（消息反馈）只记录日志，不回复。互动事件仍经过 `allow_from` 与群触发过滤。
+
+## 生命周期事件
+
+`notify_group_events=true` 时，PicoClaw 会尽力发送以下通知：
+
+- 机器人入群/退群；
+- 群成员加入/退出；
+- 入群申请；
+- C2C 消息接收开启/关闭；
+- 好友添加/删除。
+
+通知是主动消息，不是被动回复；不会进入长期记忆自动抽取。`GROUP_DEL_ROBOT` 只写日志，因为机器人已经退群。
+
+## Webhook 模式
+
+设置 `transport: "webhook"`，并在 QQ 开放平台配置回调地址。共享 gateway HTTP 服务必须运行；QQ 仅允许 80、443、8080、8443 端口。处理器会：
+
+1. 使用 AppSecret 派生 Ed25519 密钥回应 `op=13` 验证；
+2. 校验 `X-Bot-Appid`，并要求有效的 `X-Signature-Ed25519` 签名；
+3. 先确认事件，再异步分发。
+
+WebSocket 与 Webhook 模式互斥。
+
+## 不支持
+
+QQ 频道（Guild）、频道/身份组/权限管理、群管理写接口、群/C2C 表情回应与历史消息均未接入。

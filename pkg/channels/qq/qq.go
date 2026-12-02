@@ -86,6 +86,9 @@ type qqAPI interface {
 	PostC2CMessage(
 		ctx context.Context, userID string, msg dto.APIMessage, opt ...options.Option,
 	) (*dto.Message, error)
+	RetractGroupMessage(ctx context.Context, groupID, msgID string, opt ...options.Option) error
+	RetractC2CMessage(ctx context.Context, userID, msgID string, opt ...options.Option) error
+	PutInteraction(ctx context.Context, interactionID string, body string) error
 	Transport(ctx context.Context, method, url string, body any) ([]byte, error)
 }
 
@@ -105,6 +108,9 @@ type QQChannel struct {
 
 	// Passive reply: store last inbound message ID per chat.
 	lastMsgID sync.Map // chatID → string
+
+	// Interaction reply: store the interaction ID that a chat should answer.
+	lastEventID sync.Map // chatID → string
 
 	// msg_seq: per-chat atomic counter for multi-part replies.
 	msgSeqCounters sync.Map // chatID → *atomic.Uint64
@@ -140,7 +146,11 @@ func (c *QQChannel) Start(ctx context.Context) error {
 	}
 
 	botgo.SetLogger(newBotGoLogger("botgo"))
-	logger.InfoC("qq", "Starting QQ bot (WebSocket mode)")
+	transport := "websocket"
+	if c.config.QQWebhookMode() {
+		transport = "webhook"
+	}
+	logger.InfoCF("qq", "Starting QQ bot", map[string]any{"transport": transport})
 
 	// Reinitialize shutdown signal for clean restart.
 	c.done = make(chan struct{})
@@ -164,34 +174,49 @@ func (c *QQChannel) Start(ctx context.Context) error {
 	// initialize OpenAPI client
 	c.api = botgo.NewOpenAPI(c.config.AppID, c.tokenSource).WithTimeout(5 * time.Second)
 
-	// register event handlers
-	intent := event.RegisterHandlers(
-		c.handleC2CMessage(),
-		c.handleGroupATMessage(),
-	)
-
-	// get WebSocket endpoint
-	wsInfo, err := c.websocketInfo(c.ctx)
-	if err != nil {
-		return fmt.Errorf("failed to get websocket info: %w", err)
-	}
-
-	logger.InfoCF("qq", "Got WebSocket info", map[string]any{
-		"shards": wsInfo.Shards,
-	})
-
-	// create and save sessionManager
-	c.sessionManager = botgo.NewSessionManager()
-
-	// start WebSocket connection in goroutine to avoid blocking
-	go func() {
-		if err := c.sessionManager.Start(wsInfo, c.tokenSource, &intent); err != nil {
-			logger.ErrorCF("qq", "WebSocket session error", map[string]any{
-				"error": err.Error(),
-			})
-			c.SetRunning(false)
+	if !c.config.QQWebhookMode() {
+		// register event handlers. Group AT uses a dedicated raw parser so the
+		// official group_openid/member_openid fields are preserved; other
+		// unknown events use the Plain fallback.
+		c.registerGroupATRawHandler()
+		intent := event.RegisterHandlers(
+			c.handleRawEvent(),
+			c.handleC2CMessage(),
+			c.handleInteraction(),
+			c.handleC2CFriend(),
+		)
+		intent |= dto.IntentGroupMessages
+		if c.notifyGroupEvents() {
+			intent |= qqIntentGroupMemberEvent
 		}
-	}()
+
+		// get WebSocket endpoint
+		wsInfo, err := c.websocketInfo(c.ctx)
+		if err != nil {
+			return fmt.Errorf("failed to get websocket info: %w", err)
+		}
+
+		logger.InfoCF("qq", "Got WebSocket info", map[string]any{
+			"shards": wsInfo.Shards,
+		})
+
+		// create and save sessionManager
+		c.sessionManager = botgo.NewSessionManager()
+
+		// start WebSocket connection in goroutine to avoid blocking
+		go func() {
+			if err := c.sessionManager.Start(wsInfo, c.tokenSource, &intent); err != nil {
+				logger.ErrorCF("qq", "WebSocket session error", map[string]any{
+					"error": err.Error(),
+				})
+				c.SetRunning(false)
+			}
+		}()
+	} else {
+		logger.InfoCF("qq", "QQ webhook mode enabled", map[string]any{
+			"path": c.config.QQWebhookPath(),
+		})
+	}
 
 	// start dedup janitor goroutine
 	go c.dedupJanitor()
@@ -260,6 +285,32 @@ func (c *QQChannel) getChatKind(chatID string) string {
 		"chat_id": chatID,
 	})
 	return "group"
+}
+
+func newSeqCounter() *atomic.Uint64 {
+	return new(atomic.Uint64)
+}
+
+func (c *QQChannel) receiveAllGroupMessages() bool {
+	return c != nil && c.config != nil && c.config.ReceiveAllGroupMessages
+}
+
+func (c *QQChannel) notifyGroupEvents() bool {
+	return c != nil && c.config != nil && c.config.NotifyGroupEvents
+}
+
+// rememberEventID keeps an interaction ID available for passive replies and
+// expires it, so later ordinary messages in the same chat do not reuse it.
+func (c *QQChannel) rememberEventID(chatID, eventID string) {
+	if chatID == "" || eventID == "" {
+		return
+	}
+	c.lastEventID.Store(chatID, eventID)
+	time.AfterFunc(5*time.Minute, func() {
+		if v, ok := c.lastEventID.Load(chatID); ok && v == eventID {
+			c.lastEventID.Delete(chatID)
+		}
+	})
 }
 
 func (c *QQChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]string, error) {
@@ -613,6 +664,19 @@ func (c *QQChannel) sendUploadedMedia(
 }
 
 func (c *QQChannel) applyPassiveReplyMetadata(chatID string, msg *dto.MessageToCreate) {
+	// Interaction callbacks must be answered with event_id, not msg_id.
+	if v, ok := c.lastEventID.Load(chatID); ok {
+		if eventID, ok := v.(string); ok && eventID != "" {
+			msg.EventID = eventID
+			if counterVal, ok := c.msgSeqCounters.Load(chatID); ok {
+				if counter, ok := counterVal.(*atomic.Uint64); ok {
+					msg.MsgSeq = uint32(counter.Add(1))
+				}
+			}
+			return
+		}
+	}
+
 	if v, ok := c.lastMsgID.Load(chatID); ok {
 		if msgID, ok := v.(string); ok && msgID != "" {
 			msg.MsgID = msgID
@@ -712,6 +776,7 @@ func (c *QQChannel) handleC2CMessage() event.C2CMessageEventHandler {
 		// Store chat routing context.
 		c.chatType.Store(senderID, "direct")
 		c.lastMsgID.Store(senderID, data.ID)
+		c.lastEventID.Delete(senderID)
 
 		// Reset msg_seq counter for new inbound message.
 		c.msgSeqCounters.Store(senderID, new(atomic.Uint64))
@@ -730,85 +795,6 @@ func (c *QQChannel) handleC2CMessage() event.C2CMessageEventHandler {
 		}
 
 		c.HandleInboundContext(c.ctx, senderID, content, mediaPaths, inboundCtx, sender)
-
-		return nil
-	}
-}
-
-// handleGroupATMessage handles QQ group @ messages.
-func (c *QQChannel) handleGroupATMessage() event.GroupATMessageEventHandler {
-	return func(event *dto.WSPayload, data *dto.WSGroupATMessageData) error {
-		// deduplication check
-		if c.isDuplicate(data.ID) {
-			return nil
-		}
-
-		// extract user info
-		var senderID string
-		if data.Author != nil && data.Author.ID != "" {
-			senderID = data.Author.ID
-		} else {
-			logger.WarnC("qq", "Received group message with no sender ID")
-			return nil
-		}
-
-		sender := bus.SenderInfo{
-			Platform:    "qq",
-			PlatformID:  data.Author.ID,
-			CanonicalID: identity.BuildCanonicalID("qq", data.Author.ID),
-		}
-
-		if !c.IsAllowedSender(sender) {
-			return nil
-		}
-
-		content := strings.TrimSpace(data.Content)
-		mediaPaths, attachmentNotes := c.extractInboundAttachments(data.GroupID, data.ID, data.Attachments)
-		for _, note := range attachmentNotes {
-			content = appendContent(content, note)
-		}
-
-		// GroupAT event means bot is always mentioned; apply group trigger filtering.
-		respond, cleaned := c.ShouldRespondInGroup(true, content)
-		if !respond {
-			return nil
-		}
-		content = cleaned
-		if content == "" && len(mediaPaths) == 0 {
-			logger.DebugC("qq", "Received empty group message with no attachments, ignoring")
-			return nil
-		}
-
-		logger.InfoCF("qq", "Received group AT message", map[string]any{
-			"sender":      senderID,
-			"group":       data.GroupID,
-			"length":      len(content),
-			"media_count": len(mediaPaths),
-		})
-
-		// Store chat routing context using GroupID as chatID.
-		c.chatType.Store(data.GroupID, "group")
-		c.lastMsgID.Store(data.GroupID, data.ID)
-
-		// Reset msg_seq counter for new inbound message.
-		c.msgSeqCounters.Store(data.GroupID, new(atomic.Uint64))
-
-		metadata := map[string]string{
-			"account_id": senderID,
-			"group_id":   data.GroupID,
-		}
-		inboundCtx := bus.InboundContext{
-			Channel:   c.Name(),
-			Account:   c.accountID(),
-			ChatID:    data.GroupID,
-			ChatType:  "group",
-			SenderID:  senderID,
-			MessageID: data.ID,
-			Mentioned: true,
-			Raw:       metadata,
-		}
-
-		c.HandleInboundContext(c.ctx, data.GroupID, content, mediaPaths, inboundCtx, sender)
 
 		return nil
 	}

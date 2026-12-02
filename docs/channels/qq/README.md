@@ -2,7 +2,9 @@
 
 # QQ
 
-PicoClaw provides QQ support via the official Bot API from the QQ Open Platform.
+PicoClaw provides QQ group and C2C (private) chat support through the official
+[QQ Open Platform](https://q.qq.com/) Bot API v2. QQ channels (Guild) are not part of
+this integration.
 
 ## Configuration
 
@@ -12,44 +14,93 @@ PicoClaw provides QQ support via the official Bot API from the QQ Open Platform.
     "qq": {
       "enabled": true,
       "type": "qq",
-      "app_id": "YOUR_APP_ID",
-      "app_secret": "YOUR_APP_SECRET",
-      "allow_from": []
+      "allow_from": [],
+      "group_trigger": {
+        "mention_only": true
+      },
+      "settings": {
+        "app_id": "YOUR_APP_ID",
+        "app_secret": "YOUR_APP_SECRET",
+        "send_markdown": false,
+        "receive_all_group_messages": false,
+        "notify_group_events": false,
+        "transport": "websocket",
+        "webhook_path": "/webhook/qq"
+      }
     }
   }
 }
 ```
 
-| Field      | Type   | Required | Description                                              |
-| ---------- | ------ | -------- | -------------------------------------------------------- |
-| enabled    | bool   | Yes      | Whether to enable the QQ channel                         |
-| app_id     | string | Yes      | App ID of the QQ bot application                         |
-| app_secret | string | Yes      | App Secret of the QQ bot application                     |
-| allow_from | array  | No       | Allowlist of user IDs; empty means all users are allowed |
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `app_id` | string | — | QQ bot AppID |
+| `app_secret` | string | — | QQ bot AppSecret |
+| `send_markdown` | bool | `false` | Send Markdown messages instead of plain text |
+| `receive_all_group_messages` | bool | `false` | Receive `GROUP_MESSAGE_CREATE` for every group message; enable “receive all messages” on the QQ platform first |
+| `notify_group_events` | bool | `false` | Send group/friend lifecycle notifications to the chat; does not trigger memory extraction |
+| `transport` | string | `websocket` | `websocket` or `webhook` |
+| `webhook_path` | string | `/webhook/qq` | Shared-gateway path used in webhook mode |
+| `max_message_length` | int | `2000` | Split outbound messages longer than this |
+| `max_base64_file_size_mib` | int | `0` | Maximum local media size sent as base64; `0` uses the platform limit |
+
+Common channel fields (`enabled`, `type`, `allow_from`, `group_trigger`,
+`reasoning_channel_id`) stay on the channel entry, not inside `settings`.
 
 ## Setup
 
-### Quick Setup (Recommended)
+### Quick setup
 
-The QQ Open Platform provides a one-click creation entry:
+1. Open [QQ Bot Quick Create](https://q.qq.com/qqbot/openclaw/index.html) and log in by
+   scanning the QR code.
+2. Copy the **App ID** and **App Secret**.
+3. Fill them into the configuration above.
+4. Run `picoclaw gateway`.
 
-1. Open [QQ Bot Quick Create](https://q.qq.com/qqbot/openclaw/index.html) and log in by scanning the QR code
-2. The system automatically creates a bot — copy the **App ID** and **App Secret**
-3. Fill in the credentials in the PicoClaw configuration file
-4. Run `picoclaw gateway` to start the service
-5. Open QQ and start chatting with the bot
+The App Secret is shown once. Bots created through the quick entry are for personal use
+and do not support group chats; create or configure a bot on the
+[QQ Open Platform](https://q.qq.com/) for group support.
 
-> The App Secret is only shown once — save it immediately. Viewing it again will force a reset.
->
-> Bots created via the quick entry are for the creator's personal use only and do not support group chats. For group chat support, configure sandbox mode on the [QQ Open Platform](https://q.qq.com/).
+### Manual setup
 
-### Manual Setup
+1. Register as a developer on the [QQ Open Platform](https://q.qq.com/).
+2. Create a bot and obtain its AppID/AppSecret.
+3. During development, enable sandbox mode and add test users/groups.
+4. Start the gateway and chat with the bot.
 
-1. Log in to the [QQ Open Platform](https://q.qq.com/) with your QQ account and register as a developer
-2. Create a QQ bot and customize its avatar and name
-3. Obtain the **App ID** and **App Secret** from the bot settings
-4. Fill in the credentials in the PicoClaw configuration file
-5. Run `picoclaw gateway` to start the service
-6. Search for your bot in QQ and start chatting
+## Capabilities
 
-> During development, it is recommended to enable sandbox mode and add test users and groups to the sandbox for debugging.
+| Capability | Notes |
+| --- | --- |
+| C2C messages | Text, Markdown, media, typing indicator, passive replies |
+| Group @ messages | `GROUP_AT_MESSAGE_CREATE` |
+| Group full messages | `GROUP_MESSAGE_CREATE`, disabled by default; needs the platform permission |
+| Media | Image, video, voice and file upload; inbound attachment download |
+| Buttons / keyboards | Send via `QQChannel.SendStructured`; callbacks arrive as `INTERACTION_CREATE` |
+| Recall | `QQChannel.RecallMessage` for group and C2C |
+| Markdown templates | `dto.Markdown` with `custom_template_id` and `params` |
+| Message references | `dto.MessageReference` |
+| Lifecycle events | Bot added/removed, member add/remove, join request, friend events, C2C receive/reject |
+| Webhook mode | Optional HTTP callbacks with Ed25519 validation; WebSocket remains the default |
+
+## Group trigger behavior
+
+- AT messages always count as a mention.
+- Full group messages follow `group_trigger`:
+  - `mention_only: true` ignores messages that do not mention the bot.
+  - `prefixes` responds only to matching prefixes.
+  - With no trigger configured, the bot responds to every message. Use a trigger when
+    enabling `receive_all_group_messages`.
+
+## Webhook mode
+
+Set `transport: "webhook"` and configure the callback URL on the QQ platform. The
+shared gateway HTTP server must be running; QQ only allows callback ports 80, 443, 8080
+and 8443. The handler implements the `op=13` Ed25519 callback validation and checks
+`X-Bot-Appid` and requires valid `X-Signature-Ed25519` headers before dispatching events.
+WebSocket and webhook modes are mutually exclusive.
+
+## Not supported
+
+QQ channels (Guild), channel/role/permission management, group management write APIs,
+group/C2C reactions and message history are not integrated.

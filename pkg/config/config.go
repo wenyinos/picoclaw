@@ -604,11 +604,35 @@ type MaixCamSettings struct {
 }
 
 type QQSettings struct {
-	AppID                string       `json:"app_id"                   yaml:"-"                    env:"PICOCLAW_CHANNELS_QQ_APP_ID"`
-	AppSecret            SecureString `json:"app_secret,omitzero"      yaml:"app_secret,omitempty" env:"PICOCLAW_CHANNELS_QQ_APP_SECRET"`
-	MaxMessageLength     int          `json:"max_message_length"       yaml:"-"                    env:"PICOCLAW_CHANNELS_QQ_MAX_MESSAGE_LENGTH"`
-	MaxBase64FileSizeMiB int64        `json:"max_base64_file_size_mib" yaml:"-"                    env:"PICOCLAW_CHANNELS_QQ_MAX_BASE64_FILE_SIZE_MIB"`
-	SendMarkdown         bool         `json:"send_markdown"            yaml:"-"                    env:"PICOCLAW_CHANNELS_QQ_SEND_MARKDOWN"`
+	AppID                   string       `json:"app_id"                      yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_APP_ID"`
+	AppSecret               SecureString `json:"app_secret,omitzero"         yaml:"app_secret,omitempty"   env:"PICOCLAW_CHANNELS_QQ_APP_SECRET"`
+	MaxMessageLength        int          `json:"max_message_length"          yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_MAX_MESSAGE_LENGTH"`
+	MaxBase64FileSizeMiB    int64        `json:"max_base64_file_size_mib"    yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_MAX_BASE64_FILE_SIZE_MIB"`
+	SendMarkdown            bool         `json:"send_markdown"               yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_SEND_MARKDOWN"`
+	ReceiveAllGroupMessages bool         `json:"receive_all_group_messages"  yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_RECEIVE_ALL_GROUP_MESSAGES"`
+	NotifyGroupEvents       bool         `json:"notify_group_events"         yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_NOTIFY_GROUP_EVENTS"`
+	Transport               string       `json:"transport,omitempty"         yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_TRANSPORT"`
+	WebhookPath             string       `json:"webhook_path,omitempty"      yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_WEBHOOK_PATH"`
+}
+
+// QQWebhookMode reports whether the QQ channel should receive events over HTTP
+// webhooks instead of the WebSocket gateway.
+func (c *QQSettings) QQWebhookMode() bool {
+	return c != nil && strings.EqualFold(strings.TrimSpace(c.Transport), "webhook")
+}
+
+// QQWebhookPath returns the configured webhook path, falling back to the
+// default shared-gateway path.
+func (c *QQSettings) QQWebhookPath() string {
+	if c != nil {
+		if path := strings.TrimSpace(c.WebhookPath); path != "" {
+			if !strings.HasPrefix(path, "/") {
+				path = "/" + path
+			}
+			return path
+		}
+	}
+	return "/webhook/qq"
 }
 
 type DingTalkSettings struct {

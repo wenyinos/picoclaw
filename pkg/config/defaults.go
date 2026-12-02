@@ -551,7 +551,11 @@ func defaultChannels() ChannelsConfig {
 			"settings": map[string]any{"host": "0.0.0.0", "port": 18790},
 		},
 		"qq": map[string]any{
-			"settings": map[string]any{"max_message_length": 2000},
+			"settings": map[string]any{
+				"max_message_length": 2000,
+				"transport":          "websocket",
+				"webhook_path":       "/webhook/qq",
+			},
 		},
 		"dingtalk": map[string]any{},
 		"slack":    map[string]any{},

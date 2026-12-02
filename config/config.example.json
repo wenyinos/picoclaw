@@ -142,7 +142,11 @@
       "reasoning_channel_id": "",
       "settings": {
         "app_id": "YOUR_QQ_APP_ID",
-        "app_secret": "YOUR_QQ_APP_SECRET"
+        "app_secret": "YOUR_QQ_APP_SECRET",
+        "receive_all_group_messages": false,
+        "notify_group_events": false,
+        "transport": "websocket",
+        "webhook_path": "/webhook/qq"
       }
     },
     "maixcam": {

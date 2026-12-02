@@ -2,7 +2,7 @@
 
 # QQ
 
-PicoClaw 通过 QQ 开放平台的官方机器人 API 提供对 QQ 的支持。
+PicoClaw 通过 [QQ 开放平台](https://q.qq.com/) Bot API v2 接入 QQ 群聊与 C2C 单聊。QQ 频道（Guild）不在本接入范围内。
 
 ## 配置
 
@@ -12,46 +12,83 @@ PicoClaw 通过 QQ 开放平台的官方机器人 API 提供对 QQ 的支持。
     "qq": {
       "enabled": true,
       "type": "qq",
-      "app_id": "YOUR_APP_ID",
-      "app_secret": "YOUR_APP_SECRET",
       "allow_from": [],
-      "max_base64_file_size_mib": 0
+      "group_trigger": {
+        "mention_only": true
+      },
+      "settings": {
+        "app_id": "YOUR_APP_ID",
+        "app_secret": "YOUR_APP_SECRET",
+        "send_markdown": false,
+        "receive_all_group_messages": false,
+        "notify_group_events": false,
+        "transport": "websocket",
+        "webhook_path": "/webhook/qq"
+      }
     }
   }
 }
 ```
 
-| 字段                 | 类型   | 必填 | 描述                                                         |
-| -------------------- | ------ | ---- | ------------------------------------------------------------ |
-| enabled              | bool   | 是   | 是否启用 QQ Channel                                          |
-| app_id               | string | 是   | QQ 机器人应用的 App ID                                       |
-| app_secret           | string | 是   | QQ 机器人应用的 App Secret                                   |
-| allow_from           | array  | 否   | 用户ID白名单，空表示允许所有用户                             |
-| max_base64_file_size_mib | int | 否   | 本地文件转 base64 上传的最大体积，单位 MiB；`0` 表示不限制。仅影响本地文件，不影响 URL 直传 |
+| 字段 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `app_id` | string | — | QQ 机器人 AppID |
+| `app_secret` | string | — | QQ 机器人 AppSecret |
+| `send_markdown` | bool | `false` | 使用 Markdown 消息而不是纯文本 |
+| `receive_all_group_messages` | bool | `false` | 接收 `GROUP_MESSAGE_CREATE`（群内所有消息）；需先在 QQ 平台开启“接收所有消息” |
+| `notify_group_events` | bool | `false` | 把群/好友生命周期事件通知到会话；不会触发记忆抽取 |
+| `transport` | string | `websocket` | `websocket` 或 `webhook` |
+| `webhook_path` | string | `/webhook/qq` | Webhook 模式在共享 gateway 上的路径 |
+| `max_message_length` | int | `2000` | 超过该长度的出站消息会拆分 |
+| `max_base64_file_size_mib` | int | `0` | 以 base64 发送本地媒体的最大大小；`0` 使用平台限制 |
 
-## 设置流程
+公共字段（`enabled`、`type`、`allow_from`、`group_trigger`、`reasoning_channel_id`）位于通道条目层，不放在 `settings` 内。
 
-### 快捷方式（推荐）
+## 接入步骤
 
-QQ 开放平台提供了一键创建入口：
+### 快速创建
 
-1. 打开 [QQ 机器人快速创建](https://q.qq.com/qqbot/openclaw/index.html)，扫码登录
-2. 系统自动创建机器人，复制 **App ID** 和 **App Secret**
-3. 将凭证填入 PicoClaw 配置文件
-4. 运行 `picoclaw gateway` 启动服务
-5. 打开 QQ，与机器人开始对话
+1. 打开 [QQ 机器人快速创建](https://q.qq.com/qqbot/openclaw/index.html)，扫码登录。
+2. 复制 **App ID** 与 **App Secret**。
+3. 填入上面的配置。
+4. 运行 `picoclaw gateway`。
 
-> App Secret 仅显示一次，请立即保存。再次查看将强制重置。
->
-> 通过快捷入口创建的机器人仅供创建人使用，暂不支持群聊。如需群聊功能，请在 [QQ 开放平台](https://q.qq.com/) 配置沙箱模式。
+App Secret 只显示一次。快速入口创建的机器人仅供创建者个人使用，不支持群聊；群聊请在 [QQ 开放平台](https://q.qq.com/) 创建或配置机器人。
 
 ### 手动创建
 
-1. 使用 QQ 账号登录 [QQ 开放平台](https://q.qq.com/)，注册开发者账号
-2. 创建 QQ 机器人，自定义头像和名称
-3. 在机器人设置中获取 **App ID** 和 **App Secret**
-4. 将凭证填入 PicoClaw 配置文件
-5. 运行 `picoclaw gateway` 启动服务
-6. 在 QQ 中搜索你的机器人，开始对话
+1. 在 [QQ 开放平台](https://q.qq.com/) 注册开发者。
+2. 创建机器人并获取 AppID/AppSecret。
+3. 开发阶段启用沙箱模式并添加测试用户/群。
+4. 启动 gateway 后与机器人对话。
 
-> 开发阶段建议开启沙箱模式，将测试用户和群添加到沙箱中进行调试。
+## 能力
+
+| 能力 | 说明 |
+| --- | --- |
+| C2C 单聊 | 文本、Markdown、媒体、输入状态、被动回复 |
+| 群 @ 消息 | `GROUP_AT_MESSAGE_CREATE` |
+| 群全量消息 | `GROUP_MESSAGE_CREATE`，默认关闭，需要平台权限 |
+| 富媒体 | 图片、视频、语音、文件上传；入站附件下载 |
+| 按钮/键盘 | 通过 `QQChannel.SendStructured` 发送；回调进入 `INTERACTION_CREATE` |
+| 撤回 | `QQChannel.RecallMessage`，支持群聊与 C2C |
+| Markdown 模板 | `dto.Markdown` 的 `custom_template_id` 与 `params` |
+| 引用消息 | `dto.MessageReference` |
+| 生命周期事件 | 机器人入群/退群、成员增删、入群申请、好友事件、C2C 接收/拒绝 |
+| Webhook | 可选 HTTP 回调，支持 Ed25519 验证；WebSocket 仍为默认 |
+
+## 群触发行为
+
+- @ 消息始终视为 mention。
+- 群全量消息遵循 `group_trigger`：
+  - `mention_only: true` 时忽略未 @ 机器人的消息。
+  - `prefixes` 只响应匹配前缀的消息。
+  - 未配置触发条件时，机器人会响应所有消息；开启 `receive_all_group_messages` 时建议配置触发条件。
+
+## Webhook 模式
+
+设置 `transport: "webhook"`，并在 QQ 平台配置回调地址。共享 gateway HTTP 服务必须运行；QQ 仅允许 80、443、8080、8443 端口。处理器实现 `op=13` 的 Ed25519 回调验证，并在分发事件前校验 `X-Bot-Appid`，并要求有效的 `X-Signature-Ed25519` 签名。WebSocket 与 Webhook 互斥。
+
+## 不支持
+
+QQ 频道（Guild）、频道/身份组/权限管理、群管理写接口、群/C2C 表情回应与历史消息均未接入。

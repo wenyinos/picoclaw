@@ -5,7 +5,7 @@ title: QQ
 
 # QQ
 
-PicoClaw supports QQ through the official [QQ Open Platform](https://q.qq.com/) bot API, using WebSocket mode for real-time communication.
+PicoClaw supports QQ group and C2C (private) chat through the official [QQ Open Platform](https://q.qq.com/) Bot API v2. WebSocket is the default transport; an optional webhook mode is also available. QQ channels (Guild) are not part of this integration.
 
 ## Setup
 
@@ -46,7 +46,12 @@ Newly created bots default to **sandbox mode**. You must add test users and grou
       },
       "settings": {
         "app_id": "YOUR_APP_ID",
-        "app_secret": "YOUR_APP_SECRET"
+        "app_secret": "YOUR_APP_SECRET",
+        "send_markdown": false,
+        "receive_all_group_messages": false,
+        "notify_group_events": false,
+        "transport": "websocket",
+        "webhook_path": "/webhook/qq"
       }
     }
   }
@@ -68,24 +73,32 @@ picoclaw gateway
 | `allow_from` | array | No | QQ user ID whitelist (empty = allow all) |
 | `group_trigger` | object | No | Group chat trigger settings (see [Common Channel Fields](../#common-channel-fields)) |
 | `reasoning_channel_id` | string | No | Route reasoning output to a separate chat |
+| `send_markdown` | bool | No | Send Markdown instead of plain text |
+| `receive_all_group_messages` | bool | No | Receive every group message (`GROUP_MESSAGE_CREATE`); requires the platform permission |
+| `notify_group_events` | bool | No | Send group/friend lifecycle notices to the chat |
+| `transport` | string | No | `websocket` (default) or `webhook` |
+| `webhook_path` | string | No | Shared-gateway path for webhook mode (default `/webhook/qq`) |
 
 ## How It Works
 
 ### Message Types
 
-PicoClaw handles two types of QQ bot messages:
+PicoClaw handles these QQ bot message types:
 
 | Type | Scenario | Trigger |
 | --- | --- | --- |
 | **C2C** | Private chat (1:1 DM) | Any message from the user |
-| **GroupAT** | Group chat | User must @mention the bot |
+| **GroupAT** | Group chat | User @mentions the bot |
+| **Group full** | Group chat | Every message, when `receive_all_group_messages=true`; follows `group_trigger` |
+| **Interaction** | Group/C2C | Button, quick menu or message feedback callback |
 
 ### Key Behaviors
 
-- **Group chats require @mention**: In group chats, the bot only responds when @mentioned (GroupAT intent). This is enforced by the QQ platform.
+- **Group chats default to @mention**: AT events always count as a mention. Full group messages follow `group_trigger`; with no trigger configured, the bot responds to every message.
 - **Message deduplication**: PicoClaw tracks processed message IDs to prevent duplicate processing
 - **Token auto-refresh**: The bot SDK automatically manages access token renewal
 - **WebSocket mode**: Uses the QQ Bot SDK's WebSocket connection for real-time message delivery
+- **Passive replies**: Replies reuse the inbound `msg_id` (or interaction `event_id`) with `msg_seq`
 
 ### Sandbox vs Production
 
@@ -94,3 +107,51 @@ PicoClaw handles two types of QQ bot messages:
 | Access | Only sandbox-registered users/groups | All users |
 | Activation | Default for new bots | After review approval |
 | Purpose | Development and testing | Live deployment |
+
+## Message actions and interactions
+
+`QQChannel` exposes QQ-native operations in addition to the generic channel interface:
+
+| Operation | Method | Notes |
+| --- | --- | --- |
+| Recall a message | `RecallMessage(ctx, chatID, messageID)` | Routes to group or C2C recall |
+| Send a keyboard | `SendStructured` with `Keyboard` | Template ID or custom rows |
+| Send a Markdown template | `SendStructured` with `Markdown` | `custom_template_id` + `params` |
+| Quote a message | `SendStructured` with `Reference` | `message_reference` |
+| Send Ark/Embed | `SendStructured` with `Ark` / `Embed` | Platform capability required |
+
+Button and quick-menu callbacks arrive as `INTERACTION_CREATE`. Type 11 (inline
+keyboard) and type 12 (quick menu) are acknowledged with `PUT /interactions/{id}`;
+their `button_data` or `feature_id` enters the agent as normal user input. Type 13
+(message feedback) is logged without a reply. Interaction callbacks still pass through
+`allow_from` and group-trigger checks.
+
+## Lifecycle events
+
+With `notify_group_events=true`, PicoClaw sends best-effort notices for:
+
+- bot added to / removed from a group;
+- group member joined / left;
+- group join request;
+- C2C message receiving enabled / disabled;
+- friend added / removed.
+
+Notifications are active messages, not passive replies. They do not enter long-term
+memory extraction. `GROUP_DEL_ROBOT` is log-only because the bot has already left.
+
+## Webhook mode
+
+Set `transport: "webhook"` and configure the callback URL on the QQ Open Platform. The
+shared gateway HTTP server must be running; QQ only allows callback ports 80, 443, 8080
+and 8443. The handler:
+
+1. answers the `op=13` validation using the AppSecret-derived Ed25519 key;
+2. checks `X-Bot-Appid` and requires a valid `X-Signature-Ed25519` signature;
+3. acknowledges the event before dispatch.
+
+WebSocket and webhook modes are mutually exclusive.
+
+## Not supported
+
+QQ channels (Guild), channel/role/permission management, group management write APIs,
+group/C2C reactions and message history are not integrated.

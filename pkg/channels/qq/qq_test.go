@@ -140,21 +140,21 @@ func TestHandleGroupATMessage_AttachmentOnlyPublishesMedia(t *testing.T) {
 	}
 	ch.SetMediaStore(store)
 
-	err := ch.handleGroupATMessage()(nil, &dto.WSGroupATMessageData{
-		ID:      "group-attachment",
-		GroupID: "group-1",
-		Content: "",
-		Author: &dto.User{
+	err := ch.handleGroupMessageData(&qqGroupMessageData{
+		ID:          "group-attachment",
+		GroupOpenID: "group-1",
+		Content:     "",
+		Author: &qqMessageAuthor{
 			ID: "7750283E123456",
 		},
-		Attachments: []*dto.MessageAttachment{{
+		Attachments: []*qqMessageAttachment{{
 			URL:         "https://example.com/report.pdf",
 			FileName:    "report.pdf",
 			ContentType: "application/pdf",
 		}},
-	})
+	}, true)
 	if err != nil {
-		t.Fatalf("handleGroupATMessage() error = %v", err)
+		t.Fatalf("handleGroupMessageData() error = %v", err)
 	}
 
 	inbound := waitInboundMessage(t, messageBus)
@@ -169,6 +169,12 @@ func TestHandleGroupATMessage_AttachmentOnlyPublishesMedia(t *testing.T) {
 	}
 	if inbound.Context.ChatType != "group" {
 		t.Fatalf("inbound.Context.ChatType = %q, want group", inbound.Context.ChatType)
+	}
+	if inbound.Context.ChatID != "group-1" {
+		t.Fatalf("inbound.Context.ChatID = %q, want group-1", inbound.Context.ChatID)
+	}
+	if inbound.Context.MessageID != "group-attachment" {
+		t.Fatalf("inbound.Context.MessageID = %q", inbound.Context.MessageID)
 	}
 }
 
@@ -603,13 +609,19 @@ func TestSendMedia_ReturnsSendFailedWhenLocalFileExceedsBase64MiBLimit(t *testin
 }
 
 type fakeQQAPI struct {
-	transportResp  []byte
-	transportErr   error
-	groupErr       error
-	c2cErr         error
-	transportCalls []fakeTransportCall
-	groupMessages  []dto.APIMessage
-	c2cMessages    []dto.APIMessage
+	transportResp   []byte
+	transportErr    error
+	groupErr        error
+	c2cErr          error
+	retractGroupErr error
+	retractC2CErr   error
+	interactionErr  error
+	transportCalls  []fakeTransportCall
+	groupMessages   []dto.APIMessage
+	c2cMessages     []dto.APIMessage
+	retractGroup    []string
+	retractC2C      []string
+	interactions    []string
 }
 
 type fakeTransportCall struct {
@@ -644,6 +656,29 @@ func (f *fakeQQAPI) PostC2CMessage(
 ) (*dto.Message, error) {
 	f.c2cMessages = append(f.c2cMessages, msg)
 	return &dto.Message{}, f.c2cErr
+}
+
+func (f *fakeQQAPI) RetractGroupMessage(
+	_ context.Context,
+	groupID, msgID string,
+	_ ...options.Option,
+) error {
+	f.retractGroup = append(f.retractGroup, groupID+"/"+msgID)
+	return f.retractGroupErr
+}
+
+func (f *fakeQQAPI) RetractC2CMessage(
+	_ context.Context,
+	userID, msgID string,
+	_ ...options.Option,
+) error {
+	f.retractC2C = append(f.retractC2C, userID+"/"+msgID)
+	return f.retractC2CErr
+}
+
+func (f *fakeQQAPI) PutInteraction(_ context.Context, interactionID string, _ string) error {
+	f.interactions = append(f.interactions, interactionID)
+	return f.interactionErr
 }
 
 func (f *fakeQQAPI) Transport(_ context.Context, method, url string, body any) ([]byte, error) {
