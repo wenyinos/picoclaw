@@ -9,6 +9,7 @@
 - **消息操作与互动**：新增群/C2C 撤回、键盘按钮、引用消息、Markdown 模板、Ark/Embed；处理 `INTERACTION_CREATE`，按钮与快捷菜单回应 `PUT /interactions/{id}`，消息反馈只写审计。
 - **生命周期事件**：可选通知机器人入群/退群、群成员增删、入群申请、好友增删、C2C 接收/拒绝；通知不进入长期记忆抽取。
 - **Webhook 模式**：新增 `transport=webhook`、`webhook_path`，实现 `op=13` 回调验证、`X-Bot-Appid` 与 Ed25519 签名校验；WebSocket 仍为默认。
+- **Launcher 设置页**：QQ 渠道页新增全量消息、事件通知、传输方式、Webhook 路径、Markdown 与消息长度选项。
 
 ### 文档
 

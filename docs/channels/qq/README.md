@@ -6,6 +6,8 @@ PicoClaw provides QQ group and C2C (private) chat support through the official
 [QQ Open Platform](https://q.qq.com/) Bot API v2. QQ channels (Guild) are not part of
 this integration.
 
+The Launcher QQ settings page exposes these fields; manual JSON editing is optional.
+
 ## Configuration
 
 ```json

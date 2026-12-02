@@ -25,6 +25,7 @@ import { DiscordForm } from "@/components/channels/channel-forms/discord-form"
 import { FeishuForm } from "@/components/channels/channel-forms/feishu-form"
 import { GenericForm } from "@/components/channels/channel-forms/generic-form"
 import { MqttForm } from "@/components/channels/channel-forms/mqtt-form"
+import { QqForm } from "@/components/channels/channel-forms/qq-form"
 import { SlackForm } from "@/components/channels/channel-forms/slack-form"
 import { TelegramForm } from "@/components/channels/channel-forms/telegram-form"
 import { WecomForm } from "@/components/channels/channel-forms/wecom-form"
@@ -605,6 +606,17 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
       case "feishu":
         return (
           <FeishuForm
+            config={editConfig}
+            onChange={handleChange}
+            configuredSecrets={configuredSecrets}
+            fieldErrors={fieldErrors}
+            registerArrayFieldFlusher={registerArrayFieldFlusher}
+            arrayFieldResetVersion={arrayFieldResetVersion}
+          />
+        )
+      case "qq":
+        return (
+          <QqForm
             config={editConfig}
             onChange={handleChange}
             configuredSecrets={configuredSecrets}

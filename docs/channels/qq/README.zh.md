@@ -44,6 +44,8 @@ PicoClaw 通过 [QQ 开放平台](https://q.qq.com/) Bot API v2 接入 QQ 群聊
 
 公共字段（`enabled`、`type`、`allow_from`、`group_trigger`、`reasoning_channel_id`）位于通道条目层，不放在 `settings` 内。
 
+Launcher 的 QQ 设置页提供这些字段，无需手工编辑 JSON。
+
 ## 接入步骤
 
 ### 快速创建

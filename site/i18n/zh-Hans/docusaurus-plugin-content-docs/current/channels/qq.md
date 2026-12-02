@@ -64,6 +64,8 @@ PicoClaw 通过 [QQ 开放平台](https://q.qq.com/) Bot API v2 接入 QQ 群聊
 picoclaw gateway
 ```
 
+Launcher 的 QQ 设置页已提供下列字段，无需手工编辑 JSON。
+
 ## 字段参考
 
 | 字段 | 类型 | 必填 | 描述 |

@@ -64,6 +64,8 @@ Newly created bots default to **sandbox mode**. You must add test users and grou
 picoclaw gateway
 ```
 
+The Launcher QQ settings page exposes all fields below; manual JSON editing is optional.
+
 ## Field Reference
 
 | Field | Type | Required | Description |
