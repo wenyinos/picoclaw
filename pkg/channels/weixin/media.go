@@ -40,11 +40,12 @@ const (
 )
 
 type uploadedFileInfo struct {
-	downloadParam string
-	aesKeyHex     string
-	fileSize      int64
-	cipherSize    int64
-	filename      string
+	downloadParam   string
+	aesKeyHex       string
+	fileSize        int64
+	cipherSize      int64
+	filename        string
+	voiceEncodeType int
 }
 
 func pkcs7Pad(src []byte, blockSize int) []byte {
@@ -610,6 +611,11 @@ func outboundMediaKind(partType, filename, contentType string) int {
 		return UploadMediaTypeImage
 	case "video":
 		return UploadMediaTypeVideo
+	case "audio":
+		if weixinVoiceEncodeType(filename, contentType) != 0 {
+			return UploadMediaTypeVoice
+		}
+		return UploadMediaTypeFile
 	}
 
 	ct := strings.ToLower(contentType)
@@ -618,8 +624,27 @@ func outboundMediaKind(partType, filename, contentType string) int {
 		return UploadMediaTypeImage
 	case strings.HasPrefix(ct, "video/"):
 		return UploadMediaTypeVideo
+	case strings.HasPrefix(ct, "audio/") && weixinVoiceEncodeType(filename, contentType) != 0:
+		return UploadMediaTypeVoice
 	default:
 		return UploadMediaTypeFile
+	}
+}
+
+// weixinVoiceEncodeType maps supported outbound audio to iLink's encode_type.
+// PicoClaw TTS currently emits MP3, which iLink accepts as type 7.
+func weixinVoiceEncodeType(filename, contentType string) int {
+	contentType = strings.ToLower(strings.TrimSpace(contentType))
+	ext := strings.ToLower(filepath.Ext(strings.TrimSpace(filename)))
+	switch {
+	case contentType == "audio/mpeg", contentType == "audio/mp3", ext == ".mp3":
+		return 7
+	case contentType == "audio/silk", ext == ".silk":
+		return 6
+	case contentType == "audio/amr", ext == ".amr":
+		return 5
+	default:
+		return 0
 	}
 }
 
@@ -822,13 +847,17 @@ func (c *WeixinChannel) uploadLocalFile(
 		return nil, err
 	}
 
-	return &uploadedFileInfo{
+	uploaded := &uploadedFileInfo{
 		downloadParam: downloadParam,
 		aesKeyHex:     aesKeyHex,
 		fileSize:      int64(len(data)),
 		cipherSize:    aesEcbPaddedSize(int64(len(data))),
 		filename:      filename,
-	}, nil
+	}
+	if mediaType == UploadMediaTypeVoice {
+		uploaded.voiceEncodeType = weixinVoiceEncodeType(filename, "")
+	}
+	return uploaded, nil
 }
 
 func (c *WeixinChannel) uploadBufferToCDN(
@@ -993,6 +1022,16 @@ func (c *WeixinChannel) sendUploadedMedia(
 			},
 		})
 
+	case UploadMediaTypeVoice:
+		return c.sendMessageItem(ctx, toUserID, contextToken, MessageItem{
+			Type: MessageItemTypeVoice,
+			VoiceItem: &VoiceItem{
+				Media:      mediaRef,
+				EncodeType: uploaded.voiceEncodeType,
+				Text:       "",
+			},
+		})
+
 	default:
 		return c.sendMessageItem(ctx, toUserID, contextToken, MessageItem{
 			Type: MessageItemTypeFile,
@@ -1137,6 +1176,9 @@ func (c *WeixinChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMess
 			if uploadErr != nil {
 				err = uploadErr
 				return
+			}
+			if kind == UploadMediaTypeVoice && uploaded.voiceEncodeType == 0 {
+				uploaded.voiceEncodeType = weixinVoiceEncodeType(filename, contentType)
 			}
 			err = c.sendUploadedMedia(ctx, msg.ChatID, contextToken, part.Caption, kind, uploaded)
 		}()

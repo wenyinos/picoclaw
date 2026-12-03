@@ -161,12 +161,12 @@ func (c *QQChannel) dispatchWebhookEvent(eventType dto.EventType, data json.RawM
 			logger.WarnCF("qq", "Failed to handle webhook group message", map[string]any{"error": err.Error()})
 		}
 	case dto.EventC2CMessageCreate:
-		var msg dto.WSC2CMessageData
+		var msg qqC2CMessageData
 		if err := json.Unmarshal(data, &msg); err != nil {
 			logger.WarnCF("qq", "Failed to parse webhook C2C message", map[string]any{"error": err.Error()})
 			return
 		}
-		if err := c.handleC2CMessage()(nil, &msg); err != nil {
+		if err := c.handleC2CMessageData(&msg); err != nil {
 			logger.WarnCF("qq", "Failed to handle webhook C2C message", map[string]any{"error": err.Error()})
 		}
 	case dto.EventInteractionCreate:

@@ -321,6 +321,97 @@ func TestSelectInboundMediaItemFallsBackToRefMessage(t *testing.T) {
 	}
 }
 
+func TestOutboundMediaKindMapsMP3ToVoice(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		partType    string
+		filename    string
+		contentType string
+		want        int
+	}{
+		{"audio", "tts-1.mp3", "audio/mpeg", UploadMediaTypeVoice},
+		{"audio", "", "audio/mpeg", UploadMediaTypeVoice},
+		{"audio", "voice.silk", "", UploadMediaTypeVoice},
+		{"audio", "voice.amr", "", UploadMediaTypeVoice},
+		{"audio", "voice.wav", "audio/wav", UploadMediaTypeFile},
+		{"audio", "", "application/octet-stream", UploadMediaTypeFile},
+		{"", "tts-1.mp3", "audio/mpeg", UploadMediaTypeVoice},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.filename+"_"+tc.contentType, func(t *testing.T) {
+			t.Parallel()
+			if got := outboundMediaKind(tc.partType, tc.filename, tc.contentType); got != tc.want {
+				t.Fatalf("outboundMediaKind() = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSendUploadedMedia_SendsVoiceItem(t *testing.T) {
+	var requests []SendMessageReq
+	ch := &WeixinChannel{
+		api: &ApiClient{
+			BaseURL: "https://ilinkai.weixin.qq.com/",
+			HttpClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Path != "/ilink/bot/sendmessage" {
+					t.Fatalf("sendmessage path = %q, want /ilink/bot/sendmessage", r.URL.Path)
+				}
+				var req SendMessageReq
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Fatalf("decode sendmessage req: %v", err)
+				}
+				requests = append(requests, req)
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Body:       io.NopCloser(bytes.NewReader([]byte(`{"ret":0,"errcode":0}`))),
+					Header:     make(http.Header),
+				}, nil
+			})},
+		},
+		typingCache: make(map[string]typingTicketCacheEntry),
+	}
+
+	err := ch.sendUploadedMedia(
+		context.Background(),
+		"user-1",
+		"ctx-1",
+		"",
+		UploadMediaTypeVoice,
+		&uploadedFileInfo{
+			downloadParam:   "download-token",
+			aesKeyHex:       "31323334353637383930616263646566",
+			fileSize:        1024,
+			cipherSize:      1040,
+			filename:        "tts-1.mp3",
+			voiceEncodeType: 7,
+		},
+	)
+	if err != nil {
+		t.Fatalf("sendUploadedMedia() error = %v", err)
+	}
+	if len(requests) != 1 {
+		t.Fatalf("sendUploadedMedia() sent %d requests, want 1", len(requests))
+	}
+	items := requests[0].Msg.ItemList
+	if len(items) != 1 || items[0].Type != MessageItemTypeVoice {
+		t.Fatalf("item = %+v, want voice item", items)
+	}
+	voice := items[0].VoiceItem
+	if voice == nil || voice.Media == nil {
+		t.Fatalf("voice item = %+v, want media", voice)
+	}
+	if voice.EncodeType != 7 {
+		t.Fatalf("voice encode_type = %d, want 7 (mp3)", voice.EncodeType)
+	}
+	if voice.Text != "" {
+		t.Fatalf("voice text = %q, want empty", voice.Text)
+	}
+	if items[0].FileItem != nil {
+		t.Fatal("voice item must not be serialized as a file")
+	}
+}
+
 func TestSendUploadedMedia_SendsCaptionAsSeparateTextBeforeMedia(t *testing.T) {
 	var requests []SendMessageReq
 	ch := &WeixinChannel{

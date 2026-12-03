@@ -227,18 +227,31 @@ func (c *QQChannel) handleGroupMessageData(data *qqGroupMessageData, mentioned b
 	}
 	content = cleaned
 
-	mediaPaths, attachmentNotes := c.extractInboundAttachments(chatID, data.ID, data.botgoAttachments())
+	// Do not dedup ignored full messages: the platform may deliver the same
+	// message again as GROUP_AT_MESSAGE_CREATE, which must still be processed.
+	if !mentioned && c.isDuplicate(data.ID) {
+		return nil
+	}
+
+	hasVoice, voiceText := qqVoiceASRText(data.Attachments)
+	if hasVoice {
+		if voiceText == "" {
+			c.replyVoiceNotRecognized(c.ctx, chatID, data.ID, "group")
+			return nil
+		}
+		content = appendContent(content, voiceText)
+	}
+
+	mediaPaths, attachmentNotes := c.extractInboundAttachments(
+		chatID,
+		data.ID,
+		qqBotgoAttachments(qqNonVoiceAttachments(data.Attachments)),
+	)
 	for _, note := range attachmentNotes {
 		content = appendContent(content, note)
 	}
 	if content == "" && len(mediaPaths) == 0 {
 		logger.DebugC("qq", "Received empty group message with no attachments, ignoring")
-		return nil
-	}
-
-	// Do not dedup ignored full messages: the platform may deliver the same
-	// message again as GROUP_AT_MESSAGE_CREATE, which must still be processed.
-	if !mentioned && c.isDuplicate(data.ID) {
 		return nil
 	}
 

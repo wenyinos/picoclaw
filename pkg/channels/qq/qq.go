@@ -29,7 +29,6 @@ import (
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/config"
-	"github.com/sipeed/picoclaw/pkg/identity"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/media"
 	"github.com/sipeed/picoclaw/pkg/utils"
@@ -185,6 +184,9 @@ func (c *QQChannel) Start(ctx context.Context) error {
 			c.handleInteraction(),
 			c.handleC2CFriend(),
 		)
+		// The SDK C2C DTO omits voice_wav_url/asr_refer_text. Override its
+		// parser with the official payload shape.
+		c.registerC2CRawHandler()
 		intent |= dto.IntentGroupMessages
 		if c.notifyGroupEvents() {
 			intent |= qqIntentGroupMemberEvent
@@ -733,73 +735,38 @@ func (c *QQChannel) accountID() string {
 	return c.config.AppID
 }
 
-// handleC2CMessage handles QQ private messages.
+// handleC2CMessage handles SDK C2C events. The live WebSocket/webhook path uses
+// the raw parser in registerC2CRawHandler so platform ASR fields are preserved;
+// this adapter remains for SDK callers and tests.
 func (c *QQChannel) handleC2CMessage() event.C2CMessageEventHandler {
-	return func(event *dto.WSPayload, data *dto.WSC2CMessageData) error {
-		// deduplication check
-		if c.isDuplicate(data.ID) {
+	return func(_ *dto.WSPayload, data *dto.WSC2CMessageData) error {
+		if data == nil {
 			return nil
 		}
-
-		// extract user info
-		var senderID string
-		if data.Author != nil && data.Author.ID != "" {
-			senderID = data.Author.ID
-		} else {
-			logger.WarnC("qq", "Received message with no sender ID")
-			return nil
+		custom := &qqC2CMessageData{
+			ID:      data.ID,
+			Content: data.Content,
 		}
-
-		sender := bus.SenderInfo{
-			Platform:    "qq",
-			PlatformID:  data.Author.ID,
-			CanonicalID: identity.BuildCanonicalID("qq", data.Author.ID),
+		if data.Author != nil {
+			custom.Author = &qqMessageAuthor{
+				ID:       data.Author.ID,
+				Username: data.Author.Username,
+			}
 		}
-
-		if !c.IsAllowedSender(sender) {
-			return nil
+		for _, attachment := range data.Attachments {
+			if attachment == nil {
+				continue
+			}
+			custom.Attachments = append(custom.Attachments, &qqMessageAttachment{
+				URL:         attachment.URL,
+				FileName:    attachment.FileName,
+				ContentType: attachment.ContentType,
+				Height:      attachment.Height,
+				Width:       attachment.Width,
+				Size:        int64(attachment.Size),
+			})
 		}
-
-		content := strings.TrimSpace(data.Content)
-		mediaPaths, attachmentNotes := c.extractInboundAttachments(senderID, data.ID, data.Attachments)
-		for _, note := range attachmentNotes {
-			content = appendContent(content, note)
-		}
-		if content == "" && len(mediaPaths) == 0 {
-			logger.DebugC("qq", "Received empty C2C message with no attachments, ignoring")
-			return nil
-		}
-
-		logger.InfoCF("qq", "Received C2C message", map[string]any{
-			"sender":      senderID,
-			"length":      len(content),
-			"media_count": len(mediaPaths),
-		})
-
-		// Store chat routing context.
-		c.chatType.Store(senderID, "direct")
-		c.lastMsgID.Store(senderID, data.ID)
-		c.lastEventID.Delete(senderID)
-
-		// Reset msg_seq counter for new inbound message.
-		c.msgSeqCounters.Store(senderID, new(atomic.Uint64))
-
-		metadata := map[string]string{
-			"account_id": senderID,
-		}
-		inboundCtx := bus.InboundContext{
-			Channel:   c.Name(),
-			Account:   c.accountID(),
-			ChatID:    senderID,
-			ChatType:  "direct",
-			SenderID:  senderID,
-			MessageID: data.ID,
-			Raw:       metadata,
-		}
-
-		c.HandleInboundContext(c.ctx, senderID, content, mediaPaths, inboundCtx, sender)
-
-		return nil
+		return c.handleC2CMessageData(custom)
 	}
 }
 
