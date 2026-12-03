@@ -34,16 +34,24 @@ PicoClaw is a small, self-hosted AI assistant that runs on a laptop, a home serv
 | 0.8.11 | current stable | Logs page 2,000-line cap, hidden-tab polling, memoized log lines, plain-text streaming reasoning, deferred Markdown, workspace TTS cache with manual cleanup, WeChat MP3 file fallback |
 | 0.8.10 | released | Intent-based voice replies without duplicate text, stop generation, MiMo/Qwen custom-auto sources, official voice lists, QQ platform ASR, 5-language Voice/Memory pages; WeChat MP3 voice claim corrected in 0.8.11 |
 | 0.8.0 | released | Global Voice page, MiMo preset/style/design, independent Qwen-Audio-TTS, per-channel opt-in, QQ MP3 voice messages up to 60 seconds, TTS cache cleanup, DeepSeek web search |
-| 0.7.0 | released | Schema v4, domains/bindings/grants, independent forget ledger, source events, summary evidence, commitments/recalls, durable jobs |
-| 0.7.1 | released | Initial egress gate for fallback/streaming, JSONL forget cleanup, governance dashboard |
-| 0.7.2 | released | Explicit migration; v3/missing-object v4 databases open fail-closed |
-| 0.7.3 | released | Private-channel opt-out semantics; group/public chats skipped by extraction |
-| 0.7.4 | released | Deprecated `private_channels` compatibility; fixes the 0.7.3 startup block |
-| 0.7.10 | released | Chat-kind enforcement across prompts/tools, tool governance, storage-level secret rejection, single-provider egress, ledger backup/verify, FTS/LIKE permission before `LIMIT`, Correct/summary/cleanup consistency |
-| 0.7.20 | released | Correct tombstone enforcement, owner-only model governance, strict write DTOs, audit actors/request IDs, atomic fresh bootstrap and repair backup, Seahorse conversation isolation and per-message cleanup, evidence roots, full egress send-point coverage, pre-`LIMIT` TTL/layer filtering |
-| 0.7.25 | released | Replay blocked/revision gates, recovery readiness gate, per-locator ledger receipts, successor cleanup jobs, origin-event production wiring, durable extraction references, realm/import isolation, Seahorse race fix, budget/LIKE/egress corrections, OpenAPI 3.1 |
-| 0.7.26 | released | One-time repair wizard in Database repair: preview/confirm, mandatory main+ledger backup, safe default-domain restoration, legacy cleanup closure with residual audit, and recovery recheck; test side-effect cleanup |
 | 0.7.30 | released | QQ group full messages, buttons/interactions, recall and structured send, lifecycle notifications, optional webhook mode; bilingual Docusaurus documentation site and Launcher docs links |
+| 0.7.26 | released | One-time repair wizard in Database repair: preview/confirm, mandatory main+ledger backup, safe default-domain restoration, legacy cleanup closure with residual audit, and recovery recheck; test side-effect cleanup |
+
+<details>
+<summary>Earlier releases (0.7.0–0.7.25)</summary>
+
+| Version | Status | Main work |
+|---|---|---|
+| 0.7.25 | released | Replay blocked/revision gates, recovery readiness gate, per-locator ledger receipts, successor cleanup jobs, origin-event production wiring, durable extraction references, realm/import isolation, Seahorse race fix, budget/LIKE/egress corrections, OpenAPI 3.1 |
+| 0.7.20 | released | Correct tombstone enforcement, owner-only model governance, strict write DTOs, audit actors/request IDs, atomic fresh bootstrap and repair backup, Seahorse conversation isolation and per-message cleanup, evidence roots, full egress send-point coverage, pre-`LIMIT` TTL/layer filtering |
+| 0.7.10 | released | Chat-kind enforcement across prompts/tools, tool governance, storage-level secret rejection, single-provider egress, ledger backup/verify, FTS/LIKE permission before `LIMIT`, Correct/summary/cleanup consistency |
+| 0.7.4 | released | Deprecated `private_channels` compatibility; fixes the 0.7.3 startup block |
+| 0.7.3 | released | Private-channel opt-out semantics; group/public chats skipped by extraction |
+| 0.7.2 | released | Explicit migration; v3/missing-object v4 databases open fail-closed |
+| 0.7.1 | released | Initial egress gate for fallback/streaming, JSONL forget cleanup, governance dashboard |
+| 0.7.0 | released | Schema v4, domains/bindings/grants, independent forget ledger, source events, summary evidence, commitments/recalls, durable jobs |
+
+</details>
 
 There is no main-database schema change after v4; 0.8.11 keeps the 0.7.25 ledger receipts and recovery gates and the 0.8.10 voice surface while fixing Web-console log growth and streaming Markdown pressure. Remaining boundaries are explicit: voice cloning, Qwen3-TTS, Qwen inline voice design, automatic voice for every reply, long-audio splitting, the full persistent MemoryUseManifest, temporary no-memory sessions, external LLM extraction, embeddings/vector retrieval, MMR, proactive delivery scheduling, full multi-domain relationship support, and long-document chunking/time extraction are not wired.
 
