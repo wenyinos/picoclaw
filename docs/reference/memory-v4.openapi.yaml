@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PicoClaw Memory API
-  version: 0.8.10
+  version: 0.8.11
   description: |
     Owner-facing dashboard contract for the PicoClaw memory system. Owner
     authentication and CSRF protection are supplied by the surrounding

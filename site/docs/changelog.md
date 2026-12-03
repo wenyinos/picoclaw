@@ -5,7 +5,44 @@ title: Changelog
 
 # Changelog
 
-## 0.8.10 — current stable
+## 0.8.11 — current stable
+
+### Web console stability
+
+- **Bounded Logs page**: keeps the newest 2,000 lines, including after a Gateway run
+  change, so long dashboard sessions no longer grow an unbounded array and DOM.
+- **Lower background load**: log lines are memoized, unchanged lines skip ANSI parsing,
+  and hidden tabs poll every two seconds instead of every second.
+- **Cheaper streaming reasoning**: thought blocks render as plain text instead of
+  re-parsing Markdown, rehype and syntax highlighting on every frame; normal Markdown
+  uses a deferred value.
+
+### Audio cache
+
+- TTS audio now lives under `<workspace>/media` instead of the system temporary
+  directory, so it travels with the workspace.
+- The Voice page adds a **Clean audio cache** action backed by
+  `POST /api/voice/cache/clean`; it removes only `tts-*.mp3` files older than one
+  minute and never touches other media, directories or symlinks.
+
+### WeChat audio correction
+
+- iLink `voice_item` is SILK-only. An MP3 `VoiceItem` is accepted by the API but not
+  rendered by the WeChat client; this was reproduced with both a 10.8-second and an
+  83.5-second clip.
+- PicoClaw now sends TTS MP3 to WeChat as a file attachment instead of a native voice
+  bubble. Native SILK voice messages require an encoder and 60-second splitting and
+  remain a future task.
+- The 0.8.10 “WeChat native voice” claim is corrected; QQ MP3 voice messages are
+  unaffected.
+
+### Upgrade
+
+- No main-database schema change (v4) and no required config migration (schema v3).
+- The 0.8.10 voice and memory feature set remains; rollback to 0.8.10 does not require
+  removing configuration fields.
+
+## 0.8.10 — previous stable
 
 ### Voice interaction
 

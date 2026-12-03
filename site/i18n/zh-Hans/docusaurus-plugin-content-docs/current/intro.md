@@ -9,7 +9,7 @@ slug: /
 
 PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记本、家庭服务器或小板上，接入你常用的聊天应用，执行工具，并维护一个属于你的 workspace。
 
-本站文档对应 **`wenyinos/picoclaw` fork** 的 **0.8.10** 版本。上游项目为 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。
+本站文档对应 **`wenyinos/picoclaw` fork** 的 **0.8.11** 版本。上游项目为 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。
 
 ## 这个分支的重点
 
@@ -25,15 +25,16 @@ PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记
 | 🖥️ **陪伴控制台** | `/memory` 提供总览、搜索、复核、关系/人设编辑、设置、迁移、修复以及 0.7.26 升级向导。 |
 | 📦 **可迁移 workspace** | 相对路径、成对迁移 `memory.db` + `forget-ledger.db`，不写入机器相关绝对路径。 |
 
-## 0.8.10 新特性
+## 0.8.11 新特性
 
-- **按意图语音回复**：“讲个笑话”“唱个歌”等明确请求会调用 `send_tts`；语音就是整条回复，不再重复文字。
-- **停止生成**：对话页可发送静默控制帧中止当前回合，不生成 `/stop` 用户消息或停止确认文字。
-- **自定义或自动生成**：MiMo 设计模式与 Qwen 风格模式可固定使用后台预设，或根据 `voice_request` 生成一句话；自定义预设优先且不能为空。
-- **渠道投递**：QQ 入站语音只使用平台 `asr_refer_text`，缺失时回复“没听清，再说一遍”；微信发送原生 `VoiceItem` MP3。
-- **5 语言后台**：Voice 与 Memory 页面支持英文、简体中文、巴西葡萄牙语、孟加拉语和捷克语。
+- **日志页限长**：后台只保留最近 2000 行，Gateway run 切换时同样限长，长时间停留不再无限增长 DOM。
+- **后台降载**：日志行 memo，未变化行跳过 ANSI 解析；页面隐藏时轮询从 1 秒降到 2 秒。
+- **流式降载**：思考块改为纯文本渲染；正文 Markdown 使用延迟值，避免每帧阻塞输入框。
+- **workspace 音频缓存**：TTS MP3 保存在 `<workspace>/media`，语音页可手动清理超过一分钟的缓存文件。
+- **微信音频修正**：iLink `voice_item` 只接受 SILK，MP3 `VoiceItem` 不再使用；TTS MP3 改为文件附件，直到接入 SILK 编码。
+- **保留 0.8.10 能力**：按意图语音回复、停止生成、MiMo/Qwen 自定义与自动来源、官方音色列表、QQ 平台 ASR、5 语言 Voice/Memory 页面继续可用。
 
-0.8.0 的语音基础仍然保留：全局语音页、独立 MiMo/Qwen-Audio-TTS 档案、渠道级手动开启、QQ MP3 语音条与 TTS 缓存清理。0.7.26 的一次性数据库修复向导仍然可用。历史版本变更见[更新日志](./changelog.md)。
+0.7.26 的一次性数据库修复向导仍然可用。历史版本变更见[更新日志](./changelog.md)。
 
 ## 核心能力
 

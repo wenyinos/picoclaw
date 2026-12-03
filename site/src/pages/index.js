@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '0.8.10',
+    value: '0.8.11',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -34,31 +34,31 @@ const stats = [
 const releaseHighlights = [
   {
     number: '01',
-    titleId: 'release.intent.title',
-    title: 'Voice replies on intent',
-    bodyId: 'release.intent.body',
-    body: 'Explicit requests such as “讲个笑话” or “sing a song” are answered with send_tts. The voice message is the entire reply: no duplicate text, no interim tool narration, and negative instructions still win.',
+    titleId: 'release.logs.title',
+    title: 'Logs stay bounded',
+    bodyId: 'release.logs.body',
+    body: 'The Logs page keeps only the newest 2,000 lines, including after a Gateway run change. Long dashboard sessions no longer grow an unbounded array and DOM.',
   },
   {
     number: '02',
-    titleId: 'release.sources.title',
-    title: 'Custom or auto-generated delivery',
-    bodyId: 'release.sources.body',
-    body: 'MiMo design and Qwen style modes can use a fixed backend preset or generate one concise sentence from voice_request. Custom presets are authoritative and must be non-empty; official voice lists are searchable.',
+    titleId: 'release.poll.title',
+    title: 'Quieter background tabs',
+    bodyId: 'release.poll.body',
+    body: 'Log lines are memoized, unchanged lines skip ANSI parsing, and polling drops from one second to two when the page is hidden.',
   },
   {
     number: '03',
-    titleId: 'release.stop.title',
-    title: 'Stop generation',
-    bodyId: 'release.stop.body',
-    body: 'A stop control in the chat composer sends a silent control frame that aborts the current turn. It does not create a /stop user message or a separate “Task stopped” reply.',
+    titleId: 'release.thought.title',
+    title: 'Cheaper streaming reasoning',
+    bodyId: 'release.thought.body',
+    body: 'Thought blocks stream as plain text instead of re-parsing Markdown, rehype and syntax highlighting on every frame. Normal replies use deferred Markdown.',
   },
   {
     number: '04',
-    titleId: 'release.channels.title',
-    title: 'Channel voice and 5-language UI',
-    bodyId: 'release.channels.body',
-    body: 'QQ inbound voice uses platform asr_refer_text only; missing text gets “没听清，再说一遍”. WeChat sends native VoiceItem MP3. Voice and Memory pages are localized in five languages.',
+    titleId: 'release.wechat.title',
+    title: 'WeChat audio fallback',
+    bodyId: 'release.wechat.body',
+    body: 'iLink voice_item is SILK-only; MP3 VoiceItem was accepted but never shown in the client. TTS MP3 is now sent as a file attachment, while the 0.8.10 voice surface is retained.',
   },
 ];
 
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 0.8.10: a self-hosted personal AI assistant in Go with governed long-term memory, intent-based multi-provider voice replies, channel delivery, and a five-language dashboard."
+      description="PicoClaw 0.8.11: a self-hosted personal AI assistant in Go with governed long-term memory, a stability-fixed Web console, and multi-provider voice delivery."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v0.8.10 · Current stable</Translate>
+            <Translate id="homepage.badge">v0.8.11 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,14 +251,14 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 0.8.10</Translate>
+                <Translate id="release.title">New in 0.8.11</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  Voice becomes an explicit conversation mode: intent-based
-                  replies, custom or auto-generated MiMo/Qwen direction, a
-                  silent stop control, native channel delivery, and a
-                  five-language Voice/Memory dashboard.
+                  0.8.11 is a Web-console stability patch: bounded logs,
+                  cheaper streaming reasoning, a workspace audio cache with
+                  manual cleanup, and a corrected WeChat audio path. The 0.8.10
+                  voice and memory feature set remains.
                 </Translate>
               </p>
             </div>
@@ -365,7 +365,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 0.8.10 release. The upstream project is sipeed/picoclaw.
+                the 0.8.11 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

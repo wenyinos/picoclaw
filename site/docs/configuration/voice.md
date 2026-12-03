@@ -1,6 +1,6 @@
 # Voice synthesis
 
-PicoClaw 0.8.10 adds a global voice-synthesis page and per-channel voice authorization, plus explicit voice-intent replies, stop generation, custom/auto MiMo design and Qwen style sources, and five-language dashboard pages. Voice remains explicit: enabling a channel does not convert every assistant reply into audio; the model invokes `send_tts`.
+PicoClaw 0.8.11 adds a global voice-synthesis page and per-channel voice authorization, plus explicit voice-intent replies, stop generation, custom/auto MiMo design and Qwen style sources, and five-language dashboard pages. Voice remains explicit: enabling a channel does not convert every assistant reply into audio; the model invokes `send_tts`.
 
 ## Configure a provider
 
@@ -147,7 +147,9 @@ The legacy `voice.tts_model_name` and `model_list` path remains supported when n
 - The QQ adapter parses MP3 duration for CBR and VBR files.
 - QQ sends audio up to 60 seconds as a voice message. Longer or unparseable audio falls back to a file attachment.
 - Generated audio uses the shared media cleanup policy. Expired, unregistered `tts-*.mp3` files are also removed without deleting other media.
+- TTS audio is stored under `<workspace>/media`, not the system temporary directory.
+- The Voice page exposes **Clean audio cache**, which removes `tts-*.mp3` files older than one minute. It only removes regular files and never follows symlinks.
 
 ## Boundaries
 
-Version 0.8.10 does not support voice cloning, Qwen3-TTS, Qwen inline voice design, automatic voice for every reply, or automatic splitting of long audio into multiple voice messages. Explicit voice requests such as "讲个笑话" or "唱个歌" trigger `send_tts`, but that is not the same as converting every reply to voice.
+Version 0.8.11 does not support voice cloning, Qwen3-TTS, Qwen inline voice design, automatic voice for every reply, or automatic splitting of long audio into multiple voice messages. Explicit voice requests such as "讲个笑话" or "唱个歌" trigger `send_tts`, but that is not the same as converting every reply to voice.

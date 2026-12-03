@@ -461,13 +461,13 @@ Detection behavior that matters:
 
 ### TTS (Text -> Voice)
 
-Outbound speech is driven by the dashboard **Voice** page and exposed through `send_tts`. The direct 0.8.10 configuration stores independent MiMo and Qwen-Audio-TTS profiles under `voice.tts.providers`, with editable Base URL, model, voice and API key. Every channel has a `voice_enabled` switch that defaults to `false`; enabling a channel does not turn every reply into audio.
+Outbound speech is driven by the dashboard **Voice** page and exposed through `send_tts`. The direct 0.8.11 configuration stores independent MiMo and Qwen-Audio-TTS profiles under `voice.tts.providers`, with editable Base URL, model, voice and API key. Every channel has a `voice_enabled` switch that defaults to `false`; enabling a channel does not turn every reply into audio.
 
 - MiMo uses `/chat/completions` with `messages + audio` and supports preset, style and voice-design modes. Design descriptions use `voice_design_mode=custom|auto`; a custom preset is authoritative and must be non-empty.
 - Qwen-Audio-TTS uses the native non-streaming `SpeechSynthesizer` protocol and must not be sent to `/chat/completions` or `/audio/speech`. Its public Base URL must end in `/compatible-mode/v1`. Style instructions use `instruction_mode=custom|auto`.
 - Explicit voice requests such as “讲个笑话” or “唱个歌” call `send_tts`; the voice message is the whole reply and is not duplicated as text. The chat composer also exposes a silent stop-generation control.
-- Both providers output MP3. QQ sends up to 60 seconds as a voice message and falls back to a file beyond that limit; WeChat sends native `VoiceItem` MP3.
-- Voice cloning, Qwen3-TTS and automatic full-reply voice are not supported in 0.8.10.
+- Both providers output MP3. QQ sends up to 60 seconds as a voice message and falls back to a file beyond that limit. WeChat `voice_item` is SILK-only, so MP3 is sent as a file attachment instead of a native voice bubble.
+- Voice cloning, Qwen3-TTS and automatic full-reply voice are not supported in 0.8.11.
 
 The legacy setup below remains supported:
 

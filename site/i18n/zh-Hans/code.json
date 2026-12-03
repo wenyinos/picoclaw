@@ -1,6 +1,6 @@
 {
   "homepage.badge": {
-    "message": "v0.8.10 · 当前稳定版"
+    "message": "v0.8.11 · 当前稳定版"
   },
   "homepage.title": {
     "message": "PicoClaw"
@@ -30,34 +30,34 @@
     "message": "版本重点"
   },
   "release.title": {
-    "message": "0.8.10 新特性"
+    "message": "0.8.11 新特性"
   },
   "release.subtitle": {
-    "message": "语音成为明确的会话模式：按意图回复、MiMo/Qwen 自定义或自动生成方向、静默停止生成、渠道原生投递，以及 5 种语言的 Voice/Memory 后台。"
+    "message": "0.8.11 是 Web 控制台稳定性修复：日志限长、思考流降载、workspace 音频缓存与手动清理、微信音频路径修正；0.8.10 的语音与记忆功能保持不变。"
   },
-  "release.intent.title": {
-    "message": "按意图语音回复"
+  "release.logs.title": {
+    "message": "日志页限长"
   },
-  "release.intent.body": {
-    "message": "“讲个笑话”“唱个歌”等明确请求会用 send_tts 回复。语音就是整条回复：不重复文字、不先播报工具过程；否定表达仍然优先。"
+  "release.logs.body": {
+    "message": "日志页只保留最近 2000 行，Gateway run 切换时同样限长；长时间停留不再无限增长数组和 DOM。"
   },
-  "release.sources.title": {
-    "message": "自定义或自动生成"
+  "release.poll.title": {
+    "message": "后台标签页降载"
   },
-  "release.sources.body": {
-    "message": "MiMo 设计模式与 Qwen 风格模式可固定使用后台预设，或根据 voice_request 生成一句话。预设优先且不能为空；官方音色列表可搜索。"
+  "release.poll.body": {
+    "message": "日志行增加 memo，未变化行跳过 ANSI 解析；页面隐藏时轮询从 1 秒降到 2 秒。"
   },
-  "release.stop.title": {
-    "message": "停止生成"
+  "release.thought.title": {
+    "message": "流式思考降载"
   },
-  "release.stop.body": {
-    "message": "对话页的停止按钮发送静默控制帧，中止当前回合。不会生成 /stop 用户消息，也不会追加“Task stopped”文字回复。"
+  "release.thought.body": {
+    "message": "思考块改为纯文本流式渲染，不再每帧解析 Markdown、rehype 和语法高亮；正文 Markdown 延迟渲染。"
   },
-  "release.channels.title": {
-    "message": "渠道语音与 5 语言后台"
+  "release.wechat.title": {
+    "message": "微信音频降级"
   },
-  "release.channels.body": {
-    "message": "QQ 入站语音只使用平台 asr_refer_text，缺失时回复“没听清，再说一遍”；微信发送原生 VoiceItem MP3。Voice 与 Memory 页面已完成 5 种语言本地化。"
+  "release.wechat.body": {
+    "message": "iLink voice_item 只接受 SILK；MP3 作为 VoiceItem 接口成功但客户端不显示。现在 TTS MP3 改走文件附件，保留 0.8.10 的语音功能面。"
   },
   "release.wizard.title": {
     "message": "一次性修复向导"
@@ -189,7 +189,7 @@
     "message": "项目链接"
   },
   "community.body": {
-    "message": "本站文档对应 wenyinos/picoclaw fork 与 0.8.10 版本；上游项目为 sipeed/picoclaw。"
+    "message": "本站文档对应 wenyinos/picoclaw fork 与 0.8.11 版本；上游项目为 sipeed/picoclaw。"
   },
   "community.issues": {
     "message": "问题反馈"

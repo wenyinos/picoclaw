@@ -9,7 +9,7 @@ slug: /memory
 
 PicoClaw 把长期事实保存在本地 SQLite 数据库，而不是自由格式的 `MEMORY.md`。数据库是唯一运行时来源。`MEMORY.md` 只是 `picoclaw memory render` 生成的可选导出，PicoClaw 运行时从不读取它，包括 `memory.enabled` 为 `false` 时。
 
-当前 Schema 为 **v4**。0.7.25、0.7.26、0.8.0 与 0.8.10 不改变主库 Schema，只给独立遗忘账本增加表。
+当前 Schema 为 **v4**。0.7.25、0.7.26、0.8.0、0.8.10 与 0.8.11 不改变主库 Schema，只给独立遗忘账本增加表。
 
 ## 目录结构
 
@@ -64,7 +64,7 @@ workspace/
 
 已废弃的 `private_channels` 仍会被接受以保证旧配置可加载，但值会被忽略。请使用 `private_channel_exclusions`。
 
-若干 V4 策略开关存在于配置结构，但 0.8.10 运行时大多不读取：`summary_enabled`、`llm_extraction_enabled`、`semantic_retrieval_enabled`、`proactive_recall_enabled`、`proactive_daily_limit`（默认 `1`）、`proactive_topic_cooldown_days`（默认 `7`）与 `allow_tool_forwarding`。`sensitivity_capture` 默认 `explicit_only`。缺失字段保持安全默认值；旧配置不会静默开启外发。自动抽取与摘要使用本地规则；`extract_model` 不参与规则抽取。外部 LLM 抽取、Embedding 与向量检索在 0.8.10 未接线。上述开关中只有 `allowed_chat_recipients` 会被生产代码强制执行。
+若干 V4 策略开关存在于配置结构，但 0.8.11 运行时大多不读取：`summary_enabled`、`llm_extraction_enabled`、`semantic_retrieval_enabled`、`proactive_recall_enabled`、`proactive_daily_limit`（默认 `1`）、`proactive_topic_cooldown_days`（默认 `7`）与 `allow_tool_forwarding`。`sensitivity_capture` 默认 `explicit_only`。缺失字段保持安全默认值；旧配置不会静默开启外发。自动抽取与摘要使用本地规则；`extract_model` 不参与规则抽取。外部 LLM 抽取、Embedding 与向量检索在 0.8.11 未接线。上述开关中只有 `allowed_chat_recipients` 会被生产代码强制执行。
 
 ## 记忆模型
 
@@ -172,6 +172,6 @@ picoclaw memory render
 
 ## 明确边界
 
-0.8.10 未接线完整持久化 `MemoryUseManifest`、临时无记忆会话、外部 LLM 抽取、Embedding/向量检索、MMR、主动投递调度、完整多域 relationship，以及长文档分块与时间抽取。部分未来 V4 能力已有配置字段，但字段存在不代表能力已接通。
+0.8.11 未接线完整持久化 `MemoryUseManifest`、临时无记忆会话、外部 LLM 抽取、Embedding/向量检索、MMR、主动投递调度、完整多域 relationship，以及长文档分块与时间抽取。部分未来 V4 能力已有配置字段，但字段存在不代表能力已接通。
 
 长期记忆本身不是安全边界：同 UID 且可访问文件系统的进程可以绕过应用层。宿主隔离与可信批准必须独立于 prompt 层控制。

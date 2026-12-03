@@ -5,11 +5,16 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 0.8.10 from what is explicitly not wired. A
+This page separates what is shipped in 0.8.11 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active.
 
-## Shipped in 0.8.10
+## Shipped in 0.8.11
 
+- Bounded Logs page (2,000 lines), memoized log rendering, hidden-tab polling reduction,
+  plain-text streaming reasoning and deferred Markdown. The 0.8.10 voice and memory
+  surface remains.
+- TTS audio stored under `<workspace>/media`; the Voice page can remove cached files
+  older than one minute without touching other media.
 - Intent-based voice replies for explicit requests (joke, song, story, voice reply),
   with no duplicate text and negative-instruction priority.
 - Silent stop-generation control over `message.stop`; the current turn aborts without a
@@ -17,8 +22,9 @@ config field or database table is not proof that a capability is active.
 - MiMo design and Qwen style modes with `custom` / `auto` sources; custom presets are
   authoritative and non-empty, auto mode generates one sentence from `voice_request`.
 - Official searchable MiMo/Qwen voice lists.
-- QQ platform-ASR-only inbound voice for groups and C2C; WeChat native `VoiceItem` MP3
-  outbound voice.
+- QQ platform-ASR-only inbound voice for groups and C2C. WeChat TTS MP3 is sent as a
+  file attachment; iLink `voice_item` is SILK-only and native WeChat voice bubbles are
+  not shipped.
 - Voice and Memory dashboard pages localized in five languages.
 - MiMo TTS with preset, style and voice-design modes; independent Qwen-Audio-TTS
   native protocol; editable provider settings and write-only API keys.
@@ -47,7 +53,7 @@ config field or database table is not proof that a capability is active.
 ## Reserved but not wired
 
 The following exist as configuration fields, tables or APIs, but are not active
-production capabilities in 0.8.10:
+production capabilities in 0.8.11:
 
 - Voice cloning, Qwen3-TTS and Qwen inline voice design.
 - Automatic voice conversion of every assistant reply and automatic long-audio

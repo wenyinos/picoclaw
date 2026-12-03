@@ -22,7 +22,7 @@ Base URL、模型、音色和 API Key，并接入渠道级授权、MP3 输出和
 
 ## TTS 配置如何工作
 
-0.8.10 首选配置存放在 `voice.tts.providers`；语音页会把 API Key 写入
+0.8.11 首选配置存放在 `voice.tts.providers`；语音页会把 API Key 写入
 `.security.yml`，读取接口只返回是否已配置。
 
 旧路径继续支持：
