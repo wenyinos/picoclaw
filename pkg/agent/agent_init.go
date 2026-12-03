@@ -115,8 +115,13 @@ func registerSharedTools(
 	allowReadPaths := buildAllowReadPatterns(cfg)
 	var ttsProvider tts.TTSProvider
 	if cfg.Tools.IsToolEnabled("send_tts") {
-		ttsProvider = tts.DetectTTS(cfg)
-		if ttsProvider == nil {
+		var err error
+		ttsProvider, err = tts.ResolveTTS(cfg)
+		if err != nil {
+			logger.WarnCF("voice-tts", "send_tts enabled but TTS provider configuration is invalid", map[string]any{
+				"error": err.Error(),
+			})
+		} else if ttsProvider == nil {
 			logger.WarnCF("voice-tts", "send_tts enabled but no TTS provider configured", nil)
 		}
 	}
@@ -251,7 +256,9 @@ func registerSharedTools(
 		}
 
 		if ttsProvider != nil {
-			agent.Tools.Register(tools.NewSendTTSTool(ttsProvider, nil))
+			sendTTSTool := tools.NewSendTTSTool(ttsProvider, nil)
+			sendTTSTool.SetChannelGate(al.voiceChannelGate)
+			agent.Tools.Register(sendTTSTool)
 		}
 
 		if cfg.Tools.IsToolEnabled("load_image") {
@@ -405,4 +412,36 @@ func registerSharedTools(
 
 		warnOnUnknownAgentToolDeclarations(agentID, agent.Workspace, agent.Definition, agent.Tools)
 	}
+}
+
+// voiceChannelGate applies the trusted channel-level checks for voice output.
+// It is evaluated for every send_tts call so stale or hand-edited config cannot
+// bypass the current channel capability.
+func (al *AgentLoop) voiceChannelGate(channelName string) error {
+	cfg := al.GetConfig()
+	if cfg == nil {
+		return fmt.Errorf("voice is unavailable: config is not loaded")
+	}
+	if !cfg.Tools.IsToolEnabled("send_tts") {
+		return fmt.Errorf("voice synthesis is disabled")
+	}
+
+	channelCfg := cfg.Channels.Get(channelName)
+	if channelCfg == nil {
+		return fmt.Errorf("voice is not enabled for channel %q", channelName)
+	}
+	if !channelCfg.VoiceEnabled {
+		return fmt.Errorf("voice is disabled for channel %q", channelName)
+	}
+	if al.channelManager == nil {
+		return fmt.Errorf("voice is unavailable: channel manager is not configured")
+	}
+	runtimeChannel, ok := al.channelManager.GetChannel(channelName)
+	if !ok {
+		return fmt.Errorf("voice is unavailable: channel %q is not running", channelName)
+	}
+	if _, ok := runtimeChannel.(channels.MediaSender); !ok {
+		return fmt.Errorf("channel %q does not support audio delivery", channelName)
+	}
+	return nil
 }

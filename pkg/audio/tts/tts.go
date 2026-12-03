@@ -19,6 +19,28 @@ type TTSProvider interface {
 	Synthesize(ctx context.Context, text string) (io.ReadCloser, error)
 }
 
+// RequestTTSProvider is implemented by providers that support voice-specific
+// modes without mutating shared state between calls.
+type RequestTTSProvider interface {
+	SynthesizeWithRequest(ctx context.Context, req SynthesisRequest) (*SynthesisResult, error)
+}
+
+type SynthesisRequest struct {
+	Mode                string
+	Text                string
+	Voice               string
+	Style               string
+	VoiceDescription    string
+	OptimizeTextPreview *bool
+}
+
+type SynthesisResult struct {
+	Stream           io.ReadCloser
+	FileExt          string
+	ContentType      string
+	FinalTextPreview string
+}
+
 type ttsAudioMetaProvider interface {
 	AudioFileMeta() (fileExt string, contentType string)
 }
@@ -62,7 +84,33 @@ func openAITTSOptionsFromModelConfig(mc *config.ModelConfig) OpenAITTSOptions {
 	return options
 }
 
-func DetectTTS(cfg *config.Config) TTSProvider {
+// ResolveTTS returns the configured direct-provider TTS instance. If the new
+// active_provider is empty, it falls back to the legacy model_list path.
+func ResolveTTS(cfg *config.Config) (TTSProvider, error) {
+	if cfg == nil {
+		return nil, nil
+	}
+
+	active := strings.TrimSpace(cfg.Voice.TTS.ActiveProvider)
+	if active != "" {
+		profile, ok := cfg.Voice.TTS.Providers[active]
+		if !ok {
+			return nil, fmt.Errorf("voice tts provider %q is not configured", active)
+		}
+		switch active {
+		case ProviderMimo:
+			return NewMimoTTSProviderFromConfig(profile)
+		case ProviderQwenAudio:
+			return NewQwenTTSProviderFromConfig(profile)
+		default:
+			return nil, fmt.Errorf("unsupported voice tts provider %q", active)
+		}
+	}
+
+	return detectLegacyTTS(cfg), nil
+}
+
+func detectLegacyTTS(cfg *config.Config) TTSProvider {
 	if cfg == nil {
 		return nil
 	}
@@ -85,7 +133,13 @@ func DetectTTS(cfg *config.Config) TTSProvider {
 	return nil
 }
 
-// SynthesizeAndStore synthesizes text to speech and registers it in the media store, returning the media reference.
+// DetectTTS is the compatibility wrapper used by startup availability checks.
+func DetectTTS(cfg *config.Config) TTSProvider {
+	provider, _ := ResolveTTS(cfg)
+	return provider
+}
+
+// SynthesizeAndStore synthesizes text to speech and registers it in the media store.
 func SynthesizeAndStore(
 	ctx context.Context,
 	provider TTSProvider,
@@ -98,25 +152,10 @@ func SynthesizeAndStore(
 	if provider == nil {
 		return "", fmt.Errorf("tts provider is not configured")
 	}
-	if store == nil {
-		return "", fmt.Errorf("media store not configured")
-	}
-	if channel == "" || chatID == "" {
-		return "", fmt.Errorf("no target channel/chat available")
-	}
-	if strings.TrimSpace(text) == "" {
-		return "", fmt.Errorf("text is required")
-	}
 
 	stream, err := provider.Synthesize(ctx, text)
 	if err != nil {
 		return "", fmt.Errorf("tts synthesize failed: %w", err)
-	}
-	defer stream.Close()
-
-	err = os.MkdirAll(media.TempDir(), 0o700)
-	if err != nil {
-		return "", fmt.Errorf("failed to create media temp dir: %w", err)
 	}
 
 	fileExt := ".ogg"
@@ -130,6 +169,53 @@ func SynthesizeAndStore(
 			fileExt = ext
 			contentType = ct
 		}
+	}
+
+	return storeAudioStream(stream, store, filename, channel, chatID, fileExt, contentType)
+}
+
+// StoreSynthesisResult validates and stores a request-based synthesis result.
+func StoreSynthesisResult(
+	result *SynthesisResult,
+	store media.MediaStore,
+	filename string,
+	channel string,
+	chatID string,
+) (string, error) {
+	if result == nil || result.Stream == nil {
+		return "", fmt.Errorf("tts synthesis result is empty")
+	}
+	if strings.TrimSpace(result.FileExt) == "" || strings.TrimSpace(result.ContentType) == "" {
+		_ = result.Stream.Close()
+		return "", fmt.Errorf("tts synthesis result is missing audio metadata")
+	}
+	return storeAudioStream(result.Stream, store, filename, channel, chatID, result.FileExt, result.ContentType)
+}
+
+func storeAudioStream(
+	stream io.ReadCloser,
+	store media.MediaStore,
+	filename string,
+	channel string,
+	chatID string,
+	fileExt string,
+	contentType string,
+) (string, error) {
+	if stream == nil {
+		return "", fmt.Errorf("tts synthesis result is empty")
+	}
+	defer stream.Close()
+
+	if store == nil {
+		return "", fmt.Errorf("media store not configured")
+	}
+	if channel == "" || chatID == "" {
+		return "", fmt.Errorf("no target channel/chat available")
+	}
+
+	err := os.MkdirAll(media.TempDir(), 0o700)
+	if err != nil {
+		return "", fmt.Errorf("failed to create media temp dir: %w", err)
 	}
 
 	file, err := os.CreateTemp(media.TempDir(), "tts-*"+fileExt)
@@ -169,9 +255,10 @@ func SynthesizeAndStore(
 
 	scope := fmt.Sprintf("tool:send_tts:%s:%s:%d", channel, chatID, time.Now().UnixNano())
 	ref, err := store.Store(file.Name(), media.MediaMeta{
-		Filename:    filename,
-		ContentType: contentType,
-		Source:      "tool:send_tts",
+		Filename:      filename,
+		ContentType:   contentType,
+		Source:        "tool:send_tts",
+		CleanupPolicy: media.CleanupPolicyDeleteOnCleanup,
 	}, scope)
 	if err != nil {
 		return "", fmt.Errorf("failed to register audio: %w", err)
