@@ -291,6 +291,32 @@ func (s stubTTSProvider) Synthesize(ctx context.Context, text string) (io.ReadCl
 	return io.NopCloser(strings.NewReader("audio")), nil
 }
 
+func TestSynthesizeAndStore_WritesToConfiguredMediaDir(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	store := media.NewFileMediaStoreWithCleanup(media.MediaCleanerConfig{Dir: dir})
+	ref, err := SynthesizeAndStore(
+		context.Background(),
+		stubTTSProvider{name: "mimo-tts"},
+		store,
+		"hello",
+		"",
+		"discord",
+		"chat123",
+	)
+	if err != nil {
+		t.Fatalf("SynthesizeAndStore failed: %v", err)
+	}
+	path, _, err := store.ResolveWithMeta(ref)
+	if err != nil {
+		t.Fatalf("ResolveWithMeta failed: %v", err)
+	}
+	if filepath.Dir(path) != dir {
+		t.Fatalf("stored media dir = %q, want %q", filepath.Dir(path), dir)
+	}
+}
+
 func TestSynthesizeAndStore_UsesOggMetadataByDefault(t *testing.T) {
 	t.Parallel()
 

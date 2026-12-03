@@ -1267,6 +1267,11 @@
     "testError": "Test konfigurace hlasu selhal",
     "testMissingProvider": "Nejprve vyberte poskytovatele.",
     "restartGateway": "Restartovat Gateway",
-    "restarting": "Restartování..."
+    "restarting": "Restartování...",
+    "cleanCache": "Vyčistit mezipaměť audia",
+    "cleaningCache": "Čištění...",
+    "cacheCleanSuccess": "Vyčištěno {{count}} souborů audia v mezipaměti.",
+    "cacheCleanError": "Nepodařilo se vyčistit mezipaměť audia",
+    "cleanCacheHint": "Odstraní soubory TTS MP3 v mezipaměti starší než jednu minutu."
   }
 }

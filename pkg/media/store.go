@@ -118,6 +118,14 @@ func NewFileMediaStoreWithCleanup(cfg MediaCleanerConfig) *FileMediaStore {
 	}
 }
 
+// Dir returns the directory scanned for orphaned TTS files, if configured.
+func (s *FileMediaStore) Dir() string {
+	if s == nil {
+		return ""
+	}
+	return s.cleanerCfg.Dir
+}
+
 // Store registers a local file under the given scope. The file must exist.
 func (s *FileMediaStore) Store(localPath string, meta MediaMeta, scope string) (string, error) {
 	if _, err := os.Stat(localPath); err != nil {

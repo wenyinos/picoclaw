@@ -75,7 +75,12 @@
     "testError": "语音配置检测失败",
     "testMissingProvider": "请先选择服务渠道。",
     "restartGateway": "重启 Gateway",
-    "restarting": "正在重启…"
+    "restarting": "正在重启…",
+    "cleanCache": "清理音频缓存",
+    "cleaningCache": "正在清理…",
+    "cacheCleanSuccess": "已清理 {{count}} 个缓存音频文件。",
+    "cacheCleanError": "清理音频缓存失败",
+    "cleanCacheHint": "删除超过一分钟的 TTS 缓存 MP3。"
   },
   "launcherLogin": {
     "title": "登录",

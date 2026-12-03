@@ -10,6 +10,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/audio/tts"
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/media"
 )
 
 type voiceProviderConfigResponse struct {
@@ -97,6 +98,7 @@ func (h *Handler) registerVoiceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/voice/config", h.handleGetVoiceConfig)
 	mux.HandleFunc("PUT /api/voice/config", h.handleUpdateVoiceConfig)
 	mux.HandleFunc("POST /api/voice/test", h.handleTestVoiceConfig)
+	mux.HandleFunc("POST /api/voice/cache/clean", h.handleCleanVoiceCache)
 }
 
 func (h *Handler) handleGetVoiceConfig(w http.ResponseWriter, _ *http.Request) {
@@ -172,6 +174,27 @@ func (h *Handler) handleUpdateVoiceConfig(w http.ResponseWriter, r *http.Request
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+}
+
+func (h *Handler) handleCleanVoiceCache(w http.ResponseWriter, _ *http.Request) {
+	cfg, err := config.LoadConfig(h.configPath)
+	if err != nil {
+		http.Error(w, "Failed to load config", http.StatusInternalServerError)
+		return
+	}
+	result, err := media.CleanupTTSCache(
+		media.WorkspaceMediaDir(cfg.WorkspacePath()),
+		time.Minute,
+	)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Failed to clean audio cache: %v", err), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"removed_files": result.RemovedFiles,
+		"freed_bytes":   result.FreedBytes,
+	})
 }
 
 func (h *Handler) handleTestVoiceConfig(w http.ResponseWriter, r *http.Request) {

@@ -10,8 +10,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/media"
 )
 
 func newVoiceTestHandler(t *testing.T) (*Handler, *http.ServeMux) {
@@ -303,6 +305,58 @@ func TestVoiceConfigAPI_ClearKeyPreservesOtherSettings(t *testing.T) {
 	profile := loaded.Voice.TTS.Providers["mimo"]
 	if got := profile.APIKey.String(); got != "" {
 		t.Fatalf("API key was not cleared: %q", got)
+	}
+}
+
+func TestVoiceConfigAPI_CleansTTSCache(t *testing.T) {
+	handler, mux := newVoiceTestHandler(t)
+	cfg, err := config.LoadConfig(handler.configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	workspace := t.TempDir()
+	cfg.Agents.Defaults.Workspace = workspace
+	if err := config.SaveConfig(handler.configPath, cfg); err != nil {
+		t.Fatalf("SaveConfig: %v", err)
+	}
+	dir := media.WorkspaceMediaDir(workspace)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	oldPath := filepath.Join(dir, "tts-old.mp3")
+	if err := os.WriteFile(oldPath, []byte("old-audio"), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	oldTime := time.Now().Add(-2 * time.Minute)
+	if err := os.Chtimes(oldPath, oldTime, oldTime); err != nil {
+		t.Fatalf("Chtimes: %v", err)
+	}
+	recentPath := filepath.Join(dir, "tts-recent.mp3")
+	if err := os.WriteFile(recentPath, []byte("recent-audio"), 0o600); err != nil {
+		t.Fatalf("WriteFile recent: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/voice/cache/clean", nil)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var response struct {
+		RemovedFiles int   `json:"removed_files"`
+		FreedBytes   int64 `json:"freed_bytes"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if response.RemovedFiles != 1 || response.FreedBytes != int64(len("old-audio")) {
+		t.Fatalf("response = %+v", response)
+	}
+	if _, err := os.Stat(oldPath); !os.IsNotExist(err) {
+		t.Fatalf("old cache still exists: %v", err)
+	}
+	if _, err := os.Stat(recentPath); err != nil {
+		t.Fatalf("recent cache removed: %v", err)
 	}
 }
 

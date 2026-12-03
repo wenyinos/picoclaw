@@ -87,6 +87,11 @@ export interface VoiceTestResponse {
   audio_bytes: number
 }
 
+export interface VoiceCacheCleanupResponse {
+  removed_files: number
+  freed_bytes: number
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await launcherFetch(path, options)
   if (!res.ok) {
@@ -123,5 +128,11 @@ export async function testVoiceConfig(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(test),
+  })
+}
+
+export async function cleanVoiceCache(): Promise<VoiceCacheCleanupResponse> {
+  return request<VoiceCacheCleanupResponse>("/api/voice/cache/clean", {
+    method: "POST",
   })
 }

@@ -1269,6 +1269,11 @@
     "testError": "Falha no teste de configuração de voz",
     "testMissingProvider": "Selecione um provedor primeiro.",
     "restartGateway": "Reiniciar Gateway",
-    "restarting": "Reiniciando..."
+    "restarting": "Reiniciando...",
+    "cleanCache": "Limpar cache de áudio",
+    "cleaningCache": "Limpando...",
+    "cacheCleanSuccess": "{{count}} arquivos de áudio em cache removidos.",
+    "cacheCleanError": "Falha ao limpar o cache de áudio",
+    "cleanCacheHint": "Remove arquivos MP3 de TTS em cache com mais de um minuto."
   }
 }

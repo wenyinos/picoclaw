@@ -75,7 +75,12 @@
     "testError": "Voice configuration test failed",
     "testMissingProvider": "Select a provider first.",
     "restartGateway": "Restart Gateway",
-    "restarting": "Restarting..."
+    "restarting": "Restarting...",
+    "cleanCache": "Clean audio cache",
+    "cleaningCache": "Cleaning...",
+    "cacheCleanSuccess": "Cleaned {{count}} cached audio files.",
+    "cacheCleanError": "Failed to clean audio cache",
+    "cleanCacheHint": "Removes cached TTS MP3 files older than one minute."
   },
   "launcherLogin": {
     "title": "Sign in",

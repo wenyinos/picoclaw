@@ -15,6 +15,7 @@ import {
   type VoiceProviderPreset,
   type VoiceProviderUpdate,
   type VoiceProviderVoiceOption,
+  cleanVoiceCache,
   getVoiceConfig,
   testVoiceConfig,
   updateVoiceConfig,
@@ -180,6 +181,7 @@ export function VoicePage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
+  const [cleaningCache, setCleaningCache] = useState(false)
   const [testResult, setTestResult] = useState<{
     kind: "success" | "error"
     message: string
@@ -353,6 +355,27 @@ export function VoicePage() {
       toast.error(message)
     } finally {
       setTesting(false)
+    }
+  }
+
+  const handleCleanCache = async () => {
+    setCleaningCache(true)
+    try {
+      const result = await cleanVoiceCache()
+      toast.success(
+        t("voice.cacheCleanSuccess", {
+          defaultValue: "Cleaned {{count}} cached audio files.",
+          count: result.removed_files,
+        }),
+      )
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : t("voice.cacheCleanError", "Failed to clean audio cache"),
+      )
+    } finally {
+      setCleaningCache(false)
     }
   }
 
@@ -870,6 +893,25 @@ export function VoicePage() {
                         }
                       />
                     </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => void handleCleanCache()}
+                      disabled={cleaningCache}
+                    >
+                      <IconTrash className="size-4" />
+                      {cleaningCache
+                        ? t("voice.cleaningCache", "Cleaning...")
+                        : t("voice.cleanCache", "Clean audio cache")}
+                    </Button>
+                    <p className="text-muted-foreground text-xs">
+                      {t(
+                        "voice.cleanCacheHint",
+                        "Removes cached TTS MP3 files older than one minute.",
+                      )}
+                    </p>
                   </div>
                 </CardContent>
               </Card>

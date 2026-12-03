@@ -217,6 +217,15 @@ func StoreSynthesisResult(
 	return storeAudioStream(result.Stream, store, filename, channel, chatID, result.FileExt, result.ContentType)
 }
 
+func mediaWriteDir(store media.MediaStore) string {
+	if provider, ok := store.(interface{ Dir() string }); ok {
+		if dir := strings.TrimSpace(provider.Dir()); dir != "" {
+			return dir
+		}
+	}
+	return media.TempDir()
+}
+
 func storeAudioStream(
 	stream io.ReadCloser,
 	store media.MediaStore,
@@ -238,12 +247,12 @@ func storeAudioStream(
 		return "", fmt.Errorf("no target channel/chat available")
 	}
 
-	err := os.MkdirAll(media.TempDir(), 0o700)
-	if err != nil {
-		return "", fmt.Errorf("failed to create media temp dir: %w", err)
+	dir := mediaWriteDir(store)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("failed to create media cache dir: %w", err)
 	}
 
-	file, err := os.CreateTemp(media.TempDir(), "tts-*"+fileExt)
+	file, err := os.CreateTemp(dir, "tts-*"+fileExt)
 	if err != nil {
 		return "", fmt.Errorf("failed to create temp file: %w", err)
 	}
