@@ -533,24 +533,19 @@ picoclaw agent -m "你好"
   },
   "tools": {
     "web": {
-      "brave": {
-        "enabled": false,
-        "api_key": "BSA...",
-        "max_results": 5
-      },
-      "duckduckgo": {
+      "sogou": {
         "enabled": true,
         "max_results": 5
       },
-      "perplexity": {
+      "tavily": {
         "enabled": false,
-        "api_key": "",
+        "api_keys": ["YOUR_TAVILY_API_KEY"],
         "max_results": 5
       },
-      "searxng": {
+      "deepseek_search": {
         "enabled": false,
-        "base_url": "http://localhost:8888",
-        "max_results": 5
+        "api_key": "YOUR_DEEPSEEK_API_KEY",
+        "max_results": 10
       }
     },
     "cron": {
@@ -575,8 +570,9 @@ picoclaw agent -m "你好"
 | **OpenRouter** | 免费: 200K tokens/月 | 多模型聚合 (Claude, GPT-4 等) |
 | **火山引擎 CodingPlan** | ¥9.9/首月 | 最适合国内用户，多种 SOTA 模型（豆包、DeepSeek 等） |
 | **智谱 (Zhipu)** | 免费: 200K tokens/月 | 适合中国用户 |
-| **Brave Search** | $5/1000 次查询 | 网络搜索功能 |
-| **SearXNG** | 免费（自建） | 隐私优先的元搜索引擎（70+ 搜索引擎） |
+| **Tavily** | 免费: 1000 次查询/月 | AI Agent 优化搜索 |
+| **搜狗搜索** | 免费（无需 Key） | 默认网络搜索 |
+| **DeepSeek 搜索** | ¥5/1000 次成功请求 | 高质量排序结果 |
 | **Groq** | 免费额度可用 | 极速推理 (Llama, Mixtral) |
 | **Cerebras** | 免费额度可用 | 极速推理 (Llama, Qwen 等) |
 | **LongCat** | 免费: 最多 5M tokens/天 | 极速推理 |

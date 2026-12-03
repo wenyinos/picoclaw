@@ -639,24 +639,19 @@ picoclaw agent -m "Hello"
   },
   "tools": {
     "web": {
-      "brave": {
-        "enabled": false,
-        "api_key": "BSA...",
-        "max_results": 5
-      },
-      "duckduckgo": {
+      "sogou": {
         "enabled": true,
         "max_results": 5
       },
-      "perplexity": {
+      "tavily": {
         "enabled": false,
-        "api_key": "",
+        "api_keys": ["YOUR_TAVILY_API_KEY"],
         "max_results": 5
       },
-      "searxng": {
+      "deepseek_search": {
         "enabled": false,
-        "base_url": "http://localhost:8888",
-        "max_results": 5
+        "api_key": "YOUR_DEEPSEEK_API_KEY",
+        "max_results": 10
       }
     },
     "cron": {
@@ -683,8 +678,9 @@ picoclaw agent -m "Hello"
 | **OpenRouter**   | Free: 200K tokens/month  | Multiple models (Claude, GPT-4, etc.) |
 | **Volcengine CodingPlan** | ¥9.9/first month | Best for Chinese users, multiple SOTA models (Doubao, DeepSeek, etc.) |
 | **Zhipu**        | Free: 200K tokens/month  | Suitable for Chinese users                |
-| **Brave Search** | $5/1000 queries          | Web search functionality              |
-| **SearXNG**      | Free (self-hosted)       | Privacy-focused metasearch (70+ engines) |
+| **Tavily**       | Free: 1000 queries/month | AI Agent optimized search             |
+| **Sogou**        | Free (no key)            | Default web search                    |
+| **DeepSeek Search** | ¥5/1000 successful requests | High-quality ranked results      |
 | **Groq**         | Free tier available      | Fast inference (Llama, Mixtral)       |
 | **Cerebras**     | Free tier available      | Fast inference (Llama, Qwen, etc.)    |
 | **LongCat**      | Free: up to 5M tokens/day | Fast inference                       |

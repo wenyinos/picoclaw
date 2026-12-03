@@ -54,8 +54,8 @@ Error creating provider: model "openrouter/free" not found in model_list
 
 启用网络搜索：
 
-1. **方式一（推荐）**：在 [https://brave.com/search/api](https://brave.com/search/api) 免费获取 API Key（每月 2000 次查询），搜索效果最佳。
-2. **方式二（无需信用卡）**：如果没有 Key，系统会自动回退到 **DuckDuckGo**（无需 Key）。
+1. **方式一（推荐）**：获取免费的 [Tavily API Key](https://tavily.com)（每月 1000 次查询）。
+2. **方式二（无需 Key）**：搜狗搜索默认启用，无需 API Key。
 
 将 Key 添加到 `~/.picoclaw/config.json`：
 
@@ -63,9 +63,9 @@ Error creating provider: model "openrouter/free" not found in model_list
 {
   "tools": {
     "web": {
-      "brave": {
+      "tavily": {
         "enabled": true,
-        "api_keys": ["YOUR_BRAVE_API_KEY"],
+        "api_keys": ["YOUR_TAVILY_API_KEY"],
         "max_results": 5
       }
     }

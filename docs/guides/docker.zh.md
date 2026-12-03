@@ -69,7 +69,7 @@ docker compose -f docker/docker-compose.yml --profile gateway up -d
 ## 🚀 快速开始
 
 > [!TIP]
-> 在 `~/.picoclaw/config.json` 中设置您的 API Key。获取 API Key: [火山引擎 (CodingPlan)](https://www.volcengine.com/activity/codingplan?utm_campaign=PicoClaw&utm_content=PicoClaw&utm_medium=devrel&utm_source=OWO&utm_term=PicoClaw) (LLM) · [OpenRouter](https://openrouter.ai/keys) (LLM) · [Zhipu (智谱)](https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys) (LLM)。网络搜索是 **可选的** — 获取免费的 [Tavily API](https://tavily.com) (每月 1000 次免费查询) 或 [Brave Search API](https://brave.com/search/api) (每月 2000 次免费查询)。
+> 在 `~/.picoclaw/config.json` 中设置您的 API Key。获取 API Key: [火山引擎 (CodingPlan)](https://www.volcengine.com/activity/codingplan?utm_campaign=PicoClaw&utm_content=PicoClaw&utm_medium=devrel&utm_source=OWO&utm_term=PicoClaw) (LLM) · [OpenRouter](https://openrouter.ai/keys) (LLM) · [Zhipu (智谱)](https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys) (LLM)。网络搜索是 **可选的** — 获取免费的 [Tavily API](https://tavily.com)（每月 1000 次免费查询），或使用 DeepSeek 搜索。
 
 **1. 初始化 (Initialize)**
 
@@ -117,29 +117,19 @@ picoclaw onboard
       "enabled": true,
       "fetch_limit_bytes": 10485760,
       "format": "plaintext",
-      "brave": {
-        "enabled": false,
-        "api_key": "YOUR_BRAVE_API_KEY",
+      "sogou": {
+        "enabled": true,
         "max_results": 5
       },
       "tavily": {
         "enabled": false,
-        "api_key": "YOUR_TAVILY_API_KEY",
+        "api_keys": ["YOUR_TAVILY_API_KEY"],
         "max_results": 5
       },
-      "duckduckgo": {
-        "enabled": true,
-        "max_results": 5
-      },
-      "perplexity": {
+      "deepseek_search": {
         "enabled": false,
-        "api_key": "YOUR_PERPLEXITY_API_KEY",
-        "max_results": 5
-      },
-      "searxng": {
-        "enabled": false,
-        "base_url": "http://your-searxng-instance:8888",
-        "max_results": 5
+        "api_key": "YOUR_DEEPSEEK_API_KEY",
+        "max_results": 10
       }
     }
   }
@@ -153,11 +143,9 @@ picoclaw onboard
 
 * **LLM 提供商**: [OpenRouter](https://openrouter.ai/keys) · [Zhipu](https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys) · [Anthropic](https://console.anthropic.com) · [OpenAI](https://platform.openai.com) · [Gemini](https://aistudio.google.com/api-keys)
 * **网络搜索** (可选):
-  * [Brave Search](https://brave.com/search/api) - 付费 ($5/1000 次查询，约 $5-6/月)
-  * [Perplexity](https://www.perplexity.ai) - AI 驱动的搜索与聊天界面
-  * [SearXNG](https://github.com/searxng/searxng) - 自建元搜索引擎（免费，无需 API Key）
   * [Tavily](https://tavily.com) - 专为 AI Agent 优化 (1000 请求/月)
-  * DuckDuckGo - 内置回退（无需 API Key）
+  * 搜狗搜索 - 内置默认（无需 API Key）
+  * [DeepSeek 搜索](https://api-docs.deepseek.com/zh-cn/guides/search/) - 按成功请求计费
 
 > **注意**: 完整的配置模板请参考 `config.example.json`。
 

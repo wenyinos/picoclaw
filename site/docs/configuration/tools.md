@@ -34,7 +34,7 @@ See [Sensitive Data Filtering](/docs/sensitive-data-filtering) for full document
 
 Web tools are used for web search and fetching.
 
-In config schema `3`, `brave`, `tavily` and `perplexity` use `api_keys` (an array). A singular `api_key` is an unknown field and fails strict config validation. `baidu_search`, `deepseek_search` and `gemini` use a singular `api_key`.
+In config schema `3`, `tavily` uses `api_keys` (an array). A singular `api_key` is an unknown field and fails strict config validation. `deepseek_search` uses a singular `api_key`.
 
 ### Web Fetcher
 
@@ -46,25 +46,6 @@ General settings for fetching and processing webpage content.
 | `fetch_limit_bytes` | int | 10485760 | Maximum size of the webpage payload to fetch, in bytes (default is 10MB) |
 | `format` | string | `"plaintext"` | Output format of the fetched content. Options: `plaintext` or `markdown` (recommended) |
 
-### Brave Search
-
-| Config | Type | Default | Description |
-|--------|------|---------|-------------|
-| `enabled` | bool | false | Enable Brave search |
-| `api_keys` | string[] | -- | One or more Brave Search API keys for rotation |
-| `max_results` | int | 5 | Maximum number of results |
-
-Get a free API key at [brave.com/search/api](https://brave.com/search/api) (2000 free queries/month).
-
-### DuckDuckGo
-
-| Config | Type | Default | Description |
-|--------|------|---------|-------------|
-| `enabled` | bool | false | Enable DuckDuckGo search |
-| `max_results` | int | 5 | Maximum number of results |
-
-DuckDuckGo is disabled by default in schema v3 and requires no API key.
-
 ### Sogou
 
 Sogou is enabled by default and requires no API key.
@@ -73,31 +54,6 @@ Sogou is enabled by default and requires no API key.
 |--------|------|---------|-------------|
 | `enabled` | bool | true | Enable Sogou search |
 | `max_results` | int | 5 | Maximum number of results |
-
-### Baidu Search
-
-Baidu Search uses the [Qianfan AI Search API](https://cloud.baidu.com/doc/qianfan-api/s/Wmbq4z7e5), which is AI-powered and optimized for Chinese-language queries.
-
-| Config | Type | Default | Description |
-|--------|------|---------|-------------|
-| `enabled` | bool | false | Enable Baidu Search |
-| `api_key` | string | -- | Qianfan API key |
-| `base_url` | string | `https://qianfan.baidubce.com/v2/ai_search/web_search` | Baidu Search API URL |
-| `max_results` | int | 10 | Maximum number of results |
-
-```json
-{
-  "tools": {
-    "web": {
-      "baidu_search": {
-        "enabled": true,
-        "api_key": "YOUR_BAIDU_QIANFAN_API_KEY",
-        "max_results": 10
-      }
-    }
-  }
-}
-```
 
 ### DeepSeek Search
 
@@ -124,14 +80,6 @@ DeepSeek Search uses the [DeepSeek Search API](https://api-docs.deepseek.com/zh-
 }
 ```
 
-### Perplexity
-
-| Config | Type | Default | Description |
-|--------|------|---------|-------------|
-| `enabled` | bool | false | Enable Perplexity search |
-| `api_keys` | string[] | -- | One or more Perplexity API keys for rotation |
-| `max_results` | int | 5 | Maximum number of results |
-
 ### Tavily
 
 | Config | Type | Default | Description |
@@ -139,24 +87,6 @@ DeepSeek Search uses the [DeepSeek Search API](https://api-docs.deepseek.com/zh-
 | `enabled` | bool | false | Enable Tavily search |
 | `api_keys` | string[] | -- | One or more Tavily API keys for rotation |
 | `base_url` | string | -- | Custom Tavily API base URL |
-| `max_results` | int | 5 | Maximum number of results |
-
-### SearXNG
-
-| Config | Type | Default | Description |
-|--------|------|---------|-------------|
-| `enabled` | bool | false | Enable SearXNG search |
-| `base_url` | string | `http://localhost:8888` | SearXNG instance URL |
-| `max_results` | int | 5 | Maximum number of results |
-
-### GLM (智谱)
-
-| Config | Type | Default | Description |
-|--------|------|---------|-------------|
-| `enabled` | bool | false | Enable GLM Search |
-| `api_key` | string | -- | GLM API key |
-| `base_url` | string | `https://open.bigmodel.cn/api/paas/v4/web_search` | GLM Search API URL |
-| `search_engine` | string | `search_std` | Search engine type |
 | `max_results` | int | 5 | Maximum number of results |
 
 ### Web Proxy
@@ -203,27 +133,19 @@ If `range` is omitted, PicoClaw performs an unrestricted search.
 {
   "tools": {
     "web": {
-      "brave": {
-        "enabled": true,
-        "api_keys": ["YOUR_BRAVE_API_KEY"],
-        "max_results": 5
-      },
-      "duckduckgo": {
+      "sogou": {
         "enabled": true,
         "max_results": 5
       },
-      "baidu_search": {
+      "tavily": {
         "enabled": false,
-        "api_key": "YOUR_BAIDU_QIANFAN_API_KEY"
+        "api_keys": ["YOUR_TAVILY_API_KEY"],
+        "max_results": 5
       },
       "deepseek_search": {
         "enabled": false,
-        "api_key": "YOUR_DEEPSEEK_API_KEY"
-      },
-      "perplexity": {
-        "enabled": false,
-        "api_keys": ["pplx-xxx"],
-        "max_results": 5
+        "api_key": "YOUR_DEEPSEEK_API_KEY",
+        "max_results": 10
       },
       "proxy": "socks5://127.0.0.1:1080"
     }
@@ -665,7 +587,7 @@ The skills tool manages skill discovery and installation via registries like Cla
 
 All configuration options can be overridden via environment variables with the format `PICOCLAW_TOOLS_<SECTION>_<KEY>`:
 
-- `PICOCLAW_TOOLS_WEB_BRAVE_ENABLED=true`
+- `PICOCLAW_TOOLS_WEB_TAVILY_ENABLED=true`
 - `PICOCLAW_TOOLS_EXEC_ENABLED=false`
 - `PICOCLAW_TOOLS_EXEC_ENABLE_DENY_PATTERNS=false`
 - `PICOCLAW_TOOLS_CRON_EXEC_TIMEOUT_MINUTES=10`

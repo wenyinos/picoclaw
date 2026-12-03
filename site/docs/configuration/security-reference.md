@@ -137,11 +137,7 @@ Only fields wired with YAML tags are read from `.security.yml`.
 
 | Path | Type |
 | --- | --- |
-| `web.brave.api_keys` | `string[]` |
 | `web.tavily.api_keys` | `string[]` |
-| `web.perplexity.api_keys` | `string[]` |
-| `web.glm_search.api_key` | `string` |
-| `web.baidu_search.api_key` | `string` |
 | `web.deepseek_search.api_key` | `string` |
 
 ### skills (maps to `tools.skills`)
@@ -182,7 +178,7 @@ See [Credential Encryption](../credential-encryption.md) for `enc://` setup and 
   ],
   "tools": {
     "web": {
-      "brave": {
+      "tavily": {
         "enabled": true
       }
     },
@@ -224,9 +220,9 @@ channel_list:
     secret: "wecom-secret"
 
 web:
-  brave:
+  tavily:
     api_keys:
-      - "BSA-..."
+      - "tvly-..."
 
 skills:
   github:

@@ -12,7 +12,7 @@ PicoClaw 可以从工具调用结果中过滤敏感值（API 密钥、令牌、�
 
 - 模型 API 密钥
 - 频道令牌（Telegram、Discord、Slack、Matrix 等）
-- Web 工具 API 密钥（Brave、Tavily、Perplexity 等）
+- Web 工具 API 密钥（Tavily、DeepSeek 等）
 - 技能令牌（GitHub、ClawHub）
 
 ---

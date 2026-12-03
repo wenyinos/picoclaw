@@ -12,7 +12,7 @@ Sensitive values are collected from [`.security.yml`](./credential_encryption.md
 
 - Model API keys
 - Channel tokens (Telegram, Discord, Slack, Matrix, etc.)
-- Web tool API keys (Brave, Tavily, Perplexity, etc.)
+- Web tool API keys (Tavily, DeepSeek, etc.)
 - Skills tokens (GitHub, ClawHub)
 
 ---

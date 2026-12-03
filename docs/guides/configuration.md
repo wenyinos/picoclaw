@@ -701,11 +701,11 @@ channels:
   telegram:
     token: "your-telegram-bot-token"
 web:
-  brave:
+  tavily:
     api_keys:
-      - "BSAyour-brave-api-key"
-  glm_search:
-    api_key: "your-glm-search-api-key"
+      - "tvly-your-tavily-api-key"
+  deepseek_search:
+    api_key: "your-deepseek-search-api-key"
 ```
 
 2. Set proper permissions:
@@ -1158,7 +1158,7 @@ This keeps the runtime lightweight while making new OpenAI-compatible backends m
   },
   "tools": {
     "web": {
-      "duckduckgo": {
+      "sogou": {
         "enabled": true,
         "max_results": 5
       }

@@ -891,7 +891,7 @@ PicoClaw 按协议族路由提供商：
   },
   "tools": {
     "web": {
-      "duckduckgo": {
+      "sogou": {
         "enabled": true,
         "max_results": 5
       }

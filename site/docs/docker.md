@@ -124,9 +124,8 @@ Configure a web search provider for the agent's search tool:
 {
   "tools": {
     "web": {
-      "brave": {
+      "sogou": {
         "enabled": true,
-        "api_keys": ["YOUR_BRAVE_API_KEY"],
         "max_results": 5
       },
       "tavily": {
@@ -134,17 +133,10 @@ Configure a web search provider for the agent's search tool:
         "api_keys": ["YOUR_TAVILY_API_KEY"],
         "max_results": 5
       },
-      "duckduckgo": {
+      "deepseek_search": {
         "enabled": false,
-        "max_results": 5
-      },
-      "perplexity": {
-        "enabled": false,
-        "api_keys": ["YOUR_PERPLEXITY_API_KEY"]
-      },
-      "searxng": {
-        "enabled": false,
-        "base_url": "http://localhost:8080"
+        "api_key": "YOUR_DEEPSEEK_API_KEY",
+        "max_results": 10
       }
     }
   }
@@ -155,11 +147,9 @@ Configure a web search provider for the agent's search tool:
 
 | Service | Link |
 | --- | --- |
-| Brave Search | [brave.com/search/api](https://brave.com/search/api) (2000 free queries/month) |
+| Sogou | No key required |
 | Tavily | [tavily.com](https://tavily.com) (1000 free queries/month) |
-| DuckDuckGo | No key required |
-| Perplexity | [perplexity.ai](https://docs.perplexity.ai) |
-| SearXNG | Self-hosted, see [docs.searxng.org](https://docs.searxng.org) |
+| DeepSeek Search | [api-docs.deepseek.com](https://api-docs.deepseek.com/zh-cn/guides/search/) |
 
 ### 3. Start Chatting
 

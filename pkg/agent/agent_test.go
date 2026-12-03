@@ -384,8 +384,8 @@ func TestNewAgentLoop_RegistersWebSearchTool(t *testing.T) {
 func TestNewAgentLoop_RegistersWebSearchTool_WhenExplicitProviderUnavailable(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.Agents.Defaults.Workspace = t.TempDir()
-	cfg.Tools.Web.Provider = "brave"
-	cfg.Tools.Web.Brave.Enabled = true
+	cfg.Tools.Web.Provider = "tavily"
+	cfg.Tools.Web.Tavily.Enabled = true
 	cfg.Tools.Web.Sogou.Enabled = true
 
 	al := NewAgentLoop(cfg, bus.NewMessageBus(), &mockProvider{})
@@ -402,10 +402,9 @@ func TestNewAgentLoop_RegistersWebSearchTool_WhenExplicitProviderUnavailable(t *
 func TestNewAgentLoop_DoesNotRegisterWebSearchTool_WhenNoReadyProviders(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.Agents.Defaults.Workspace = t.TempDir()
-	cfg.Tools.Web.Provider = "brave"
-	cfg.Tools.Web.Brave.Enabled = true
+	cfg.Tools.Web.Provider = "tavily"
+	cfg.Tools.Web.Tavily.Enabled = true
 	cfg.Tools.Web.Sogou.Enabled = false
-	cfg.Tools.Web.DuckDuckGo.Enabled = false
 
 	al := NewAgentLoop(cfg, bus.NewMessageBus(), &mockProvider{})
 

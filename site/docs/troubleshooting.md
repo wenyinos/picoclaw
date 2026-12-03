@@ -54,8 +54,8 @@ This is normal if you haven't configured a search API key yet. PicoClaw will pro
 
 To enable web search:
 
-1. **Option 1 (Recommended)**: Get a free API key at [https://brave.com/search/api](https://brave.com/search/api) (2000 free queries/month) for the best results.
-2. **Option 2 (No Credit Card)**: If you don't have a key, PicoClaw automatically falls back to **DuckDuckGo** (no key required).
+1. **Option 1 (Recommended)**: Get a free [Tavily API key](https://tavily.com) (1,000 queries/month).
+2. **Option 2 (No key required)**: Sogou is enabled by default and needs no API key.
 
 Add the key to `~/.picoclaw/config.json`:
 
@@ -63,9 +63,9 @@ Add the key to `~/.picoclaw/config.json`:
 {
   "tools": {
     "web": {
-      "brave": {
+      "tavily": {
         "enabled": true,
-        "api_keys": ["YOUR_BRAVE_API_KEY"],
+        "api_keys": ["YOUR_TAVILY_API_KEY"],
         "max_results": 5
       }
     }

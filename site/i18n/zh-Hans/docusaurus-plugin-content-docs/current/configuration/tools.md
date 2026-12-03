@@ -34,7 +34,7 @@ title: 工具配置
 
 网络搜索工具用于网页搜索和抓取。
 
-在配置 schema `3` 中，`brave`、`tavily`、`perplexity` 使用 `api_keys`（数组）。单数 `api_key` 属于未知字段，会触发严格配置校验失败。`baidu_search`、`deepseek_search` 与 `gemini` 使用单数 `api_key`。
+在配置 schema `3` 中，`tavily` 使用 `api_keys`（数组）。单数 `api_key` 属于未知字段，会触发严格配置校验失败。`deepseek_search` 使用单数 `api_key`。
 
 ### Web Fetcher（网页抓取）
 
@@ -46,25 +46,6 @@ title: 工具配置
 | `fetch_limit_bytes` | int | 10485760 | 抓取网页的最大字节数（默认 10MB） |
 | `format` | string | `"plaintext"` | 抓取内容的输出格式。可选：`plaintext` 或 `markdown`（推荐） |
 
-### Brave Search
-
-| 配置项 | 类型 | 默认值 | 说明 |
-|--------|------|--------|------|
-| `enabled` | bool | false | 启用 Brave 搜索 |
-| `api_keys` | string[] | -- | 一个或多个 Brave Search API Key，用于轮换 |
-| `max_results` | int | 5 | 最大返回结果数 |
-
-在 [brave.com/search/api](https://brave.com/search/api) 免费获取 API Key（每月 2000 次查询）。
-
-### DuckDuckGo
-
-| 配置项 | 类型 | 默认值 | 说明 |
-|--------|------|--------|------|
-| `enabled` | bool | false | 启用 DuckDuckGo 搜索 |
-| `max_results` | int | 5 | 最大返回结果数 |
-
-DuckDuckGo 在 schema v3 中默认关闭，无需 API Key。
-
 ### 搜狗搜索
 
 搜狗搜索默认启用，无需 API Key。
@@ -73,31 +54,6 @@ DuckDuckGo 在 schema v3 中默认关闭，无需 API Key。
 |--------|------|--------|------|
 | `enabled` | bool | true | 启用搜狗搜索 |
 | `max_results` | int | 5 | 最大返回结果数 |
-
-### 百度搜索
-
-百度搜索使用[千帆 AI 搜索 API](https://cloud.baidu.com/doc/qianfan-api/s/Wmbq4z7e5)，基于 AI 驱动，针对中文查询优化。
-
-| 配置项 | 类型 | 默认值 | 说明 |
-|--------|------|--------|------|
-| `enabled` | bool | false | 启用百度搜索 |
-| `api_key` | string | -- | 千帆 API Key |
-| `base_url` | string | `https://qianfan.baidubce.com/v2/ai_search/web_search` | 百度搜索 API 地址 |
-| `max_results` | int | 10 | 最大返回结果数 |
-
-```json
-{
-  "tools": {
-    "web": {
-      "baidu_search": {
-        "enabled": true,
-        "api_key": "YOUR_BAIDU_QIANFAN_API_KEY",
-        "max_results": 10
-      }
-    }
-  }
-}
-```
 
 ### DeepSeek 搜索
 
@@ -124,14 +80,6 @@ DeepSeek 搜索使用 [DeepSeek 搜索 API](https://api-docs.deepseek.com/zh-cn/
 }
 ```
 
-### Perplexity
-
-| 配置项 | 类型 | 默认值 | 说明 |
-|--------|------|--------|------|
-| `enabled` | bool | false | 启用 Perplexity 搜索 |
-| `api_keys` | string[] | -- | 一个或多个 Perplexity API Key，用于轮换 |
-| `max_results` | int | 5 | 最大返回结果数 |
-
 ### Tavily
 
 | 配置项 | 类型 | 默认值 | 说明 |
@@ -139,24 +87,6 @@ DeepSeek 搜索使用 [DeepSeek 搜索 API](https://api-docs.deepseek.com/zh-cn/
 | `enabled` | bool | false | 启用 Tavily 搜索 |
 | `api_keys` | string[] | -- | 一个或多个 Tavily API Key，用于轮换 |
 | `base_url` | string | -- | 自定义 Tavily API 地址 |
-| `max_results` | int | 5 | 最大返回结果数 |
-
-### SearXNG
-
-| 配置项 | 类型 | 默认值 | 说明 |
-|--------|------|--------|------|
-| `enabled` | bool | false | 启用 SearXNG 搜索 |
-| `base_url` | string | `http://localhost:8888` | SearXNG 实例 URL |
-| `max_results` | int | 5 | 最大返回结果数 |
-
-### GLM（智谱）
-
-| 配置项 | 类型 | 默认值 | 说明 |
-|--------|------|--------|------|
-| `enabled` | bool | false | 启用 GLM 搜索 |
-| `api_key` | string | -- | GLM API Key |
-| `base_url` | string | `https://open.bigmodel.cn/api/paas/v4/web_search` | GLM 搜索 API 地址 |
-| `search_engine` | string | `search_std` | 搜索引擎类型 |
 | `max_results` | int | 5 | 最大返回结果数 |
 
 ### 网络代理
@@ -203,27 +133,19 @@ DeepSeek 搜索使用 [DeepSeek 搜索 API](https://api-docs.deepseek.com/zh-cn/
 {
   "tools": {
     "web": {
-      "brave": {
-        "enabled": true,
-        "api_keys": ["YOUR_BRAVE_API_KEY"],
-        "max_results": 5
-      },
-      "duckduckgo": {
+      "sogou": {
         "enabled": true,
         "max_results": 5
       },
-      "baidu_search": {
+      "tavily": {
         "enabled": false,
-        "api_key": "YOUR_BAIDU_QIANFAN_API_KEY"
+        "api_keys": ["YOUR_TAVILY_API_KEY"],
+        "max_results": 5
       },
       "deepseek_search": {
         "enabled": false,
-        "api_key": "YOUR_DEEPSEEK_API_KEY"
-      },
-      "perplexity": {
-        "enabled": false,
-        "api_keys": ["pplx-xxx"],
-        "max_results": 5
+        "api_key": "YOUR_DEEPSEEK_API_KEY",
+        "max_results": 10
       },
       "proxy": "socks5://127.0.0.1:1080"
     }
@@ -663,7 +585,7 @@ Skills 工具管理通过注册表（如 ClawHub）发现和安装技能。
 
 所有配置项均可通过环境变量覆盖，格式为 `PICOCLAW_TOOLS_<区域>_<键>`：
 
-- `PICOCLAW_TOOLS_WEB_BRAVE_ENABLED=true`
+- `PICOCLAW_TOOLS_WEB_TAVILY_ENABLED=true`
 - `PICOCLAW_TOOLS_EXEC_ENABLED=false`
 - `PICOCLAW_TOOLS_EXEC_ENABLE_DENY_PATTERNS=false`
 - `PICOCLAW_TOOLS_CRON_EXEC_TIMEOUT_MINUTES=10`

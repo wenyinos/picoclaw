@@ -98,20 +98,11 @@ channel_list:
 
 # Web Tool API Keys
 web:
-  brave:
-    api_keys:
-      - "BSAyour-brave-api-key-1"
-      - "BSAyour-brave-api-key-2"  # Optional: Multiple keys for failover
   tavily:
     api_keys:
       - "tvly-your-tavily-api-key"  # Single key in array format
-  perplexity:
-    api_keys:
-      - "pplx-your-perplexity-api-key"  # Single key in array format
-  glm_search:
-    api_key: "your-glm-search-api-key"  # GLMSearch uses single key format (not array)
-  baidu_search:
-    api_key: "your-baidu-search-api-key"
+  deepseek_search:
+    api_key: "your-deepseek-search-api-key"  # DeepSeek uses single key format (not array)
 
 # Skills Registry Tokens
 skills:
@@ -248,32 +239,21 @@ channel_list:
 
 ### Web Tools
 
-**Brave, Tavily, Perplexity, Kagi:**
+**Tavily:**
 ```yaml
 web:
-  brave:
+  tavily:
     api_keys:
       - "key-1"
       - "key-2"
-  kagi:
-    api_keys:
-      - "your-kagi-api-key"
 ```
 - Use `api_keys` (plural) array format
 
-**GLMSearch:**
+**DeepSeek Search:**
 ```yaml
 web:
-  glm_search:
+  deepseek_search:
     api_key: "single-key-here"
-```
-- Use `api_key` (singular) single string format
-
-**BaiduSearch:**
-```yaml
-web:
-  baidu_search:
-    api_key: "your-key"
 ```
 - Use `api_key` (singular) single string format
 
@@ -318,40 +298,31 @@ model_list:
 - **Rate limit management**: Distribute usage across multiple keys
 - **High availability**: Reduce downtime during API provider issues
 
-### Web Tools (Brave/Tavily/Perplexity/Kagi) - Single key
+### Web Tool (Tavily) - Single key
 
 ```yaml
 web:
-  brave:
+  tavily:
     api_keys:
-      - "BSA-your-key"
-  kagi:
-    api_keys:
-      - "your-kagi-api-key"
+      - "tvly-your-key"
 ```
 
-### Web Tools (Brave/Tavily/Perplexity/Kagi) - Multiple keys
+### Web Tool (Tavily) - Multiple keys
 
 ```yaml
 web:
-  brave:
+  tavily:
     api_keys:
-      - "BSA-key-1"
-      - "BSA-key-2"
-  kagi:
-    api_keys:
-      - "kagi-key-1"
-      - "kagi-key-2"
+      - "tvly-key-1"
+      - "tvly-key-2"
 ```
 
-### Web Tool (GLMSearch/BaiduSearch) - Single key only
+### Web Tool (DeepSeek Search) - Single key only
 
 ```yaml
 web:
-  glm_search:
-    api_key: "your-glm-key"  # Single string (NOT array)
-  baidu_search:
-    api_key: "your-baidu-key"  # Single string (NOT array)
+  deepseek_search:
+    api_key: "your-deepseek-key"  # Single string (NOT array)
 ```
 
 ## Model Name Matching
@@ -418,8 +389,8 @@ export PICOCLAW_CHANNELS_FEISHU_APP_SECRET="secret-from-env"
 
 **For web tools:**
 ```bash
-export PICOCLAW_TOOLS_WEB_BRAVE_API_KEY="key-from-env"
-export PICOCLAW_TOOLS_WEB_BAIDU_API_KEY="baidu-key-from-env"
+export PICOCLAW_TOOLS_WEB_TAVILY_API_KEYS="key-from-env"
+export PICOCLAW_TOOLS_WEB_DEEPSEEK_API_KEY="deepseek-key-from-env"
 ```
 
 Environment variables have the highest priority and will override both `config.json` and `.security.yml` values.
@@ -503,7 +474,7 @@ Returns the path to `.security.yml` relative to the config file.
   },
   "tools": {
     "web": {
-      "brave": {
+      "tavily": {
         "enabled": true
       }
     }
@@ -528,17 +499,11 @@ channels:
     token: "1234567890:ABCdefGHIjklMNOpqrsTUVwxyz"
 
 web:
-  brave:
-    api_keys:
-      - "BSAactualbravekey-1"
-      - "BSAactualbravekey-2"
   tavily:
     api_keys:
       - "tvly-your-tavily-key"
-  glm_search:
-    api_key: "your-glm-key"
-  baidu_search:
-    api_key: "your-baidu-key"
+  deepseek_search:
+    api_key: "your-deepseek-key"
 ```
 
 ## Testing
@@ -566,10 +531,10 @@ go test ./pkg/config -run TestSecurityConfig
 
 ### Multiple API Keys Not Working
 
-- Ensure you're using `api_keys` (plural) in `.security.yml` for models and web tools (except GLMSearch/BaiduSearch)
+- Ensure you're using `api_keys` (plural) in `.security.yml` for models and Tavily
 - Check that the array format is correct in YAML (proper indentation with dashes)
-- Remember: Models, Brave, Tavily, Perplexity, Kagi MUST use `api_keys` (array format)
-- GLMSearch and BaiduSearch MUST use `api_key` (single string format)
+- Remember: Models and Tavily MUST use `api_keys` (array format)
+- DeepSeek Search MUST use `api_key` (single string format)
 
 ### Load Balancing/Failover Issues
 

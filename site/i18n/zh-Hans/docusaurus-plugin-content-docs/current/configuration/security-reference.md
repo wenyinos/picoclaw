@@ -137,11 +137,7 @@ model_list:
 
 | 路径 | 类型 |
 | --- | --- |
-| `web.brave.api_keys` | `string[]` |
 | `web.tavily.api_keys` | `string[]` |
-| `web.perplexity.api_keys` | `string[]` |
-| `web.glm_search.api_key` | `string` |
-| `web.baidu_search.api_key` | `string` |
 | `web.deepseek_search.api_key` | `string` |
 
 ### skills（映射到 `tools.skills`）
@@ -182,7 +178,7 @@ model_list:
   ],
   "tools": {
     "web": {
-      "brave": {
+      "tavily": {
         "enabled": true
       }
     },
@@ -224,9 +220,9 @@ channel_list:
     secret: "wecom-secret"
 
 web:
-  brave:
+  tavily:
     api_keys:
-      - "BSA-..."
+      - "tvly-..."
 
 skills:
   github:

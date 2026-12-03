@@ -273,11 +273,10 @@ func TestHandleListTools_ReportsWebSearchEnabledWhenToolIsOn(t *testing.T) {
 				t.Fatalf("LoadConfig() error = %v", err)
 			}
 			cfg.Tools.Web.PreferNative = tt.preferNative
-			cfg.Tools.Web.Provider = "brave"
+			cfg.Tools.Web.Provider = "tavily"
 			cfg.Tools.Web.Sogou.Enabled = false
-			cfg.Tools.Web.DuckDuckGo.Enabled = false
-			cfg.Tools.Web.Brave.Enabled = true
-			cfg.Tools.Web.Brave.SetAPIKeys(nil)
+			cfg.Tools.Web.Tavily.Enabled = true
+			cfg.Tools.Web.Tavily.SetAPIKeys(nil)
 			if err := config.SaveConfig(configPath, cfg); err != nil {
 				t.Fatalf("SaveConfig() error = %v", err)
 			}
@@ -326,8 +325,8 @@ func TestHandleGetWebSearchConfig(t *testing.T) {
 	cfg.Tools.Web.Provider = "sogou"
 	cfg.Tools.Web.Sogou.Enabled = true
 	cfg.Tools.Web.Sogou.MaxResults = 6
-	cfg.Tools.Web.Brave.Enabled = true
-	cfg.Tools.Web.Brave.SetAPIKey("brave-test-key")
+	cfg.Tools.Web.Tavily.Enabled = true
+	cfg.Tools.Web.Tavily.SetAPIKey("tavily-test-key")
 	if err := config.SaveConfig(configPath, cfg); err != nil {
 		t.Fatalf("SaveConfig() error = %v", err)
 	}
@@ -354,8 +353,8 @@ func TestHandleGetWebSearchConfig(t *testing.T) {
 	if resp.CurrentService != "sogou" {
 		t.Fatalf("current_service = %q, want sogou", resp.CurrentService)
 	}
-	if !resp.Settings["brave"].APIKeySet {
-		t.Fatalf("brave api_key_set should be true: %#v", resp.Settings["brave"])
+	if !resp.Settings["tavily"].APIKeySet {
+		t.Fatalf("tavily api_key_set should be true: %#v", resp.Settings["tavily"])
 	}
 }
 
@@ -368,11 +367,10 @@ func TestHandleGetWebSearchConfig_DoesNotExposeNativeAsCurrentService(t *testing
 		t.Fatalf("LoadConfig() error = %v", err)
 	}
 	cfg.Tools.Web.PreferNative = true
-	cfg.Tools.Web.Provider = "brave"
+	cfg.Tools.Web.Provider = "tavily"
 	cfg.Tools.Web.Sogou.Enabled = false
-	cfg.Tools.Web.DuckDuckGo.Enabled = false
-	cfg.Tools.Web.Brave.Enabled = true
-	cfg.Tools.Web.Brave.SetAPIKeys(nil)
+	cfg.Tools.Web.Tavily.Enabled = true
+	cfg.Tools.Web.Tavily.SetAPIKeys(nil)
 	if err := config.SaveConfig(configPath, cfg); err != nil {
 		t.Fatalf("SaveConfig() error = %v", err)
 	}
@@ -409,7 +407,7 @@ func TestHandleUpdateWebSearchConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadConfig() error = %v", err)
 	}
-	cfg.Tools.Web.Brave.SetAPIKeys([]string{"brave-old-1", "brave-old-2"})
+	cfg.Tools.Web.Tavily.SetAPIKeys([]string{"tavily-old-1", "tavily-old-2"})
 	if saveErr := config.SaveConfig(configPath, cfg); saveErr != nil {
 		t.Fatalf("SaveConfig() error = %v", saveErr)
 	}
@@ -423,13 +421,12 @@ func TestHandleUpdateWebSearchConfig(t *testing.T) {
 		http.MethodPut,
 		"/api/tools/web-search-config",
 		bytes.NewBufferString(`{
-			"provider":"brave",
+			"provider":"tavily",
 			"prefer_native":false,
 			"proxy":"http://127.0.0.1:7890",
 			"settings":{
 				"sogou":{"enabled":true,"max_results":4},
-				"brave":{"enabled":true,"max_results":7,"api_key":"brave-new-key"},
-				"duckduckgo":{"enabled":false,"max_results":3}
+				"tavily":{"enabled":true,"max_results":7,"api_key":"tavily-new-key"}
 			}
 		}`),
 	)
@@ -444,8 +441,8 @@ func TestHandleUpdateWebSearchConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadConfig() error = %v", err)
 	}
-	if updated.Tools.Web.Provider != "brave" {
-		t.Fatalf("provider = %q, want brave", updated.Tools.Web.Provider)
+	if updated.Tools.Web.Provider != "tavily" {
+		t.Fatalf("provider = %q, want tavily", updated.Tools.Web.Provider)
 	}
 	if updated.Tools.Web.PreferNative {
 		t.Fatal("prefer_native should be false after update")
@@ -456,11 +453,11 @@ func TestHandleUpdateWebSearchConfig(t *testing.T) {
 	if !updated.Tools.Web.Sogou.Enabled || updated.Tools.Web.Sogou.MaxResults != 4 {
 		t.Fatalf("sogou config not updated: %#v", updated.Tools.Web.Sogou)
 	}
-	if !updated.Tools.Web.Brave.Enabled || updated.Tools.Web.Brave.MaxResults != 7 {
-		t.Fatalf("brave config not updated: %#v", updated.Tools.Web.Brave)
+	if !updated.Tools.Web.Tavily.Enabled || updated.Tools.Web.Tavily.MaxResults != 7 {
+		t.Fatalf("tavily config not updated: %#v", updated.Tools.Web.Tavily)
 	}
-	if updated.Tools.Web.Brave.APIKey() != "brave-new-key" {
-		t.Fatalf("brave api key not updated")
+	if updated.Tools.Web.Tavily.APIKey() != "tavily-new-key" {
+		t.Fatalf("tavily api key not updated")
 	}
 }
 
@@ -472,7 +469,7 @@ func TestHandleUpdateWebSearchConfig_PreservesAndReplacesMultiKeys(t *testing.T)
 	if err != nil {
 		t.Fatalf("LoadConfig() error = %v", err)
 	}
-	cfg.Tools.Web.Brave.SetAPIKeys([]string{"brave-old-1", "brave-old-2"})
+	cfg.Tools.Web.Tavily.SetAPIKeys([]string{"tavily-old-1", "tavily-old-2"})
 	if saveErr := config.SaveConfig(configPath, cfg); saveErr != nil {
 		t.Fatalf("SaveConfig() error = %v", saveErr)
 	}
@@ -490,7 +487,7 @@ func TestHandleUpdateWebSearchConfig_PreservesAndReplacesMultiKeys(t *testing.T)
 			"prefer_native":true,
 			"proxy":"",
 			"settings":{
-				"brave":{"enabled":true,"max_results":7}
+				"tavily":{"enabled":true,"max_results":7}
 			}
 		}`),
 	)
@@ -505,9 +502,9 @@ func TestHandleUpdateWebSearchConfig_PreservesAndReplacesMultiKeys(t *testing.T)
 	if err != nil {
 		t.Fatalf("LoadConfig() error = %v", err)
 	}
-	if got := updated.Tools.Web.Brave.APIKeys.Values(); len(got) != 2 ||
-		got[0] != "brave-old-1" || got[1] != "brave-old-2" {
-		t.Fatalf("brave api keys should be preserved, got %#v", got)
+	if got := updated.Tools.Web.Tavily.APIKeys.Values(); len(got) != 2 ||
+		got[0] != "tavily-old-1" || got[1] != "tavily-old-2" {
+		t.Fatalf("tavily api keys should be preserved, got %#v", got)
 	}
 
 	rec = httptest.NewRecorder()
@@ -519,7 +516,7 @@ func TestHandleUpdateWebSearchConfig_PreservesAndReplacesMultiKeys(t *testing.T)
 			"prefer_native":true,
 			"proxy":"",
 			"settings":{
-				"brave":{"enabled":true,"max_results":7,"api_keys":["brave-new-1","brave-new-2","brave-new-1"]}
+				"tavily":{"enabled":true,"max_results":7,"api_keys":["tavily-new-1","tavily-new-2","tavily-new-1"]}
 			}
 		}`),
 	)
@@ -534,9 +531,9 @@ func TestHandleUpdateWebSearchConfig_PreservesAndReplacesMultiKeys(t *testing.T)
 	if err != nil {
 		t.Fatalf("LoadConfig() error = %v", err)
 	}
-	if got := updated.Tools.Web.Brave.APIKeys.Values(); len(got) != 2 ||
-		got[0] != "brave-new-1" || got[1] != "brave-new-2" {
-		t.Fatalf("brave api keys should be replaced by api_keys, got %#v", got)
+	if got := updated.Tools.Web.Tavily.APIKeys.Values(); len(got) != 2 ||
+		got[0] != "tavily-new-1" || got[1] != "tavily-new-2" {
+		t.Fatalf("tavily api keys should be replaced by api_keys, got %#v", got)
 	}
 }
 
@@ -544,18 +541,18 @@ func TestResolveCurrentWebSearchProvider_PrefersConfiguredProvidersInAutoMode(t 
 	cfg := config.DefaultConfig()
 	cfg.Tools.Web.Provider = "auto"
 	cfg.Tools.Web.Sogou.Enabled = true
-	cfg.Tools.Web.Brave.Enabled = true
-	cfg.Tools.Web.Brave.SetAPIKey("brave-test-key")
+	cfg.Tools.Web.Tavily.Enabled = true
+	cfg.Tools.Web.Tavily.SetAPIKey("tavily-test-key")
 
-	if got := resolveCurrentWebSearchProvider(cfg); got != "brave" {
-		t.Fatalf("resolveCurrentWebSearchProvider() = %q, want brave", got)
+	if got := resolveCurrentWebSearchProvider(cfg); got != "tavily" {
+		t.Fatalf("resolveCurrentWebSearchProvider() = %q, want tavily", got)
 	}
 }
 
 func TestResolveCurrentWebSearchProvider_FallsBackWhenExplicitProviderUnavailable(t *testing.T) {
 	cfg := config.DefaultConfig()
-	cfg.Tools.Web.Provider = "brave"
-	cfg.Tools.Web.Brave.Enabled = true
+	cfg.Tools.Web.Provider = "tavily"
+	cfg.Tools.Web.Tavily.Enabled = true
 	cfg.Tools.Web.Sogou.Enabled = true
 
 	if got := resolveCurrentWebSearchProvider(cfg); got != "sogou" {
@@ -573,14 +570,15 @@ func TestResolveCurrentWebSearchProvider_FallsBackWhenProviderIsUnknown(t *testi
 	}
 }
 
-func TestResolveCurrentWebSearchProvider_PrefersStableDefaultForSogouAndDuckDuckGo(t *testing.T) {
+func TestResolveCurrentWebSearchProvider_PrefersTavilyOverSogouWhenKeyIsSet(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.Tools.Web.Provider = "auto"
 	cfg.Tools.Web.Sogou.Enabled = true
-	cfg.Tools.Web.DuckDuckGo.Enabled = true
+	cfg.Tools.Web.Tavily.Enabled = true
+	cfg.Tools.Web.Tavily.APIKeys = config.SimpleSecureStrings("tvly-test-key")
 
-	if got := resolveCurrentWebSearchProvider(cfg); got != "sogou" {
-		t.Fatalf("resolveCurrentWebSearchProvider() = %q, want sogou", got)
+	if got := resolveCurrentWebSearchProvider(cfg); got != "tavily" {
+		t.Fatalf("resolveCurrentWebSearchProvider() = %q, want tavily", got)
 	}
 }
 
@@ -593,10 +591,9 @@ func TestResolveCurrentWebSearchProvider_IgnoresPreferNativeInConfigView(t *test
 	}}
 	cfg.Agents.Defaults.ModelName = "custom-default"
 	cfg.Tools.Web.PreferNative = true
-	cfg.Tools.Web.Provider = "brave"
+	cfg.Tools.Web.Provider = "tavily"
 	cfg.Tools.Web.Sogou.Enabled = false
-	cfg.Tools.Web.DuckDuckGo.Enabled = false
-	cfg.Tools.Web.Brave.Enabled = true
+	cfg.Tools.Web.Tavily.Enabled = true
 
 	if got := resolveCurrentWebSearchProvider(cfg); got != "" {
 		t.Fatalf("resolveCurrentWebSearchProvider() = %q, want empty when only native search would be available", got)

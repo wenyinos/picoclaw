@@ -8,7 +8,7 @@ title: Getting Started
 Get PicoClaw running in 2 minutes.
 
 :::tip Reminder
-Please get and verify your API key first. For supported models, see [Model Configuration](./configuration/model-list.md). Web search is **optional**. You can get a free [Tavily API](https://tavily.com) (1,000 free queries/month) or [Brave Search API](https://brave.com/search/api) (2,000 free queries/month).
+Please get and verify your API key first. For supported models, see [Model Configuration](./configuration/model-list.md). Web search is **optional**. You can get a free [Tavily API](https://tavily.com) (1,000 free queries/month), or use Sogou with no key.
 :::
 
 ## Configure with WebUI (`picoclaw-launcher`)
@@ -71,9 +71,9 @@ If you have not configured a search API key yet, this is expected.
 
 To enable web search:
 
-1. **Option 1 (Recommended)**: Get a free API key at [https://brave.com/search/api](https://brave.com/search/api) (2000 free queries/month).
-2. **Option 2 (No Credit Card)**: Use [**DuckDuckGo**](https://duckduckgo.com/) fallback (no key required).
-3. **Option 3 (Mainland China content first)**: Use [**Baidu Search**](https://www.baidu.com/) (1000 free queries/day).
+1. **Option 1 (Recommended)**: Get a free [Tavily API key](https://tavily.com) (1,000 free queries/month).
+2. **Option 2 (No key required)**: Sogou is enabled by default and needs no API key.
+3. **Option 3 (Paid)**: DeepSeek Search uses a DeepSeek API key and is billed per successful request.
 
 ### Content filtering errors
 
@@ -90,8 +90,8 @@ Only one `picoclaw gateway` instance should run at a time. Stop any other instan
 | **OpenRouter** | 200K tokens/month | Multiple models (Claude, GPT-5, etc.) |
 | **Volcengine CodingPlan** | ¥9.9/first month | Best for Chinese users, multiple SOTA models (Doubao, DeepSeek, etc.) |
 | **Zhipu** | 200K tokens/month | For Chinese users |
-| [**Brave Search**](https://brave.com/search/api) | 2000 queries/month | Web search functionality |
 | [**Tavily**](https://tavily.com) | 1000 queries/month | AI Agent optimized search |
-| [**Baidu Search**](https://www.baidu.com/) | 1000 queries/day | Better coverage for Mainland China content |
+| **Sogou** | No key required | Default web search |
+| [**DeepSeek Search**](https://api-docs.deepseek.com/zh-cn/guides/search/) | Paid per request | High-quality ranked results |
 | **Groq** | Free tier | Fast inference (Llama, Mixtral) |
 | **Cerebras** | Free tier | Fast inference (Llama, Qwen) |

@@ -80,23 +80,21 @@ For day-to-day model management, Web UI is recommended. Use manual JSON editing 
   ],
   "tools": {
     "web": {
-      "brave": {
-        "enabled": false,
-        "api_keys": [
-          "YOUR_BRAVE_API_KEY"
-        ],
-        "max_results": 5
-      },
-      "duckduckgo": {
+      "sogou": {
         "enabled": true,
         "max_results": 5
       },
-      "perplexity": {
+      "tavily": {
         "enabled": false,
         "api_keys": [
-          "pplx-xxx"
+          "YOUR_TAVILY_API_KEY"
         ],
         "max_results": 5
+      },
+      "deepseek_search": {
+        "enabled": false,
+        "api_key": "YOUR_DEEPSEEK_API_KEY",
+        "max_results": 10
       },
       "proxy": ""
     },

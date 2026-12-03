@@ -326,63 +326,16 @@
       "enabled": true,
       "prefer_native": true,
       "format": "plaintext",
-      "brave": {
-        "enabled": false,
-        "api_key": "YOUR_BRAVE_API_KEY",
-        "api_keys": ["YOUR_BRAVE_API_KEY"],
-        "max_results": 5
-      },
       "tavily": {
         "enabled": false,
-        "api_key": "",
+        "api_keys": [],
         "base_url": "",
-        "max_results": 0
-      },
-      "kagi": {
-        "enabled": false,
-        "api_key": "",
-        "api_keys": ["YOUR_KAGI_API_KEY"],
-        "base_url": "https://kagi.com/api/v1/search",
         "max_results": 5
       },
       "provider": "auto",
       "sogou": {
         "enabled": true,
         "max_results": 5
-      },
-      "duckduckgo": {
-        "enabled": false,
-        "max_results": 5
-      },
-      "gemini": {
-        "enabled": false,
-        "api_key": "",
-        "model": "gemini-2.5-flash",
-        "max_results": 5
-      },
-      "perplexity": {
-        "enabled": false,
-        "api_key": "pplx-xxx",
-        "api_keys": ["pplx-xxx"],
-        "max_results": 5
-      },
-      "searxng": {
-        "enabled": false,
-        "base_url": "http://localhost:8888",
-        "max_results": 5
-      },
-      "glm_search": {
-        "enabled": false,
-        "api_key": "",
-        "base_url": "https://open.bigmodel.cn/api/paas/v4/web_search",
-        "search_engine": "search_std",
-        "max_results": 5
-      },
-      "baidu_search": {
-        "enabled": false,
-        "api_key": "",
-        "base_url": "https://qianfan.baidubce.com/v2/ai_search/web_search",
-        "max_results": 10
       },
       "deepseek_search": {
         "enabled": false,

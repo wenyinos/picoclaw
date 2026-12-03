@@ -52,30 +52,16 @@ Web 工具用于网页搜索和抓取。
 | `fetch_limit_bytes` | int    | 10485760      | 抓取网页负载的最大大小，单位为字节（默认 10MB）。                                      |
 | `format`            | string | "plaintext"   | 抓取内容的输出格式。选项：`plaintext` 或 `markdown`（推荐）。                          |
 
-### 百度搜索
+在配置 Schema `3` 中，`tavily` 使用 `api_keys`（数组）；单数 `api_key` 属于未知字段，会被严格配置校验拒绝。`deepseek_search` 使用单数 `api_key`。
 
-使用[千帆 AI 搜索 API](https://cloud.baidu.com/doc/qianfan-api/s/Wmbq4z7e5)，国内访问稳定，中文搜索效果好。
+### 搜狗搜索
 
-| 配置项        | 类型   | 默认值                                                          | 描述                  |
-|---------------|--------|----------------------------------------------------------------|-----------------------|
-| `enabled`     | bool   | false                                                          | 启用百度搜索          |
-| `api_key`     | string | -                                                              | 千帆 API 密钥         |
-| `base_url`    | string | `https://qianfan.baidubce.com/v2/ai_search/web_search`        | 百度搜索 API URL      |
-| `max_results` | int    | 10                                                             | 最大结果数            |
+搜狗搜索默认启用，无需 API Key。
 
-```json
-{
-  "tools": {
-    "web": {
-      "baidu_search": {
-        "enabled": true,
-        "api_key": "YOUR_BAIDU_QIANFAN_API_KEY",
-        "max_results": 10
-      }
-    }
-  }
-}
-```
+| 配置项        | 类型 | 默认值 | 描述             |
+|---------------|------|--------|------------------|
+| `enabled`     | bool | true   | 启用搜狗搜索     |
+| `max_results` | int  | 5      | 最大结果数       |
 
 ### DeepSeek 搜索
 
@@ -107,58 +93,9 @@ Web 工具用于网页搜索和抓取。
 | 配置项        | 类型   | 默认值 | 描述                              |
 |---------------|--------|--------|-----------------------------------|
 | `enabled`     | bool   | false  | 启用 Tavily 搜索                  |
-| `api_key`     | string | -      | Tavily API 密钥                   |
+| `api_keys`    | string[] | -    | 一个或多个 Tavily API Key，用于轮换 |
 | `base_url`    | string | -      | 自定义 Tavily API 基础 URL        |
-| `max_results` | int    | 0      | 最大结果数（0 = 默认）            |
-
-### GLM Search
-
-| 配置项          | 类型   | 默认值                                               | 描述                  |
-|-----------------|--------|------------------------------------------------------|-----------------------|
-| `enabled`       | bool   | false                                                | 启用 GLM 搜索        |
-| `api_key`       | string | -                                                    | GLM API 密钥          |
-| `base_url`      | string | `https://open.bigmodel.cn/api/paas/v4/web_search`   | GLM Search API URL    |
-| `search_engine` | string | `search_std`                                         | 搜索引擎类型          |
-| `max_results`   | int    | 5                                                    | 最大结果数            |
-
-### DuckDuckGo
-
-> ⚠️ 国内访问困难，建议搭配代理使用。
-
-| 配置项        | 类型 | 默认值 | 描述                  |
-|---------------|------|--------|-----------------------|
-| `enabled`     | bool | true   | 启用 DuckDuckGo 搜索  |
-| `max_results` | int  | 5      | 最大结果数            |
-
-### Perplexity
-
-> ⚠️ 国内访问困难，建议搭配代理使用。
-
-| 配置项        | 类型     | 默认值 | 描述                                           |
-|---------------|----------|--------|------------------------------------------------|
-| `enabled`     | bool     | false  | 启用 Perplexity 搜索                           |
-| `api_key`     | string   | -      | Perplexity API 密钥                            |
-| `api_keys`    | string[] | -      | 多个 API 密钥轮换（优先于 `api_key`）          |
-| `max_results` | int      | 5      | 最大结果数                                     |
-
-### Brave
-
-> ⚠️ 国内访问困难，建议搭配代理使用。
-
-| 配置项        | 类型     | 默认值 | 描述                                           |
-|---------------|----------|--------|------------------------------------------------|
-| `enabled`     | bool     | false  | 启用 Brave 搜索                                |
-| `api_key`     | string   | -      | Brave Search API 密钥                          |
-| `api_keys`    | string[] | -      | 多个 API 密钥轮换（优先于 `api_key`）          |
-| `max_results` | int      | 5      | 最大结果数                                     |
-
-### SearXNG
-
-| 配置项        | 类型   | 默认值                   | 描述                  |
-|---------------|--------|--------------------------|-----------------------|
-| `enabled`     | bool   | false                    | 启用 SearXNG 搜索     |
-| `base_url`    | string | `http://localhost:8888`  | SearXNG 实例 URL      |
-| `max_results` | int    | 5                        | 最大结果数            |
+| `max_results` | int    | 5      | 最大结果数                        |
 
 ### 其他 Web 设置
 
@@ -482,7 +419,7 @@ Skills 工具配置通过 ClawHub 等注册表进行技能发现和安装。
 
 例如：
 
-- `PICOCLAW_TOOLS_WEB_BRAVE_ENABLED=true`
+- `PICOCLAW_TOOLS_WEB_TAVILY_ENABLED=true`
 - `PICOCLAW_TOOLS_EXEC_ENABLED=false`
 - `PICOCLAW_TOOLS_EXEC_ENABLE_DENY_PATTERNS=false`
 - `PICOCLAW_TOOLS_CRON_EXEC_TIMEOUT_MINUTES=10`

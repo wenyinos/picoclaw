@@ -17,11 +17,11 @@ Launcher 提供 Web Search 设置页。也可以通过 `config.json` 与 `.secur
 {
   "tools": {
     "web": {
-      "brave": {
+      "sogou": {
         "enabled": true,
         "max_results": 5
       },
-      "duckduckgo": {
+      "tavily": {
         "enabled": true,
         "max_results": 5
       }
@@ -34,14 +34,14 @@ Launcher 提供 Web Search 设置页。也可以通过 `config.json` 与 `.secur
 
 ```yaml
 web:
-  brave:
+  tavily:
     api_keys:
-      - "YOUR_BRAVE_API_KEY"
+      - "YOUR_TAVILY_API_KEY"
 ```
 
 申请 Key：
-- [Baidu Search](https://www.baidu.com/)（单日 1000 次免费查询，更偏向国内内容）
-- [Brave Search API](https://brave.com/search/api)（每月 2000 次免费查询）
 - [Tavily API](https://tavily.com)（每月 1000 次免费查询）
+- [DeepSeek 搜索](https://api-docs.deepseek.com/zh-cn/guides/search/)（按成功请求计费）
+- 搜狗搜索无需 Key，默认启用
 
-更多搜索引擎和高级配置项见 [工具配置](./tools.md)。
+完整 Web 工具选项见[工具配置](./tools.md)。

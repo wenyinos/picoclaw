@@ -20,11 +20,11 @@ Edit `~/.picoclaw/config.json`:
 {
   "tools": {
     "web": {
-      "brave": {
+      "sogou": {
         "enabled": true,
         "max_results": 5
       },
-      "duckduckgo": {
+      "tavily": {
         "enabled": true,
         "max_results": 5
       }
@@ -37,14 +37,14 @@ Then put secrets in `~/.picoclaw/.security.yml`:
 
 ```yaml
 web:
-  brave:
+  tavily:
     api_keys:
-      - "YOUR_BRAVE_API_KEY"
+      - "YOUR_TAVILY_API_KEY"
 ```
 
 Get keys:
-- [Brave Search API](https://brave.com/search/api) (2000 free queries/month)
-- [Tavily API](https://tavily.com) (1000 free queries/month)
-- [Baidu Search](https://www.baidu.com/) (1000 free queries/day; better for Mainland China content)
+- [Tavily API](https://tavily.com) (1,000 free queries/month)
+- [DeepSeek Search](https://api-docs.deepseek.com/zh-cn/guides/search/) (paid per successful request)
+- Sogou requires no key and is enabled by default
 
-For full web tool options (Baidu, Brave, Tavily, DuckDuckGo, etc.), see [Tools Configuration](./tools.md).
+For the full web tool options, see [Tools Configuration](./tools.md).
