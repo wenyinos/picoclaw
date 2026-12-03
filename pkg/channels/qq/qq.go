@@ -569,6 +569,9 @@ func (c *QQChannel) buildMediaUpload(part bus.MediaPart) (*qqMediaUpload, error)
 	}
 
 	payload.FileData = base64.StdEncoding.EncodeToString(data)
+	if payload.FileName == "" {
+		payload.FileName = filepath.Base(resolved)
+	}
 	return payload, nil
 }
 

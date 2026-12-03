@@ -3,6 +3,8 @@ package media
 import (
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -68,6 +70,9 @@ type MediaCleanerConfig struct {
 	Enabled  bool
 	MaxAge   time.Duration
 	Interval time.Duration
+	// Dir enables cleanup of expired, unregistered TTS files under this
+	// directory. Empty disables orphan scanning.
+	Dir string
 }
 
 // FileMediaStore is a pure in-memory implementation of MediaStore.
@@ -265,6 +270,58 @@ func (s *FileMediaStore) CleanExpired() int {
 	return len(expired)
 }
 
+// cleanExpiredTTSOrphans removes stale, unregistered files created by the TTS
+// pipeline. Registered files remain governed by CleanExpired and reference
+// counting.
+func (s *FileMediaStore) cleanExpiredTTSOrphans() int {
+	dir := s.cleanerCfg.Dir
+	maxAge := s.cleanerCfg.MaxAge
+	if dir == "" || maxAge <= 0 {
+		return 0
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			logger.WarnCF("media", "orphan cleanup: failed to read temp dir", map[string]any{
+				"error": err.Error(),
+			})
+		}
+		return 0
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	cutoff := s.nowFunc().Add(-maxAge)
+	removed := 0
+	for _, entry := range entries {
+		if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 {
+			continue
+		}
+		name := entry.Name()
+		if !strings.HasPrefix(name, "tts-") || !strings.HasSuffix(strings.ToLower(name), ".mp3") {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || !info.Mode().IsRegular() || !info.ModTime().Before(cutoff) {
+			continue
+		}
+		path := filepath.Join(dir, name)
+		if state, registered := s.pathStates[path]; registered && state.refCount > 0 {
+			continue
+		}
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			logger.WarnCF("media", "orphan cleanup: failed to remove file", map[string]any{
+				"error": err.Error(),
+			})
+			continue
+		}
+		removed++
+	}
+	return removed
+}
+
 func normalizeCleanupPolicy(policy CleanupPolicy) CleanupPolicy {
 	switch policy {
 	case "", CleanupPolicyDeleteOnCleanup:
@@ -325,17 +382,24 @@ func (s *FileMediaStore) Start() {
 		})
 
 		go func() {
+			runCleanup := func() {
+				removed := s.CleanExpired()
+				removed += s.cleanExpiredTTSOrphans()
+				if removed > 0 {
+					logger.InfoCF("media", "cleanup: removed expired entries", map[string]any{
+						"count": removed,
+					})
+				}
+			}
+			runCleanup()
+
 			ticker := time.NewTicker(s.cleanerCfg.Interval)
 			defer ticker.Stop()
 
 			for {
 				select {
 				case <-ticker.C:
-					if n := s.CleanExpired(); n > 0 {
-						logger.InfoCF("media", "cleanup: removed expired entries", map[string]any{
-							"count": n,
-						})
-					}
+					runCleanup()
 				case <-s.stop:
 					return
 				}
