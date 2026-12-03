@@ -612,7 +612,7 @@ func outboundMediaKind(partType, filename, contentType string) int {
 	case "video":
 		return UploadMediaTypeVideo
 	case "audio":
-		if weixinVoiceEncodeType(filename, contentType) != 0 {
+		if weixinVoiceEncodeType(filename, contentType) == weixinVoiceEncodeSILK {
 			return UploadMediaTypeVoice
 		}
 		return UploadMediaTypeFile
@@ -624,15 +624,19 @@ func outboundMediaKind(partType, filename, contentType string) int {
 		return UploadMediaTypeImage
 	case strings.HasPrefix(ct, "video/"):
 		return UploadMediaTypeVideo
-	case strings.HasPrefix(ct, "audio/") && weixinVoiceEncodeType(filename, contentType) != 0:
+	case strings.HasPrefix(ct, "audio/") &&
+		weixinVoiceEncodeType(filename, contentType) == weixinVoiceEncodeSILK:
 		return UploadMediaTypeVoice
 	default:
 		return UploadMediaTypeFile
 	}
 }
 
+const weixinVoiceEncodeSILK = 6
+
 // weixinVoiceEncodeType maps supported outbound audio to iLink's encode_type.
-// PicoClaw TTS currently emits MP3, which iLink accepts as type 7.
+// iLink voice_item is SILK-encoded; the TTS pipeline emits MP3, so MP3 is sent
+// as a file attachment instead of a voice bubble until SILK encoding exists.
 func weixinVoiceEncodeType(filename, contentType string) int {
 	contentType = strings.ToLower(strings.TrimSpace(contentType))
 	ext := strings.ToLower(filepath.Ext(strings.TrimSpace(filename)))
@@ -640,7 +644,7 @@ func weixinVoiceEncodeType(filename, contentType string) int {
 	case contentType == "audio/mpeg", contentType == "audio/mp3", ext == ".mp3":
 		return 7
 	case contentType == "audio/silk", ext == ".silk":
-		return 6
+		return weixinVoiceEncodeSILK
 	case contentType == "audio/amr", ext == ".amr":
 		return 5
 	default:

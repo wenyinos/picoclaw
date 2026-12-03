@@ -321,7 +321,7 @@ func TestSelectInboundMediaItemFallsBackToRefMessage(t *testing.T) {
 	}
 }
 
-func TestOutboundMediaKindMapsMP3ToVoice(t *testing.T) {
+func TestOutboundMediaKindMapsAudioToSupportedTypes(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		partType    string
@@ -329,13 +329,13 @@ func TestOutboundMediaKindMapsMP3ToVoice(t *testing.T) {
 		contentType string
 		want        int
 	}{
-		{"audio", "tts-1.mp3", "audio/mpeg", UploadMediaTypeVoice},
-		{"audio", "", "audio/mpeg", UploadMediaTypeVoice},
+		{"audio", "tts-1.mp3", "audio/mpeg", UploadMediaTypeFile},
+		{"audio", "", "audio/mpeg", UploadMediaTypeFile},
 		{"audio", "voice.silk", "", UploadMediaTypeVoice},
-		{"audio", "voice.amr", "", UploadMediaTypeVoice},
+		{"audio", "voice.amr", "", UploadMediaTypeFile},
 		{"audio", "voice.wav", "audio/wav", UploadMediaTypeFile},
 		{"audio", "", "application/octet-stream", UploadMediaTypeFile},
-		{"", "tts-1.mp3", "audio/mpeg", UploadMediaTypeVoice},
+		{"", "tts-1.mp3", "audio/mpeg", UploadMediaTypeFile},
 	}
 	for _, tc := range cases {
 		tc := tc
@@ -348,7 +348,7 @@ func TestOutboundMediaKindMapsMP3ToVoice(t *testing.T) {
 	}
 }
 
-func TestSendUploadedMedia_SendsVoiceItem(t *testing.T) {
+func TestSendUploadedMedia_SendsSilkVoiceItem(t *testing.T) {
 	var requests []SendMessageReq
 	ch := &WeixinChannel{
 		api: &ApiClient{
@@ -383,8 +383,8 @@ func TestSendUploadedMedia_SendsVoiceItem(t *testing.T) {
 			aesKeyHex:       "31323334353637383930616263646566",
 			fileSize:        1024,
 			cipherSize:      1040,
-			filename:        "tts-1.mp3",
-			voiceEncodeType: 7,
+			filename:        "voice.silk",
+			voiceEncodeType: weixinVoiceEncodeSILK,
 		},
 	)
 	if err != nil {
@@ -401,8 +401,8 @@ func TestSendUploadedMedia_SendsVoiceItem(t *testing.T) {
 	if voice == nil || voice.Media == nil {
 		t.Fatalf("voice item = %+v, want media", voice)
 	}
-	if voice.EncodeType != 7 {
-		t.Fatalf("voice encode_type = %d, want 7 (mp3)", voice.EncodeType)
+	if voice.EncodeType != weixinVoiceEncodeSILK {
+		t.Fatalf("voice encode_type = %d, want %d (silk)", voice.EncodeType, weixinVoiceEncodeSILK)
 	}
 	if voice.Text != "" {
 		t.Fatalf("voice text = %q, want empty", voice.Text)
