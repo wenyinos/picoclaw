@@ -1,4 +1,9 @@
-import { IconArrowUp, IconPhotoPlus, IconX } from "@tabler/icons-react"
+import {
+  IconArrowUp,
+  IconPhotoPlus,
+  IconPlayerStop,
+  IconX,
+} from "@tabler/icons-react"
 import {
   type ClipboardEvent as ReactClipboardEvent,
   type DragEvent as ReactDragEvent,
@@ -37,9 +42,11 @@ interface ChatComposerProps {
   onDrop: (event: ReactDragEvent<HTMLDivElement>) => void
   onRemoveAttachment: (index: number) => void
   onSend: () => void
+  onStop: () => void
   onContextDetail?: () => void
   inputDisabledReason: ChatInputDisabledReason | null
   canSend: boolean
+  isTyping: boolean
   isDragActive: boolean
   contextUsage?: ContextUsage
 }
@@ -56,9 +63,11 @@ export function ChatComposer({
   onDrop,
   onRemoveAttachment,
   onSend,
+  onStop,
   onContextDetail,
   inputDisabledReason,
   canSend,
+  isTyping,
   isDragActive,
   contextUsage,
 }: ChatComposerProps) {
@@ -176,6 +185,19 @@ export function ChatComposer({
             </div>
 
             <div className="flex items-center gap-1.5">
+              {isTyping && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="text-muted-foreground hover:text-destructive h-8 w-8 rounded-full"
+                  onClick={onStop}
+                  aria-label={t("chat.stopGeneration")}
+                  title={t("chat.stopGeneration")}
+                >
+                  <IconPlayerStop className="size-4" />
+                </Button>
+              )}
               {contextUsage && (
                 <ContextUsageRing
                   usage={contextUsage}

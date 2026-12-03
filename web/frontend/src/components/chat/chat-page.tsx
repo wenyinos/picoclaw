@@ -9,6 +9,7 @@ import {
   useState,
 } from "react"
 import { useTranslation } from "react-i18next"
+import { toast } from "sonner"
 
 import { AssistantMessage } from "@/components/chat/assistant-message"
 import {
@@ -134,6 +135,7 @@ export function ChatPage() {
     activeSessionId,
     contextUsage,
     sendMessage,
+    stopGeneration,
     switchSession,
     newChat,
   } = usePicoChat()
@@ -200,6 +202,12 @@ export function ChatPage() {
     ) {
       setInput("")
       setAttachments([])
+    }
+  }
+
+  const handleStop = () => {
+    if (!stopGeneration()) {
+      toast.error(t("chat.stopGenerationFailed"))
     }
   }
 
@@ -451,6 +459,7 @@ export function ChatPage() {
         onDrop={handleComposerDrop}
         onRemoveAttachment={handleRemoveAttachment}
         onSend={handleSend}
+        onStop={handleStop}
         onContextDetail={() => {
           if (sendMessage({ content: "/context", attachments: [] })) {
             setInput("")
@@ -458,6 +467,7 @@ export function ChatPage() {
         }}
         inputDisabledReason={inputDisabledReason}
         canSend={canSubmit}
+        isTyping={isTyping}
         isDragActive={isDragActive}
         contextUsage={contextUsage}
       />

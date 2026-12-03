@@ -320,6 +320,21 @@ interface SendChatMessageInput {
   attachments?: ChatAttachment[]
 }
 
+export function stopChatGeneration(): boolean {
+  if (!wsRef || wsRef.readyState !== WebSocket.OPEN) {
+    console.warn("WebSocket not connected")
+    return false
+  }
+
+  try {
+    wsRef.send(JSON.stringify({ type: "message.stop" }))
+    return true
+  } catch (error) {
+    console.error("Failed to stop pico generation:", error)
+    return false
+  }
+}
+
 export function sendChatMessage({
   content,
   attachments = [],

@@ -1,4 +1,9 @@
-import { IconDeviceFloppy, IconTrash } from "@tabler/icons-react"
+import {
+  IconDeviceFloppy,
+  IconPlayerPlay,
+  IconRefresh,
+  IconTrash,
+} from "@tabler/icons-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
@@ -9,7 +14,9 @@ import {
   type VoiceProviderConfig,
   type VoiceProviderPreset,
   type VoiceProviderUpdate,
+  type VoiceProviderVoiceOption,
   getVoiceConfig,
+  testVoiceConfig,
   updateVoiceConfig,
 } from "@/api/voice"
 import { PageHeader } from "@/components/page-header"
@@ -32,6 +39,8 @@ import {
 } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
+import { VoiceCombobox } from "@/components/voice/voice-combobox"
+import { useGateway } from "@/hooks/use-gateway"
 import { showSaveSuccessOrRestartToast } from "@/lib/restart-required"
 import { refreshGatewayState } from "@/store/gateway"
 
@@ -43,11 +52,14 @@ interface ProviderDraft {
   default_voice: string
   default_style: string
   voice_design: string
+  voice_design_mode: string
   default_instruction: string
+  instruction_mode: string
   optimize_text_preview: boolean
   sample_rate: number
   api_key_set: boolean
   supported_modes: string[]
+  voices: VoiceProviderVoiceOption[]
 }
 
 interface VoiceDraft {
@@ -57,10 +69,10 @@ interface VoiceDraft {
   media_cleanup: VoiceCleanupConfig
 }
 
-const MODE_LABELS: Record<string, string> = {
-  preset: "Preset voice",
-  style: "Style instruction",
-  design: "Voice design",
+const MODE_LABEL_KEYS: Record<string, string> = {
+  preset: "voice.modes.preset",
+  style: "voice.modes.style",
+  design: "voice.modes.design",
 }
 
 function buildDraft(data: VoiceConfig): VoiceDraft {
@@ -90,11 +102,14 @@ function draftForProvider(
     default_voice: profile?.default_voice || preset.default_voice,
     default_style: profile?.default_style || "",
     voice_design: profile?.voice_design || "",
+    voice_design_mode: profile?.voice_design_mode || "custom",
     default_instruction: profile?.default_instruction || "",
+    instruction_mode: profile?.instruction_mode || "custom",
     optimize_text_preview: profile?.optimize_text_preview ?? false,
     sample_rate: profile?.sample_rate || preset.sample_rate || 0,
     api_key_set: profile?.api_key_set ?? false,
     supported_modes: profile?.supported_modes || preset.supported_modes,
+    voices: preset.voices || [],
   }
 }
 
@@ -102,8 +117,60 @@ function draftForSave(draft: VoiceDraft): VoiceDraft {
   return draft
 }
 
+function needsCustomDesignDescription(provider: ProviderDraft): boolean {
+  return (
+    provider.default_mode === "design" &&
+    provider.voice_design_mode !== "auto" &&
+    provider.voice_design.trim() === ""
+  )
+}
+
+function needsCustomStyleInstruction(
+  providerID: string,
+  provider: ProviderDraft,
+): boolean {
+  return (
+    providerID === "qwen-audio-tts" &&
+    provider.default_mode === "style" &&
+    provider.instruction_mode !== "auto" &&
+    provider.default_instruction.trim() === ""
+  )
+}
+
+function buildProviderUpdate(
+  provider: ProviderDraft,
+  apiKey: string,
+  clearAPIKey: boolean,
+): VoiceProviderUpdate {
+  const update: VoiceProviderUpdate = {
+    base_url: provider.base_url.trim(),
+    model: provider.model.trim(),
+    design_model: provider.design_model.trim(),
+    default_mode: provider.default_mode,
+    default_voice: provider.default_voice.trim(),
+    default_style: provider.default_style.trim(),
+    voice_design: provider.voice_design.trim(),
+    voice_design_mode: provider.voice_design_mode,
+    default_instruction: provider.default_instruction.trim(),
+    instruction_mode: provider.instruction_mode,
+    optimize_text_preview: provider.optimize_text_preview,
+    sample_rate: provider.sample_rate,
+  }
+  const key = apiKey.trim()
+  if (key !== "") update.api_key = key
+  if (clearAPIKey) update.clear_api_key = true
+  return update
+}
+
 export function VoicePage() {
   const { t } = useTranslation()
+  const {
+    state: gatewayState,
+    canStart,
+    restartRequired,
+    restart,
+    loading: gatewayLoading,
+  } = useGateway()
   const [draft, setDraft] = useState<VoiceDraft | null>(null)
   const [baseline, setBaseline] = useState("")
   const [apiKeys, setApiKeys] = useState<Record<string, string>>({})
@@ -112,6 +179,11 @@ export function VoicePage() {
   const [reason, setReason] = useState("")
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [testing, setTesting] = useState(false)
+  const [testResult, setTestResult] = useState<{
+    kind: "success" | "error"
+    message: string
+  } | null>(null)
   const [error, setError] = useState("")
 
   const load = useCallback(async () => {
@@ -126,6 +198,7 @@ export function VoicePage() {
       setClearKeys({})
       setReady(data.ready)
       setReason(data.reason || "")
+      setTestResult(null)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -168,26 +241,36 @@ export function VoicePage() {
 
   const handleSave = async () => {
     if (!draft) return
+    for (const [id, provider] of Object.entries(draft.providers)) {
+      if (needsCustomDesignDescription(provider)) {
+        setError(
+          t(
+            "voice.designDescriptionRequired",
+            "Enter a custom voice design description, or switch to auto-generate.",
+          ),
+        )
+        return
+      }
+      if (needsCustomStyleInstruction(id, provider)) {
+        setError(
+          t(
+            "voice.instructionRequired",
+            "Enter a custom style instruction, or switch to auto-generate.",
+          ),
+        )
+        return
+      }
+    }
     setSaving(true)
     setError("")
     try {
       const providers: Record<string, VoiceProviderUpdate> = {}
       for (const [id, provider] of Object.entries(draft.providers)) {
-        providers[id] = {
-          base_url: provider.base_url.trim(),
-          model: provider.model.trim(),
-          design_model: provider.design_model.trim(),
-          default_mode: provider.default_mode,
-          default_voice: provider.default_voice.trim(),
-          default_style: provider.default_style.trim(),
-          voice_design: provider.voice_design.trim(),
-          default_instruction: provider.default_instruction.trim(),
-          optimize_text_preview: provider.optimize_text_preview,
-          sample_rate: provider.sample_rate,
-        }
-        const key = (apiKeys[id] || "").trim()
-        if (key !== "") providers[id].api_key = key
-        if (clearKeys[id]) providers[id].clear_api_key = true
+        providers[id] = buildProviderUpdate(
+          provider,
+          apiKeys[id] || "",
+          clearKeys[id] === true,
+        )
       }
       await updateVoiceConfig({
         enabled: draft.enabled,
@@ -211,9 +294,86 @@ export function VoicePage() {
     }
   }
 
+  const handleTest = async () => {
+    if (!draft) return
+    const provider = draft.providers[draft.active_provider]
+    if (!provider) {
+      setTestResult({
+        kind: "error",
+        message: t("voice.testMissingProvider", "Select a provider first."),
+      })
+      return
+    }
+    if (needsCustomDesignDescription(provider)) {
+      setTestResult({
+        kind: "error",
+        message: t(
+          "voice.designDescriptionRequired",
+          "Enter a custom voice design description, or switch to auto-generate.",
+        ),
+      })
+      return
+    }
+    if (needsCustomStyleInstruction(draft.active_provider, provider)) {
+      setTestResult({
+        kind: "error",
+        message: t(
+          "voice.instructionRequired",
+          "Enter a custom style instruction, or switch to auto-generate.",
+        ),
+      })
+      return
+    }
+
+    setTesting(true)
+    setTestResult(null)
+    try {
+      const result = await testVoiceConfig({
+        provider: draft.active_provider,
+        profile: buildProviderUpdate(
+          provider,
+          apiKeys[draft.active_provider] || "",
+          clearKeys[draft.active_provider] === true,
+        ),
+      })
+      const message = t("voice.testSuccess", {
+        defaultValue:
+          "Configuration test passed: {{bytes}} bytes in {{ms}} ms.",
+        bytes: result.audio_bytes,
+        ms: result.latency_ms,
+      })
+      setTestResult({ kind: "success", message })
+      toast.success(message)
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : t("voice.testError", "Voice configuration test failed")
+      setTestResult({ kind: "error", message })
+      toast.error(message)
+    } finally {
+      setTesting(false)
+    }
+  }
+
+  const handleRestartGateway = () => {
+    if (gatewayLoading || gatewayState !== "running" || !canStart) return
+    void restart()
+  }
+
   return (
     <div className="flex h-full flex-col">
       <PageHeader title={t("voice.title", "Voice")}>
+        <Button
+          variant="outline"
+          onClick={() => void handleTest()}
+          disabled={!draft || saving || testing}
+        >
+          <IconPlayerPlay className="size-4" />
+          {testing
+            ? t("voice.testing", "Testing...")
+            : t("voice.test", "Test configuration")}
+        </Button>
         <Button variant="outline" onClick={() => void load()} disabled={saving}>
           {t("common.reset", "Reset")}
         </Button>
@@ -221,6 +381,19 @@ export function VoicePage() {
           <IconDeviceFloppy className="size-4" />
           {saving ? t("common.saving", "Saving") : t("common.save", "Save")}
         </Button>
+        {restartRequired && (
+          <Button
+            variant="secondary"
+            className="bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 hover:text-amber-800 dark:text-amber-300"
+            onClick={handleRestartGateway}
+            disabled={gatewayLoading || gatewayState !== "running" || !canStart}
+          >
+            <IconRefresh className="size-4" />
+            {gatewayState === "restarting"
+              ? t("voice.restarting", "Restarting...")
+              : t("voice.restartGateway", "Restart Gateway")}
+          </Button>
+        )}
       </PageHeader>
 
       <div className="flex-1 overflow-auto p-3 lg:p-6">
@@ -236,6 +409,17 @@ export function VoicePage() {
               {error && (
                 <div className="border-destructive/30 bg-destructive/10 text-destructive rounded-lg border px-4 py-3 text-sm">
                   {error}
+                </div>
+              )}
+              {testResult && (
+                <div
+                  className={
+                    testResult.kind === "success"
+                      ? "rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300"
+                      : "border-destructive/30 bg-destructive/10 text-destructive rounded-lg border px-4 py-3 text-sm"
+                  }
+                >
+                  {testResult.message}
                 </div>
               )}
 
@@ -325,16 +509,30 @@ export function VoicePage() {
                       </div>
                       <div className="grid gap-2">
                         <Label>{t("voice.voice", "Default voice")}</Label>
-                        <Input
-                          value={activeProvider.default_voice}
-                          onChange={(event) =>
-                            updateProvider(
-                              draft.active_provider,
-                              "default_voice",
-                              event.target.value,
-                            )
-                          }
-                        />
+                        {activeProvider.voices.length > 0 ? (
+                          <VoiceCombobox
+                            value={activeProvider.default_voice}
+                            options={activeProvider.voices}
+                            onChange={(value) =>
+                              updateProvider(
+                                draft.active_provider,
+                                "default_voice",
+                                value,
+                              )
+                            }
+                          />
+                        ) : (
+                          <Input
+                            value={activeProvider.default_voice}
+                            onChange={(event) =>
+                              updateProvider(
+                                draft.active_provider,
+                                "default_voice",
+                                event.target.value,
+                              )
+                            }
+                          />
+                        )}
                       </div>
                       {draft.active_provider === "mimo" && (
                         <>
@@ -373,7 +571,12 @@ export function VoicePage() {
                           <SelectContent>
                             {activeProvider.supported_modes.map((mode) => (
                               <SelectItem key={mode} value={mode}>
-                                {MODE_LABELS[mode] || mode}
+                                {t(
+                                  MODE_LABEL_KEYS[mode] || "voice.modes.preset",
+                                  {
+                                    defaultValue: mode,
+                                  },
+                                )}
                               </SelectItem>
                             ))}
                           </SelectContent>
@@ -399,24 +602,72 @@ export function VoicePage() {
                         )}
                       {draft.active_provider === "mimo" &&
                         activeProvider.default_mode === "design" && (
-                          <div className="grid gap-2 md:col-span-2">
-                            <Label>
-                              {t(
-                                "voice.designDescription",
-                                "Voice design description",
-                              )}
-                            </Label>
-                            <Textarea
-                              value={activeProvider.voice_design}
-                              onChange={(event) =>
-                                updateProvider(
-                                  "mimo",
-                                  "voice_design",
-                                  event.target.value,
-                                )
-                              }
-                            />
-                            <div className="flex items-center justify-between">
+                          <>
+                            <div className="grid gap-2 md:col-span-2">
+                              <Label>
+                                {t("voice.designSource", "Description source")}
+                              </Label>
+                              <Select
+                                value={activeProvider.voice_design_mode}
+                                onValueChange={(value) =>
+                                  updateProvider(
+                                    "mimo",
+                                    "voice_design_mode",
+                                    value,
+                                  )
+                                }
+                              >
+                                <SelectTrigger className="w-full">
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="custom">
+                                    {t(
+                                      "voice.designSourceCustom",
+                                      "Custom preset",
+                                    )}
+                                  </SelectItem>
+                                  <SelectItem value="auto">
+                                    {t(
+                                      "voice.designSourceAuto",
+                                      "Auto-generate",
+                                    )}
+                                  </SelectItem>
+                                </SelectContent>
+                              </Select>
+                              <p className="text-muted-foreground text-xs">
+                                {activeProvider.voice_design_mode === "auto"
+                                  ? t(
+                                      "voice.designSourceAutoHint",
+                                      "send_tts asks the text model to generate one sentence from the voice request.",
+                                    )
+                                  : t(
+                                      "voice.designSourceCustomHint",
+                                      "The preset below is used for every design-mode request.",
+                                    )}
+                              </p>
+                            </div>
+                            {activeProvider.voice_design_mode !== "auto" && (
+                              <div className="grid gap-2 md:col-span-2">
+                                <Label>
+                                  {t(
+                                    "voice.designDescription",
+                                    "Voice design description",
+                                  )}
+                                </Label>
+                                <Textarea
+                                  value={activeProvider.voice_design}
+                                  onChange={(event) =>
+                                    updateProvider(
+                                      "mimo",
+                                      "voice_design",
+                                      event.target.value,
+                                    )
+                                  }
+                                />
+                              </div>
+                            )}
+                            <div className="flex items-center justify-between gap-4 md:col-span-2">
                               <Label>
                                 {t(
                                   "voice.optimizePreview",
@@ -434,28 +685,79 @@ export function VoicePage() {
                                 }
                               />
                             </div>
-                          </div>
+                          </>
                         )}
                       {draft.active_provider === "qwen-audio-tts" &&
                         activeProvider.default_mode === "style" && (
-                          <div className="grid gap-2 md:col-span-2">
-                            <Label>
-                              {t(
-                                "voice.defaultInstruction",
-                                "Default instruction",
-                              )}
-                            </Label>
-                            <Textarea
-                              value={activeProvider.default_instruction}
-                              onChange={(event) =>
-                                updateProvider(
-                                  "qwen-audio-tts",
-                                  "default_instruction",
-                                  event.target.value,
-                                )
-                              }
-                            />
-                          </div>
+                          <>
+                            <div className="grid gap-2 md:col-span-2">
+                              <Label>
+                                {t(
+                                  "voice.instructionSource",
+                                  "Instruction source",
+                                )}
+                              </Label>
+                              <Select
+                                value={activeProvider.instruction_mode}
+                                onValueChange={(value) =>
+                                  updateProvider(
+                                    "qwen-audio-tts",
+                                    "instruction_mode",
+                                    value,
+                                  )
+                                }
+                              >
+                                <SelectTrigger className="w-full">
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="custom">
+                                    {t(
+                                      "voice.instructionSourceCustom",
+                                      "Custom preset",
+                                    )}
+                                  </SelectItem>
+                                  <SelectItem value="auto">
+                                    {t(
+                                      "voice.instructionSourceAuto",
+                                      "Auto-generate",
+                                    )}
+                                  </SelectItem>
+                                </SelectContent>
+                              </Select>
+                              <p className="text-muted-foreground text-xs">
+                                {activeProvider.instruction_mode === "auto"
+                                  ? t(
+                                      "voice.instructionSourceAutoHint",
+                                      "send_tts asks the text model to generate one sentence from the voice request.",
+                                    )
+                                  : t(
+                                      "voice.instructionSourceCustomHint",
+                                      "The preset below is used for every style-mode request.",
+                                    )}
+                              </p>
+                            </div>
+                            {activeProvider.instruction_mode !== "auto" && (
+                              <div className="grid gap-2 md:col-span-2">
+                                <Label>
+                                  {t(
+                                    "voice.defaultInstruction",
+                                    "Default instruction",
+                                  )}
+                                </Label>
+                                <Textarea
+                                  value={activeProvider.default_instruction}
+                                  onChange={(event) =>
+                                    updateProvider(
+                                      "qwen-audio-tts",
+                                      "default_instruction",
+                                      event.target.value,
+                                    )
+                                  }
+                                />
+                              </div>
+                            )}
+                          </>
                         )}
                       <div className="grid gap-2 md:col-span-2">
                         <Label>{t("voice.apiKey", "API Key")}</Label>

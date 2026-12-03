@@ -8,11 +8,20 @@ export interface VoiceProviderConfig {
   default_voice: string
   default_style?: string
   voice_design?: string
+  voice_design_mode?: string
   default_instruction?: string
+  instruction_mode?: string
   optimize_text_preview: boolean
   sample_rate?: number
   api_key_set: boolean
   supported_modes: string[]
+}
+
+export interface VoiceProviderVoiceOption {
+  id: string
+  label: string
+  language?: string
+  gender?: string
 }
 
 export interface VoiceProviderPreset {
@@ -23,6 +32,7 @@ export interface VoiceProviderPreset {
   default_voice: string
   sample_rate?: number
   supported_modes: string[]
+  voices?: VoiceProviderVoiceOption[]
 }
 
 export interface VoiceCleanupConfig {
@@ -49,7 +59,9 @@ export interface VoiceProviderUpdate {
   default_voice: string
   default_style?: string
   voice_design?: string
+  voice_design_mode?: string
   default_instruction?: string
+  instruction_mode?: string
   optimize_text_preview: boolean
   sample_rate?: number
   api_key?: string
@@ -61,6 +73,18 @@ export interface VoiceConfigUpdate {
   active_provider: string
   providers: Record<string, VoiceProviderUpdate>
   media_cleanup: VoiceCleanupConfig
+}
+
+export interface VoiceTestRequest {
+  provider: string
+  profile: VoiceProviderUpdate
+}
+
+export interface VoiceTestResponse {
+  ok: boolean
+  provider: string
+  latency_ms: number
+  audio_bytes: number
 }
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
@@ -89,5 +113,15 @@ export async function updateVoiceConfig(
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(update),
+  })
+}
+
+export async function testVoiceConfig(
+  test: VoiceTestRequest,
+): Promise<VoiceTestResponse> {
+  return request<VoiceTestResponse>("/api/voice/test", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(test),
   })
 }

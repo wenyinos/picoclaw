@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
+import { useTranslation } from "react-i18next"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -39,15 +40,25 @@ const TABS = [
 ] as const
 type Tab = (typeof TABS)[number]
 
-const TAB_LABELS: Record<Tab, string> = {
-  overview: "概览",
-  migration: "数据库迁移",
-  entries: "记忆库",
-  review: "审核",
-  relationship: "关系与人格",
-  governance: "治理与运行",
-  settings: "设置",
-  repair: "数据库修复",
+const TAB_LABEL_KEYS: Record<Tab, string> = {
+  overview: "tabs.overview",
+  migration: "tabs.migration",
+  entries: "tabs.entries",
+  review: "tabs.review",
+  relationship: "tabs.relationship",
+  governance: "tabs.governance",
+  settings: "tabs.settings",
+  repair: "tabs.repair",
+}
+
+type MemoryTranslate = (
+  key: string,
+  values?: Record<string, string | number>,
+) => string
+
+function useMemoryT(): MemoryTranslate {
+  const { t } = useTranslation()
+  return (key, values) => String(t(`memory.${key}`, values))
 }
 
 const PAGE_SIZE = 100
@@ -66,6 +77,7 @@ function badge(value: string) {
 }
 
 export function MemoryPage() {
+  const mt = useMemoryT()
   const [tab, setTab] = useState<Tab>("overview")
   const [error, setError] = useState("")
   const [notice, setNotice] = useState("")
@@ -74,9 +86,9 @@ export function MemoryPage() {
     <div className="min-h-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 p-6">
         <div>
-          <h1 className="text-2xl font-semibold">记忆</h1>
+          <h1 className="text-2xl font-semibold">{mt("title")}</h1>
           <p className="text-muted-foreground mt-1 text-sm">
-            管理长期记忆、关系状态、角色设定和注入预算。
+            {mt("description")}
           </p>
         </div>
 
@@ -91,7 +103,7 @@ export function MemoryPage() {
                   : "hover:bg-muted"
               }`}
             >
-              {TAB_LABELS[t]}
+              {mt(TAB_LABEL_KEYS[t])}
             </button>
           ))}
         </div>
@@ -141,6 +153,7 @@ function GovernanceTab({
   onError: (v: string) => void
   onNotice: (v: string) => void
 }) {
+  const mt = useMemoryT()
   const [health, setHealth] = useState<MemoryLedgerHealth | null>(null)
   const [recovery, setRecovery] = useState<MemoryRecoveryStatus | null>(null)
   const [plans, setPlans] = useState<MemoryChangePlan[]>([])
@@ -184,14 +197,14 @@ function GovernanceTab({
   const requeue = async (job: MemoryJob) => {
     if (
       !window.confirm(
-        `为 ${job.job_id} 创建新的清理后继任务？原任务会保留为 superseded，清理回执和账本义务不变。`,
+        mt("governance.requeueConfirm", { jobID: job.job_id }),
       )
     ) {
       return
     }
     try {
       const next = await memoryApi.requeueJob(job.job_id)
-      onNotice(`已创建后继任务 ${next.job_id}`)
+      onNotice(mt("governance.successorCreated", { jobID: next.job_id }))
       await load()
     } catch (e) {
       onError((e as Error).message)
@@ -201,7 +214,7 @@ function GovernanceTab({
   const approve = async (id: string) => {
     try {
       await memoryApi.approvePlan(id)
-      onNotice(`计划 ${id} 已执行`)
+      onNotice(mt("governance.planExecuted", { id }))
       await load()
     } catch (e) {
       onError((e as Error).message)
@@ -211,24 +224,28 @@ function GovernanceTab({
   const replay = async () => {
     try {
       const preview = await memoryApi.replayForgetPreview()
-      const summary =
-        `可执行 ${preview.eligible} 个意图，删除 ${preview.entries_removable} 条目标；` +
-        `blocked ${preview.blocked}，未批准 ${preview.unapproved}，不支持 ${preview.unsupported}。`
+      const summary = mt("governance.replaySummary", {
+        eligible: preview.eligible,
+        removable: preview.entries_removable,
+        blocked: preview.blocked,
+        unapproved: preview.unapproved,
+        unsupported: preview.unsupported,
+      })
       if (preview.eligible === 0) {
-        onNotice(`没有可重放意图：${summary}`)
+        onNotice(mt("governance.noReplay", { summary }))
         return
       }
-      if (
-        !window.confirm(
-          `${summary}\n\nblocked 意图不会执行，必须经新预览生成后继维护动作。确认执行可重放部分？`,
-        )
-      ) {
+      if (!window.confirm(mt("governance.replayConfirm", { summary }))) {
         return
       }
       const r = await memoryApi.replayForget()
       onNotice(
-        `账本重放完成：删除 ${r.removed} 条复活数据，` +
-          `blocked ${r.blocked}，未批准 ${r.unapproved}，不支持 ${r.unsupported}`,
+        mt("governance.replayDone", {
+          removed: r.removed,
+          blocked: r.blocked,
+          unapproved: r.unapproved,
+          unsupported: r.unsupported,
+        }),
       )
       await load()
     } catch (e) {
@@ -248,7 +265,7 @@ function GovernanceTab({
   const generate = async (clusterID: string) => {
     try {
       await memoryApi.generateSummary(clusterID)
-      onNotice("摘要已生成并绑定证据")
+      onNotice(mt("governance.summaryGenerated"))
       await loadSummaries(clusterID)
     } catch (e) {
       onError((e as Error).message)
@@ -258,70 +275,110 @@ function GovernanceTab({
   return (
     <div className="flex flex-col gap-6">
       <section className="rounded-lg border p-4">
-        <h2 className="mb-3 text-sm font-semibold">恢复门禁</h2>
+        <h2 className="mb-3 text-sm font-semibold">
+          {mt("governance.recoveryTitle")}
+        </h2>
         {!recovery ? (
-          <p className="text-muted-foreground text-sm">加载中…</p>
+          <p className="text-muted-foreground text-sm">
+            {mt("common.loading")}
+          </p>
         ) : recovery.ready ? (
           <p className="text-sm text-emerald-600">
-            长期记忆已就绪：账本、清理回执和域注册检查通过。
+            {mt("governance.recoveryReady")}
           </p>
         ) : (
           <div className="flex flex-col gap-2 text-sm">
             <p className="text-amber-600">
-              长期记忆已故障关闭；普通聊天可继续，但不会注入或写入长期记忆。
+              {mt("governance.recoveryBlocked")}
             </p>
             <div className="text-muted-foreground text-xs break-all">
-              {recovery.issues?.join(" · ") || "unknown readiness issue"}
+              {recovery.issues?.join(" · ") || mt("common.unknownIssue")}
             </div>
             <div className="grid grid-cols-2 gap-1 text-xs sm:grid-cols-4">
-              <span>pending intents: {recovery.pending_intents}</span>
-              <span>blocked intents: {recovery.blocked_intents}</span>
-              <span>pending cleanup: {recovery.pending_cleanup}</span>
-              <span>blocked cleanup: {recovery.blocked_cleanup}</span>
-              <span>cancelled cleanup: {recovery.inert_cleanup}</span>
-              <span>legacy closed: {recovery.legacy_closed_cleanup}</span>
-              <span>orphan entries: {recovery.orphan_entries}</span>
-              <span>schema: {recovery.schema_ready ? "ok" : "blocked"}</span>
-              <span>ledger: {recovery.ledger_ready ? "ok" : "blocked"}</span>
+              <span>
+                {mt("governance.pendingIntents")}: {recovery.pending_intents}
+              </span>
+              <span>
+                {mt("governance.blockedIntents")}: {recovery.blocked_intents}
+              </span>
+              <span>
+                {mt("governance.pendingCleanup")}: {recovery.pending_cleanup}
+              </span>
+              <span>
+                {mt("governance.blockedCleanup")}: {recovery.blocked_cleanup}
+              </span>
+              <span>
+                {mt("governance.cancelledCleanup")}: {recovery.inert_cleanup}
+              </span>
+              <span>
+                {mt("governance.legacyClosed")}:{" "}
+                {recovery.legacy_closed_cleanup}
+              </span>
+              <span>
+                {mt("governance.orphanEntries")}: {recovery.orphan_entries}
+              </span>
+              <span>
+                {mt("governance.schema")}:{" "}
+                {recovery.schema_ready
+                  ? mt("common.ok")
+                  : mt("common.blocked")}
+              </span>
+              <span>
+                {mt("governance.ledger")}:{" "}
+                {recovery.ledger_ready
+                  ? mt("common.ok")
+                  : mt("common.blocked")}
+              </span>
             </div>
           </div>
         )}
       </section>
 
       <section className="rounded-lg border p-4">
-        <h2 className="mb-3 text-sm font-semibold">遗忘账本</h2>
+        <h2 className="mb-3 text-sm font-semibold">
+          {mt("governance.ledgerTitle")}
+        </h2>
         {!health ? (
-          <p className="text-muted-foreground text-sm">加载中…</p>
+          <p className="text-muted-foreground text-sm">
+            {mt("common.loading")}
+          </p>
         ) : health.available ? (
           <div className="flex flex-col gap-2 text-sm">
             <div className="text-muted-foreground text-xs break-all">
               {health.path} · key {health.key_id}
             </div>
             <div>
-              未 applied 账本意图：{health.pending ?? 0} 条；账本 UUID：
-              {health.ledger_uuid}
+              {mt("governance.ledgerPending", {
+                count: health.pending ?? 0,
+                uuid: health.ledger_uuid ?? "-",
+              })}
             </div>
             <div className="text-muted-foreground text-xs">
-              清理积压以下方 cleanup job 为准；主库 applied
-              不等于会话副本已清除。
+              {mt("governance.ledgerNote")}
             </div>
             <div>
               <Button size="sm" variant="outline" onClick={replay}>
-                重放账本（恢复后使用）
+                {mt("governance.replayLedger")}
               </Button>
             </div>
           </div>
         ) : (
           <p className="text-sm text-red-500">
-            账本不可用：{health.reason ?? "未打开"}。破坏性遗忘操作会故障关闭。
+            {mt("governance.ledgerUnavailable", {
+              reason: health.reason ?? mt("common.notOpened"),
+            })}
           </p>
         )}
       </section>
 
       <section className="rounded-lg border p-4">
-        <h2 className="mb-3 text-sm font-semibold">待审批计划</h2>
+        <h2 className="mb-3 text-sm font-semibold">
+          {mt("governance.plansTitle")}
+        </h2>
         {plans.length === 0 ? (
-          <p className="text-muted-foreground text-sm">没有待审批计划。</p>
+          <p className="text-muted-foreground text-sm">
+            {mt("governance.noPlans")}
+          </p>
         ) : (
           <div className="flex flex-col gap-2">
             {plans.map((p) => (
@@ -334,12 +391,14 @@ function GovernanceTab({
                     {p.action} → {p.target_id}
                   </div>
                   <div className="text-muted-foreground text-xs">
-                    期望版本 r{p.expected_revision} · 过期{" "}
-                    {fmtDate(p.expires_at)}
+                    {mt("governance.expectedRevision", {
+                      revision: p.expected_revision,
+                      date: fmtDate(p.expires_at),
+                    })}
                   </div>
                 </div>
                 <Button size="sm" onClick={() => approve(p.plan_id)}>
-                  批准并执行
+                  {mt("governance.approveExecute")}
                 </Button>
               </div>
             ))}
@@ -348,10 +407,14 @@ function GovernanceTab({
       </section>
 
       <section className="rounded-lg border p-4">
-        <h2 className="mb-3 text-sm font-semibold">后台任务</h2>
+        <h2 className="mb-3 text-sm font-semibold">
+          {mt("governance.jobsTitle")}
+        </h2>
         <div className="flex flex-wrap gap-2 text-sm">
           {Object.keys(jobStats).length === 0 ? (
-            <span className="text-muted-foreground">没有任务。</span>
+            <span className="text-muted-foreground">
+              {mt("governance.noJobs")}
+            </span>
           ) : (
             Object.entries(jobStats).map(([state, n]) => (
               <span key={state} className="rounded-md border px-2 py-1">
@@ -365,7 +428,11 @@ function GovernanceTab({
             {jobs.map((job) => (
               <div key={job.job_id} className="rounded-md border p-2">
                 <div className="break-all">
-                  {job.kind} · {job.state} · attempts {job.attempts}
+                  {mt("governance.jobLine", {
+                    kind: job.kind,
+                    state: job.state,
+                    attempts: job.attempts,
+                  })}
                 </div>
                 <div className="text-muted-foreground text-xs break-all">
                   {job.job_id}
@@ -387,7 +454,7 @@ function GovernanceTab({
                     variant="outline"
                     onClick={() => requeue(job)}
                   >
-                    创建后继清理任务
+                    {mt("governance.createSuccessor")}
                   </Button>
                 )}
               </div>
@@ -397,9 +464,13 @@ function GovernanceTab({
       </section>
 
       <section className="rounded-lg border p-4">
-        <h2 className="mb-3 text-sm font-semibold">记忆域</h2>
+        <h2 className="mb-3 text-sm font-semibold">
+          {mt("governance.domainsTitle")}
+        </h2>
         {domains.length === 0 ? (
-          <p className="text-muted-foreground text-sm">没有域。</p>
+          <p className="text-muted-foreground text-sm">
+            {mt("governance.noDomains")}
+          </p>
         ) : (
           <div className="flex flex-col gap-1 text-sm">
             {domains.map((d) => (
@@ -415,9 +486,13 @@ function GovernanceTab({
       </section>
 
       <section className="rounded-lg border p-4">
-        <h2 className="mb-3 text-sm font-semibold">承诺</h2>
+        <h2 className="mb-3 text-sm font-semibold">
+          {mt("governance.commitmentsTitle")}
+        </h2>
         {commitments.length === 0 ? (
-          <p className="text-muted-foreground text-sm">没有承诺。</p>
+          <p className="text-muted-foreground text-sm">
+            {mt("governance.noCommitments")}
+          </p>
         ) : (
           <div className="flex flex-col gap-1 text-sm">
             {commitments.map((c) => (
@@ -433,9 +508,13 @@ function GovernanceTab({
       </section>
 
       <section className="rounded-lg border p-4">
-        <h2 className="mb-3 text-sm font-semibold">阶段摘要</h2>
+        <h2 className="mb-3 text-sm font-semibold">
+          {mt("governance.summariesTitle")}
+        </h2>
         {clusters.length === 0 ? (
-          <p className="text-muted-foreground text-sm">没有主题/阶段簇。</p>
+          <p className="text-muted-foreground text-sm">
+            {mt("governance.noClusters")}
+          </p>
         ) : (
           <div className="flex flex-col gap-3">
             {clusters.map((c) => (
@@ -444,7 +523,10 @@ function GovernanceTab({
                   <div className="min-w-0">
                     <div className="truncate font-medium">{c.title}</div>
                     <div className="text-muted-foreground text-xs">
-                      {c.id} · generation {c.generation ?? 1}
+                      {c.id} ·{" "}
+                      {mt("governance.generation", {
+                        count: c.generation ?? 1,
+                      })}
                     </div>
                   </div>
                   <div className="flex gap-2">
@@ -453,10 +535,10 @@ function GovernanceTab({
                       variant="outline"
                       onClick={() => loadSummaries(c.id)}
                     >
-                      查看摘要
+                      {mt("governance.viewSummary")}
                     </Button>
                     <Button size="sm" onClick={() => generate(c.id)}>
-                      生成摘要
+                      {mt("governance.generateSummary")}
                     </Button>
                   </div>
                 </div>
@@ -482,6 +564,7 @@ function GovernanceTab({
 }
 
 function OverviewTab({ onError }: { onError: (v: string) => void }) {
+  const mt = useMemoryT()
   const [overview, setOverview] = useState<MemoryOverview | null>(null)
   const [relationship, setRelationship] = useState<RelationshipValue[]>([])
 
@@ -498,17 +581,17 @@ function OverviewTab({ onError }: { onError: (v: string) => void }) {
 
   const cards = useMemo(
     () => [
-      { label: "总条目", value: overview?.total ?? 0 },
-      { label: "生效", value: overview?.active ?? 0 },
-      { label: "待审核", value: overview?.pending ?? 0 },
-      { label: "已归档", value: overview?.archived ?? 0 },
+      { label: mt("overview.totalEntries"), value: overview?.total ?? 0 },
+      { label: mt("overview.active"), value: overview?.active ?? 0 },
+      { label: mt("overview.pendingReview"), value: overview?.pending ?? 0 },
+      { label: mt("overview.archived"), value: overview?.archived ?? 0 },
       {
-        label: "数据库大小",
+        label: mt("overview.dbSize"),
         value: `${Math.round((overview?.db_size ?? 0) / 1024)} KB`,
       },
-      { label: "版本号", value: overview?.revision ?? 0 },
+      { label: mt("overview.revision"), value: overview?.revision ?? 0 },
     ],
-    [overview],
+    [overview, mt],
   )
 
   return (
@@ -523,10 +606,12 @@ function OverviewTab({ onError }: { onError: (v: string) => void }) {
       </div>
 
       <div className="rounded-lg border p-4">
-        <h2 className="mb-3 text-sm font-semibold">关系状态</h2>
+        <h2 className="mb-3 text-sm font-semibold">
+          {mt("overview.relationshipTitle")}
+        </h2>
         {relationship.length === 0 ? (
           <p className="text-muted-foreground text-sm">
-            尚未设置称呼、阶段或纪念日。
+            {mt("overview.relationshipEmpty")}
           </p>
         ) : (
           <ul className="grid gap-2 text-sm md:grid-cols-2">
@@ -545,18 +630,20 @@ function OverviewTab({ onError }: { onError: (v: string) => void }) {
 
       <div className="flex gap-2">
         <Button variant="outline" onClick={load}>
-          刷新
+          {mt("common.refresh")}
         </Button>
         <Button
           variant="outline"
           onClick={() =>
             memoryApi
               .compact()
-              .then((r) => alert(`已归档 ${r.archived} 条`))
+              .then((r) =>
+                alert(mt("overview.compactDone", { count: r.archived })),
+              )
               .catch((e: Error) => onError(e.message))
           }
         >
-          归档过期记忆
+          {mt("overview.compact")}
         </Button>
       </div>
     </div>
@@ -570,6 +657,7 @@ function EntriesTab({
   onError: (v: string) => void
   onNotice: (v: string) => void
 }) {
+  const mt = useMemoryT()
   const [entries, setEntries] = useState<MemoryEntry[]>([])
   const [query, setQuery] = useState("")
   const [realm, setRealm] = useState("")
@@ -640,7 +728,7 @@ function EntriesTab({
       <div className="flex min-w-0 flex-col gap-3">
         <div className="flex flex-wrap gap-2">
           <Input
-            placeholder="搜索内容"
+            placeholder={mt("entries.searchPlaceholder")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -658,7 +746,7 @@ function EntriesTab({
               load(1, { query, realm: value, layer, status }, true)
             }}
           >
-            <option value="">全部领域</option>
+            <option value="">{mt("entries.allRealms")}</option>
             <option value="real">real</option>
             <option value="fictional">fictional</option>
             <option value="work">work</option>
@@ -673,7 +761,7 @@ function EntriesTab({
               load(1, { query, realm, layer: value, status }, true)
             }}
           >
-            <option value="">全部类型</option>
+            <option value="">{mt("entries.allLayers")}</option>
             <option value="profile">profile</option>
             <option value="relationship">relationship</option>
             <option value="episodic">episodic</option>
@@ -689,7 +777,7 @@ function EntriesTab({
               load(1, { query, realm, layer, status: value }, true)
             }}
           >
-            <option value="">全部状态</option>
+            <option value="">{mt("entries.allStatuses")}</option>
             <option value="active">active</option>
             <option value="pending_review">pending</option>
             <option value="superseded">superseded</option>
@@ -700,7 +788,7 @@ function EntriesTab({
             onClick={() => load(1, { query, realm, layer, status }, true)}
             disabled={loading}
           >
-            搜索
+            {mt("common.search")}
           </Button>
         </div>
 
@@ -714,10 +802,10 @@ function EntriesTab({
             </colgroup>
             <thead className="bg-muted sticky top-0 z-10">
               <tr>
-                <th className="p-2">内容</th>
-                <th className="p-2">类型</th>
-                <th className="p-2">重要度</th>
-                <th className="p-2">状态</th>
+                <th className="p-2">{mt("common.content")}</th>
+                <th className="p-2">{mt("common.type")}</th>
+                <th className="p-2">{mt("common.importance")}</th>
+                <th className="p-2">{mt("common.status")}</th>
               </tr>
             </thead>
             <tbody>
@@ -752,7 +840,9 @@ function EntriesTab({
                     className="text-muted-foreground p-4 text-center"
                     colSpan={4}
                   >
-                    {loading ? "加载中…" : "没有匹配的记忆"}
+                    {loading
+                      ? mt("common.loading")
+                      : mt("entries.noMatches")}
                   </td>
                 </tr>
               )}
@@ -762,7 +852,9 @@ function EntriesTab({
 
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
           <span className="text-muted-foreground">
-            {loading ? "加载中…" : `每页 ${PAGE_SIZE} 条`}
+            {loading
+              ? mt("common.loading")
+              : mt("common.pageSize", { size: PAGE_SIZE })}
           </span>
           <div className="flex items-center gap-2">
             <Button
@@ -771,16 +863,18 @@ function EntriesTab({
               onClick={() => load(page - 1)}
               disabled={page <= 1 || loading}
             >
-              上一页
+              {mt("common.previousPage")}
             </Button>
-            <span className="min-w-16 text-center">第 {page} 页</span>
+            <span className="min-w-16 text-center">
+              {mt("common.pageNumber", { page })}
+            </span>
             <Button
               variant="outline"
               size="sm"
               onClick={() => load(page + 1)}
               disabled={!hasMore || loading}
             >
-              下一页
+              {mt("common.nextPage")}
             </Button>
           </div>
         </div>
@@ -789,7 +883,7 @@ function EntriesTab({
       <div className="min-w-0 self-start rounded-lg border p-4 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto lg:overscroll-contain">
         {!selected ? (
           <p className="text-muted-foreground text-sm">
-            选择左侧条目进行编辑。
+            {mt("common.selectEntry")}
           </p>
         ) : (
           <div className="flex flex-col gap-3">
@@ -800,7 +894,7 @@ function EntriesTab({
               className="min-h-32"
             />
             <label className="text-sm">
-              重要度
+              {mt("common.importance")}
               <Input
                 type="number"
                 min={0}
@@ -841,13 +935,13 @@ function EntriesTab({
                     })
                     .then((e) => {
                       setSelected(e)
-                      onNotice("已保存")
+                      onNotice(mt("common.saved"))
                       load(page)
                     })
                     .catch((err: Error) => onError(err.message))
                 }
               >
-                保存
+                {mt("common.save")}
               </Button>
               <Button
                 variant="outline"
@@ -855,14 +949,14 @@ function EntriesTab({
                   memoryApi
                     .archiveEntry(selected.id)
                     .then(() => {
-                      onNotice("已归档")
+                      onNotice(mt("common.archived"))
                       setSelected(null)
                       load(page)
                     })
                     .catch((err: Error) => onError(err.message))
                 }
               >
-                归档
+                {mt("common.archive")}
               </Button>
               <Button
                 variant="outline"
@@ -870,18 +964,20 @@ function EntriesTab({
                   memoryApi
                     .restoreEntry(selected.id)
                     .then(() => {
-                      onNotice("已恢复")
+                      onNotice(mt("common.restored"))
                       load(page)
                     })
                     .catch((err: Error) => onError(err.message))
                 }
               >
-                恢复
+                {mt("common.restore")}
               </Button>
             </div>
             <div className="text-muted-foreground text-xs">
-              来源：{selected.sources?.[0]?.source_type || "-"} · 更新：
-              {fmtDate(selected.updated_at)}
+              {mt("common.sourceUpdated", {
+                source: selected.sources?.[0]?.source_type || "-",
+                date: fmtDate(selected.updated_at),
+              })}
             </div>
           </div>
         )}
@@ -897,6 +993,7 @@ function ReviewTab({
   onError: (v: string) => void
   onNotice: (v: string) => void
 }) {
+  const mt = useMemoryT()
   const [entries, setEntries] = useState<MemoryEntry[]>([])
 
   const load = () =>
@@ -913,7 +1010,7 @@ function ReviewTab({
     memoryApi
       .resolveReview(id, action)
       .then(() => {
-        onNotice("已处理")
+        onNotice(mt("common.processed"))
         load()
       })
       .catch((e: Error) => onError(e.message))
@@ -921,7 +1018,7 @@ function ReviewTab({
   return (
     <div className="flex flex-col gap-3">
       <p className="text-muted-foreground text-sm">
-        待审核条目不会进入提示词。确认真实记忆、虚构设定或工作流程后再启用。
+        {mt("review.description")}
       </p>
       {entries.map((e) => (
         <div key={e.id} className="rounded-lg border p-4">
@@ -935,34 +1032,36 @@ function ReviewTab({
           <p className="mt-2 text-sm">{e.text}</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Button size="sm" onClick={() => resolve(e.id, "approve")}>
-              确认为真实
+              {mt("review.confirmReal")}
             </Button>
             <Button
               size="sm"
               variant="outline"
               onClick={() => resolve(e.id, "approve_fictional")}
             >
-              标记虚构
+              {mt("review.markFictional")}
             </Button>
             <Button
               size="sm"
               variant="outline"
               onClick={() => resolve(e.id, "approve_work")}
             >
-              标记工作
+              {mt("review.markWork")}
             </Button>
             <Button
               size="sm"
               variant="outline"
               onClick={() => resolve(e.id, "archive")}
             >
-              忽略
+              {mt("review.ignore")}
             </Button>
           </div>
         </div>
       ))}
       {entries.length === 0 && (
-        <p className="text-muted-foreground text-sm">当前没有待审核记忆。</p>
+        <p className="text-muted-foreground text-sm">
+          {mt("review.empty")}
+        </p>
       )}
     </div>
   )
@@ -975,6 +1074,7 @@ function RelationshipTab({
   onError: (v: string) => void
   onNotice: (v: string) => void
 }) {
+  const mt = useMemoryT()
   const [values, setValues] = useState<RelationshipValue[]>([])
   const [key, setKey] = useState("ai_name")
   const [value, setValue] = useState("")
@@ -1012,7 +1112,9 @@ function RelationshipTab({
   return (
     <div className="grid gap-6 lg:grid-cols-2">
       <div className="flex flex-col gap-3 rounded-lg border p-4">
-        <h2 className="text-sm font-semibold">关系状态</h2>
+        <h2 className="text-sm font-semibold">
+          {mt("relationship.title")}
+        </h2>
         <ul className="flex flex-col gap-2 text-sm">
           {values.map((v) => (
             <li key={v.key} className="flex justify-between border-b pb-1">
@@ -1021,19 +1123,21 @@ function RelationshipTab({
             </li>
           ))}
           {values.length === 0 && (
-            <li className="text-muted-foreground">尚未设置。</li>
+            <li className="text-muted-foreground">
+              {mt("relationship.empty")}
+            </li>
           )}
         </ul>
         <div className="mt-2 flex gap-2">
           <Input
             value={key}
             onChange={(e) => setKey(e.target.value)}
-            placeholder="键"
+            placeholder={mt("relationship.keyPlaceholder")}
           />
           <Input
             value={value}
             onChange={(e) => setValue(e.target.value)}
-            placeholder="值"
+            placeholder={mt("relationship.valuePlaceholder")}
           />
           <Button
             onClick={() =>
@@ -1041,19 +1145,21 @@ function RelationshipTab({
                 .setRelationship(key, value)
                 .then(() => {
                   setValue("")
-                  onNotice("已更新关系状态")
+                  onNotice(mt("relationship.updated"))
                   load()
                 })
                 .catch((e: Error) => onError(e.message))
             }
           >
-            保存
+            {mt("common.save")}
           </Button>
         </div>
       </div>
 
       <div className="flex flex-col gap-3 rounded-lg border p-4">
-        <h2 className="text-sm font-semibold">角色设定</h2>
+        <h2 className="text-sm font-semibold">
+          {mt("relationship.personaTitle")}
+        </h2>
         <Input
           value={personaName}
           onChange={(e) => setPersonaName(e.target.value)}
@@ -1062,7 +1168,7 @@ function RelationshipTab({
           value={personaContent}
           onChange={(e) => setPersonaContent(e.target.value)}
           className="min-h-48"
-          placeholder="人设、世界观、说话风格、边界……"
+          placeholder={mt("relationship.personaPlaceholder")}
         />
         <div className="grid grid-cols-3 gap-2">
           <label className="text-muted-foreground text-xs">
@@ -1110,23 +1216,27 @@ function RelationshipTab({
                   personaScope,
                 )
                 .then(() => {
-                  onNotice("角色设定已保存并启用")
+                  onNotice(mt("relationship.personaSaved"))
                   load()
                 })
                 .catch((e: Error) => onError(e.message))
             }
           >
-            保存并启用
+            {mt("relationship.saveEnable")}
           </Button>
           {active && (
             <span className="text-muted-foreground self-center text-xs">
-              当前版本 v{active.version}
+              {mt("relationship.currentVersion", {
+                version: active.version,
+              })}
             </span>
           )}
         </div>
         {personas.length > 1 && (
           <div className="text-muted-foreground text-xs">
-            历史版本：{personas.map((p) => `v${p.version}`).join(", ")}
+            {mt("relationship.historyVersions", {
+              versions: personas.map((p) => `v${p.version}`).join(", "),
+            })}
           </div>
         )}
       </div>
@@ -1141,6 +1251,7 @@ function MigrationTab({
   onError: (v: string) => void
   onNotice: (v: string) => void
 }) {
+  const mt = useMemoryT()
   const [status, setStatus] = useState<MemoryMigrationStatus | null>(null)
   const [report, setReport] = useState<MemoryMigrationReport | null>(null)
   const [loading, setLoading] = useState(false)
@@ -1156,9 +1267,7 @@ function MigrationTab({
 
   const applyMigration = () => {
     if (
-      !window.confirm(
-        "将把 memory.db 从 schema v3 单段升级到 v4：新增权限域、渠道绑定、处理许可、来源事件、依赖/任务/审批计划、摘要证据与承诺表，并逐字段重建 sources 保留全部证据。执行前会自动 VACUUM INTO 备份；v1/v2 数据库需要先用 0.6.x 升到 v3。继续吗？",
-      )
+      !window.confirm(mt("migration.confirm"))
     ) {
       return
     }
@@ -1168,7 +1277,15 @@ function MigrationTab({
       .then((r) => {
         setReport(r)
         onNotice(
-          `迁移完成：schema v${r.previous_schema_version} → v${r.schema_version}，条目 ${r.total}（active ${r.active}），域 ${r.domains_created ?? 0} 个，来源 ${r.sources_rebuilt ?? 0} 行，备份：${r.backup}`,
+          mt("migration.done", {
+            previous: r.previous_schema_version,
+            schema: r.schema_version,
+            total: r.total,
+            active: r.active,
+            domains: r.domains_created ?? 0,
+            sources: r.sources_rebuilt ?? 0,
+            backup: r.backup,
+          }),
         )
         load()
       })
@@ -1177,43 +1294,45 @@ function MigrationTab({
   }
 
   const stats = [
-    { label: "当前 schema", value: `v${status?.schema_version ?? "-"}` },
-    { label: "目标 schema", value: `v${status?.current_version ?? "-"}` },
-    { label: "总条目", value: status?.total ?? 0 },
-    { label: "生效", value: status?.active ?? 0 },
-    { label: "空 predicate", value: status?.empty_predicate ?? 0 },
     {
-      label: "空 relationship facet",
+      label: mt("migration.currentSchema"),
+      value: `v${status?.schema_version ?? "-"}`,
+    },
+    {
+      label: mt("migration.targetSchema"),
+      value: `v${status?.current_version ?? "-"}`,
+    },
+    { label: mt("overview.totalEntries"), value: status?.total ?? 0 },
+    { label: mt("overview.active"), value: status?.active ?? 0 },
+    { label: mt("migration.emptyPredicate"), value: status?.empty_predicate ?? 0 },
+    {
+      label: mt("migration.emptyRelationshipFacet"),
       value: status?.empty_relationship_facet ?? 0,
     },
-    { label: "relationship", value: status?.relationship ?? 0 },
-    { label: "personas", value: status?.personas ?? 0 },
-    { label: "pinned 核心", value: status?.pinned_core ?? 0 },
-    { label: "关系边", value: status?.relations ?? 0 },
+    { label: mt("migration.relationship"), value: status?.relationship ?? 0 },
+    { label: mt("migration.personas"), value: status?.personas ?? 0 },
+    { label: mt("migration.pinnedCore"), value: status?.pinned_core ?? 0 },
+    { label: mt("migration.relationEdges"), value: status?.relations ?? 0 },
     {
-      label: "FTS 行数",
+      label: mt("migration.ftsRows"),
       value: `${status?.fts_rows ?? 0}${status?.fts_tokenizer ? ` (${status.fts_tokenizer})` : ""}`,
     },
     {
-      label: "数据库大小",
+      label: mt("overview.dbSize"),
       value: `${Math.round((status?.db_size ?? 0) / 1024)} KB`,
     },
-    { label: "记忆域", value: status?.domains ?? 0 },
-    { label: "后台任务", value: status?.jobs ?? 0 },
+    { label: mt("migration.domains"), value: status?.domains ?? 0 },
+    { label: mt("migration.jobs"), value: status?.jobs ?? 0 },
   ]
 
   return (
     <div className="flex flex-col gap-4">
       <div className="rounded-lg border p-4">
-        <h2 className="text-sm font-semibold">数据库一键迁移（v3 → v4）</h2>
+        <h2 className="text-sm font-semibold">
+          {mt("migration.title")}
+        </h2>
         <p className="text-muted-foreground mt-1 text-sm">
-          schema v4
-          新增权限域与渠道绑定、处理用途许可、来源事件、依赖/任务/审批计划、
-          摘要证据、承诺与主动回忆表，并为 entries/sources/relationship
-          补充治理列。 sources
-          会逐字段重建，证据原文、模型、置信度与确认标志全部保留；旧数据进入
-          隔离域 legacy_unassigned，不猜测归属。只接受 v3 数据库：v1/v2 请先用
-          0.6.x 升到 v3。迁移幂等、整段事务，执行前自动 VACUUM INTO 备份。
+          {mt("migration.description")}
         </p>
         <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">
           {stats.map((s) => (
@@ -1225,74 +1344,104 @@ function MigrationTab({
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <Button onClick={applyMigration} disabled={loading}>
-            {loading ? "迁移中..." : "执行一键迁移"}
+            {loading
+              ? mt("migration.migrating")
+              : mt("migration.apply")}
           </Button>
           {status && !status.needs_migration && (
             <span className="text-sm text-emerald-600">
-              数据库 Schema 已是最新；仅在实际变更前创建新备份。
+              {mt("migration.upToDate")}
             </span>
           )}
           {status?.needs_migration && (
             <span className="text-muted-foreground text-sm">
-              {status.needs_schema_migration ? "需要 schema 迁移/修复" : ""}
+              {status.needs_schema_migration
+                ? mt("migration.needsSchemaMigration")
+                : ""}
             </span>
           )}
           {status && status.empty_predicate > 0 && (
             <span className="text-muted-foreground text-sm">
-              数据质量提示：{status.empty_predicate} 条空
-              predicate（不阻塞迁移）
+              {mt("migration.qualityHint", {
+                count: status.empty_predicate,
+              })}
             </span>
           )}
         </div>
         <div className="text-muted-foreground mt-3 space-y-1 text-xs">
-          <div className="break-all">数据库：{status?.db_path || "-"}</div>
           <div className="break-all">
-            最近备份：{status?.backup || "暂无记录"}
+            {mt("migration.databasePath", {
+              path: status?.db_path || "-",
+            })}
+          </div>
+          <div className="break-all">
+            {mt("migration.lastBackup", {
+              backup: status?.backup || mt("common.noneRecorded"),
+            })}
           </div>
           {status?.last_migration_at ? (
-            <div>最近迁移：{fmtDate(status.last_migration_at)}</div>
+            <div>
+              {mt("migration.lastMigration", {
+                date: fmtDate(status.last_migration_at),
+              })}
+            </div>
           ) : null}
         </div>
       </div>
 
       {report && (
         <div className="rounded-lg border p-4">
-          <h3 className="text-sm font-semibold">迁移结果</h3>
+          <h3 className="text-sm font-semibold">
+            {mt("migration.resultTitle")}
+          </h3>
           <div className="text-muted-foreground mt-2 grid gap-1 text-sm">
             <div>
-              schema：v{report.previous_schema_version} → v
-              {report.schema_version}
+              {mt("migration.resultSchema", {
+                previous: report.previous_schema_version,
+                schema: report.schema_version,
+              })}
             </div>
             <div>
-              条目：{report.total}（active {report.active}）
+              {mt("migration.resultEntries", {
+                total: report.total,
+                active: report.active,
+              })}
             </div>
-            <div>来源：{report.sources_rebuilt ?? 0} 行</div>
             <div>
-              已认领域条目：{report.entries_with_domain ?? 0} · 隔离域：
-              {Math.max(0, report.total - (report.entries_with_domain ?? 0))}
+              {mt("migration.resultSources", {
+                sources: report.sources_rebuilt ?? 0,
+              })}
             </div>
-            <div>记忆域：{report.domains_created ?? 0} 个</div>
-            <div className="break-all">备份：{report.backup}</div>
+            <div>
+              {mt("migration.resultDomains", {
+                assigned: report.entries_with_domain ?? 0,
+                unassigned: Math.max(
+                  0,
+                  report.total - (report.entries_with_domain ?? 0),
+                ),
+              })}
+            </div>
+            <div>
+              {mt("migration.resultDomainsCreated", {
+                count: report.domains_created ?? 0,
+              })}
+            </div>
+            <div className="break-all">
+              {mt("migration.resultBackup", { backup: report.backup })}
+            </div>
           </div>
         </div>
       )}
 
       <div className="rounded-lg border p-4">
-        <h3 className="text-sm font-semibold">迁移后建议</h3>
+        <h3 className="text-sm font-semibold">
+          {mt("migration.postTitle")}
+        </h3>
         <ul className="text-muted-foreground mt-2 list-disc space-y-1 pl-5 text-sm">
-          <li>
-            旧条目进入隔离域
-            legacy_unassigned；在认领或迁移到新域前，提示词检索默认读取该隔离域，仍可能被注入。
-          </li>
-          <li>
-            forget-ledger.db 与 memory.db
-            同目录，备份会同时保存两者；账本缺失或身份损坏时永久遗忘会故障关闭，不会静默新建。
-          </li>
-          <li>v1/v2 数据库不会被就地升级，先用 0.6.x 打开一次升到 v3。</li>
-          <li>
-            迁移可重复执行；需要迁移时会生成 VACUUM INTO
-            主库与账本备份，重复执行零变更。
-          </li>
+          <li>{mt("migration.post1")}</li>
+          <li>{mt("migration.post2")}</li>
+          <li>{mt("migration.post3")}</li>
+          <li>{mt("migration.post4")}</li>
         </ul>
       </div>
     </div>
@@ -1306,6 +1455,7 @@ function RepairTab({
   onError: (v: string) => void
   onNotice: (v: string) => void
 }) {
+  const mt = useMemoryT()
   const [overview, setOverview] = useState<MemoryOverview | null>(null)
   const [filter, setFilter] = useState<MemoryRepairFilter>({ status: "active" })
   const [target, setTarget] = useState<MemoryRepairTarget>({
@@ -1348,8 +1498,11 @@ function RepairTab({
     const legacy = upgradePreview.legacy_cleanup_jobs?.length ?? 0
     if (
       !window.confirm(
-        `将一次性完成 Schema/默认域修复${legacy ? `，并把 ${legacy} 条无法验证的历史清理任务结案为 legacy_closed` : ""}。` +
-          "\n\n执行前会强制备份主库和账本。历史结案不等于已验证删除，副本可能仍存在。继续吗？",
+        mt("repair.upgradeConfirm", {
+          legacy: legacy
+            ? mt("repair.upgradeLegacyPart", { count: legacy })
+            : "",
+        }),
       )
     ) {
       return
@@ -1361,10 +1514,10 @@ function RepairTab({
         setUpgradeReport(r)
         onNotice(
           r.restart_required
-            ? `数据库升级完成；请重启 picoclaw gateway/launcher 后再启用长期记忆。备份：${r.backup}`
+            ? mt("repair.upgradeDoneRestart", { backup: r.backup })
             : r.ready
-              ? `一次性升级完成；备份：${r.backup}`
-              : "升级已执行，但仍有未解决阻塞，请查看结果",
+              ? mt("repair.upgradeDone", { backup: r.backup })
+              : mt("repair.upgradeBlocked"),
         )
         loadOverview()
         loadUpgradePreview()
@@ -1397,7 +1550,11 @@ function RepairTab({
     if (!preview || preview.count === 0) return
     if (
       !window.confirm(
-        `将迁移 ${preview.count} 条记录到 ${target.realm}/${target.layer}，执行前会自动备份数据库。继续吗？`,
+        mt("repair.confirm", {
+          count: preview.count,
+          realm: target.realm,
+          layer: target.layer,
+        }),
       )
     ) {
       return
@@ -1408,7 +1565,9 @@ function RepairTab({
       .then((r) => {
         setResult(r)
         setPreview(null)
-        onNotice(`已迁移 ${r.updated} 条，备份：${r.backup}`)
+        onNotice(
+          mt("repair.done", { updated: r.updated, backup: r.backup }),
+        )
         loadOverview()
       })
       .catch((e: Error) => onError(e.message))
@@ -1416,12 +1575,12 @@ function RepairTab({
   }
 
   const stats = [
-    { label: "总条目", value: overview?.total ?? 0 },
-    { label: "生效", value: overview?.active ?? 0 },
-    { label: "待审核", value: overview?.pending ?? 0 },
-    { label: "已归档", value: overview?.archived ?? 0 },
+    { label: mt("overview.totalEntries"), value: overview?.total ?? 0 },
+    { label: mt("overview.active"), value: overview?.active ?? 0 },
+    { label: mt("overview.pendingReview"), value: overview?.pending ?? 0 },
+    { label: mt("overview.archived"), value: overview?.archived ?? 0 },
     {
-      label: "数据库大小",
+      label: mt("overview.dbSize"),
       value: `${Math.round((overview?.db_size ?? 0) / 1024)} KB`,
     },
   ]
@@ -1429,12 +1588,16 @@ function RepairTab({
   return (
     <div className="flex flex-col gap-4">
       <div className="rounded-lg border p-4">
-        <h2 className="text-sm font-semibold">一次性升级向导（0.7.26）</h2>
+        <h2 className="text-sm font-semibold">
+          {mt("repair.upgradeTitle")}
+        </h2>
         <p className="text-muted-foreground mt-1 text-sm">
-          用于从旧版恢复数据时一次完成 Schema、默认域和历史清理阻塞处理。执行前强制备份主库与账本；不会把无法验证的历史清理伪装成已删除。
+          {mt("repair.upgradeDescription")}
         </p>
         {!upgradePreview ? (
-          <p className="text-muted-foreground mt-3 text-sm">检查中…</p>
+          <p className="text-muted-foreground mt-3 text-sm">
+            {mt("repair.checking")}
+          </p>
         ) : (
           <>
             <div className="mt-3 flex flex-wrap gap-2 text-xs">
@@ -1443,17 +1606,23 @@ function RepairTab({
                 {upgradePreview.target_schema_version}
               </span>
               <span className="rounded-md border px-2 py-1">
-                默认域缺失：{upgradePreview.default_domain_missing ? "是" : "否"}
+                {mt("repair.defaultDomainMissing")}:{" "}
+                {upgradePreview.default_domain_missing
+                  ? mt("common.yes")
+                  : mt("common.no")}
               </span>
               <span className="rounded-md border px-2 py-1">
-                orphan entries：{upgradePreview.orphan_entries}
+                {mt("repair.orphanEntries")}: {upgradePreview.orphan_entries}
               </span>
               <span className="rounded-md border px-2 py-1">
-                历史清理任务：
+                {mt("repair.legacyCleanupJobs")}:{" "}
                 {upgradePreview.legacy_cleanup_jobs?.length ?? 0}
               </span>
               <span className="rounded-md border px-2 py-1">
-                ledger：{upgradePreview.ledger_ready ? "ok" : "blocked"}
+                ledger:{" "}
+                {upgradePreview.ledger_ready
+                  ? mt("common.ok")
+                  : mt("common.blocked")}
               </span>
             </div>
             <div className="mt-3 flex flex-col gap-1 text-sm">
@@ -1469,19 +1638,17 @@ function RepairTab({
             </div>
             {upgradePreview.blocking_reasons?.length ? (
               <div className="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-700">
-                仍有需要人工先解决的阻塞：
+                {mt("repair.manualBlockers")}
                 {upgradePreview.blocking_reasons.join(" · ")}
               </div>
             ) : (
               <p className="mt-3 text-xs text-emerald-600">
-                所有阻塞都在一次性向导可处理范围内。
+                {mt("repair.allBlockersHandled")}
               </p>
             )}
             {(upgradePreview.legacy_cleanup_jobs?.length ?? 0) > 0 && (
               <p className="mt-2 text-xs text-amber-700">
-                历史 cancelled/blocked/failed 清理任务将以{" "}
-                <code>legacy_closed</code> 结案：不阻塞长期记忆，但副本删除状态为
-                unverified，报告中会保留残余风险。
+                {mt("repair.legacyCloseNote")}
               </p>
             )}
             <Button
@@ -1489,21 +1656,29 @@ function RepairTab({
               disabled={!upgradePreview.can_complete || upgrading}
               onClick={applyUpgrade}
             >
-              {upgrading ? "执行中…" : "一次性完成升级"}
+              {upgrading
+                ? mt("repair.upgrading")
+                : mt("repair.completeUpgrade")}
             </Button>
           </>
         )}
         {upgradeReport && (
           <div className="mt-3 rounded-md border p-3 text-xs">
             <div>
-              状态：{upgradeReport.ready ? "已就绪" : "仍有阻塞"} · Schema{" "}
-              {upgradeReport.schema_version} · legacy 结案{" "}
-              {upgradeReport.closed_legacy_jobs}
+              {mt("repair.upgradeStatus", {
+                status: upgradeReport.ready
+                  ? mt("repair.ready")
+                  : mt("repair.blocked"),
+                schema: upgradeReport.schema_version,
+                closed: upgradeReport.closed_legacy_jobs,
+              })}
             </div>
-            <div className="mt-1 break-all">备份：{upgradeReport.backup}</div>
+            <div className="mt-1 break-all">
+              {mt("repair.backup", { backup: upgradeReport.backup })}
+            </div>
             {upgradeReport.restart_required && (
               <div className="mt-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-amber-700">
-                数据库已修复，但运行中的 gateway 仍持有旧的记忆运行时。请重启后重新检查：
+                {mt("repair.restartRequired")}
                 <code className="ml-1">systemctl --user restart picoclaw picoclaw-launcher</code>
               </div>
             )}
@@ -1517,11 +1692,9 @@ function RepairTab({
       </div>
 
       <div className="rounded-lg border p-4">
-        <h2 className="text-sm font-semibold">数据库修复与批量迁移</h2>
+        <h2 className="text-sm font-semibold">{mt("repair.title")}</h2>
         <p className="text-muted-foreground mt-1 text-sm">
-          用于把历史数据批量迁移到正确的 realm / layer /
-          audience。每次执行前会用 SQLite VACUUM INTO
-          自动备份，只修改匹配记录，不删除数据。
+          {mt("repair.description")}
         </p>
         <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-5">
           {stats.map((s) => (
@@ -1535,14 +1708,16 @@ function RepairTab({
 
       <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
         <div className="rounded-lg border p-4">
-          <h3 className="text-sm font-semibold">筛选要迁移的记录</h3>
+          <h3 className="text-sm font-semibold">
+            {mt("repair.filterTitle")}
+          </h3>
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
             <select
               className="h-9 rounded-md border bg-transparent px-2 text-sm"
               value={filter.realm || ""}
               onChange={(e) => setFilterField("realm", e.target.value)}
             >
-              <option value="">全部 realm</option>
+              <option value="">{mt("repair.allRealms")}</option>
               <option value="real">real</option>
               <option value="fictional">fictional</option>
               <option value="work">work</option>
@@ -1553,7 +1728,7 @@ function RepairTab({
               value={filter.layer || ""}
               onChange={(e) => setFilterField("layer", e.target.value)}
             >
-              <option value="">全部 layer</option>
+              <option value="">{mt("repair.allLayers")}</option>
               <option value="persona">persona</option>
               <option value="profile">profile</option>
               <option value="relationship">relationship</option>
@@ -1570,21 +1745,21 @@ function RepairTab({
               <option value="pending_review">pending_review</option>
               <option value="superseded">superseded</option>
               <option value="archived">archived</option>
-              <option value="all">全部状态</option>
+              <option value="all">{mt("repair.allStatuses")}</option>
             </select>
             <select
               className="h-9 rounded-md border bg-transparent px-2 text-sm"
               value={filter.audience || ""}
               onChange={(e) => setFilterField("audience", e.target.value)}
             >
-              <option value="">全部 audience</option>
+              <option value="">{mt("repair.allAudiences")}</option>
               <option value="all">all</option>
               <option value="private">private</option>
             </select>
           </div>
           <Input
             className="mt-2"
-            placeholder="可选：文本关键词，例如 姐姐 / 蓝色海豚"
+            placeholder={mt("repair.searchPlaceholder")}
             value={filter.query || ""}
             onChange={(e) => setFilterField("query", e.target.value)}
           />
@@ -1594,11 +1769,11 @@ function RepairTab({
               onClick={previewRepair}
               disabled={loading}
             >
-              预览匹配
+              {mt("repair.previewMatches")}
             </Button>
             {preview && (
               <span className="text-muted-foreground text-sm">
-                匹配 {preview.count} 条
+                {mt("repair.matchedCount", { count: preview.count })}
               </span>
             )}
           </div>
@@ -1608,9 +1783,9 @@ function RepairTab({
               <table className="w-full text-left text-xs">
                 <thead className="bg-muted sticky top-0">
                   <tr>
-                    <th className="p-2">内容</th>
-                    <th className="p-2">分类</th>
-                    <th className="p-2">状态</th>
+                    <th className="p-2">{mt("common.content")}</th>
+                    <th className="p-2">{mt("common.category")}</th>
+                    <th className="p-2">{mt("common.status")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1632,12 +1807,16 @@ function RepairTab({
             </div>
           )}
           {preview && preview.entries.length === 0 && (
-            <p className="text-muted-foreground mt-3 text-sm">没有匹配记录。</p>
+            <p className="text-muted-foreground mt-3 text-sm">
+              {mt("repair.noMatches")}
+            </p>
           )}
         </div>
 
         <div className="rounded-lg border p-4">
-          <h3 className="text-sm font-semibold">目标分类</h3>
+          <h3 className="text-sm font-semibold">
+            {mt("repair.targetTitle")}
+          </h3>
           <div className="mt-3 flex flex-col gap-2">
             <label className="text-muted-foreground text-xs">
               realm
@@ -1674,7 +1853,7 @@ function RepairTab({
                 value={target.audience || ""}
                 onChange={(e) => setTargetField("audience", e.target.value)}
               >
-                <option value="">保留原 audience</option>
+                <option value="">{mt("repair.keepAudience")}</option>
                 <option value="all">all</option>
                 <option value="private">private</option>
               </select>
@@ -1685,15 +1864,18 @@ function RepairTab({
             onClick={applyRepair}
             disabled={loading || !preview || preview.count === 0}
           >
-            执行迁移
+            {mt("repair.apply")}
           </Button>
           {result && (
             <p className="mt-3 text-xs break-all text-emerald-600">
-              已迁移 {result.updated} 条；备份：{result.backup}
+              {mt("repair.done", {
+                updated: result.updated,
+                backup: result.backup,
+              })}
             </p>
           )}
           <p className="text-muted-foreground mt-3 text-xs">
-            建议先用关键词缩小范围，预览确认后再执行。迁移不会删除记录，可用备份回滚。
+            {mt("repair.hint")}
           </p>
         </div>
       </div>
@@ -1708,6 +1890,7 @@ function SettingsTab({
   onError: (v: string) => void
   onNotice: (v: string) => void
 }) {
+  const mt = useMemoryT()
   const [settings, setSettings] = useState<MemorySettings | null>(null)
 
   useEffect(() => {
@@ -1717,7 +1900,12 @@ function SettingsTab({
       .catch((e: Error) => onError(e.message))
   }, [])
 
-  if (!settings) return <p className="text-muted-foreground text-sm">加载中…</p>
+  if (!settings)
+    return (
+      <p className="text-muted-foreground text-sm">
+        {mt("common.loading")}
+      </p>
+    )
 
   const update = <K extends keyof MemorySettings>(
     key: K,
@@ -1727,7 +1915,7 @@ function SettingsTab({
   return (
     <div className="flex max-w-2xl flex-col gap-4">
       <label className="flex items-center justify-between rounded-lg border p-3 text-sm">
-        <span>启用记忆</span>
+        <span>{mt("settings.enable")}</span>
         <input
           type="checkbox"
           checked={settings.enabled}
@@ -1735,7 +1923,7 @@ function SettingsTab({
         />
       </label>
       <label className="flex items-center justify-between rounded-lg border p-3 text-sm">
-        <span>自动抽取</span>
+        <span>{mt("settings.autoExtract")}</span>
         <input
           type="checkbox"
           checked={settings.auto_extract}
@@ -1743,7 +1931,7 @@ function SettingsTab({
         />
       </label>
       <label className="flex items-center justify-between rounded-lg border p-3 text-sm">
-        <span>注入虚构/角色扮演记忆</span>
+        <span>{mt("settings.injectFictional")}</span>
         <input
           type="checkbox"
           checked={settings.inject_fictional}
@@ -1751,7 +1939,7 @@ function SettingsTab({
         />
       </label>
       <label className="flex items-center justify-between rounded-lg border p-3 text-sm">
-        <span>自动抽取需人工审核</span>
+        <span>{mt("settings.reviewRequired")}</span>
         <input
           type="checkbox"
           checked={settings.review_required}
@@ -1759,7 +1947,7 @@ function SettingsTab({
         />
       </label>
       <label className="text-sm">
-        注入预算（tokens）
+        {mt("settings.budgetTokens")}
         <Input
           type="number"
           value={settings.budget_tokens ?? 1200}
@@ -1768,9 +1956,11 @@ function SettingsTab({
         />
       </label>
       <div className="rounded-lg border p-3 text-sm">
-        <div className="mb-1 font-medium">渠道记忆可见性</div>
+        <div className="mb-1 font-medium">
+          {mt("settings.channelVisibility")}
+        </div>
         <p className="text-muted-foreground mb-2 text-xs">
-          默认所有渠道都能读取私密记忆；取消勾选即排除该渠道。群聊/公开会话始终不可见。
+          {mt("settings.channelVisibilityHint")}
         </p>
         <div className="flex flex-wrap gap-2">
           {(settings.available_channels ?? ["pico"]).map((ch) => {
@@ -1801,7 +1991,7 @@ function SettingsTab({
         </div>
       </div>
       <label className="text-sm">
-        事件记忆保留天数
+        {mt("settings.episodicRetention")}
         <Input
           type="number"
           value={settings.episodic_retention_days ?? 365}
@@ -1815,17 +2005,17 @@ function SettingsTab({
         onClick={() =>
           memoryApi
             .saveSettings(settings)
-            .then(() => onNotice("设置已保存；gateway 需 /reload 或重启后生效"))
+            .then(() => onNotice(mt("settings.saved")))
             .catch((e: Error) => onError(e.message))
         }
       >
-        保存设置
+        {mt("settings.save")}
       </Button>
 
       <div className="mt-4 rounded-lg border p-4">
-        <h2 className="text-sm font-semibold">一次性导入（仅 CLI）</h2>
+        <h2 className="text-sm font-semibold">{mt("settings.importTitle")}</h2>
         <p className="text-muted-foreground mt-1 text-xs">
-          为避免 dashboard 读取任意宿主机路径，旧 workspace 导入改为维护命令；导入内容默认为 private、待审核。
+          {mt("settings.importDescription")}
         </p>
         <pre className="bg-muted mt-2 overflow-x-auto rounded p-2 text-xs">
           picoclaw memory import --from /path/to/old-workspace
