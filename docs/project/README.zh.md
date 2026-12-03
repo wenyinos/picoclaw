@@ -25,12 +25,13 @@
 
 PicoClaw 是一个可以运行在笔记本、家庭服务器或十美元开发板上的自托管 AI 助手。它接入你现有的聊天应用和模型服务，能执行工具，并把数据保存在你自己的 workspace 里。
 
-**0.7.30 是当前稳定版本。** 0.7 系列把记忆 V4 从基础结构推进到可治理、故障关闭的闭环：归属域、带备份的独立遗忘账本、证据约束摘要、分后端持久清理回执，以及覆盖主调用、fallback、`/btw`、子代理和后台摘要的发送点门禁。0.7.30 接入 QQ 群全量消息、按钮互动、生命周期事件与可选 Webhook，并把文档迁移到中英双语站点 <https://wenyinos.github.io/picoclaw/>；0.7.26 的一次性迁移/修复向导仍保留在「数据库修复」页。不再让模型反复改写 Markdown 文件，而是把记忆以结构化条目存进 SQLite，自动去重、处理冲突、区分真实事实与角色扮演，并且只把当前对话相关的部分注入提示词。
+**0.8.0 是当前稳定版本。** 本版本新增全局语音页、MiMo 预置音色/风格指令/音色设计、独立 Qwen-Audio-TTS 原生协议、所有渠道默认关闭的语音授权、MP3 渠道投递和 TTS 缓存自动清理。0.7 系列仍是受治理、故障关闭的记忆基础：归属域、带备份的独立遗忘账本、证据约束摘要、分后端持久清理回执，以及覆盖主调用、fallback、`/btw`、子代理和后台摘要的发送点门禁。0.7.26 的一次性迁移/修复向导仍保留在「数据库修复」页。
 
-### 0.7 进度
+### 版本进度
 
 | 版本 | 状态 | 主要内容 |
 |---|---|---|
+| 0.8.0 | 当前稳定版 | 全局语音页、MiMo 三模式、独立 Qwen-Audio-TTS、渠道语音默认关闭、QQ MP3 语音条与 TTS 缓存清理；DeepSeek 搜索 |
 | 0.7.0 | 已发布 | Schema v4、域/绑定/许可、独立遗忘账本、来源事件、摘要证据、承诺/回忆、持久任务 |
 | 0.7.1 | 已发布 | fallback/流式发送点门禁基础、JSONL 遗忘清理、治理工作台 |
 | 0.7.2 | 已发布 | 显式迁移；v3/缺对象 v4 数据库故障关闭 |
@@ -40,9 +41,9 @@ PicoClaw 是一个可以运行在笔记本、家庭服务器或十美元开发�
 | 0.7.20 | 已发布 | Correct 墓碑强制、模型治理收口到 owner、严格写入 DTO、审计 actor/request、原子新库初始化与修复前备份、Seahorse 会话隔离和逐条清理、来源根证据、全发送点门禁、TTL/层过滤前置 |
 | 0.7.25 | 已发布 | Replay blocked/revision 门禁、恢复 readiness、分 locator 账本回执、后继清理任务、origin event 生产接线、持久抽取引用、realm/导入隔离、Seahorse race 修复、预算/LIKE/egress 修正、OpenAPI 3.1 |
 | 0.7.26 | 已发布 | 「数据库修复」一次性升级向导：预览/确认、强制主库+账本备份、安全恢复默认域、历史 cleanup 结案并记录残余审计、重新计算恢复状态；测试副作用清理 |
-| 0.7.30 | 当前稳定版 | QQ 群全量消息、按钮互动、撤回与结构化发送、生命周期通知、可选 Webhook；中英双语文档站与 Launcher 文档链接 |
+| 0.7.30 | 已发布 | QQ 群全量消息、按钮互动、撤回与结构化发送、生命周期通知、可选 Webhook；中英双语文档站与 Launcher 文档链接 |
 
-v4 之后没有主库 Schema 变更；0.7.30 基于 0.7.25 的账本回执和恢复门禁。剩余边界已明确：完整持久 `MemoryUseManifest`、临时无记忆会话、外部 LLM 抽取、embedding/向量检索、MMR、主动投递调度、完整多域 relationship、长文分块与时间抽取尚未接线。
+v4 之后没有主库 Schema 变更；0.8.0 保留 0.7.25 的账本回执和恢复门禁，并新增可手动开启的语音链路。剩余边界已明确：音色克隆、Qwen3-TTS、Qwen 内联音色设计、每条回复自动语音、长音频拆分、完整持久 `MemoryUseManifest`、临时无记忆会话、外部 LLM 抽取、embedding/向量检索、MMR、主动投递调度、完整多域 relationship、长文分块与时间抽取尚未接线。
 
 ### 能长期保存的记忆
 
@@ -199,7 +200,7 @@ picoclaw memory render
 
 ---
 
-## 迁移到 0.7.30
+## 迁移到 0.8.0
 
 0.7 仍以 `workspace/memory/memory.db` 为唯一事实源，并把 schema 从 v3 单段升级到 v4。**0.7.2 起不再在启动时自动迁移**：已有 v3 数据库（或缺对象的 v4 库）以故障关闭模式打开，普通读写返回 `schema migration required`，直到运行 `picoclaw memory migrate` 或使用 `/memory` → “数据库迁移”。v1 / v2 数据库不会被就地升级：先用 0.6.x 打开一次升到 v3。完整步骤见 [Memory Schema v4](../reference/memory-schema-v4.zh.md)。
 
@@ -215,7 +216,7 @@ picoclaw memory render
    cp -a ~/.picoclaw/workspace ~/.picoclaw/workspace.backup-$(date +%F)
    ```
 
-3. **启动 0.7.30 并打开迁移/修复页**
+3. **启动 0.8.0 并打开迁移/修复页**
 
    ```bash
    systemctl --user start picoclaw picoclaw-launcher
@@ -243,7 +244,7 @@ picoclaw memory render
 
 说明：
 
-- v0.4.6 tag 仍然保留；安装 0.7.30 才能获得 schema v4、故障关闭的遗忘账本、分 locator 清理回执、恢复门禁、一次性修复向导、Launcher 迁移页以及 0.7.30 的 QQ 渠道能力。
+- v0.4.6 tag 仍然保留；安装 0.8.0 才能获得 schema v4、受治理记忆链路、一次性修复向导、Launcher 迁移页、QQ 渠道能力和新的多 Provider 语音链路。
 - 恢复数据库备份后，先用 `picoclaw memory ledger-verify --backup <账本快照>` 校验主库与账本身份，再重放遗忘；重新启用长期记忆前运行 `picoclaw memory recovery-status`。
 - 升级后若出现 `default_domain_missing`、`entries_without_domain` 或历史 `cancelled_cleanup_jobs`，打开 `/memory` →「数据库修复」→「一次性升级向导」。它会预览、强制备份、恢复默认域、把无法验证的历史清理义务结案为 `legacy_closed`，并重新检查 readiness；`legacy_closed` 不等于已验证删除。
 - 历史 0.3.x → 0.4.0 迁移文档：[migration/0.4.0.zh.md](../migration/0.4.0.zh.md)。
@@ -281,7 +282,7 @@ PicoClaw 支持 OpenAI 兼容接口，以及 Anthropic、Gemini、Bedrock、Azur
 
 ## 关于本仓库
 
-本仓库维护 PicoClaw 0.7.30，包含 SQLite 记忆 V4（权限域、独立遗忘账本与分后端回执、恢复门禁、一次性修复向导、证据约束摘要、owner-only 治理、JSONL/Seahorse 来源根清理、完整发送点门禁、混合检索与场景胶囊）、QQ 群聊/C2C 能力和 OpenCode Go session header 支持。发布二进制由本仓库构建。
+本仓库维护 PicoClaw 0.8.0，包含 SQLite 记忆 V4（权限域、独立遗忘账本与分后端回执、恢复门禁、一次性修复向导、证据约束摘要、owner-only 治理、JSONL/Seahorse 来源根清理、完整发送点门禁、混合检索与场景胶囊）、QQ 群聊/C2C 能力、多 Provider 语音合成与渠道级授权，以及 OpenCode Go session header 支持。发布二进制由本仓库构建。
 
 ## 许可证
 

@@ -507,11 +507,13 @@ The tool returns a `media://` reference that the agent loop resolves to a base64
 
 ### Send TTS
 
-The `send_tts` tool converts text to speech and sends the audio to the current chat. It requires a TTS model configured under `voice.tts_model_name`.
+The `send_tts` tool converts text to speech and sends MP3 audio to the current chat. Configure MiMo or Qwen-Audio-TTS on the dashboard **Voice** page, then enable **Allow voice replies** on each channel. Both the global tool and the channel switch default to off.
+
+The tool is explicit: enabling voice does not automatically convert every assistant reply. See [Voice Synthesis](./voice.md) for Base URL rules, supported modes and cache cleanup.
 
 | Config | Type | Default | Description |
 |--------|------|---------|-------------|
-| `enabled` | bool | false | Enable the send_tts tool |
+| `enabled` | bool | false | Enable the send_tts tool globally |
 
 ```json
 {
@@ -522,6 +524,8 @@ The `send_tts` tool converts text to speech and sends the audio to the current c
   }
 }
 ```
+
+The legacy `voice.tts_model_name` + `model_list` TTS path remains supported when no direct `voice.tts.active_provider` is configured.
 
 ## Skills Tool
 

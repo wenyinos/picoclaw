@@ -5,7 +5,35 @@ title: Changelog
 
 # Changelog
 
-## 0.7.30 — current stable
+## 0.8.0 — current stable
+
+### Voice synthesis
+
+- **Global Voice page**: independent MiMo and Qwen-Audio-TTS profiles, editable Base
+  URL/model/voice, write-only API keys, and shared audio cache settings.
+- **MiMo modes**: preset voice, natural-language style instruction and text-described
+  voice design, including optional design text preview.
+- **Independent Qwen-Audio-TTS**: native non-streaming `SpeechSynthesizer` endpoint,
+  public `/compatible-mode/v1` base mapping, immediate MP3 download and validation.
+- **Per-channel authorization**: all channels default to voice disabled; QQ is manually
+  enabled. Unsupported channels remain disabled.
+- **QQ MP3**: pure Go CBR/VBR duration parsing sends audio up to 60 seconds as a voice
+  message and falls back to a file beyond that boundary.
+- **Cache cleanup**: shared MediaStore TTL plus expired unregistered TTS MP3 cleanup.
+
+### Tools and search
+
+- Added the DeepSeek search provider.
+- Web search is now limited to Tavily, Sogou and DeepSeek. Deprecated configuration
+  fields remain for safe loading of older `config.json` files.
+
+### Upgrade
+
+- No main-database schema change (v4) and no required config migration (schema v3).
+- Existing `voice.tts_model_name` and `model_list` TTS configurations remain supported.
+- Voice is disabled by default globally and on every channel.
+
+## 0.7.30 — previous stable
 
 ### QQ group and C2C capabilities
 

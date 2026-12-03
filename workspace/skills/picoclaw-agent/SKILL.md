@@ -461,7 +461,14 @@ Detection behavior that matters:
 
 ### TTS (Text -> Voice)
 
-Outbound speech is driven by `voice.tts_model_name` and exposed through `send_tts` when a provider is available.
+Outbound speech is driven by the dashboard **Voice** page and exposed through `send_tts`. The direct 0.8.0 configuration stores independent MiMo and Qwen-Audio-TTS profiles under `voice.tts.providers`, with editable Base URL, model, voice and API key. Every channel has a `voice_enabled` switch that defaults to `false`; enabling a channel does not turn every reply into audio.
+
+- MiMo uses `/chat/completions` with `messages + audio` and supports preset, style and voice-design modes.
+- Qwen-Audio-TTS uses the native non-streaming `SpeechSynthesizer` protocol and must not be sent to `/chat/completions` or `/audio/speech`. Its public Base URL must end in `/compatible-mode/v1`.
+- Both providers output MP3. QQ sends up to 60 seconds as a voice message and falls back to a file beyond that limit.
+- Voice cloning, Qwen3-TTS and automatic full-reply voice are not supported in 0.8.0.
+
+The legacy setup below remains supported:
 
 Recommended setup:
 

@@ -1,5 +1,33 @@
 # 变更日志
 
+## v0.8.0
+
+### 语音合成
+
+- **全局语音页**：新增 `/voice` 后台页面与 `/api/voice/config`，可选 MiMo 或 Qwen-Audio-TTS，Base URL、模型、音色可编辑，API Key 只写并保存到 `.security.yml`。
+- **MiMo 三种模式**：支持预置音色、风格指令、音色设计；设计模式使用独立模型并可选文本自动优化。
+- **Qwen-Audio-TTS**：独立原生非流式 `SpeechSynthesizer` 协议，公共 `/compatible-mode/v1` Base 固定映射，不使用 chat completions、Workspace 专属主机或备用 Endpoint；返回音频 URL 后立即下载并校验 MP3。
+- **渠道语音授权**：所有渠道新增公共 `voice_enabled`，默认关闭；后台渠道页显示共享开关，不支持音频的渠道置灰，运行时再次检查渠道能力。
+- **QQ MP3**：新增纯 Go MP3 CBR/VBR 时长解析；不超过 60 秒发送语音条，超长或无法解析时降级文件；群聊与 C2C 均支持。
+- **缓存清理**：TTS 文件显式进入 MediaStore 清理策略，并补充过期未注册 `tts-*.mp3` 孤儿清理。
+
+### 工具与搜索
+
+- 新增 DeepSeek 搜索渠道。
+- 网页搜索只保留 Tavily、搜狗与 DeepSeek；废弃配置字段继续保留以兼容旧 `config.json`，但不再作为现行搜索渠道。
+
+### 修复与兼容
+
+- 保留旧 `voice.tts_model_name + model_list` TTS 路径；未保存 `voice.tts.active_provider` 时不自动迁移。
+- `.security.yml` 只保存语音 Provider API Key，加载时仅合并密钥，不覆盖非敏感语音配置。
+- 新增配置字段全部可选；旧配置和旧 QQ 设置继续加载，语音全局与渠道默认关闭。
+
+### 升级与边界
+
+- 主库 Schema 仍为 v4，配置 Schema 仍为 v3，无数据库迁移。
+- 0.8.0 不包含音色克隆、Qwen3-TTS、Qwen 内联音色设计、每条回复自动转语音和长音频自动拆分。
+- 真实 QQ 群/C2C 语音条仍需使用已授权机器人做人工验收；自动化测试覆盖请求、时长解析、上传类型和缓存清理。
+
 ## v0.7.30
 
 ### QQ 渠道

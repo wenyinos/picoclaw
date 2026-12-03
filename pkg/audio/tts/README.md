@@ -2,7 +2,12 @@
 
 This package handles speech synthesis for PicoClaw.
 
-If you are new to TTS setup, the simplest workflow is:
+For the current setup, open the dashboard **Voice** page and configure either MiMo or
+Qwen-Audio-TTS. The direct `voice.tts` profiles support editable Base URL, model, voice
+and API key, channel-level authorization, MP3 output and automatic cache cleanup. See
+[Voice Synthesis](../../../docs/guides/voice.md).
+
+The legacy `model_list` flow remains supported:
 
 1. Add a TTS-capable entry to `model_list`.
 2. Point `voice.tts_model_name` at that entry.
@@ -10,26 +15,24 @@ If you are new to TTS setup, the simplest workflow is:
 
 ## Quick Recommendation
 
-For most users, these are the best starting points:
-
 | Provider | Why start here |
 | --- | --- |
-| [OpenAI](https://platform.openai.com/docs/guides/text-to-speech) | Best-supported path in PicoClaw today. The current TTS implementation is built around the OpenAI-compatible `/audio/speech` API shape, and OpenAI is the safest default. |
-| [Xiaomi MiMo](https://platform.xiaomimimo.com) | A good second option if you want an OpenAI-compatible provider endpoint and are already using MiMo models in the rest of your stack. |
+| MiMo | Direct Voice page profile with preset, style and design modes; MP3 output. |
+| Qwen-Audio-TTS | Direct Voice page profile using the native non-streaming SpeechSynthesizer protocol. |
+| OpenAI-compatible | Legacy `model_list` path for `/audio/speech` providers. |
 
 ## How TTS Configuration Works
 
-PicoClaw does not keep TTS API keys inside `voice`.
+The preferred 0.8.0 path stores each provider in `voice.tts.providers`; the Voice page
+writes API keys to `.security.yml` and only exposes whether a key is configured.
 
-Instead:
+The legacy path remains:
 
 - `voice.tts_model_name` selects a named entry from `model_list`.
 - That `model_list` entry provides the provider, model ID, API base, and proxy settings.
 - For providers that need model-specific TTS parameters, use `model_list[].extra_body`
   to pass fields such as `voice` and `response_format`.
 - `.security.yml` stores the API key for the same named model entry.
-
-This is the recommended and supported configuration pattern.
 
 ## Recommended Setup
 
@@ -126,9 +129,9 @@ model_list:
       - "sk-or-your-openrouter-key"
 ```
 
-## What PicoClaw Sends Today
+## Legacy OpenAI-Compatible Path
 
-The current TTS runtime uses an OpenAI-compatible speech request with these defaults:
+The legacy `model_list` path uses an OpenAI-compatible speech request with these defaults:
 
 - Endpoint: `/audio/speech`
 - Response format: `opus`

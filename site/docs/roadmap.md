@@ -5,11 +5,16 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 0.7.30 from what is explicitly not wired. A
+This page separates what is shipped in 0.8.0 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active.
 
-## Shipped in 0.7.30
+## Shipped in 0.8.0
 
+- MiMo TTS with preset, style and voice-design modes; independent Qwen-Audio-TTS
+  native protocol; editable provider settings and write-only API keys.
+- Global Voice page, per-channel opt-in (all channels default off) and MP3 delivery
+  through capable channels. QQ sends up to 60 seconds as a native voice message.
+- TTS cache cleanup through the shared media TTL and expired orphan MP3 removal.
 - SQLite long-term memory at schema v4 with ownership domains, review queue and
   versioned personas.
 - Explicit v3 → v4 migration with `VACUUM INTO` backups of the database and ledger.
@@ -32,7 +37,11 @@ config field or database table is not proof that a capability is active.
 ## Reserved but not wired
 
 The following exist as configuration fields, tables or APIs, but are not active
-production capabilities in 0.7.30:
+production capabilities in 0.8.0:
+
+- Voice cloning, Qwen3-TTS and Qwen inline voice design.
+- Automatic voice conversion of every assistant reply and automatic long-audio
+  splitting.
 
 - Full persistent `MemoryUseManifest`.
 - Temporary no-memory sessions.

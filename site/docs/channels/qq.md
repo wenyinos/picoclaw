@@ -141,6 +141,15 @@ With `notify_group_events=true`, PicoClaw sends best-effort notices for:
 Notifications are active messages, not passive replies. They do not enter long-term
 memory extraction. `GROUP_DEL_ROBOT` is log-only because the bot has already left.
 
+## Voice replies
+
+Voice is disabled for every channel by default. Configure MiMo or Qwen-Audio-TTS on the
+dashboard **Voice** page, then enable **Allow voice replies** on the QQ channel page.
+
+`send_tts` produces non-streaming MP3. Audio up to 60 seconds is sent as a QQ voice
+message; longer or unparseable files fall back to a file attachment. Enabling voice does
+not automatically turn every assistant reply into audio.
+
 ## Webhook mode
 
 Set `transport: "webhook"` and configure the callback URL on the QQ Open Platform. The

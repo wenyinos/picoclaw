@@ -5,7 +5,29 @@ title: 更新日志
 
 # 更新日志
 
-## 0.7.30 —— 当前稳定版
+## 0.8.0 —— 当前稳定版
+
+### 语音合成
+
+- **全局语音页**：独立 MiMo 与 Qwen-Audio-TTS 配置档案，Base URL、模型、音色可编辑，API Key 只写保存，并统一管理音频缓存。
+- **MiMo 三种模式**：预置音色、自然语言风格指令、文本音色设计，支持设计文本自动优化。
+- **独立 Qwen-Audio-TTS**：原生非流式 `SpeechSynthesizer` Endpoint，公共 `/compatible-mode/v1` Base 固定映射，立即下载并校验 MP3。
+- **渠道级授权**：所有渠道默认关闭语音，QQ 也需手动开启；不支持音频的渠道保持禁用。
+- **QQ MP3**：纯 Go CBR/VBR 时长解析，不超过 60 秒发送语音条，超长降级文件。
+- **缓存清理**：复用 MediaStore TTL，并清理过期未注册的 TTS MP3。
+
+### 工具与搜索
+
+- 新增 DeepSeek 搜索渠道。
+- 网页搜索收敛为 Tavily、搜狗与 DeepSeek；旧配置字段保留，保证历史 `config.json` 仍可加载。
+
+### 升级
+
+- 主库 Schema 不变（v4），配置无需迁移（schema v3）。
+- 旧 `voice.tts_model_name` 与 `model_list` TTS 配置继续可用。
+- 全局和所有渠道默认关闭语音。
+
+## 0.7.30 —— 上一稳定版
 
 ### QQ 群聊与单聊
 

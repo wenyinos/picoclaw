@@ -11,7 +11,7 @@ PicoClaw is a self-hosted personal AI assistant written in Go. It runs on a lapt
 home server or a small board, connects to the chat apps you already use, executes
 tools, and keeps a workspace you own.
 
-This documentation follows the **`wenyinos/picoclaw` fork** at release **0.7.30**. The
+This documentation follows the **`wenyinos/picoclaw` fork** at release **0.8.0**. The
 upstream project is [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw).
 
 ## Why this fork
@@ -28,22 +28,20 @@ The 0.7 line turns the memory V4 foundation into a governed, fail-closed memory 
 | 🖥️ **Companion dashboard** | `/memory` provides overview, search, review, relationship/persona editing, settings, migration, repair and the 0.7.26 upgrade wizard. |
 | 📦 **Portable workspace** | Relative paths, `memory.db` + `forget-ledger.db` as a pair, no machine-specific absolute paths. |
 
-## What's new in 0.7.30
+## What's new in 0.8.0
 
-- **QQ group full messages** via `GROUP_MESSAGE_CREATE`, opt-in and filtered by
-  `group_trigger`, with correct `group_openid` / `member_openid` routing.
-- **Buttons and interactions**: keyboards, message references, Markdown templates,
-  Ark/Embed sends, and `INTERACTION_CREATE` callbacks acknowledged with
-  `PUT /interactions/{id}`.
-- **Lifecycle notifications** for group membership, join requests, friends and C2C
-  receive changes, without entering memory extraction.
-- **Optional QQ webhook mode** with `op=13` validation, `X-Bot-Appid` and Ed25519
-  signature checks; WebSocket remains the default.
-- A bilingual Docusaurus documentation site at
-  [wenyinos.github.io/picoclaw](https://wenyinos.github.io/picoclaw/).
+- **Global voice settings** in the dashboard, with independent MiMo and
+  Qwen-Audio-TTS profiles, editable Base URL/model/voice, and write-only API keys.
+- **MiMo preset, style and design modes**, including design text-preview
+  optimization.
+- **Independent Qwen-Audio-TTS protocol** using the native non-streaming
+  `SpeechSynthesizer` endpoint; chat completions and Workspace-specific hosts are not used.
+- **Per-channel voice authorization**, disabled by default for every channel. QQ uses a
+  pure Go MP3 duration parser to send voice messages up to 60 seconds.
+- **TTS cache cleanup** through the shared media TTL policy plus orphan MP3 removal.
 
 The 0.7.26 one-time Database repair wizard remains available. See the
-[changelog](./changelog.md) for the full 0.7 line.
+[changelog](./changelog.md) for previous releases.
 
 ## Core capabilities
 
@@ -54,6 +52,8 @@ The 0.7.26 one-time Database repair wizard remains available. See the
   Gemini, Bedrock, Azure, OAuth providers, local runtimes and fallback chains.
 - **Tools** — files, shell, web search/fetch, messaging, media, MCP, skills, cron,
   heartbeat, hooks and async sub-agents.
+- **Voice** — MiMo and Qwen-Audio-TTS providers, MP3 output, per-channel opt-in and
+  automatic audio-cache cleanup.
 - **Interfaces** — CLI (`onboard`, `agent`, `gateway`), desktop launcher, Docker and
   Android/Termux.
 

@@ -505,11 +505,13 @@ MCP 工具以 `mcp_<服务器名>_<工具名>` 的命名格式注册，与内置
 
 ### 发送语音（send_tts）
 
-`send_tts` 工具将文本转换为语音并发送到当前聊天。需要在 `voice.tts_model_name` 中配置 TTS 模型。
+`send_tts` 工具将文本转换为 MP3 语音并发送到当前聊天。先在后台上“语音”页配置 MiMo 或 Qwen-Audio-TTS，再在每个渠道开启“允许语音回复”。全局工具和渠道开关都默认关闭。
+
+该工具是显式调用：开启语音不会把每条助手回复自动转成音频。Base URL 规则、支持模式和缓存清理见[语音合成](./voice.md)。
 
 | 配置项 | 类型 | 默认值 | 说明 |
 |--------|------|--------|------|
-| `enabled` | bool | false | 启用 send_tts 工具 |
+| `enabled` | bool | false | 全局启用 send_tts 工具 |
 
 ```json
 {
@@ -520,6 +522,8 @@ MCP 工具以 `mcp_<服务器名>_<工具名>` 的命名格式注册，与内置
   }
 }
 ```
+
+未配置直接 `voice.tts.active_provider` 时，旧的 `voice.tts_model_name` + `model_list` 路径继续可用。
 
 ## Skills 工具（技能商店）
 

@@ -212,9 +212,13 @@ If `voice.model_name` is not configured, PicoClaw will continue to fall back to 
 
 #### Voice Synthesis
 
-You can configure a dedicated text-to-speech model with `voice.tts_model_name`.
-When the provider needs model-specific TTS request fields, put them in
-`model_list[].extra_body`.
+For the current MiMo and Qwen-Audio-TTS setup, use the dashboard **Voice** page and the
+[Voice Synthesis guide](voice.md). Those providers use independent protocols and editable
+Base URL/model/voice settings.
+
+The legacy OpenAI-compatible path below remains supported through
+`voice.tts_model_name`. When the provider needs model-specific TTS request fields, put
+them in `model_list[].extra_body`.
 
 Example with OpenRouter `microsoft/mai-voice-2`:
 

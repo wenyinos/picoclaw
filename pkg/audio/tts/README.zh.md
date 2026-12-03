@@ -2,7 +2,11 @@
 
 这个目录负责 PicoClaw 的语音合成能力。
 
-如果你是第一次配置 TTS，可以参照下面这个流程：
+当前推荐在后台“语音”页配置 MiMo 或 Qwen-Audio-TTS。新的 `voice.tts` 档案支持可编辑
+Base URL、模型、音色和 API Key，并接入渠道级授权、MP3 输出和缓存自动清理。详见
+[语音合成指南](../../../docs/guides/voice.zh.md)。
+
+旧的 `model_list` 配置路径仍可用：
 
 1. 在 `model_list` 里添加一个支持 TTS 的模型。
 2. 用 `voice.tts_model_name` 指向这个模型。
@@ -10,24 +14,24 @@
 
 ## 快速推荐
 
-对于大多数用户，建议优先从下面两种开始：
-
 | 提供商 | 推荐理由 |
 | --- | --- |
-| [OpenAI](https://platform.openai.com/docs/guides/text-to-speech) | 这是 PicoClaw 当前最稳定、最直接的 TTS 路径。当前实现就是围绕 OpenAI 兼容的 `/audio/speech` 接口格式构建的，所以 OpenAI 是最稳妥的默认选择。 |
-| [Xiaomi MiMo](https://platform.xiaomimimo.com) | 由于响应速度和语音音色对于中国用户更友好，MiMo 是一个不错的第二选择。 |
+| MiMo | 后台直接配置，支持预置音色、风格指令和音色设计，输出 MP3。 |
+| Qwen-Audio-TTS | 后台直接配置，使用独立原生非流式 SpeechSynthesizer 协议。 |
+| OpenAI 兼容 | 旧 `model_list` 路径，适用于 `/audio/speech` Provider。 |
 
-## TTS 配置是如何工作的
+## TTS 配置如何工作
 
-PicoClaw 不会把 TTS 的 API Key 放在 `voice` 配置里。
+0.8.0 首选配置存放在 `voice.tts.providers`；语音页会把 API Key 写入
+`.security.yml`，读取接口只返回是否已配置。
 
-推荐方式是：
+旧路径继续支持：
 
-- `voice.tts_model_name` 用来选择 `model_list` 里的某个命名模型。
-- 对应的 `model_list` 条目提供真实的 provider、model ID、`api_base` 和代理配置。
-- `.security.yml` 负责保存该模型条目的 API Key。
-
-这是当前推荐且受支持的配置方式。
+- `voice.tts_model_name` 选择 `model_list` 中的命名模型。
+- 对应条目提供 provider、模型 ID、`api_base` 和代理配置。
+- Provider 需要特殊 TTS 字段时，可在 `model_list[].extra_body` 中传入 `voice` 和
+  `response_format`。
+- `.security.yml` 保存同名模型条目的 API Key。
 
 ## 推荐配置方式
 
@@ -87,9 +91,9 @@ model_list:
 
 如果你使用自定义的 MiMo 接口地址，也可以显式设置 `api_base`。如果不设置，PicoClaw 会自动使用该 provider 的默认地址。
 
-## PicoClaw 当前实际发送的 TTS 请求
+## 旧 OpenAI 兼容路径
 
-当前 TTS 运行时使用的是 OpenAI 兼容的语音合成请求，并带有以下默认值：
+旧 `model_list` 路径使用 OpenAI 兼容的语音合成请求，并带有以下默认值：
 
 - Endpoint：`/audio/speech`
 - 返回格式：`opus`
@@ -100,7 +104,7 @@ model_list:
 
 - `openai/tts-1` 可以自然工作。
 - 其他 OpenAI 兼容 provider 也可能可用，前提是它们接受相同的请求格式。
-- PicoClaw 目前还没有对用户暴露一个配置项来修改 TTS voice，当前固定为 `alloy`。
+- 可通过 `model_list[].extra_body.voice` 和 `response_format` 覆盖旧 OpenAI 兼容路径的默认值。
 
 ## PicoClaw 如何选择 TTS Provider
 

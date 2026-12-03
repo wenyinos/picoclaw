@@ -79,7 +79,7 @@ as a pair and run `ledger-verify` first.
 ## Requeue unresolved cleanup
 
 `blocked`, `failed` and `cancelled` jobs cannot be edited into success and are not
-automatically retried. In 0.7.30 the command validates the job state but not the job
+automatically retried. In 0.8.0 the command validates the job state but not the job
 kind, so treat it as an operator tool for cleanup jobs, not a general job editor.
 
 ```bash

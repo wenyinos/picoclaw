@@ -25,12 +25,13 @@
 
 PicoClaw is a small, self-hosted AI assistant that runs on a laptop, a home server, or a $10 board. It connects to the chat apps and model providers you already use, executes tools, and keeps a workspace you own.
 
-**0.7.30 is the current stable release.** The 0.7 line turns the memory V4 foundation into a governed, fail-closed memory system: ownership domains, an independent forget ledger with backups, evidence-bound summaries, durable per-backend cleanup receipts, and a send-point egress gate that also covers `/btw`, subagent calls and background summaries. 0.7.30 adds QQ group full-message, interaction, lifecycle-event and webhook support, and moves the documentation to a bilingual site at <https://wenyinos.github.io/picoclaw/>. The 0.7.26 one-time migration/repair wizard remains available in “Database repair”. Instead of asking the model to rewrite a Markdown file, PicoClaw keeps structured memories in SQLite, deduplicates them, separates real facts from role-play, and injects only what is relevant to the current conversation.
+**0.8.0 is the current stable release.** It adds a global Voice page, MiMo preset/style/design synthesis, an independent Qwen-Audio-TTS native protocol, channel-level voice authorization (disabled by default for every channel, including QQ), MP3 delivery through capable channels, and automatic TTS cache cleanup. The 0.7 line remains the governed, fail-closed memory foundation: ownership domains, an independent forget ledger, evidence-bound summaries, per-backend cleanup receipts, and send-point egress controls. The 0.7.26 one-time migration/repair wizard remains available in “Database repair”.
 
-### 0.7 progress
+### Release progress
 
 | Version | Status | Main work |
 |---|---|---|
+| 0.8.0 | current stable | Global Voice page, MiMo preset/style/design, independent Qwen-Audio-TTS, per-channel opt-in, QQ MP3 voice messages up to 60 seconds, TTS cache cleanup, DeepSeek web search |
 | 0.7.0 | released | Schema v4, domains/bindings/grants, independent forget ledger, source events, summary evidence, commitments/recalls, durable jobs |
 | 0.7.1 | released | Initial egress gate for fallback/streaming, JSONL forget cleanup, governance dashboard |
 | 0.7.2 | released | Explicit migration; v3/missing-object v4 databases open fail-closed |
@@ -40,9 +41,9 @@ PicoClaw is a small, self-hosted AI assistant that runs on a laptop, a home serv
 | 0.7.20 | released | Correct tombstone enforcement, owner-only model governance, strict write DTOs, audit actors/request IDs, atomic fresh bootstrap and repair backup, Seahorse conversation isolation and per-message cleanup, evidence roots, full egress send-point coverage, pre-`LIMIT` TTL/layer filtering |
 | 0.7.25 | released | Replay blocked/revision gates, recovery readiness gate, per-locator ledger receipts, successor cleanup jobs, origin-event production wiring, durable extraction references, realm/import isolation, Seahorse race fix, budget/LIKE/egress corrections, OpenAPI 3.1 |
 | 0.7.26 | released | One-time repair wizard in Database repair: preview/confirm, mandatory main+ledger backup, safe default-domain restoration, legacy cleanup closure with residual audit, and recovery recheck; test side-effect cleanup |
-| 0.7.30 | current stable | QQ group full messages, buttons/interactions, recall and structured send, lifecycle notifications, optional webhook mode; bilingual Docusaurus documentation site and Launcher docs links |
+| 0.7.30 | released | QQ group full messages, buttons/interactions, recall and structured send, lifecycle notifications, optional webhook mode; bilingual Docusaurus documentation site and Launcher docs links |
 
-There is no main-database schema change after v4; 0.7.30 builds on the 0.7.25 ledger receipts and recovery gates. Remaining boundaries are explicit: the full persistent MemoryUseManifest, temporary no-memory sessions, external LLM extraction, embeddings/vector retrieval, MMR, proactive delivery scheduling, full multi-domain relationship support, and long-document chunking/time extraction are not wired.
+There is no main-database schema change after v4; 0.8.0 keeps the 0.7.25 ledger receipts and recovery gates while adding opt-in voice synthesis. Remaining boundaries are explicit: voice cloning, Qwen3-TTS, Qwen inline voice design, automatic voice for every reply, long-audio splitting, the full persistent MemoryUseManifest, temporary no-memory sessions, external LLM extraction, embeddings/vector retrieval, MMR, proactive delivery scheduling, full multi-domain relationship support, and long-document chunking/time extraction are not wired.
 
 ### Memory that lasts
 
@@ -247,7 +248,7 @@ See [Long-term memory](docs/guides/memory.md) for the data model, deduplication 
 
 Notes:
 
-- The v0.4.6 tag remains available; install 0.7.30 to get schema v4, the fail-closed forget ledger, per-locator cleanup receipts, recovery readiness gating, the one-time repair wizard, the Launcher migration page and the 0.7.30 QQ channel capabilities.
+- The v0.4.6 tag remains available; install 0.8.0 to get schema v4, the governed memory system, the one-time repair wizard, the Launcher migration page, QQ channel capabilities and the new multi-provider voice pipeline.
 - After restoring a database backup, verify the ledger pair with `picoclaw memory ledger-verify --backup <forget-ledger snapshot>` before replaying forgets. Check `picoclaw memory recovery-status` before enabling long-term memory again.
 - If an upgraded database shows `default_domain_missing`, `entries_without_domain`, or historical `cancelled_cleanup_jobs`, use `/memory` → “Database repair” → “One-time upgrade wizard”. It previews, backs up, repairs the default domain, closes unverifiable legacy cleanup obligations as `legacy_closed`, and rechecks readiness. `legacy_closed` is not a verified deletion.
 - Historical 0.3.x → 0.4.0 guide: [migration/0.4.0.md](docs/migration/0.4.0.md).
@@ -286,7 +287,7 @@ Chat channels include Telegram, Discord, Slack, Feishu/Lark, WeCom, WeChat, QQ, 
 
 ## About this repository
 
-This repository maintains PicoClaw 0.7.30 with the SQLite memory V4 system (permission domains, independent forget ledger and receipt backends, recovery readiness gate, one-time repair wizard, evidence-bound summaries, owner-only governance, evidence-root cleanup across JSONL and Seahorse, full send-point egress, hybrid retrieval and scene capsules), QQ group/C2C capabilities and OpenCode Go session-header support. Release binaries are published from this repository.
+This repository maintains PicoClaw 0.8.0 with the SQLite memory V4 system (permission domains, independent forget ledger and receipt backends, recovery readiness gate, one-time repair wizard, evidence-bound summaries, owner-only governance, evidence-root cleanup across JSONL and Seahorse, full send-point egress, hybrid retrieval and scene capsules), QQ group/C2C capabilities, multi-provider voice synthesis with per-channel authorization, and OpenCode Go session-header support. Release binaries are published from this repository.
 
 ## License
 

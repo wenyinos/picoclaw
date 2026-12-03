@@ -43,6 +43,7 @@ const sidebars = {
         'configuration/token_authentication',
         'configuration/heartbeat',
         'configuration/tools',
+        'configuration/voice',
         'configuration/web-search-setup',
         'configuration/config-reference',
         'configuration/cli-parameters',

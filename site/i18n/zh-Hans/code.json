@@ -1,6 +1,6 @@
 {
   "homepage.badge": {
-    "message": "v0.7.30 · 当前稳定版"
+    "message": "v0.8.0 · 当前稳定版"
   },
   "homepage.title": {
     "message": "PicoClaw"
@@ -30,34 +30,34 @@
     "message": "版本重点"
   },
   "release.title": {
-    "message": "0.7.30 新特性"
+    "message": "0.8.0 新特性"
   },
   "release.subtitle": {
-    "message": "QQ 群聊与 C2C 能力补齐官方 Bot API v2：全量消息可选接入、按钮互动、生命周期事件、撤回与结构化发送，以及可选 Webhook 传输。"
+    "message": "多 Provider 语音合成进入后台和消息渠道：MiMo 预置音色/风格指令/音色设计、独立 Qwen-Audio-TTS 原生协议、MP3 语音条，以及默认关闭的渠道级语音授权。"
   },
-  "release.group.title": {
-    "message": "QQ 群全量消息"
+  "release.voicepage.title": {
+    "message": "语音设置与渠道门禁"
   },
-  "release.group.body": {
-    "message": "GROUP_MESSAGE_CREATE 可选开启，遵循 group_trigger，并与 @ 消息共用去重。群路由改用官方 group_openid 与 member_openid。"
+  "release.voicepage.body": {
+    "message": "独立语音页管理 Provider 档案、只写 API Key 和统一音频缓存。所有渠道都展示语音开关且默认关闭，QQ 也需要手动开启；不支持音频的渠道保持置灰。"
   },
-  "release.interaction.title": {
-    "message": "按钮与互动"
+  "release.mimo.title": {
+    "message": "MiMo 三种模式"
   },
-  "release.interaction.body": {
-    "message": "支持键盘、引用、Markdown 模板、Ark 与 Embed。按钮与快捷菜单的 INTERACTION_CREATE 会用 PUT /interactions/{id} 回应。"
+  "release.mimo.body": {
+    "message": "支持预置音色、自然语言风格指令和文本音色设计。Base URL、模型、设计模型、音色和 API Key 均可编辑，不再固定写死。"
   },
-  "release.lifecycle.title": {
-    "message": "生命周期通知"
+  "release.qwen.title": {
+    "message": "独立 Qwen-Audio-TTS"
   },
-  "release.lifecycle.body": {
-    "message": "可选择通知机器人入群/退群、成员增删、入群申请、好友变化和 C2C 接收开关；通知不进入记忆抽取。"
+  "release.qwen.body": {
+    "message": "Qwen-Audio-TTS 使用原生 SpeechSynthesizer 协议，而不是 chat completions。公共 /compatible-mode/v1 Base 只映射到一个原生 Endpoint，返回的 MP3 会立即下载、校验并登记。"
   },
-  "release.webhook.title": {
-    "message": "可选 QQ Webhook"
+  "release.mp3.title": {
+    "message": "QQ 语音条与缓存清理"
   },
-  "release.webhook.body": {
-    "message": "transport=webhook 增加 op=13 回调验证、Ed25519 与 X-Bot-Appid 校验。WebSocket 仍为默认，两种传输互斥。"
+  "release.mp3.body": {
+    "message": "纯 Go MP3 CBR/VBR 时长解析器将不超过 60 秒的音频发送为 QQ 语音条，超长时降级文件；过期 TTS 缓存会被自动清理且不影响其他媒体。"
   },
   "release.wizard.title": {
     "message": "一次性修复向导"
@@ -189,7 +189,7 @@
     "message": "项目链接"
   },
   "community.body": {
-    "message": "本站文档对应 wenyinos/picoclaw fork 与 0.7.30 版本；上游项目为 sipeed/picoclaw。"
+    "message": "本站文档对应 wenyinos/picoclaw fork 与 0.8.0 版本；上游项目为 sipeed/picoclaw。"
   },
   "community.issues": {
     "message": "问题反馈"

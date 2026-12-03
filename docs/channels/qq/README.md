@@ -85,6 +85,15 @@ and do not support group chats; create or configure a bot on the
 | Lifecycle events | Bot added/removed, member add/remove, join request, friend events, C2C/group message receive switches |
 | Webhook mode | Optional HTTP callbacks with Ed25519 validation; WebSocket remains the default |
 
+## Voice replies
+
+QQ voice is opt-in per channel. Configure a provider on the dashboard **Voice** page, then set
+`voice_enabled: true` on the QQ channel. Every channel defaults to `false`.
+
+`send_tts` generates a non-streaming MP3. QQ sends audio up to 60 seconds as a native voice
+message; longer or unparseable audio is uploaded as a file. Enabling voice does not convert
+every assistant reply automatically.
+
 ## Group trigger behavior
 
 - AT messages always count as a mention.

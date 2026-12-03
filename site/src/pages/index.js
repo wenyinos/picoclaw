@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '0.7.30',
+    value: '0.8.0',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -34,31 +34,31 @@ const stats = [
 const releaseHighlights = [
   {
     number: '01',
-    titleId: 'release.group.title',
-    title: 'QQ group full messages',
-    bodyId: 'release.group.body',
-    body: 'GROUP_MESSAGE_CREATE support is opt-in, follows group_trigger, and shares dedup with @ messages. Group routing now uses the official group_openid and member_openid fields.',
+    titleId: 'release.voicepage.title',
+    title: 'Voice settings and channel gates',
+    bodyId: 'release.voicepage.body',
+    body: 'A dedicated Voice page manages provider profiles, write-only API keys and shared audio cleanup. Every channel exposes a voice switch that defaults to off, including QQ; unsupported channels stay disabled.',
   },
   {
     number: '02',
-    titleId: 'release.interaction.title',
-    title: 'Buttons and interactions',
-    bodyId: 'release.interaction.body',
-    body: 'Send keyboards, message references, Markdown templates, Ark and Embed payloads. INTERACTION_CREATE callbacks from buttons and quick menus are acknowledged with PUT /interactions/{id}.',
+    titleId: 'release.mimo.title',
+    title: 'MiMo preset, style and design',
+    bodyId: 'release.mimo.body',
+    body: 'MiMo supports preset voices, natural-language style instructions and text-described voice design. Base URL, model, design model, voice and API key are editable instead of hard-coded.',
   },
   {
     number: '03',
-    titleId: 'release.lifecycle.title',
-    title: 'Lifecycle notifications',
-    bodyId: 'release.lifecycle.body',
-    body: 'Optionally notify when the bot joins or leaves a group, members join or leave, join requests arrive, friends change, or C2C receiving is enabled or disabled. Notices never enter memory extraction.',
+    titleId: 'release.qwen.title',
+    title: 'Independent Qwen-Audio-TTS',
+    bodyId: 'release.qwen.body',
+    body: 'Qwen-Audio-TTS uses its native SpeechSynthesizer protocol, not chat completions. The public /compatible-mode/v1 base maps to one native endpoint; returned MP3 audio is downloaded, validated and stored immediately.',
   },
   {
     number: '04',
-    titleId: 'release.webhook.title',
-    title: 'Optional QQ webhook mode',
-    bodyId: 'release.webhook.body',
-    body: 'transport=webhook adds op=13 callback validation plus Ed25519 and X-Bot-Appid checks. WebSocket remains the default, and the two transports are mutually exclusive.',
+    titleId: 'release.mp3.title',
+    title: 'QQ voice messages and cache cleanup',
+    bodyId: 'release.mp3.body',
+    body: 'A pure Go MP3 CBR/VBR duration parser sends audio up to 60 seconds as a QQ voice message and falls back to a file otherwise. Expired TTS cache files are cleaned without touching other media.',
   },
 ];
 
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 0.7.30: a self-hosted personal AI assistant in Go with governed SQLite long-term memory, QQ group and C2C capabilities, and a portable workspace."
+      description="PicoClaw 0.8.0: a self-hosted personal AI assistant in Go with governed long-term memory, multi-provider voice synthesis, MP3 channel delivery, and a portable workspace."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v0.7.30 · Current stable</Translate>
+            <Translate id="homepage.badge">v0.8.0 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,14 +251,14 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 0.7.30</Translate>
+                <Translate id="release.title">New in 0.8.0</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  QQ group and C2C support reaches the official Bot API v2:
-                  full-message opt-in, buttons and interactions, lifecycle
-                  events, recall, structured sends and an optional webhook
-                  transport.
+                  Multi-provider voice synthesis reaches the dashboard and chat
+                  channels: MiMo preset/style/design modes, an independent
+                  Qwen-Audio-TTS protocol, MP3 voice messages, and opt-in
+                  per-channel authorization.
                 </Translate>
               </p>
             </div>
@@ -365,7 +365,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 0.7.30 release. The upstream project is sipeed/picoclaw.
+                the 0.8.0 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

@@ -2,7 +2,7 @@
 
 本文件是 PicoClaw 仓库的工程规范，供人和 AI 代理共同遵守。与全局 `~/.zcode/AGENTS.md` 同时生效；冲突时以更具体、更严格的本文件为准。
 
-**本次核查基线：0.7.30，代码以 `v0.7.30` tag 为准，分支 `main`；主库 Schema v4，0.7.26 引入的「数据库修复」一次性升级向导仍保留且不改变主库版本。** 该基线用于说明实现状态，不是后续任务可以跳过源码核对的依据。
+**本次核查基线：0.8.0，代码以 `v0.8.0` tag 为准，分支 `main`；主库 Schema v4，0.7.26 引入的「数据库修复」一次性升级向导仍保留且不改变主库版本。** 该基线用于说明实现状态，不是后续任务可以跳过源码核对的依据。
 
 ## 0. 开始工作前
 
@@ -215,6 +215,18 @@ pnpm run format
 - **预算边界契约：** 固定块（persona/relationship/profile/boundary）先取总预算的 50%，基础内容再限制为固定块的 70%；boundary 参与固定块预算裁剪，但第一条核心规则即使超限也保留。`FixedUsage.BaseTokens/BoundaryTokens/TotalTokens/BoundaryCut/OverflowTokens/CoreOverflow` 必须真实赋值，不能用字段存在代替最终装配与账单一致性。
 - 当前自动抽取与默认阶段摘要为本地规则；外部抽取/摘要/embedding、语义召回和主动发送不能仅凭配置字段存在就宣称已接通。未来接入需独立用途/接收方许可、成本上限与故障降级，不得默认外发历史。
 - 主动回忆候选/状态持久化不等于发送调度器。接通发送前必须默认关闭、重检目标/授权/限频/静默时段；到期不自动判违约。
+
+### 4.7 语音合成
+
+- MiMo 与 Qwen-Audio-TTS 是独立 Provider/协议：MiMo 使用 `messages + audio` 的 `/chat/completions`；Qwen-Audio 使用 `model + input` 的原生 `SpeechSynthesizer`，不得要求 Qwen 走 chat completions 或 `/audio/speech`。
+- Base URL、模型、音色和 API Key 由后台配置。运行时不得写死模型、Workspace 主机或对 Base URL 做多路径兜底；Qwen 只允许完整公共 `/compatible-mode/v1` Base 到唯一原生 Endpoint 的确定性映射。
+- 输出统一 MP3，不做隐式 WAV/FFmpeg 转码。Qwen 返回的音频 URL 必须立即下载、限制大小/超时、校验真实 MP3，并写入 MediaStore 后才能发送。
+- `send_tts` 是显式工具，不代表每条回复自动语音。调用前必须按可信 channel 上下文依次检查全局开关、渠道 `voice_enabled` 和运行中渠道的实际媒体发送能力；任何一项失败都不能访问 Provider。
+- 所有渠道 `voice_enabled` 默认 `false`，包括 QQ。不支持音频的渠道即使在后台显示开关也必须置灰，手工改 JSON 也不能绕过运行时检查。
+- 语音 API Key 只写入 `.security.yml`；GET/日志/错误不得回显密钥。加载安全文件时只能合并语音密钥，不能用密钥文件中的局部结构覆盖 Base URL、模型等非敏感配置。
+- QQ 不超过 60 秒的 MP3 使用语音条，超长或解析失败降级文件；发送前必须用真实 CBR/VBR 时长解析，不能仅凭扩展名或 Content-Type。
+- TTS 缓存使用统一 MediaStore TTL；孤儿清理只允许 `tts-*.mp3`、普通文件、未注册且过期的对象，不整目录删除，不跟随符号链接。
+- 当前边界：不支持音色克隆、Qwen3-TTS、Qwen 内联设计、自动全量语音和长音频自动拆分；文档不得把这些写成已实现。
 
 ---
 
