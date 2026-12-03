@@ -117,6 +117,31 @@ Baidu Search uses the [Qianfan AI Search API](https://cloud.baidu.com/doc/qianfa
 }
 ```
 
+### DeepSeek Search
+
+DeepSeek Search uses the [DeepSeek Search API](https://api-docs.deepseek.com/zh-cn/guides/search/). The key is sent as a Bearer token; `count` is limited to 1–50.
+
+| Config        | Type   | Default                                  | Description                    |
+|---------------|--------|------------------------------------------|--------------------------------|
+| `enabled`     | bool   | false                                    | Enable DeepSeek Search         |
+| `api_key`     | string | -                                        | DeepSeek API key               |
+| `base_url`    | string | `https://api.deepseek.com/v1/tools/search` | DeepSeek Search API URL      |
+| `max_results` | int    | 10                                       | Maximum number of results      |
+
+```json
+{
+  "tools": {
+    "web": {
+      "deepseek_search": {
+        "enabled": true,
+        "api_key": "YOUR_DEEPSEEK_API_KEY",
+        "max_results": 10
+      }
+    }
+  }
+}
+```
+
 ### Perplexity
 
 | Config        | Type     | Default | Description                                    |

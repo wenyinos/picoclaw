@@ -506,6 +506,14 @@ func (h *Handler) handleUpdateWebSearchConfig(w http.ResponseWriter, r *http.Req
 			cfg.Tools.Web.BaiduSearch.APIKey = *config.NewSecureString(key)
 		}
 	}
+	if settings, ok := req.Settings["deepseek_search"]; ok {
+		cfg.Tools.Web.DeepSeekSearch.Enabled = settings.Enabled
+		cfg.Tools.Web.DeepSeekSearch.MaxResults = settings.MaxResults
+		cfg.Tools.Web.DeepSeekSearch.BaseURL = strings.TrimSpace(settings.BaseURL)
+		if key := strings.TrimSpace(settings.APIKey); key != "" {
+			cfg.Tools.Web.DeepSeekSearch.APIKey = *config.NewSecureString(key)
+		}
+	}
 
 	if err := config.SaveConfig(h.configPath, cfg); err != nil {
 		http.Error(w, fmt.Sprintf("Failed to save config: %v", err), http.StatusInternalServerError)
@@ -531,7 +539,8 @@ func normalizeWebSearchProvider(provider string) string {
 		"perplexity",
 		"searxng",
 		"glm_search",
-		"baidu_search":
+		"baidu_search",
+		"deepseek_search":
 		return strings.ToLower(strings.TrimSpace(provider))
 	default:
 		return ""
@@ -620,6 +629,12 @@ func buildWebSearchConfigResponse(cfg *config.Config) webSearchConfigResponse {
 			BaseURL:    cfg.Tools.Web.BaiduSearch.BaseURL,
 			APIKeySet:  cfg.Tools.Web.BaiduSearch.APIKey.String() != "",
 		},
+		"deepseek_search": {
+			Enabled:    cfg.Tools.Web.DeepSeekSearch.Enabled,
+			MaxResults: cfg.Tools.Web.DeepSeekSearch.MaxResults,
+			BaseURL:    cfg.Tools.Web.DeepSeekSearch.BaseURL,
+			APIKeySet:  cfg.Tools.Web.DeepSeekSearch.APIKey.String() != "",
+		},
 	}
 
 	providers := []webSearchProviderOption{
@@ -695,6 +710,13 @@ func buildWebSearchConfigResponse(cfg *config.Config) webSearchConfigResponse {
 			Label:        "Baidu Search",
 			Configured:   picotools.WebSearchProviderReady(opts, "baidu_search"),
 			Current:      current == "baidu_search",
+			RequiresAuth: true,
+		},
+		{
+			ID:           "deepseek_search",
+			Label:        "DeepSeek Search",
+			Configured:   picotools.WebSearchProviderReady(opts, "deepseek_search"),
+			Current:      current == "deepseek_search",
 			RequiresAuth: true,
 		},
 	}

@@ -34,7 +34,7 @@ See [Sensitive Data Filtering](/docs/sensitive-data-filtering) for full document
 
 Web tools are used for web search and fetching.
 
-In config schema `3`, `brave`, `tavily` and `perplexity` use `api_keys` (an array). A singular `api_key` is an unknown field and fails strict config validation. `baidu_search` and `gemini` use a singular `api_key`.
+In config schema `3`, `brave`, `tavily` and `perplexity` use `api_keys` (an array). A singular `api_key` is an unknown field and fails strict config validation. `baidu_search`, `deepseek_search` and `gemini` use a singular `api_key`.
 
 ### Web Fetcher
 
@@ -92,6 +92,31 @@ Baidu Search uses the [Qianfan AI Search API](https://cloud.baidu.com/doc/qianfa
       "baidu_search": {
         "enabled": true,
         "api_key": "YOUR_BAIDU_QIANFAN_API_KEY",
+        "max_results": 10
+      }
+    }
+  }
+}
+```
+
+### DeepSeek Search
+
+DeepSeek Search uses the [DeepSeek Search API](https://api-docs.deepseek.com/zh-cn/guides/search/) with a Bearer API key. `count` is limited to 1–50.
+
+| Config | Type | Default | Description |
+|--------|------|---------|-------------|
+| `enabled` | bool | false | Enable DeepSeek Search |
+| `api_key` | string | -- | DeepSeek API key |
+| `base_url` | string | `https://api.deepseek.com/v1/tools/search` | DeepSeek Search API URL |
+| `max_results` | int | 10 | Maximum number of results |
+
+```json
+{
+  "tools": {
+    "web": {
+      "deepseek_search": {
+        "enabled": true,
+        "api_key": "YOUR_DEEPSEEK_API_KEY",
         "max_results": 10
       }
     }
@@ -190,6 +215,10 @@ If `range` is omitted, PicoClaw performs an unrestricted search.
       "baidu_search": {
         "enabled": false,
         "api_key": "YOUR_BAIDU_QIANFAN_API_KEY"
+      },
+      "deepseek_search": {
+        "enabled": false,
+        "api_key": "YOUR_DEEPSEEK_API_KEY"
       },
       "perplexity": {
         "enabled": false,

@@ -2415,3 +2415,115 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 func (fn roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return fn(req)
 }
+
+func TestWebTool_DeepSeekSearch_Success(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Errorf("method = %s, want POST", r.Method)
+		}
+		if r.Header.Get("Authorization") != "Bearer test-deepseek-key" {
+			t.Errorf("Authorization = %q", r.Header.Get("Authorization"))
+		}
+		var payload map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode payload: %v", err)
+		}
+		if payload["query"] != "test query" {
+			t.Errorf("query = %v", payload["query"])
+		}
+		if payload["count"] != float64(5) {
+			t.Errorf("count = %v", payload["count"])
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(map[string]any{
+			"results": []map[string]any{
+				{
+					"title":     "DeepSeek Result",
+					"url":       "https://example.com/deepseek",
+					"snippet":   "DeepSeek search snippet",
+					"date":      "2026-06-01T00:00:00+00:00",
+					"site_name": "Example",
+				},
+			},
+		})
+	}))
+	defer server.Close()
+
+	tool, err := NewWebSearchTool(WebSearchToolOptions{
+		Provider:                 "deepseek_search",
+		DeepSeekSearchEnabled:    true,
+		DeepSeekSearchAPIKey:     "test-deepseek-key",
+		DeepSeekSearchBaseURL:    server.URL,
+		DeepSeekSearchMaxResults: 5,
+	})
+	if err != nil {
+		t.Fatalf("NewWebSearchTool() error: %v", err)
+	}
+
+	result := tool.Execute(context.Background(), map[string]any{"query": "test query"})
+	if result.IsError {
+		t.Fatalf("expected success, got %s", result.ForLLM)
+	}
+	for _, want := range []string{"DeepSeek Result", "https://example.com/deepseek", "via DeepSeek Search", "DeepSeek search snippet"} {
+		if !strings.Contains(result.ForUser, want) {
+			t.Errorf("output missing %q: %s", want, result.ForUser)
+		}
+	}
+}
+
+func TestWebTool_DeepSeekSearch_APIError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		w.Write([]byte(`{"error":{"message":"invalid api key"}}`))
+	}))
+	defer server.Close()
+
+	tool, err := NewWebSearchTool(WebSearchToolOptions{
+		Provider:                 "deepseek_search",
+		DeepSeekSearchEnabled:    true,
+		DeepSeekSearchAPIKey:     "bad-key",
+		DeepSeekSearchBaseURL:    server.URL,
+		DeepSeekSearchMaxResults: 5,
+	})
+	if err != nil {
+		t.Fatalf("NewWebSearchTool() error: %v", err)
+	}
+
+	result := tool.Execute(context.Background(), map[string]any{"query": "test query"})
+	if !result.IsError {
+		t.Fatal("expected error result")
+	}
+	if !strings.Contains(result.ForLLM, "401") {
+		t.Errorf("expected 401 in error, got %s", result.ForLLM)
+	}
+}
+
+func TestApplyDeepSeekRangeHint(t *testing.T) {
+	got := applyDeepSeekRangeHint("test query", "w")
+	if !strings.Contains(got, "after:") {
+		t.Fatalf("expected after: hint, got %q", got)
+	}
+	if got := applyDeepSeekRangeHint("test query after:2025", "w"); got != "test query after:2025" {
+		t.Fatalf("existing operator must be preserved, got %q", got)
+	}
+}
+
+func TestResolveWebSearchProvider_DeepSeek(t *testing.T) {
+	opts := WebSearchToolOptions{
+		Provider:              "deepseek_search",
+		DeepSeekSearchEnabled: true,
+		DeepSeekSearchAPIKey:  "test-key",
+	}
+	name, err := ResolveWebSearchProviderName(opts, "test")
+	if err != nil {
+		t.Fatalf("ResolveWebSearchProviderName() error: %v", err)
+	}
+	if name != "deepseek_search" {
+		t.Fatalf("provider = %q, want deepseek_search", name)
+	}
+	if !WebSearchProviderReady(opts, "deepseek_search") {
+		t.Fatal("deepseek_search should be ready")
+	}
+}

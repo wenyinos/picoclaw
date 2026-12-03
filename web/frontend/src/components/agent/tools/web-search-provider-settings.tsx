@@ -25,6 +25,7 @@ const baseUrlProviders = new Set([
   "searxng",
   "glm_search",
   "baidu_search",
+  "deepseek_search",
 ])
 
 const apiKeyProviders = new Set([
@@ -35,6 +36,7 @@ const apiKeyProviders = new Set([
   "gemini",
   "glm_search",
   "baidu_search",
+  "deepseek_search",
 ])
 
 const modelProviders = new Set(["gemini"])

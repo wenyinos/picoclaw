@@ -34,7 +34,7 @@ title: 工具配置
 
 网络搜索工具用于网页搜索和抓取。
 
-在配置 schema `3` 中，`brave`、`tavily`、`perplexity` 使用 `api_keys`（数组）。单数 `api_key` 属于未知字段，会触发严格配置校验失败。`baidu_search` 与 `gemini` 使用单数 `api_key`。
+在配置 schema `3` 中，`brave`、`tavily`、`perplexity` 使用 `api_keys`（数组）。单数 `api_key` 属于未知字段，会触发严格配置校验失败。`baidu_search`、`deepseek_search` 与 `gemini` 使用单数 `api_key`。
 
 ### Web Fetcher（网页抓取）
 
@@ -92,6 +92,31 @@ DuckDuckGo 在 schema v3 中默认关闭，无需 API Key。
       "baidu_search": {
         "enabled": true,
         "api_key": "YOUR_BAIDU_QIANFAN_API_KEY",
+        "max_results": 10
+      }
+    }
+  }
+}
+```
+
+### DeepSeek 搜索
+
+DeepSeek 搜索使用 [DeepSeek 搜索 API](https://api-docs.deepseek.com/zh-cn/guides/search/)，以 Bearer API Key 认证；`count` 范围为 1–50。
+
+| 配置项 | 类型 | 默认值 | 说明 |
+|--------|------|--------|------|
+| `enabled` | bool | false | 启用 DeepSeek 搜索 |
+| `api_key` | string | -- | DeepSeek API Key |
+| `base_url` | string | `https://api.deepseek.com/v1/tools/search` | DeepSeek 搜索 API 地址 |
+| `max_results` | int | 10 | 最大返回结果数 |
+
+```json
+{
+  "tools": {
+    "web": {
+      "deepseek_search": {
+        "enabled": true,
+        "api_key": "YOUR_DEEPSEEK_API_KEY",
         "max_results": 10
       }
     }
@@ -190,6 +215,10 @@ DuckDuckGo 在 schema v3 中默认关闭，无需 API Key。
       "baidu_search": {
         "enabled": false,
         "api_key": "YOUR_BAIDU_QIANFAN_API_KEY"
+      },
+      "deepseek_search": {
+        "enabled": false,
+        "api_key": "YOUR_DEEPSEEK_API_KEY"
       },
       "perplexity": {
         "enabled": false,

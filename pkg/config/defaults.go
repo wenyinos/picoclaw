@@ -379,6 +379,11 @@ func DefaultConfig() *Config {
 					BaseURL:    "https://qianfan.baidubce.com/v2/ai_search/web_search",
 					MaxResults: 10,
 				},
+				DeepSeekSearch: DeepSeekSearchConfig{
+					Enabled:    false,
+					BaseURL:    "https://api.deepseek.com/v1/tools/search",
+					MaxResults: 10,
+				},
 			},
 			Cron: CronToolsConfig{
 				ToolConfig: ToolConfig{

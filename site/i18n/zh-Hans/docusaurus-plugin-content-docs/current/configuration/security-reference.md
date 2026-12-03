@@ -142,6 +142,7 @@ model_list:
 | `web.perplexity.api_keys` | `string[]` |
 | `web.glm_search.api_key` | `string` |
 | `web.baidu_search.api_key` | `string` |
+| `web.deepseek_search.api_key` | `string` |
 
 ### skills（映射到 `tools.skills`）
 

@@ -52,7 +52,7 @@ channels:
 
 # Web Tool Keys
 # Brave, Tavily, Perplexity, Kagi: Use 'api_keys' array
-# GLMSearch, BaiduSearch: Use 'api_key' single string
+# GLMSearch, BaiduSearch, DeepSeekSearch: Use 'api_key' single string
 web:
 
 	brave:
@@ -263,7 +263,7 @@ web:
 ```
 Use `api_keys` (plural) array format.
 
-**GLMSearch, BaiduSearch:**
+**GLMSearch, BaiduSearch, DeepSeekSearch:**
 ```yaml
 web:
 
@@ -271,6 +271,8 @@ web:
 	  api_key: "your-glm-key"
 	baidu_search:
 	  api_key: "your-baidu-key"
+	deepseek_search:
+	  api_key: "your-deepseek-key"
 
 ```
 Use `api_key` (singular) single string format.
@@ -459,12 +461,14 @@ model_list:
 
 ```
 
-**GLMSearch, BaiduSearch:**
+**GLMSearch, BaiduSearch, DeepSeekSearch:**
 ```yaml
 web:
 
 	glm_search:
 	  api_key: "your-glm-key"  # Single key (not array)
+	deepseek_search:
+	  api_key: "your-deepseek-key"  # Single key (not array)
 
 ```
 
@@ -569,10 +573,10 @@ and .security.yml values.
 - Ensure the YAML structure is correct (proper indentation)
 
 ## Multiple API Keys Not Working
-- Ensure you're using `api_keys` (plural) in .security.yml for models and web tools (except GLMSearch/BaiduSearch)
+- Ensure you're using `api_keys` (plural) in .security.yml for models and web tools (except GLMSearch/BaiduSearch/DeepSeekSearch)
 - Check that the array format is correct in YAML (proper indentation with dashes)
 - Remember: Models, Brave, Tavily, Perplexity, Kagi MUST use `api_keys` (array format)
-- GLMSearch and BaiduSearch MUST use `api_key` (single string format)
+- GLMSearch, BaiduSearch and DeepSeekSearch MUST use `api_key` (single string format)
 
 ## Keys Not Being Applied
 - Check that .security.yml is in the same directory as config.json

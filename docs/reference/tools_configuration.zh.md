@@ -77,6 +77,31 @@ Web 工具用于网页搜索和抓取。
 }
 ```
 
+### DeepSeek 搜索
+
+使用 [DeepSeek 搜索 API](https://api-docs.deepseek.com/zh-cn/guides/search/)，以 Bearer Token 认证；`count` 范围为 1–50。
+
+| 配置项        | 类型   | 默认值                                      | 描述                     |
+|---------------|--------|---------------------------------------------|--------------------------|
+| `enabled`     | bool   | false                                       | 启用 DeepSeek 搜索       |
+| `api_key`     | string | -                                           | DeepSeek API 密钥        |
+| `base_url`    | string | `https://api.deepseek.com/v1/tools/search`  | DeepSeek 搜索 API 地址   |
+| `max_results` | int    | 10                                          | 最大结果数               |
+
+```json
+{
+  "tools": {
+    "web": {
+      "deepseek_search": {
+        "enabled": true,
+        "api_key": "YOUR_DEEPSEEK_API_KEY",
+        "max_results": 10
+      }
+    }
+  }
+}
+```
+
 ### Tavily
 
 | 配置项        | 类型   | 默认值 | 描述                              |

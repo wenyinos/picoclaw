@@ -1457,6 +1457,136 @@ func (p *BaiduSearchProvider) Search(
 	return strings.Join(lines, "\n"), nil
 }
 
+type DeepSeekSearchProvider struct {
+	apiKey  string
+	baseURL string
+	proxy   string
+	client  *http.Client
+}
+
+func applyDeepSeekRangeHint(query, rangeCode string) string {
+	if rangeCode == "" {
+		return query
+	}
+	lower := strings.ToLower(query)
+	if strings.Contains(lower, " after:") || strings.Contains(lower, " before:") {
+		return query
+	}
+
+	now := time.Now().UTC()
+	var cutoff time.Time
+	switch rangeCode {
+	case "d":
+		cutoff = now.AddDate(0, 0, -1)
+	case "w":
+		cutoff = now.AddDate(0, 0, -7)
+	case "m":
+		cutoff = now.AddDate(0, -1, 0)
+	case "y":
+		cutoff = now.AddDate(-1, 0, 0)
+	default:
+		return query
+	}
+	return query + " after:" + cutoff.Format("2006-01-02")
+}
+
+func (p *DeepSeekSearchProvider) Search(
+	ctx context.Context,
+	query string,
+	count int,
+	rangeCode string,
+) (string, error) {
+	if p.apiKey == "" {
+		return "", errors.New("no API key provided")
+	}
+
+	searchURL := p.baseURL
+	if searchURL == "" {
+		searchURL = "https://api.deepseek.com/v1/tools/search"
+	}
+
+	if count < 1 {
+		count = 10
+	}
+	if count > 50 {
+		count = 50
+	}
+
+	payload := map[string]any{
+		"query": applyDeepSeekRangeHint(query, rangeCode),
+		"count": count,
+	}
+	bodyBytes, err := json.Marshal(payload)
+	if err != nil {
+		return "", fmt.Errorf("failed to marshal payload: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, "POST", searchURL, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return "", fmt.Errorf("failed to create request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+p.apiKey)
+
+	resp, err := p.client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("deepseek search request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return "", fmt.Errorf("failed to read response: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("deepseek search API error %d: %s", resp.StatusCode, string(body))
+	}
+
+	var result struct {
+		Results []struct {
+			Title    string `json:"title"`
+			URL      string `json:"url"`
+			Snippet  string `json:"snippet"`
+			Summary  string `json:"summary"`
+			Date     string `json:"date"`
+			SiteName string `json:"site_name"`
+		} `json:"results"`
+	}
+	if err := json.Unmarshal(body, &result); err != nil {
+		return "", fmt.Errorf("failed to parse response: %w", err)
+	}
+	if len(result.Results) == 0 {
+		return fmt.Sprintf("No results for: %s", query), nil
+	}
+
+	lines := []string{fmt.Sprintf("Results for: %s (via DeepSeek Search)", query)}
+	for i, item := range result.Results {
+		if i >= count {
+			break
+		}
+		title := cleanSearchText(item.Title)
+		if title == "" {
+			title = item.URL
+		}
+		lines = append(lines, fmt.Sprintf("%d. %s\n   %s", i+1, title, item.URL))
+		detail := cleanSearchText(item.Snippet)
+		if detail == "" {
+			detail = cleanSearchText(item.Summary)
+		}
+		if detail != "" {
+			lines = append(lines, "   "+detail)
+		}
+		if item.Date != "" {
+			lines = append(lines, "   Published: "+item.Date)
+		}
+		if item.SiteName != "" {
+			lines = append(lines, "   Site: "+item.SiteName)
+		}
+	}
+
+	return strings.Join(lines, "\n"), nil
+}
+
 type WebSearchTool struct {
 	provider         SearchProvider
 	maxResults       int
@@ -1464,82 +1594,90 @@ type WebSearchTool struct {
 }
 
 type WebSearchToolOptions struct {
-	Provider              string
-	BraveAPIKeys          []string
-	BraveMaxResults       int
-	BraveEnabled          bool
-	TavilyAPIKeys         []string
-	TavilyBaseURL         string
-	TavilyMaxResults      int
-	TavilyEnabled         bool
-	KagiAPIKeys           []string
-	KagiBaseURL           string
-	KagiMaxResults        int
-	KagiEnabled           bool
-	SogouMaxResults       int
-	SogouEnabled          bool
-	DuckDuckGoMaxResults  int
-	DuckDuckGoEnabled     bool
-	GeminiAPIKey          string
-	GeminiModel           string
-	GeminiMaxResults      int
-	GeminiEnabled         bool
-	PerplexityAPIKeys     []string
-	PerplexityMaxResults  int
-	PerplexityEnabled     bool
-	SearXNGBaseURL        string
-	SearXNGMaxResults     int
-	SearXNGEnabled        bool
-	GLMSearchAPIKey       string
-	GLMSearchBaseURL      string
-	GLMSearchEngine       string
-	GLMSearchMaxResults   int
-	GLMSearchEnabled      bool
-	BaiduSearchAPIKey     string
-	BaiduSearchBaseURL    string
-	BaiduSearchMaxResults int
-	BaiduSearchEnabled    bool
-	Proxy                 string
+	Provider                 string
+	BraveAPIKeys             []string
+	BraveMaxResults          int
+	BraveEnabled             bool
+	TavilyAPIKeys            []string
+	TavilyBaseURL            string
+	TavilyMaxResults         int
+	TavilyEnabled            bool
+	KagiAPIKeys              []string
+	KagiBaseURL              string
+	KagiMaxResults           int
+	KagiEnabled              bool
+	SogouMaxResults          int
+	SogouEnabled             bool
+	DuckDuckGoMaxResults     int
+	DuckDuckGoEnabled        bool
+	GeminiAPIKey             string
+	GeminiModel              string
+	GeminiMaxResults         int
+	GeminiEnabled            bool
+	PerplexityAPIKeys        []string
+	PerplexityMaxResults     int
+	PerplexityEnabled        bool
+	SearXNGBaseURL           string
+	SearXNGMaxResults        int
+	SearXNGEnabled           bool
+	GLMSearchAPIKey          string
+	GLMSearchBaseURL         string
+	GLMSearchEngine          string
+	GLMSearchMaxResults      int
+	GLMSearchEnabled         bool
+	BaiduSearchAPIKey        string
+	BaiduSearchBaseURL       string
+	BaiduSearchMaxResults    int
+	BaiduSearchEnabled       bool
+	DeepSeekSearchAPIKey     string
+	DeepSeekSearchBaseURL    string
+	DeepSeekSearchMaxResults int
+	DeepSeekSearchEnabled    bool
+	Proxy                    string
 }
 
 func WebSearchToolOptionsFromConfig(cfg *config.Config) WebSearchToolOptions {
 	return WebSearchToolOptions{
-		Provider:              cfg.Tools.Web.Provider,
-		BraveAPIKeys:          cfg.Tools.Web.Brave.APIKeys.Values(),
-		BraveMaxResults:       cfg.Tools.Web.Brave.MaxResults,
-		BraveEnabled:          cfg.Tools.Web.Brave.Enabled,
-		TavilyAPIKeys:         cfg.Tools.Web.Tavily.APIKeys.Values(),
-		TavilyBaseURL:         cfg.Tools.Web.Tavily.BaseURL,
-		TavilyMaxResults:      cfg.Tools.Web.Tavily.MaxResults,
-		TavilyEnabled:         cfg.Tools.Web.Tavily.Enabled,
-		KagiAPIKeys:           cfg.Tools.Web.Kagi.APIKeys.Values(),
-		KagiBaseURL:           cfg.Tools.Web.Kagi.BaseURL,
-		KagiMaxResults:        cfg.Tools.Web.Kagi.MaxResults,
-		KagiEnabled:           cfg.Tools.Web.Kagi.Enabled,
-		SogouMaxResults:       cfg.Tools.Web.Sogou.MaxResults,
-		SogouEnabled:          cfg.Tools.Web.Sogou.Enabled,
-		DuckDuckGoMaxResults:  cfg.Tools.Web.DuckDuckGo.MaxResults,
-		DuckDuckGoEnabled:     cfg.Tools.Web.DuckDuckGo.Enabled,
-		GeminiAPIKey:          cfg.Tools.Web.Gemini.APIKey.String(),
-		GeminiModel:           cfg.Tools.Web.Gemini.Model,
-		GeminiMaxResults:      cfg.Tools.Web.Gemini.MaxResults,
-		GeminiEnabled:         cfg.Tools.Web.Gemini.Enabled,
-		PerplexityAPIKeys:     cfg.Tools.Web.Perplexity.APIKeys.Values(),
-		PerplexityMaxResults:  cfg.Tools.Web.Perplexity.MaxResults,
-		PerplexityEnabled:     cfg.Tools.Web.Perplexity.Enabled,
-		SearXNGBaseURL:        cfg.Tools.Web.SearXNG.BaseURL,
-		SearXNGMaxResults:     cfg.Tools.Web.SearXNG.MaxResults,
-		SearXNGEnabled:        cfg.Tools.Web.SearXNG.Enabled,
-		GLMSearchAPIKey:       cfg.Tools.Web.GLMSearch.APIKey.String(),
-		GLMSearchBaseURL:      cfg.Tools.Web.GLMSearch.BaseURL,
-		GLMSearchEngine:       cfg.Tools.Web.GLMSearch.SearchEngine,
-		GLMSearchMaxResults:   cfg.Tools.Web.GLMSearch.MaxResults,
-		GLMSearchEnabled:      cfg.Tools.Web.GLMSearch.Enabled,
-		BaiduSearchAPIKey:     cfg.Tools.Web.BaiduSearch.APIKey.String(),
-		BaiduSearchBaseURL:    cfg.Tools.Web.BaiduSearch.BaseURL,
-		BaiduSearchMaxResults: cfg.Tools.Web.BaiduSearch.MaxResults,
-		BaiduSearchEnabled:    cfg.Tools.Web.BaiduSearch.Enabled,
-		Proxy:                 cfg.Tools.Web.Proxy,
+		Provider:                 cfg.Tools.Web.Provider,
+		BraveAPIKeys:             cfg.Tools.Web.Brave.APIKeys.Values(),
+		BraveMaxResults:          cfg.Tools.Web.Brave.MaxResults,
+		BraveEnabled:             cfg.Tools.Web.Brave.Enabled,
+		TavilyAPIKeys:            cfg.Tools.Web.Tavily.APIKeys.Values(),
+		TavilyBaseURL:            cfg.Tools.Web.Tavily.BaseURL,
+		TavilyMaxResults:         cfg.Tools.Web.Tavily.MaxResults,
+		TavilyEnabled:            cfg.Tools.Web.Tavily.Enabled,
+		KagiAPIKeys:              cfg.Tools.Web.Kagi.APIKeys.Values(),
+		KagiBaseURL:              cfg.Tools.Web.Kagi.BaseURL,
+		KagiMaxResults:           cfg.Tools.Web.Kagi.MaxResults,
+		KagiEnabled:              cfg.Tools.Web.Kagi.Enabled,
+		SogouMaxResults:          cfg.Tools.Web.Sogou.MaxResults,
+		SogouEnabled:             cfg.Tools.Web.Sogou.Enabled,
+		DuckDuckGoMaxResults:     cfg.Tools.Web.DuckDuckGo.MaxResults,
+		DuckDuckGoEnabled:        cfg.Tools.Web.DuckDuckGo.Enabled,
+		GeminiAPIKey:             cfg.Tools.Web.Gemini.APIKey.String(),
+		GeminiModel:              cfg.Tools.Web.Gemini.Model,
+		GeminiMaxResults:         cfg.Tools.Web.Gemini.MaxResults,
+		GeminiEnabled:            cfg.Tools.Web.Gemini.Enabled,
+		PerplexityAPIKeys:        cfg.Tools.Web.Perplexity.APIKeys.Values(),
+		PerplexityMaxResults:     cfg.Tools.Web.Perplexity.MaxResults,
+		PerplexityEnabled:        cfg.Tools.Web.Perplexity.Enabled,
+		SearXNGBaseURL:           cfg.Tools.Web.SearXNG.BaseURL,
+		SearXNGMaxResults:        cfg.Tools.Web.SearXNG.MaxResults,
+		SearXNGEnabled:           cfg.Tools.Web.SearXNG.Enabled,
+		GLMSearchAPIKey:          cfg.Tools.Web.GLMSearch.APIKey.String(),
+		GLMSearchBaseURL:         cfg.Tools.Web.GLMSearch.BaseURL,
+		GLMSearchEngine:          cfg.Tools.Web.GLMSearch.SearchEngine,
+		GLMSearchMaxResults:      cfg.Tools.Web.GLMSearch.MaxResults,
+		GLMSearchEnabled:         cfg.Tools.Web.GLMSearch.Enabled,
+		BaiduSearchAPIKey:        cfg.Tools.Web.BaiduSearch.APIKey.String(),
+		BaiduSearchBaseURL:       cfg.Tools.Web.BaiduSearch.BaseURL,
+		BaiduSearchMaxResults:    cfg.Tools.Web.BaiduSearch.MaxResults,
+		BaiduSearchEnabled:       cfg.Tools.Web.BaiduSearch.Enabled,
+		DeepSeekSearchAPIKey:     cfg.Tools.Web.DeepSeekSearch.APIKey.String(),
+		DeepSeekSearchBaseURL:    cfg.Tools.Web.DeepSeekSearch.BaseURL,
+		DeepSeekSearchMaxResults: cfg.Tools.Web.DeepSeekSearch.MaxResults,
+		DeepSeekSearchEnabled:    cfg.Tools.Web.DeepSeekSearch.Enabled,
+		Proxy:                    cfg.Tools.Web.Proxy,
 	}
 }
 
@@ -1563,8 +1701,9 @@ var (
 		"searxng",
 		"glm_search",
 		"baidu_search",
+		"deepseek_search",
 	}
-	autoPrimaryWebSearchProviders  = []string{"perplexity", "brave", "kagi", "searxng", "tavily", "gemini"}
+	autoPrimaryWebSearchProviders  = []string{"perplexity", "brave", "kagi", "searxng", "tavily", "gemini", "deepseek_search"}
 	autoFallbackWebSearchProviders = []string{"baidu_search", "glm_search"}
 )
 
@@ -1600,6 +1739,8 @@ func (opts WebSearchToolOptions) providerReady(name string) bool {
 		return opts.GLMSearchEnabled && strings.TrimSpace(opts.GLMSearchAPIKey) != ""
 	case "baidu_search":
 		return opts.BaiduSearchEnabled && strings.TrimSpace(opts.BaiduSearchAPIKey) != ""
+	case "deepseek_search":
+		return opts.DeepSeekSearchEnabled && strings.TrimSpace(opts.DeepSeekSearchAPIKey) != ""
 	default:
 		return false
 	}
@@ -1808,6 +1949,24 @@ func (opts WebSearchToolOptions) providerByName(name string) (SearchProvider, in
 		return &BaiduSearchProvider{
 			apiKey:  opts.BaiduSearchAPIKey,
 			baseURL: opts.BaiduSearchBaseURL,
+			proxy:   opts.Proxy,
+			client:  client,
+		}, maxResults, nil
+	case "deepseek_search":
+		if !opts.providerReady("deepseek_search") {
+			return nil, 0, nil
+		}
+		client, err := utils.CreateHTTPClient(opts.Proxy, perplexityTimeout)
+		if err != nil {
+			return nil, 0, fmt.Errorf("failed to create HTTP client for DeepSeek Search: %w", err)
+		}
+		maxResults := 10
+		if opts.DeepSeekSearchMaxResults > 0 {
+			maxResults = min(opts.DeepSeekSearchMaxResults, 50)
+		}
+		return &DeepSeekSearchProvider{
+			apiKey:  opts.DeepSeekSearchAPIKey,
+			baseURL: opts.DeepSeekSearchBaseURL,
 			proxy:   opts.Proxy,
 			client:  client,
 		}, maxResults, nil

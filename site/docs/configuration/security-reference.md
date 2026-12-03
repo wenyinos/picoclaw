@@ -142,6 +142,7 @@ Only fields wired with YAML tags are read from `.security.yml`.
 | `web.perplexity.api_keys` | `string[]` |
 | `web.glm_search.api_key` | `string` |
 | `web.baidu_search.api_key` | `string` |
+| `web.deepseek_search.api_key` | `string` |
 
 ### skills (maps to `tools.skills`)
 
