@@ -47,7 +47,7 @@ type Config struct {
 	Tools     ToolsConfig     `json:"tools"               yaml:",inline"`
 	Heartbeat HeartbeatConfig `json:"heartbeat"           yaml:"-"`
 	Devices   DevicesConfig   `json:"devices"             yaml:"-"`
-	Voice     VoiceConfig     `json:"voice"               yaml:"-"`
+	Voice     VoiceConfig     `json:"voice"               yaml:"voice"`
 	Memory    MemoryConfig    `json:"memory,omitempty"    yaml:"-"`
 	// BuildInfo contains build-time version information
 	BuildInfo BuildInfo `json:"build_info,omitempty" yaml:"-"`
@@ -818,10 +818,53 @@ type DevicesConfig struct {
 }
 
 type VoiceConfig struct {
-	ModelName         string `json:"model_name,omitempty"         env:"PICOCLAW_VOICE_MODEL_NAME"`
-	TTSModelName      string `json:"tts_model_name,omitempty"     env:"PICOCLAW_VOICE_TTS_MODEL_NAME"`
-	EchoTranscription bool   `json:"echo_transcription"           env:"PICOCLAW_VOICE_ECHO_TRANSCRIPTION"`
-	ElevenLabsAPIKey  string `json:"elevenlabs_api_key,omitempty" env:"PICOCLAW_VOICE_ELEVENLABS_API_KEY"`
+	ModelName         string         `json:"model_name,omitempty"         env:"PICOCLAW_VOICE_MODEL_NAME"`
+	TTSModelName      string         `json:"tts_model_name,omitempty"     env:"PICOCLAW_VOICE_TTS_MODEL_NAME"`
+	EchoTranscription bool           `json:"echo_transcription"           env:"PICOCLAW_VOICE_ECHO_TRANSCRIPTION"`
+	ElevenLabsAPIKey  string         `json:"elevenlabs_api_key,omitempty" env:"PICOCLAW_VOICE_ELEVENLABS_API_KEY"`
+	TTS               VoiceTTSConfig `json:"tts,omitempty" yaml:"tts,omitempty"`
+}
+
+// MarshalYAML exports only provider API keys to .security.yml. Non-sensitive
+// voice settings remain in config.json.
+func (v VoiceConfig) MarshalYAML() (any, error) {
+	type secureProvider struct {
+		APIKey SecureString `yaml:"api_key,omitempty"`
+	}
+	type secureTTS struct {
+		Providers map[string]secureProvider `yaml:"providers,omitempty"`
+	}
+	providers := make(map[string]secureProvider)
+	for id, profile := range v.TTS.Providers {
+		if profile.APIKey.String() != "" {
+			providers[id] = secureProvider{APIKey: profile.APIKey}
+		}
+	}
+	if len(providers) == 0 {
+		return nil, nil
+	}
+	return struct {
+		TTS secureTTS `yaml:"tts,omitempty"`
+	}{TTS: secureTTS{Providers: providers}}, nil
+}
+
+type VoiceTTSConfig struct {
+	ActiveProvider string                            `json:"active_provider,omitempty"`
+	Providers      map[string]VoiceTTSProviderConfig `json:"providers,omitempty"`
+}
+
+type VoiceTTSProviderConfig struct {
+	BaseURL             string       `json:"base_url,omitempty"`
+	Model               string       `json:"model,omitempty"`
+	DesignModel         string       `json:"design_model,omitempty"`
+	DefaultMode         string       `json:"default_mode,omitempty"`
+	DefaultVoice        string       `json:"default_voice,omitempty"`
+	DefaultStyle        string       `json:"default_style,omitempty"`
+	VoiceDesign         string       `json:"voice_design,omitempty"`
+	DefaultInstruction  string       `json:"default_instruction,omitempty"`
+	OptimizeTextPreview bool         `json:"optimize_text_preview,omitempty"`
+	SampleRate          int          `json:"sample_rate,omitempty"`
+	APIKey              SecureString `json:"api_key,omitzero" yaml:"api_key,omitempty"`
 }
 
 type ModelStreamingConfig struct {

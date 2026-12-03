@@ -138,6 +138,7 @@
     "qq": {
       "enabled": false,
       "type": "qq",
+      "voice_enabled": false,
       "allow_from": [],
       "reasoning_channel_id": "",
       "settings": {
@@ -511,7 +512,31 @@
   },
   "voice": {
     "model_name": "",
-    "echo_transcription": false
+    "tts_model_name": "",
+    "echo_transcription": false,
+    "tts": {
+      "active_provider": "mimo",
+      "providers": {
+        "mimo": {
+          "base_url": "https://api.xiaomimimo.com/v1",
+          "model": "mimo-v2.5-tts",
+          "design_model": "mimo-v2.5-tts-voicedesign",
+          "default_mode": "preset",
+          "default_voice": "mimo_default",
+          "default_style": "",
+          "voice_design": "",
+          "optimize_text_preview": false
+        },
+        "qwen-audio-tts": {
+          "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+          "model": "qwen-audio-3.1-tts-flash",
+          "default_mode": "preset",
+          "default_voice": "longanhuan_v3.1",
+          "default_instruction": "",
+          "sample_rate": 24000
+        }
+      }
+    }
   },
   "hooks": {
     "enabled": true,

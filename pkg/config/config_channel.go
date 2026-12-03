@@ -229,6 +229,7 @@ type Channel struct {
 	GroupTrigger       GroupTriggerConfig  `json:"group_trigger,omitempty" yaml:"-"`
 	Typing             TypingConfig        `json:"typing,omitempty"        yaml:"-"`
 	Placeholder        PlaceholderConfig   `json:"placeholder,omitempty"   yaml:"-"`
+	VoiceEnabled       bool                `json:"voice_enabled,omitempty" yaml:"-"`
 	Settings           RawNode             `json:"settings,omitzero"       yaml:"settings,omitempty"`
 	extend             any
 }

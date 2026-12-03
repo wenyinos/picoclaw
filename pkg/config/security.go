@@ -49,6 +49,11 @@ func loadSecurityConfig(cfg *Config, securityPath string) error {
 	for name, bc := range cfg.Channels {
 		savedChannels[name] = bc
 	}
+	savedVoice := cfg.Voice
+	savedVoice.TTS.Providers = make(map[string]VoiceTTSProviderConfig)
+	for id, profile := range cfg.Voice.TTS.Providers {
+		savedVoice.TTS.Providers[id] = profile
+	}
 	// savedModelList := cfg.ModelList
 
 	// Parse YAML into a yaml.Node tree to extract channels node
@@ -79,6 +84,20 @@ func loadSecurityConfig(cfg *Config, securityPath string) error {
 	}
 	if err := applyLegacySkillsSecurityConfig(cfg, data); err != nil {
 		return fmt.Errorf("failed to parse legacy skills security config: %w", err)
+	}
+
+	// Restore non-sensitive voice settings and merge only provider API keys
+	// from the security file. YAML unmarshalling alone would replace the full
+	// VoiceConfig with the partial security representation.
+	secureVoice := cfg.Voice
+	cfg.Voice = savedVoice
+	for providerID, secureProfile := range secureVoice.TTS.Providers {
+		profile := cfg.Voice.TTS.Providers[providerID]
+		profile.APIKey = secureProfile.APIKey
+		if cfg.Voice.TTS.Providers == nil {
+			cfg.Voice.TTS.Providers = make(map[string]VoiceTTSProviderConfig)
+		}
+		cfg.Voice.TTS.Providers[providerID] = profile
 	}
 
 	// Restore channels from saved, then manually merge from security.yml
