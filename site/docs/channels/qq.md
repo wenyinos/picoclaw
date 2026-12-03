@@ -150,6 +150,9 @@ dashboard **Voice** page, then enable **Allow voice replies** on the QQ channel 
 message; longer or unparseable files fall back to a file attachment. Enabling voice does
 not automatically turn every assistant reply into audio.
 
+Inbound voice uses only the platform-provided `asr_refer_text`. If it is missing or empty,
+PicoClaw replies “没听清，再说一遍” without downloading SILK/WAV or running local ASR.
+
 ## Webhook mode
 
 Set `transport: "webhook"` and configure the callback URL on the QQ Open Platform. The

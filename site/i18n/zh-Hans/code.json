@@ -1,6 +1,6 @@
 {
   "homepage.badge": {
-    "message": "v0.8.0 · 当前稳定版"
+    "message": "v0.8.10 · 当前稳定版"
   },
   "homepage.title": {
     "message": "PicoClaw"
@@ -30,34 +30,34 @@
     "message": "版本重点"
   },
   "release.title": {
-    "message": "0.8.0 新特性"
+    "message": "0.8.10 新特性"
   },
   "release.subtitle": {
-    "message": "多 Provider 语音合成进入后台和消息渠道：MiMo 预置音色/风格指令/音色设计、独立 Qwen-Audio-TTS 原生协议、MP3 语音条，以及默认关闭的渠道级语音授权。"
+    "message": "语音成为明确的会话模式：按意图回复、MiMo/Qwen 自定义或自动生成方向、静默停止生成、渠道原生投递，以及 5 种语言的 Voice/Memory 后台。"
   },
-  "release.voicepage.title": {
-    "message": "语音设置与渠道门禁"
+  "release.intent.title": {
+    "message": "按意图语音回复"
   },
-  "release.voicepage.body": {
-    "message": "独立语音页管理 Provider 档案、只写 API Key 和统一音频缓存。所有渠道都展示语音开关且默认关闭，QQ 也需要手动开启；不支持音频的渠道保持置灰。"
+  "release.intent.body": {
+    "message": "“讲个笑话”“唱个歌”等明确请求会用 send_tts 回复。语音就是整条回复：不重复文字、不先播报工具过程；否定表达仍然优先。"
   },
-  "release.mimo.title": {
-    "message": "MiMo 三种模式"
+  "release.sources.title": {
+    "message": "自定义或自动生成"
   },
-  "release.mimo.body": {
-    "message": "支持预置音色、自然语言风格指令和文本音色设计。Base URL、模型、设计模型、音色和 API Key 均可编辑，不再固定写死。"
+  "release.sources.body": {
+    "message": "MiMo 设计模式与 Qwen 风格模式可固定使用后台预设，或根据 voice_request 生成一句话。预设优先且不能为空；官方音色列表可搜索。"
   },
-  "release.qwen.title": {
-    "message": "独立 Qwen-Audio-TTS"
+  "release.stop.title": {
+    "message": "停止生成"
   },
-  "release.qwen.body": {
-    "message": "Qwen-Audio-TTS 使用原生 SpeechSynthesizer 协议，而不是 chat completions。公共 /compatible-mode/v1 Base 只映射到一个原生 Endpoint，返回的 MP3 会立即下载、校验并登记。"
+  "release.stop.body": {
+    "message": "对话页的停止按钮发送静默控制帧，中止当前回合。不会生成 /stop 用户消息，也不会追加“Task stopped”文字回复。"
   },
-  "release.mp3.title": {
-    "message": "QQ 语音条与缓存清理"
+  "release.channels.title": {
+    "message": "渠道语音与 5 语言后台"
   },
-  "release.mp3.body": {
-    "message": "纯 Go MP3 CBR/VBR 时长解析器将不超过 60 秒的音频发送为 QQ 语音条，超长时降级文件；过期 TTS 缓存会被自动清理且不影响其他媒体。"
+  "release.channels.body": {
+    "message": "QQ 入站语音只使用平台 asr_refer_text，缺失时回复“没听清，再说一遍”；微信发送原生 VoiceItem MP3。Voice 与 Memory 页面已完成 5 种语言本地化。"
   },
   "release.wizard.title": {
     "message": "一次性修复向导"
@@ -189,7 +189,7 @@
     "message": "项目链接"
   },
   "community.body": {
-    "message": "本站文档对应 wenyinos/picoclaw fork 与 0.8.0 版本；上游项目为 sipeed/picoclaw。"
+    "message": "本站文档对应 wenyinos/picoclaw fork 与 0.8.10 版本；上游项目为 sipeed/picoclaw。"
   },
   "community.issues": {
     "message": "问题反馈"

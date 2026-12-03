@@ -2,7 +2,7 @@
 
 本文件是 PicoClaw 仓库的工程规范，供人和 AI 代理共同遵守。与全局 `~/.zcode/AGENTS.md` 同时生效；冲突时以更具体、更严格的本文件为准。
 
-**本次核查基线：0.8.0，代码以 `v0.8.0` tag 为准，分支 `main`；主库 Schema v4，0.7.26 引入的「数据库修复」一次性升级向导仍保留且不改变主库版本。** 该基线用于说明实现状态，不是后续任务可以跳过源码核对的依据。
+**本次核查基线：0.8.10，代码以 `v0.8.10` tag 为准，分支 `main`；主库 Schema v4，0.7.26 引入的「数据库修复」一次性升级向导仍保留且不改变主库版本。** 该基线用于说明实现状态，不是后续任务可以跳过源码核对的依据。
 
 ## 0. 开始工作前
 
@@ -222,6 +222,8 @@ pnpm run format
 - Base URL、模型、音色和 API Key 由后台配置。运行时不得写死模型、Workspace 主机或对 Base URL 做多路径兜底；Qwen 只允许完整公共 `/compatible-mode/v1` Base 到唯一原生 Endpoint 的确定性映射。
 - 输出统一 MP3，不做隐式 WAV/FFmpeg 转码。Qwen 返回的音频 URL 必须立即下载、限制大小/超时、校验真实 MP3，并写入 MediaStore 后才能发送。
 - `send_tts` 是显式工具，不代表每条回复自动语音。调用前必须按可信 channel 上下文依次检查全局开关、渠道 `voice_enabled` 和运行中渠道的实际媒体发送能力；任何一项失败都不能访问 Provider。
+- MiMo 设计模式与 Qwen 风格模式都支持 `custom` / `auto` 来源：`custom` 固定使用后台预设，预设为空时保存/检测失败，模型传入的临时描述不得覆盖预设；`auto` 由 `send_tts` 根据 `voice_request` 请求文本模型生成一句话描述或风格指令。
+- 明确的语音请求（如“用语音回复”“说给我听”“讲个笑话”“唱个歌”“tell me a joke”“sing a song”）由宿主判定并引导模型调用 `send_tts`；语音回复只发送媒体，不再追加同内容文字。否定表达（“不要语音”“用文字回复”）优先。该判定不是“每条回复自动语音”。
 - 所有渠道 `voice_enabled` 默认 `false`，包括 QQ。不支持音频的渠道即使在后台显示开关也必须置灰，手工改 JSON 也不能绕过运行时检查。
 - 语音 API Key 只写入 `.security.yml`；GET/日志/错误不得回显密钥。加载安全文件时只能合并语音密钥，不能用密钥文件中的局部结构覆盖 Base URL、模型等非敏感配置。
 - QQ 不超过 60 秒的 MP3 使用语音条，超长或解析失败降级文件；发送前必须用真实 CBR/VBR 时长解析，不能仅凭扩展名或 Content-Type。
@@ -236,6 +238,16 @@ pnpm run format
 - 组件匹配 `web/frontend/src/components/memory/` 现有写法；页面文案必须与当前 schema/行为一致（迁移页不得再写 v1/v2→v3）。
 - API 客户端集中在 `web/frontend/src/lib/memory-api.ts`；新增接口先补类型与方法，再改页面。
 - 修改前端代码、依赖或构建配置时，提交前必须 `pnpm run lint` 与 `pnpm run build` 通过；lint 既有 warning 可以保留，但不能新增 error。仅工程指令/Markdown 改动按第 2.3 节验证，不自动执行前端构建。
+
+### 5.1 本地化（强制）
+
+Dashboard 前端支持 **5 种 UI 语言**：`en`、`zh`、`pt-BR`、`bn-IN`、`cs`。所有页面（尤其 Voice、Memory 以及后续新增的管理页）必须完整本地化，不能只做中英文。
+
+- 所有用户可见文案必须走 i18n：标签、按钮、占位符、表头、空状态、加载/错误提示、确认框、通知、帮助说明和导航入口都禁止硬编码中文或英文。
+- 新键必须同时加入 `web/frontend/src/i18n/locales/en.json`、`zh.json`、`pt-br.json`、`bn-in.json`、`cs.json`；插值占位符（如 `{{count}}`、`{{backup}}`）在所有语言中必须一致。
+- `realm`、`layer`、`audience`、`status` 等后端数据值可以保留英文，但展示给用户的字段标签和解释必须翻译。
+- 新增或修改页面后，至少校验：所有翻译键在 5 个 locale 中存在、无占位符缺失、语言切换后页面不残留硬编码文案。
+- 新增 UI 语言时，必须同步更新 `web/frontend/src/i18n/index.ts`、语言切换器与全部 locale 文件；文档站仍只维护英文与简体中文，不把文档语言数量与 UI 语言数量混为一谈。
 
 ---
 

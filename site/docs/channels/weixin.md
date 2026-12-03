@@ -77,6 +77,10 @@ You can also manually configure the filter rules in `config.json` under the `cha
 
 PicoClaw automatically persists WeChat context tokens to disk, so conversation sessions survive across restarts. Each inbound message carries a `context_token` that links replies to the correct conversation; these tokens are saved to `~/.picoclaw/channels/weixin/context-tokens/` and restored when the gateway starts. This means you can restart PicoClaw without losing the ability to reply to ongoing conversations.
 
+## Voice replies
+
+Weixin (WeChat personal) is a voice-capable channel. Configure MiMo or Qwen-Audio-TTS on the dashboard **Voice** page, enable **Allow voice replies** on the Weixin channel page, and let the model call `send_tts`. PicoClaw uploads the generated MP3 as iLink voice media and sends a native `VoiceItem` with `encode_type=7`; the audio is not sent as a file attachment. Enabling voice does not convert every assistant reply into audio.
+
 ## ⚠️ Important Notes
 
 - **One Account Only**: The iLink token binds to a single session. Starting a new interaction generally invalidates older tokens if another device authorizes.

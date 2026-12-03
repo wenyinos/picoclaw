@@ -1,10 +1,14 @@
 # 语音合成
 
-PicoClaw 0.8.0 增加全局语音合成配置页和渠道级语音授权。语音是显式能力：开启渠道语音不会把所有回复自动转成音频，只有模型调用 `send_tts` 工具时才合成。
+PicoClaw 0.8.10 增加全局语音合成配置页和渠道级语音授权，并支持明确的语音意图回复、停止生成、MiMo/Qwen 自定义预设与自动生成来源，以及 5 种语言的后台页面。语音仍是显式能力：开启渠道语音不会把所有回复自动转成音频，只有模型调用 `send_tts` 工具时才合成。
 
 ## 配置服务渠道
 
 在后台打开“语音”。MiMo 与 Qwen-Audio-TTS 保存独立配置档案，但同时只有一个活动渠道。
+
+“检测配置”会使用当前表单值发起一次最小非流式合成，不保存配置，也不返回音频；它用于确认
+Provider、凭据和 MP3 响应是否有效。保存后如果界面提示需要重启，可点击右上角
+“重启 Gateway”。
 
 ### MiMo
 
@@ -13,6 +17,7 @@ PicoClaw 0.8.0 增加全局语音合成配置页和渠道级语音授权。语�
 | Base URL | 是 | 完整 API Base，例如 `https://api.xiaomimimo.com/v1`；适配器固定追加 `/chat/completions` |
 | 模型 | 是 | 可编辑，例如 `mimo-v2.5-tts` |
 | 设计模型 | 音色设计需要 | 可编辑，例如 `mimo-v2.5-tts-voicedesign` |
+| 描述来源 | 音色设计需要 | `custom`（自定义预设）或 `auto`（自动生成预设） |
 | 默认音色 | 是 | 可编辑，建议从 `mimo_default` 开始 |
 | API Key | 是 | 只写，保存在 `.security.yml` |
 
@@ -22,7 +27,14 @@ MiMo 支持三种模式：
 - `style`：在 `user` 消息中传入自然语言风格指令。
 - `design`：通过文本描述设计音色，使用独立设计模型，不传音色 ID。
 
+设计模式支持两种描述来源：
+
+- `custom`（自定义预设）：使用下方“音色设计描述”，所有设计请求固定使用该描述；自定义预设为空时保存或配置检测会失败。
+- `auto`（自动生成预设）：忽略后台预设；模型调用 `send_tts` 时传入简短的 `voice_request`，由当前文本模型生成一句话音色描述。
+
 目标文本始终放在 `assistant` 消息。设计模式开启文本优化时可以省略目标文本；Provider 返回 `final_text_preview` 时，该文本会随音频一起发送。
+
+自动生成模式下，PicoClaw 会请求当前文本模型用一句话生成音色描述（短超时、不调用工具），失败时直接使用原始 `voice_request`，避免额外的多轮思考。
 
 ### Qwen-Audio-TTS
 
@@ -31,11 +43,17 @@ MiMo 支持三种模式：
 | Base URL | 是 | 必须是完整的公共 Base，并以 `/compatible-mode/v1` 结尾，例如 `https://dashscope.aliyuncs.com/compatible-mode/v1` |
 | 模型 | 是 | 可编辑，例如 `qwen-audio-3.1-tts-flash` |
 | 默认音色 | 是 | 可编辑，例如 `longanhuan_v3.1` |
+| 指令来源 | 风格模式需要 | `custom`（自定义预设）或 `auto`（自动生成预设） |
 | API Key | 是 | 只写，保存在 `.security.yml` |
 
 Qwen-Audio-TTS 使用独立原生非流式协议。适配器只把配置的 `/compatible-mode/v1` 映射为唯一原生 Endpoint `/api/v1/services/audio/tts/SpeechSynthesizer`；不会调用 `/chat/completions` 或 `/audio/speech`，不会生成 Workspace 专属主机，也不会尝试备用 Endpoint。
 
 Qwen 支持 `preset` 和 `style`。它不支持 MiMo 的内联音色设计；Qwen 音色设计是独立的音色资源 API。
+
+风格模式支持两种指令来源：
+
+- `custom`（自定义预设）：使用「默认风格指令」，所有风格模式请求固定使用该指令；为空时保存或配置检测会失败。
+- `auto`（自动生成预设）：忽略后台预设；模型调用 `send_tts` 时传入简短的 `voice_request`，由文本模型生成一句话风格指令。
 
 两个 Provider 都输出 MP3。Qwen 返回音频 URL；PicoClaw 会立即下载、校验真实 MP3 内容、写入 MediaStore，然后再交给渠道发送。
 
@@ -44,10 +62,17 @@ Qwen 支持 `preset` 和 `style`。它不支持 MiMo 的内联音色设计；Qwe
 所有渠道语音默认关闭，QQ 也不例外。
 
 1. 在“语音”页面完成配置并启用语音合成。
-2. 打开具体渠道设置页。
-3. 开启“允许语音回复”。
+2. 在后台“工具”页确认 `send_tts` 已启用；如果没有可用 Provider，会显示 `requires_tts_provider`。
+3. 打开具体渠道设置页。
+4. 开启“允许语音回复”。
 
 不能发送音频的渠道仍展示开关，但会置灰。前端能力提示不是安全边界：每次 `send_tts` 都会重新检查全局开关、渠道 `voice_enabled` 和运行中渠道是否真的具备媒体发送能力，全部通过后才访问 Provider。
+
+### 语音回复触发
+
+当渠道允许语音且 `send_tts` 可用时，PicoClaw 会识别明确的语音请求，例如“用语音回复”“说给我听”“讲个笑话”“唱个歌”，以及 `tell me a joke`、`sing a song` 等表达，并指示模型用 `send_tts` 完成整条回复。
+
+语音回复不会再附带同内容的文字消息，避免文字与语音重复。若渠道未开启语音或工具报告不可用，模型会回退为文字回复。否定表达（例如“不要语音”“用文字回复”）不会触发语音。
 
 手动开启 QQ 后的典型配置：
 
@@ -82,6 +107,7 @@ Qwen 支持 `preset` 和 `style`。它不支持 MiMo 的内联音色设计；Qwe
           "default_voice": "mimo_default",
           "default_style": "",
           "voice_design": "",
+          "voice_design_mode": "custom",
           "optimize_text_preview": false
         },
         "qwen-audio-tts": {
@@ -90,6 +116,7 @@ Qwen 支持 `preset` 和 `style`。它不支持 MiMo 的内联音色设计；Qwe
           "default_mode": "preset",
           "default_voice": "longanhuan_v3.1",
           "default_instruction": "",
+          "instruction_mode": "custom",
           "sample_rate": 24000
         }
       }
@@ -119,6 +146,6 @@ API Key 不进入 `config.json`。后台通过现有安全机制写入权限受�
 - 不超过 60 秒的 QQ 音频发送为语音条；超长或无法解析时降级为文件。
 - 生成音频复用统一媒体清理策略；过期且未注册的 `tts-*.mp3` 也会被清理，不会删除其他媒体。
 
-## 0.8.0 边界
+## 0.8.10 边界
 
-0.8.0 不支持音色克隆、Qwen3-TTS、Qwen 内联音色设计、每条回复自动转语音，也不会自动把超长音频拆成多条语音。
+0.8.10 不支持音色克隆、Qwen3-TTS、Qwen 内联音色设计、每条回复自动转语音，也不会自动把超长音频拆成多条语音。明确的语音请求（例如“讲个笑话”“唱个歌”）会触发 `send_tts`，但这不等同于全量自动语音。

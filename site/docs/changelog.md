@@ -5,7 +5,47 @@ title: Changelog
 
 # Changelog
 
-## 0.8.0 — current stable
+## 0.8.10 — current stable
+
+### Voice interaction
+
+- **Intent-based voice replies**: explicit requests such as “讲个笑话”, “唱个歌”,
+  “用语音回复”, “tell me a joke” and “sing a song” call `send_tts`; the voice message
+  is the whole reply and is not duplicated as text. Negative instructions win.
+- **Custom or auto sources**: MiMo design uses `voice_design_mode`; Qwen style uses
+  `instruction_mode`. `custom` keeps the backend preset authoritative and rejects an
+  empty preset; `auto` generates one concise sentence from `voice_request`.
+- **Fast generation**: 5-second text-model timeout, 96 output tokens, low temperature,
+  thinking disabled when supported; the tool falls back to the raw request on failure.
+- **Official voice lists**: searchable MiMo/Qwen preset voices with custom-value fallback.
+
+### Chat and channels
+
+- **Stop generation**: the composer sends `message.stop`; Pico converts it into a silent
+  `/stop` and aborts the current turn without a `/stop` message or stop confirmation.
+- **QQ inbound voice**: group and C2C voice use platform `asr_refer_text` only. Missing
+  text replies “没听清，再说一遍”; no SILK/WAV download and no local ASR.
+- **WeChat outbound voice**: native iLink `VoiceItem` with MP3 `encode_type=7`, not a
+  file attachment.
+
+### Dashboard and localization
+
+- The Tools page lists `send_tts`; the Voice page adds configuration testing and a
+  restart Gateway action.
+- Voice and Memory pages are localized in English, Simplified Chinese, Brazilian
+  Portuguese, Bengali and Czech, including default-mode options and navigation.
+- AGENTS.md now requires all user-visible dashboard text to use i18n and every new key
+  to exist in all five locale files with matching interpolation placeholders.
+
+### Upgrade
+
+- No main-database schema change (v4) and no required config migration (schema v3).
+- New fields are optional; missing `voice_design_mode` / `instruction_mode` defaults to
+  `custom`.
+- Remove the new fields before rolling back to 0.8.0; the older binary rejects unknown
+  JSON fields.
+
+## 0.8.0 — previous stable
 
 ### Voice synthesis
 

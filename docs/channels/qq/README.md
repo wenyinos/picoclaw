@@ -94,6 +94,10 @@ QQ voice is opt-in per channel. Configure a provider on the dashboard **Voice** 
 message; longer or unparseable audio is uploaded as a file. Enabling voice does not convert
 every assistant reply automatically.
 
+Inbound voice messages use the platform-provided `asr_refer_text` only. If the field is
+missing or empty, PicoClaw replies “没听清，再说一遍” and does not download SILK/WAV or run
+local ASR.
+
 ## Group trigger behavior
 
 - AT messages always count as a mention.

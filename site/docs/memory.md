@@ -12,7 +12,7 @@ PicoClaw keeps long-term facts in a local SQLite database instead of a free-form
 regenerable export produced by `picoclaw memory render`; PicoClaw never reads it at
 runtime, including when `memory.enabled` is `false`.
 
-The current schema is **v4**. Schema v4 is unchanged in 0.7.25, 0.7.26 and 0.8.0; those
+The current schema is **v4**. Schema v4 is unchanged in 0.7.25, 0.7.26, 0.8.0 and 0.8.10; those
 releases only add tables to the independent forget ledger.
 
 ## Directory layout
@@ -78,7 +78,7 @@ Several V4 policy switches are opt-in and default to off: `sensitivity_capture`,
 `proactive_topic_cooldown_days` and `allow_tool_forwarding`. A missing field keeps the
 safe default; an old config never silently enables external processing. Automatic
 extraction and summarization are local rules by default; external LLM extraction,
-embeddings and vector retrieval are not wired in 0.8.0.
+embeddings and vector retrieval are not wired in 0.8.10.
 
 ## Memory model
 
@@ -236,7 +236,7 @@ See [Schema v4 and migration](./memory-schema-v4.md) and
 
 ## Explicit boundaries
 
-The 0.8.0 build does not wire the full persistent `MemoryUseManifest`, temporary
+The 0.8.10 build does not wire the full persistent `MemoryUseManifest`, temporary
 no-memory sessions, external LLM extraction, embeddings or vector retrieval, MMR,
 proactive delivery scheduling, full multi-domain relationship support, or
 long-document chunking and time extraction. Configuration fields for some future V4

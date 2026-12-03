@@ -76,6 +76,10 @@ PicoClaw 提供了现代化的Web管理界面，可以一键获取二维码。
 
 PicoClaw 会自动将微信的 context token 持久化到磁盘，使对话会话在重启后得以恢复。每条收到的消息都携带一个 `context_token`，用于将回复关联到正确的对话；这些 token 保存在 `~/.picoclaw/channels/weixin/context-tokens/` 目录下，并在网关启动时自动恢复。这意味着你可以重启 PicoClaw 而不会丢失回复进行中对话的能力。
 
+## 语音回复
+
+微信个人号支持语音回复。先在后台「语音」页配置 MiMo 或 Qwen-Audio-TTS，再在微信渠道页开启「允许语音回复」，由模型调用 `send_tts`。PicoClaw 会把生成的 MP3 作为 iLink 语音媒体上传，并发送原生 `VoiceItem`（`encode_type=7`），不会再作为普通文件附件发送。开启语音不会把每条助手回复自动转成音频。
+
 ## ⚠️ 注意事项
 
 - **单端绑定**: iLink 令牌通常与单个会话绑定。在其他地方重新扫码激活可能会导致旧令牌失效。

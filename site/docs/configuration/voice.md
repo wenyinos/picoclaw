@@ -1,10 +1,15 @@
 # Voice synthesis
 
-PicoClaw 0.8.0 adds a global voice-synthesis configuration page and per-channel voice authorization. The feature is explicit: enabling voice does not automatically convert every assistant reply into audio. The model invokes the `send_tts` tool when speech is requested.
+PicoClaw 0.8.10 adds a global voice-synthesis page and per-channel voice authorization, plus explicit voice-intent replies, stop generation, custom/auto MiMo design and Qwen style sources, and five-language dashboard pages. Voice remains explicit: enabling a channel does not convert every assistant reply into audio; the model invokes `send_tts`.
 
 ## Configure a provider
 
 Open **Voice** in the dashboard. Both providers keep independent profiles, but only one is active at a time.
+
+Use **Test configuration** to make one short non-streaming synthesis with the values
+currently in the form. The test does not save the configuration or return the audio; it
+reports whether the provider, credentials and MP3 response are valid. After saving, use
+**Restart Gateway** when the dashboard requests a restart.
 
 ### MiMo
 
@@ -13,6 +18,7 @@ Open **Voice** in the dashboard. Both providers keep independent profiles, but o
 | Base URL | yes | Full API base, for example `https://api.xiaomimimo.com/v1`; the adapter appends `/chat/completions` |
 | Model | yes | Editable, for example `mimo-v2.5-tts` |
 | Design model | for design mode | Editable, for example `mimo-v2.5-tts-voicedesign` |
+| Description source | for design mode | `custom` (custom preset) or `auto` (auto-generate) |
 | Default voice | yes | Editable; `mimo_default` is the suggested default |
 | API Key | yes | Write-only; stored in `.security.yml` |
 
@@ -22,7 +28,14 @@ MiMo supports three modes:
 - `style`: pass a natural-language style instruction in the `user` message.
 - `design`: describe a new voice in text; this uses the separate design model and does not accept a voice ID.
 
+Design mode supports two description sources:
+
+- `custom` (custom preset): uses the "Voice design description" below for every design request. Saving or testing fails when the custom preset is empty.
+- `auto` (auto-generate): ignores the backend preset. When the model calls `send_tts`, it passes a short `voice_request` and the active text model generates a one-sentence voice description.
+
 The target text remains in the `assistant` message. For design mode, text-preview optimization can omit the target text; when MiMo returns `final_text_preview`, that text accompanies the audio.
+
+In auto-generate mode, PicoClaw asks the active text model for a one-sentence description with a short timeout and no tools; if that call fails, it uses the raw `voice_request` instead of spending extra turns.
 
 ### Qwen-Audio-TTS
 
@@ -31,11 +44,17 @@ The target text remains in the `assistant` message. For design mode, text-previe
 | Base URL | yes | Must be the full public base ending in `/compatible-mode/v1`, for example `https://dashscope.aliyuncs.com/compatible-mode/v1` |
 | Model | yes | Editable, for example `qwen-audio-3.1-tts-flash` |
 | Default voice | yes | Editable, for example `longanhuan_v3.1` |
+| Instruction source | for style mode | `custom` (custom preset) or `auto` (auto-generate) |
 | API Key | yes | Write-only; stored in `.security.yml` |
 
 Qwen-Audio-TTS uses its native non-streaming protocol. The provider maps the configured `/compatible-mode/v1` base to the single native endpoint `/api/v1/services/audio/tts/SpeechSynthesizer`; it does not call `/chat/completions` or `/audio/speech`, does not generate Workspace-specific hosts, and does not retry another endpoint.
 
 Qwen supports `preset` and `style`. It does not support the MiMo inline design mode, which is a separate voice-resource API in Qwen.
+
+Style mode supports two instruction sources:
+
+- `custom` (custom preset): uses the default style instruction for every style-mode request. Saving or testing fails when it is empty.
+- `auto` (auto-generate): ignores the backend preset. When the model calls `send_tts`, it passes a short `voice_request` and the text model generates a one-sentence style instruction.
 
 Both providers output MP3. Qwen returns an audio URL; PicoClaw downloads it immediately, validates the actual MP3 content, stores it through the media store, and only then sends it to channels.
 
@@ -44,10 +63,18 @@ Both providers output MP3. Qwen returns an audio URL; PicoClaw downloads it imme
 Every channel is disabled for voice by default, including QQ.
 
 1. Configure and enable voice on the **Voice** page.
-2. Open a channel settings page.
-3. Enable **Allow voice replies**.
+2. Confirm that `send_tts` is enabled on the dashboard **Tools** page. If it is enabled
+   without a ready provider, the tool page reports `requires_tts_provider`.
+3. Open a channel settings page.
+4. Enable **Allow voice replies**.
 
 Channels that cannot deliver audio keep the switch visible but disabled. The dashboard capability hint is not a security boundary: every `send_tts` call rechecks the global switch, the channel's `voice_enabled` flag, and the live channel's media-sender capability before contacting a provider.
+
+### Voice reply triggers
+
+When a channel allows voice and `send_tts` is available, PicoClaw recognizes explicit voice requests such as "用语音回复", "说给我听", "讲个笑话", "唱个歌", "tell me a joke", and "sing a song", then instructs the model to deliver the whole reply through `send_tts`.
+
+A voice reply does not include a duplicate text message. If voice is disabled for the channel or the tool reports that voice is unavailable, the model falls back to a text reply. Negative instructions such as "不要语音" or "用文字回复" do not trigger voice.
 
 A typical QQ configuration after manual opt-in:
 
@@ -82,6 +109,7 @@ A typical QQ configuration after manual opt-in:
           "default_voice": "mimo_default",
           "default_style": "",
           "voice_design": "",
+          "voice_design_mode": "custom",
           "optimize_text_preview": false
         },
         "qwen-audio-tts": {
@@ -90,6 +118,7 @@ A typical QQ configuration after manual opt-in:
           "default_mode": "preset",
           "default_voice": "longanhuan_v3.1",
           "default_instruction": "",
+          "instruction_mode": "custom",
           "sample_rate": 24000
         }
       }
@@ -121,4 +150,4 @@ The legacy `voice.tts_model_name` and `model_list` path remains supported when n
 
 ## Boundaries
 
-Version 0.8.0 does not support voice cloning, Qwen3-TTS, Qwen inline voice design, automatic voice for every reply, or automatic splitting of long audio into multiple voice messages.
+Version 0.8.10 does not support voice cloning, Qwen3-TTS, Qwen inline voice design, automatic voice for every reply, or automatic splitting of long audio into multiple voice messages. Explicit voice requests such as "讲个笑话" or "唱个歌" trigger `send_tts`, but that is not the same as converting every reply to voice.

@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '0.8.0',
+    value: '0.8.10',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -34,31 +34,31 @@ const stats = [
 const releaseHighlights = [
   {
     number: '01',
-    titleId: 'release.voicepage.title',
-    title: 'Voice settings and channel gates',
-    bodyId: 'release.voicepage.body',
-    body: 'A dedicated Voice page manages provider profiles, write-only API keys and shared audio cleanup. Every channel exposes a voice switch that defaults to off, including QQ; unsupported channels stay disabled.',
+    titleId: 'release.intent.title',
+    title: 'Voice replies on intent',
+    bodyId: 'release.intent.body',
+    body: 'Explicit requests such as “讲个笑话” or “sing a song” are answered with send_tts. The voice message is the entire reply: no duplicate text, no interim tool narration, and negative instructions still win.',
   },
   {
     number: '02',
-    titleId: 'release.mimo.title',
-    title: 'MiMo preset, style and design',
-    bodyId: 'release.mimo.body',
-    body: 'MiMo supports preset voices, natural-language style instructions and text-described voice design. Base URL, model, design model, voice and API key are editable instead of hard-coded.',
+    titleId: 'release.sources.title',
+    title: 'Custom or auto-generated delivery',
+    bodyId: 'release.sources.body',
+    body: 'MiMo design and Qwen style modes can use a fixed backend preset or generate one concise sentence from voice_request. Custom presets are authoritative and must be non-empty; official voice lists are searchable.',
   },
   {
     number: '03',
-    titleId: 'release.qwen.title',
-    title: 'Independent Qwen-Audio-TTS',
-    bodyId: 'release.qwen.body',
-    body: 'Qwen-Audio-TTS uses its native SpeechSynthesizer protocol, not chat completions. The public /compatible-mode/v1 base maps to one native endpoint; returned MP3 audio is downloaded, validated and stored immediately.',
+    titleId: 'release.stop.title',
+    title: 'Stop generation',
+    bodyId: 'release.stop.body',
+    body: 'A stop control in the chat composer sends a silent control frame that aborts the current turn. It does not create a /stop user message or a separate “Task stopped” reply.',
   },
   {
     number: '04',
-    titleId: 'release.mp3.title',
-    title: 'QQ voice messages and cache cleanup',
-    bodyId: 'release.mp3.body',
-    body: 'A pure Go MP3 CBR/VBR duration parser sends audio up to 60 seconds as a QQ voice message and falls back to a file otherwise. Expired TTS cache files are cleaned without touching other media.',
+    titleId: 'release.channels.title',
+    title: 'Channel voice and 5-language UI',
+    bodyId: 'release.channels.body',
+    body: 'QQ inbound voice uses platform asr_refer_text only; missing text gets “没听清，再说一遍”. WeChat sends native VoiceItem MP3. Voice and Memory pages are localized in five languages.',
   },
 ];
 
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 0.8.0: a self-hosted personal AI assistant in Go with governed long-term memory, multi-provider voice synthesis, MP3 channel delivery, and a portable workspace."
+      description="PicoClaw 0.8.10: a self-hosted personal AI assistant in Go with governed long-term memory, intent-based multi-provider voice replies, channel delivery, and a five-language dashboard."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v0.8.0 · Current stable</Translate>
+            <Translate id="homepage.badge">v0.8.10 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,14 +251,14 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 0.8.0</Translate>
+                <Translate id="release.title">New in 0.8.10</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  Multi-provider voice synthesis reaches the dashboard and chat
-                  channels: MiMo preset/style/design modes, an independent
-                  Qwen-Audio-TTS protocol, MP3 voice messages, and opt-in
-                  per-channel authorization.
+                  Voice becomes an explicit conversation mode: intent-based
+                  replies, custom or auto-generated MiMo/Qwen direction, a
+                  silent stop control, native channel delivery, and a
+                  five-language Voice/Memory dashboard.
                 </Translate>
               </p>
             </div>
@@ -365,7 +365,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 0.8.0 release. The upstream project is sipeed/picoclaw.
+                the 0.8.10 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

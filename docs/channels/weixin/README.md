@@ -53,6 +53,10 @@ You can also manually configure the filter rules in `config.json` under the `cha
 | `allow_from` | (Optional) List of WeChat User IDs permitted to interact with the bot. If empty, anyone who can send messages to the connected account can trigger the bot. |
 | `proxy` | (Optional) HTTP proxy address (e.g. `http://localhost:7890`) for environments where connection to `ilinkai.weixin.qq.com` is restricted. |
 
+## Voice replies
+
+Weixin (WeChat personal) is a voice-capable channel. Configure MiMo or Qwen-Audio-TTS on the dashboard **Voice** page, enable **Allow voice replies** on the Weixin channel page, and let the model call `send_tts`. PicoClaw uploads the generated MP3 as iLink voice media and sends a native `VoiceItem` with `encode_type=7`; the audio is not sent as a file attachment. Enabling voice does not convert every assistant reply into audio.
+
 ## ⚠️ Important Notes
 
 - **One Account Only**: The iLink token binds to a single session. Starting a new interaction generally invalidates older tokens if another device authorizes.

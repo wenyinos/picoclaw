@@ -5,11 +5,21 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 0.8.0 from what is explicitly not wired. A
+This page separates what is shipped in 0.8.10 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active.
 
-## Shipped in 0.8.0
+## Shipped in 0.8.10
 
+- Intent-based voice replies for explicit requests (joke, song, story, voice reply),
+  with no duplicate text and negative-instruction priority.
+- Silent stop-generation control over `message.stop`; the current turn aborts without a
+  `/stop` message or stop confirmation.
+- MiMo design and Qwen style modes with `custom` / `auto` sources; custom presets are
+  authoritative and non-empty, auto mode generates one sentence from `voice_request`.
+- Official searchable MiMo/Qwen voice lists.
+- QQ platform-ASR-only inbound voice for groups and C2C; WeChat native `VoiceItem` MP3
+  outbound voice.
+- Voice and Memory dashboard pages localized in five languages.
 - MiMo TTS with preset, style and voice-design modes; independent Qwen-Audio-TTS
   native protocol; editable provider settings and write-only API keys.
 - Global Voice page, per-channel opt-in (all channels default off) and MP3 delivery
@@ -37,7 +47,7 @@ config field or database table is not proof that a capability is active.
 ## Reserved but not wired
 
 The following exist as configuration fields, tables or APIs, but are not active
-production capabilities in 0.8.0:
+production capabilities in 0.8.10:
 
 - Voice cloning, Qwen3-TTS and Qwen inline voice design.
 - Automatic voice conversion of every assistant reply and automatic long-audio
