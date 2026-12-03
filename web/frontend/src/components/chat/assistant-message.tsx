@@ -7,7 +7,7 @@ import {
   IconFileText,
   IconTool,
 } from "@tabler/icons-react"
-import { memo, useState } from "react"
+import { memo, useDeferredValue, useState } from "react"
 import { useTranslation } from "react-i18next"
 import ReactMarkdown from "react-markdown"
 import rehypeHighlight from "rehype-highlight"
@@ -68,6 +68,9 @@ export const AssistantMessage = memo(function AssistantMessage({
   const isToolCalls = kind === "tool_calls"
   const isCollapsedBlock = isThought || isToolCalls
   const hasText = content.trim().length > 0
+  // Keep streaming Markdown from blocking input; thought blocks stay plain
+  // text so long reasoning does not re-parse Markdown on every frame.
+  const deferredContent = useDeferredValue(content)
   const hasToolCalls = toolCalls.length > 0
   const imageAttachments = attachments.filter(
     (attachment) => attachment.type === "image",
@@ -232,15 +235,19 @@ export const AssistantMessage = memo(function AssistantMessage({
                   : "prose-p:my-2 prose-p:whitespace-pre-wrap p-4 text-[15px] leading-relaxed",
               )}
             >
-              <ReactMarkdown
-                remarkPlugins={[remarkGfm]}
-                rehypePlugins={[rehypeRaw, rehypeSanitize, rehypeHighlight]}
-                components={{
-                  pre: MarkdownCodeBlock,
-                }}
-              >
-                {content}
-              </ReactMarkdown>
+              {isThought ? (
+                <div className="whitespace-pre-wrap">{content}</div>
+              ) : (
+                <ReactMarkdown
+                  remarkPlugins={[remarkGfm]}
+                  rehypePlugins={[rehypeRaw, rehypeSanitize, rehypeHighlight]}
+                  components={{
+                    pre: MarkdownCodeBlock,
+                  }}
+                >
+                  {deferredContent}
+                </ReactMarkdown>
+              )}
             </div>
           )}
 

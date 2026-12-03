@@ -4,6 +4,17 @@ import { useEffect, useRef, useState } from "react"
 import { clearGatewayLogs, getGatewayLogs } from "@/api/gateway"
 import { gatewayAtom } from "@/store/gateway"
 
+const MAX_LOG_LINES = 2000
+const LOG_POLL_INTERVAL_MS = 1000
+const HIDDEN_LOG_POLL_INTERVAL_MS = 2000
+
+function keepRecentLogs(logs: string[]): string[] {
+  if (logs.length <= MAX_LOG_LINES) {
+    return logs
+  }
+  return logs.slice(logs.length - MAX_LOG_LINES)
+}
+
 export function useGatewayLogs() {
   const [logs, setLogs] = useState<string[]>([])
   const [clearing, setClearing] = useState(false)
@@ -42,8 +53,13 @@ export function useGatewayLogs() {
         )
       ) {
         if (mounted) {
-          timeout = setTimeout(fetchLogs, 1000)
+          timeout = setTimeout(fetchLogs, LOG_POLL_INTERVAL_MS)
         }
+        return
+      }
+
+      if (document.visibilityState === "hidden") {
+        timeout = setTimeout(fetchLogs, HIDDEN_LOG_POLL_INTERVAL_MS)
         return
       }
 
@@ -64,12 +80,12 @@ export function useGatewayLogs() {
           logRunIdRef.current = data.log_run_id
           logOffsetRef.current = 0
           if (data.logs) {
-            setLogs(data.logs)
+            setLogs(keepRecentLogs(data.logs))
             logOffsetRef.current = data.log_total || data.logs.length
           }
         } else if (data.logs && data.logs.length > 0) {
           const nextLogs = data.logs
-          setLogs((prev) => [...prev, ...nextLogs])
+          setLogs((prev) => keepRecentLogs([...prev, ...nextLogs]))
           logOffsetRef.current =
             data.log_total || logOffsetRef.current + nextLogs.length
         }
@@ -77,7 +93,7 @@ export function useGatewayLogs() {
         // Ignore simple fetch errors during polling.
       } finally {
         if (mounted) {
-          timeout = setTimeout(fetchLogs, 1000)
+          timeout = setTimeout(fetchLogs, LOG_POLL_INTERVAL_MS)
         }
       }
     }

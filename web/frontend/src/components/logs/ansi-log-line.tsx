@@ -1,4 +1,4 @@
-import { Fragment, useMemo } from "react"
+import { Fragment, memo, useMemo } from "react"
 
 import { parseAnsiSegments, wrapLogLine } from "@/lib/ansi-log"
 
@@ -7,7 +7,10 @@ type AnsiLogLineProps = {
   wrapColumns: number
 }
 
-export function AnsiLogLine({ line, wrapColumns }: AnsiLogLineProps) {
+export const AnsiLogLine = memo(function AnsiLogLine({
+  line,
+  wrapColumns,
+}: AnsiLogLineProps) {
   const segments = useMemo(() => {
     return parseAnsiSegments(wrapLogLine(line, wrapColumns))
   }, [line, wrapColumns])
@@ -21,4 +24,4 @@ export function AnsiLogLine({ line, wrapColumns }: AnsiLogLineProps) {
       ))}
     </div>
   )
-}
+})
