@@ -1,5 +1,9 @@
 package bus
 
+// MetadataSilentStop marks an inbound /stop control message that must not
+// publish a user-visible reply.
+const MetadataSilentStop = "silent_stop"
+
 // SenderInfo provides structured sender identity information.
 type SenderInfo struct {
 	Platform    string `json:"platform,omitempty"`     // "telegram", "discord", "slack", ...

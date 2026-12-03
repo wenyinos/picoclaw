@@ -2,6 +2,7 @@ package integrationtools
 
 import (
 	"context"
+	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -11,11 +12,41 @@ import (
 )
 
 type recordingTTSProvider struct {
-	calls   int
-	request tts.SynthesisRequest
+	calls           int
+	name            string
+	designMode      string
+	instructionMode string
+	defaultMode     string
+	request         tts.SynthesisRequest
 }
 
-func (p *recordingTTSProvider) Name() string { return "recording-tts" }
+func (p *recordingTTSProvider) Name() string {
+	if p.name != "" {
+		return p.name
+	}
+	return "recording-tts"
+}
+
+func (p *recordingTTSProvider) VoiceDesignMode() string {
+	if p.designMode != "" {
+		return p.designMode
+	}
+	return tts.VoiceDesignModeCustom
+}
+
+func (p *recordingTTSProvider) VoiceInstructionMode() string {
+	if p.instructionMode != "" {
+		return p.instructionMode
+	}
+	return tts.InstructionModeCustom
+}
+
+func (p *recordingTTSProvider) DefaultVoiceMode() string {
+	if p.defaultMode != "" {
+		return p.defaultMode
+	}
+	return tts.ModePreset
+}
 
 func (p *recordingTTSProvider) Synthesize(context.Context, string) (io.ReadCloser, error) {
 	p.calls++
@@ -103,8 +134,8 @@ func TestSendTTSToolUsesRequestModeAndStoresAudio(t *testing.T) {
 	if provider.request.OptimizeTextPreview == nil || *provider.request.OptimizeTextPreview {
 		t.Fatal("explicit false optimize override was not preserved")
 	}
-	if result.ForUser != "spoken preview" {
-		t.Fatalf("ForUser = %q", result.ForUser)
+	if result.ForUser != "" {
+		t.Fatalf("voice reply must not include a text caption: %q", result.ForUser)
 	}
 	if !result.ResponseHandled || len(result.Media) != 1 {
 		t.Fatalf("result = %#v", result)
@@ -115,5 +146,198 @@ func TestSendTTSToolUsesRequestModeAndStoresAudio(t *testing.T) {
 	}
 	if !strings.HasSuffix(path, ".mp3") || meta.ContentType != "audio/mpeg" || meta.Filename != "reply.mp3" {
 		t.Fatalf("stored media = %q %#v", path, meta)
+	}
+}
+
+func TestSendTTSToolGeneratesDesignDescriptionFromVoiceRequest(t *testing.T) {
+	t.Parallel()
+	provider := &recordingTTSProvider{name: "mimo-tts", designMode: tts.VoiceDesignModeAuto}
+	tool := NewSendTTSTool(provider, media.NewFileMediaStore())
+	tool.SetChannelGate(func(string) error { return nil })
+
+	var generatedFrom string
+	tool.SetDescriptionGenerator(func(_ context.Context, request string) (string, error) {
+		generatedFrom = request
+		return "\"温柔清亮的女声\"\n多余的说明", nil
+	})
+
+	result := tool.Execute(
+		WithToolContext(context.Background(), "qq", "chat-1"),
+		map[string]any{
+			"mode":          tts.ModeDesign,
+			"voice_request": "御姐音，语速稍慢",
+			"text":          "你好",
+		},
+	)
+	if result.IsError {
+		t.Fatalf("unexpected error: %s", result.ForLLM)
+	}
+	if generatedFrom != "御姐音，语速稍慢" {
+		t.Fatalf("generator request = %q", generatedFrom)
+	}
+	if provider.request.Mode != tts.ModeDesign {
+		t.Fatalf("mode = %q", provider.request.Mode)
+	}
+	if provider.request.VoiceDescription != "温柔清亮的女声" {
+		t.Fatalf("voice description = %q", provider.request.VoiceDescription)
+	}
+}
+
+func TestSendTTSToolFallsBackToRawVoiceRequest(t *testing.T) {
+	t.Parallel()
+	provider := &recordingTTSProvider{name: "mimo-tts", designMode: tts.VoiceDesignModeAuto}
+	tool := NewSendTTSTool(provider, media.NewFileMediaStore())
+	tool.SetChannelGate(func(string) error { return nil })
+	tool.SetDescriptionGenerator(func(context.Context, string) (string, error) {
+		return "", errors.New("text model unavailable")
+	})
+
+	result := tool.Execute(
+		WithToolContext(context.Background(), "qq", "chat-1"),
+		map[string]any{
+			"mode":          tts.ModeDesign,
+			"voice_request": "低沉男声",
+			"text":          "你好",
+		},
+	)
+	if result.IsError {
+		t.Fatalf("unexpected error: %s", result.ForLLM)
+	}
+	if provider.request.VoiceDescription != "低沉男声" {
+		t.Fatalf("voice description = %q", provider.request.VoiceDescription)
+	}
+}
+
+func TestSendTTSToolSkipsGeneratorForPrewrittenDescription(t *testing.T) {
+	t.Parallel()
+	provider := &recordingTTSProvider{name: "mimo-tts"}
+	tool := NewSendTTSTool(provider, media.NewFileMediaStore())
+	tool.SetChannelGate(func(string) error { return nil })
+
+	generatorCalls := 0
+	tool.SetDescriptionGenerator(func(context.Context, string) (string, error) {
+		generatorCalls++
+		return "generated", nil
+	})
+
+	result := tool.Execute(
+		WithToolContext(context.Background(), "qq", "chat-1"),
+		map[string]any{
+			"mode":              tts.ModeDesign,
+			"voice_request":     "御姐音",
+			"voice_description": "低沉男声，语速平稳",
+			"text":              "你好",
+		},
+	)
+	if result.IsError {
+		t.Fatalf("unexpected error: %s", result.ForLLM)
+	}
+	if generatorCalls != 0 {
+		t.Fatalf("generator calls = %d", generatorCalls)
+	}
+	if provider.request.VoiceDescription != "低沉男声，语速平稳" {
+		t.Fatalf("voice description = %q", provider.request.VoiceDescription)
+	}
+}
+
+func TestSendTTSToolSkipsGeneratorForCustomPreset(t *testing.T) {
+	t.Parallel()
+	provider := &recordingTTSProvider{name: "mimo-tts", designMode: tts.VoiceDesignModeCustom}
+	tool := NewSendTTSTool(provider, media.NewFileMediaStore())
+	tool.SetChannelGate(func(string) error { return nil })
+
+	generatorCalls := 0
+	tool.SetDescriptionGenerator(func(context.Context, string) (string, error) {
+		generatorCalls++
+		return "generated", nil
+	})
+
+	result := tool.Execute(
+		WithToolContext(context.Background(), "qq", "chat-1"),
+		map[string]any{
+			"mode":          tts.ModeDesign,
+			"voice_request": "御姐音",
+			"text":          "你好",
+		},
+	)
+	if result.IsError {
+		t.Fatalf("unexpected error: %s", result.ForLLM)
+	}
+	if generatorCalls != 0 {
+		t.Fatalf("generator calls = %d", generatorCalls)
+	}
+	if provider.request.VoiceDescription != "" {
+		t.Fatalf("tool must not inject a custom-preset description: %q", provider.request.VoiceDescription)
+	}
+}
+
+func TestSendTTSToolGeneratesQwenStyleInstruction(t *testing.T) {
+	t.Parallel()
+	provider := &recordingTTSProvider{
+		name:            "qwen-audio-tts",
+		instructionMode: tts.InstructionModeAuto,
+		defaultMode:     tts.ModeStyle,
+	}
+	tool := NewSendTTSTool(provider, media.NewFileMediaStore())
+	tool.SetChannelGate(func(string) error { return nil })
+
+	var generatedFrom string
+	tool.SetStyleGenerator(func(_ context.Context, request string) (string, error) {
+		generatedFrom = request
+		return "\"开心一点，语速稍快\"\n多余说明", nil
+	})
+
+	result := tool.Execute(
+		WithToolContext(context.Background(), "qq", "chat-1"),
+		map[string]any{
+			"voice_request": "开心一点，语速快些",
+			"text":          "你好",
+		},
+	)
+	if result.IsError {
+		t.Fatalf("unexpected error: %s", result.ForLLM)
+	}
+	if generatedFrom != "开心一点，语速快些" {
+		t.Fatalf("generator request = %q", generatedFrom)
+	}
+	if provider.request.Mode != "" {
+		t.Fatalf("mode = %q", provider.request.Mode)
+	}
+	if provider.request.Style != "开心一点，语速稍快" {
+		t.Fatalf("style = %q", provider.request.Style)
+	}
+}
+
+func TestSendTTSToolSkipsQwenStyleGeneratorForCustomPreset(t *testing.T) {
+	t.Parallel()
+	provider := &recordingTTSProvider{
+		name:            "qwen-audio-tts",
+		instructionMode: tts.InstructionModeCustom,
+		defaultMode:     tts.ModeStyle,
+	}
+	tool := NewSendTTSTool(provider, media.NewFileMediaStore())
+	tool.SetChannelGate(func(string) error { return nil })
+
+	generatorCalls := 0
+	tool.SetStyleGenerator(func(context.Context, string) (string, error) {
+		generatorCalls++
+		return "generated", nil
+	})
+
+	result := tool.Execute(
+		WithToolContext(context.Background(), "qq", "chat-1"),
+		map[string]any{
+			"voice_request": "开心一点",
+			"text":          "你好",
+		},
+	)
+	if result.IsError {
+		t.Fatalf("unexpected error: %s", result.ForLLM)
+	}
+	if generatorCalls != 0 {
+		t.Fatalf("generator calls = %d", generatorCalls)
+	}
+	if provider.request.Style != "" {
+		t.Fatalf("tool must not inject a custom-preset style: %q", provider.request.Style)
 	}
 }

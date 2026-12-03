@@ -25,6 +25,21 @@ type RequestTTSProvider interface {
 	SynthesizeWithRequest(ctx context.Context, req SynthesisRequest) (*SynthesisResult, error)
 }
 
+// VoiceDesignModeProvider reports how MiMo design-mode descriptions are chosen.
+type VoiceDesignModeProvider interface {
+	VoiceDesignMode() string
+}
+
+// VoiceInstructionModeProvider reports how Qwen style instructions are chosen.
+type VoiceInstructionModeProvider interface {
+	VoiceInstructionMode() string
+}
+
+// VoiceModeProvider reports the provider's configured default synthesis mode.
+type VoiceModeProvider interface {
+	DefaultVoiceMode() string
+}
+
 type SynthesisRequest struct {
 	Mode                string
 	Text                string
@@ -97,17 +112,27 @@ func ResolveTTS(cfg *config.Config) (TTSProvider, error) {
 		if !ok {
 			return nil, fmt.Errorf("voice tts provider %q is not configured", active)
 		}
-		switch active {
-		case ProviderMimo:
-			return NewMimoTTSProviderFromConfig(profile)
-		case ProviderQwenAudio:
-			return NewQwenTTSProviderFromConfig(profile)
-		default:
-			return nil, fmt.Errorf("unsupported voice tts provider %q", active)
-		}
+		return NewProviderFromProfile(active, profile)
 	}
 
 	return detectLegacyTTS(cfg), nil
+}
+
+// NewProviderFromProfile builds a direct provider from an explicit profile.
+// It is also used by the explicit configuration test endpoint and never makes
+// an external request by itself.
+func NewProviderFromProfile(
+	providerID string,
+	profile config.VoiceTTSProviderConfig,
+) (TTSProvider, error) {
+	switch providerID {
+	case ProviderMimo:
+		return NewMimoTTSProviderFromConfig(profile)
+	case ProviderQwenAudio:
+		return NewQwenTTSProviderFromConfig(profile)
+	default:
+		return nil, fmt.Errorf("unsupported voice tts provider %q", providerID)
+	}
 }
 
 func detectLegacyTTS(cfg *config.Config) TTSProvider {

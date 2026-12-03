@@ -56,7 +56,7 @@ func (al *AgentLoop) handleCommand(
 		if result.Err != nil {
 			return mapCommandError(result), true
 		}
-		if commandReply != "" {
+		if commandReply != "" && !isSilentStopRequest(msg) {
 			return commandReply, true
 		}
 		return "", true

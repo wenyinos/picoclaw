@@ -10,6 +10,7 @@ const (
 	// TypeMessageSend is sent from client to server.
 	TypeMessageSend = "message.send"
 	TypeMediaSend   = "media.send"
+	TypeMessageStop = "message.stop"
 	TypePing        = "ping"
 
 	// TypeMessageCreate is sent from server to client.

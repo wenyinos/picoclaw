@@ -23,7 +23,7 @@ The legacy `model_list` flow remains supported:
 
 ## How TTS Configuration Works
 
-The preferred 0.8.0 path stores each provider in `voice.tts.providers`; the Voice page
+The preferred 0.8.10 path stores each provider in `voice.tts.providers`; the Voice page
 writes API keys to `.security.yml` and only exposes whether a key is configured.
 
 The legacy path remains:

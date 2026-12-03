@@ -24,6 +24,42 @@ func newVoiceProfile(baseURL, model, voice string, key string) config.VoiceTTSPr
 	}
 }
 
+func TestProviderPresetsExposeMiMoVoices(t *testing.T) {
+	t.Parallel()
+	preset, ok := ProviderPresetByID(ProviderMimo)
+	if !ok {
+		t.Fatal("MiMo preset missing")
+	}
+	if len(preset.Voices) < 9 {
+		t.Fatalf("MiMo voices = %d, want official preset list", len(preset.Voices))
+	}
+	seen := make(map[string]bool, len(preset.Voices))
+	for _, voice := range preset.Voices {
+		seen[voice.ID] = true
+	}
+	for _, want := range []string{"mimo_default", "冰糖", "茉莉", "苏打", "白桦", "Mia", "Chloe", "Milo", "Dean"} {
+		if !seen[want] {
+			t.Fatalf("MiMo preset is missing voice %q", want)
+		}
+	}
+	qwen, ok := ProviderPresetByID(ProviderQwenAudio)
+	if !ok {
+		t.Fatal("Qwen preset missing")
+	}
+	if len(qwen.Voices) < 80 {
+		t.Fatalf("Qwen voices = %d, want official 3.1 Flash list", len(qwen.Voices))
+	}
+	qwenVoices := make(map[string]bool, len(qwen.Voices))
+	for _, voice := range qwen.Voices {
+		qwenVoices[voice.ID] = true
+	}
+	for _, want := range []string{"longanhuan_v3.1", "longanlingxin_v3.1", "Emily_v3.1", "libai_v3.1"} {
+		if !qwenVoices[want] {
+			t.Fatalf("Qwen preset is missing voice %q", want)
+		}
+	}
+}
+
 func TestResolveMimoEndpointStrict(t *testing.T) {
 	t.Parallel()
 	endpoint, err := resolveMimoEndpoint("https://example.com/v1/")
@@ -102,6 +138,7 @@ func TestMimoProviderModesRequestContracts(t *testing.T) {
 	profile.DesignModel = "mimo-v2.5-tts-voicedesign"
 	profile.DefaultStyle = "warm default style"
 	profile.VoiceDesign = "warm default voice design"
+	profile.VoiceDesignMode = VoiceDesignModeAuto
 	profile.DefaultMode = ModePreset
 	profile.OptimizeTextPreview = true
 	provider, err := NewMimoTTSProviderFromConfig(profile)
@@ -197,6 +234,76 @@ func TestMimoProviderModesRequestContracts(t *testing.T) {
 	}
 }
 
+func TestMimoCustomPresetWinsOverRequestDescription(t *testing.T) {
+	t.Parallel()
+
+	var body map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode body: %v", err)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []any{map[string]any{
+				"message": map[string]any{
+					"audio": map[string]any{"data": base64.StdEncoding.EncodeToString([]byte("ID3mimo"))},
+				},
+			}},
+		})
+	}))
+	defer server.Close()
+
+	profile := newVoiceProfile(server.URL+"/v1", "mimo-v2.5-tts", "mimo_default", "key")
+	profile.DesignModel = "mimo-v2.5-tts-voicedesign"
+	profile.DefaultMode = ModeDesign
+	profile.VoiceDesign = "custom preset description"
+	profile.VoiceDesignMode = VoiceDesignModeCustom
+	provider, err := NewMimoTTSProviderFromConfig(profile)
+	if err != nil {
+		t.Fatalf("NewMimoTTSProviderFromConfig: %v", err)
+	}
+	result, err := provider.SynthesizeWithRequest(context.Background(), SynthesisRequest{
+		Mode:             ModeDesign,
+		Text:             "hello",
+		VoiceDescription: "request override",
+	})
+	if err != nil {
+		t.Fatalf("SynthesizeWithRequest: %v", err)
+	}
+	_ = result.Stream.Close()
+
+	messages, ok := body["messages"].([]any)
+	if !ok || len(messages) != 2 {
+		t.Fatalf("messages = %#v", body["messages"])
+	}
+	user, ok := messages[0].(map[string]any)
+	if !ok || user["content"] != "custom preset description" {
+		t.Fatalf("user message = %#v", messages[0])
+	}
+}
+
+func TestMimoDesignModeValidation(t *testing.T) {
+	t.Parallel()
+
+	profile := newVoiceProfile("https://example.com/v1", "mimo-v2.5-tts", "mimo_default", "key")
+	profile.DesignModel = "mimo-v2.5-tts-voicedesign"
+	profile.DefaultMode = ModeDesign
+	profile.VoiceDesignMode = VoiceDesignModeCustom
+	profile.VoiceDesign = ""
+	if _, err := NewMimoTTSProviderFromConfig(profile); err == nil {
+		t.Fatal("expected empty custom preset to be rejected")
+	}
+
+	profile.VoiceDesignMode = VoiceDesignModeAuto
+	if _, err := NewMimoTTSProviderFromConfig(profile); err != nil {
+		t.Fatalf("auto mode should allow an empty preset: %v", err)
+	}
+
+	profile.VoiceDesignMode = "invalid"
+	if _, err := NewMimoTTSProviderFromConfig(profile); err == nil {
+		t.Fatal("expected invalid voice design mode to be rejected")
+	}
+}
+
 func TestMimoProviderDoesNotTryFallbackPath(t *testing.T) {
 	t.Parallel()
 	var paths []string
@@ -260,6 +367,7 @@ func TestQwenProviderNativeProtocolAndDownload(t *testing.T) {
 		"qwen-key",
 	)
 	profile.SampleRate = 24000
+	profile.InstructionMode = InstructionModeAuto
 	provider, err := NewQwenTTSProviderFromConfig(profile)
 	if err != nil {
 		t.Fatalf("NewQwenTTSProviderFromConfig: %v", err)
@@ -297,6 +405,97 @@ func TestQwenProviderNativeProtocolAndDownload(t *testing.T) {
 	}
 	if _, exists := request["messages"]; exists {
 		t.Fatal("Qwen request must not include chat messages")
+	}
+}
+
+func TestQwenCustomPresetWinsOverRequestStyle(t *testing.T) {
+	t.Parallel()
+
+	var request map[string]any
+	var testServer *httptest.Server
+	testServer = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/services/audio/tts/SpeechSynthesizer":
+			_ = json.NewDecoder(r.Body).Decode(&request)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"output": map[string]any{
+					"audio": map[string]any{"url": testServer.URL + "/audio.mp3"},
+				},
+			})
+		case "/audio.mp3":
+			_, _ = w.Write([]byte("ID3qwen-audio"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer testServer.Close()
+
+	profile := newVoiceProfile(
+		testServer.URL+"/compatible-mode/v1",
+		"qwen-audio-3.1-tts-flash",
+		"longanhuan_v3.1",
+		"key",
+	)
+	profile.DefaultMode = ModeStyle
+	profile.DefaultInstruction = "warm preset instruction"
+	profile.InstructionMode = InstructionModeCustom
+	provider, err := NewQwenTTSProviderFromConfig(profile)
+	if err != nil {
+		t.Fatalf("provider: %v", err)
+	}
+	result, err := provider.SynthesizeWithRequest(context.Background(), SynthesisRequest{
+		Mode:  ModeStyle,
+		Text:  "hello",
+		Style: "request override",
+	})
+	if err != nil {
+		t.Fatalf("SynthesizeWithRequest: %v", err)
+	}
+	_ = result.Stream.Close()
+
+	input, ok := request["input"].(map[string]any)
+	if !ok || input["instruction"] != "warm preset instruction" {
+		t.Fatalf("input = %#v", request["input"])
+	}
+}
+
+func TestQwenStyleInstructionModeValidation(t *testing.T) {
+	t.Parallel()
+
+	profile := newVoiceProfile(
+		"https://example.com/compatible-mode/v1",
+		"qwen-audio-3.1-tts-flash",
+		"longanhuan_v3.1",
+		"key",
+	)
+	profile.DefaultMode = ModeStyle
+	profile.InstructionMode = InstructionModeCustom
+	profile.DefaultInstruction = ""
+	if _, err := NewQwenTTSProviderFromConfig(profile); err == nil {
+		t.Fatal("expected empty custom style preset to be rejected")
+	}
+
+	profile.InstructionMode = InstructionModeAuto
+	provider, err := NewQwenTTSProviderFromConfig(profile)
+	if err != nil {
+		t.Fatalf("auto mode should allow an empty preset: %v", err)
+	}
+	if provider.VoiceInstructionMode() != InstructionModeAuto {
+		t.Fatalf("instruction mode = %q", provider.VoiceInstructionMode())
+	}
+	if provider.DefaultVoiceMode() != ModeStyle {
+		t.Fatalf("default mode = %q", provider.DefaultVoiceMode())
+	}
+	if _, err := provider.SynthesizeWithRequest(context.Background(), SynthesisRequest{
+		Mode: ModeStyle,
+		Text: "hello",
+	}); err == nil {
+		t.Fatal("expected auto style mode to require a style instruction")
+	}
+
+	profile.InstructionMode = "invalid"
+	if _, err := NewQwenTTSProviderFromConfig(profile); err == nil {
+		t.Fatal("expected invalid instruction mode to be rejected")
 	}
 }
 

@@ -45,8 +45,15 @@ func (al *AgentLoop) tryHandleStopCommand(
 		al.channelManager.InvokeTypingStop(msg.Channel, msg.ChatID)
 	}
 	al.resetMessageToolRound(sessionKey)
-	al.PublishResponseIfNeeded(ctx, msg.Channel, msg.ChatID, sessionKey, reply)
+	if err != nil || !isSilentStopRequest(msg) {
+		al.PublishResponseIfNeeded(ctx, msg.Channel, msg.ChatID, sessionKey, reply)
+	}
 	return true
+}
+
+func isSilentStopRequest(msg bus.InboundMessage) bool {
+	value, ok := msg.Context.Raw[bus.MetadataSilentStop]
+	return ok && strings.EqualFold(strings.TrimSpace(value), "true")
 }
 
 func (al *AgentLoop) stopActiveTurnForSession(sessionKey string) (commands.StopResult, error) {

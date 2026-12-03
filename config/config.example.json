@@ -525,6 +525,7 @@
           "default_voice": "mimo_default",
           "default_style": "",
           "voice_design": "",
+          "voice_design_mode": "custom",
           "optimize_text_preview": false
         },
         "qwen-audio-tts": {
@@ -533,6 +534,7 @@
           "default_mode": "preset",
           "default_voice": "longanhuan_v3.1",
           "default_instruction": "",
+          "instruction_mode": "custom",
           "sample_rate": 24000
         }
       }

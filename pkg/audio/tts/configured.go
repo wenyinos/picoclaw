@@ -15,18 +15,190 @@ const (
 	ModePreset = "preset"
 	ModeStyle  = "style"
 	ModeDesign = "design"
+
+	ModeSourceCustom = "custom"
+	ModeSourceAuto   = "auto"
+
+	VoiceDesignModeCustom = ModeSourceCustom
+	VoiceDesignModeAuto   = ModeSourceAuto
+	InstructionModeCustom = ModeSourceCustom
+	InstructionModeAuto   = ModeSourceAuto
 )
+
+func normalizeModeSource(value string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "", ModeSourceCustom:
+		return ModeSourceCustom, nil
+	case ModeSourceAuto:
+		return ModeSourceAuto, nil
+	default:
+		return "", fmt.Errorf("unsupported custom/auto mode %q", value)
+	}
+}
+
+func effectiveModeSource(value string) string {
+	mode, err := normalizeModeSource(value)
+	if err != nil {
+		return ModeSourceCustom
+	}
+	return mode
+}
+
+func normalizeVoiceDesignMode(value string) (string, error) {
+	return normalizeModeSource(value)
+}
+
+func effectiveVoiceDesignMode(value string) string {
+	return effectiveModeSource(value)
+}
+
+func normalizeInstructionMode(value string) (string, error) {
+	return normalizeModeSource(value)
+}
+
+func effectiveInstructionMode(value string) string {
+	return effectiveModeSource(value)
+}
+
+// EffectiveVoiceDesignMode reports the normalized design-description source.
+// An empty value keeps backward compatibility with the custom preset.
+func EffectiveVoiceDesignMode(value string) string {
+	return effectiveVoiceDesignMode(value)
+}
+
+// EffectiveInstructionMode reports the normalized Qwen style-instruction
+// source. An empty value keeps backward compatibility with the custom preset.
+func EffectiveInstructionMode(value string) string {
+	return effectiveInstructionMode(value)
+}
 
 // ProviderPreset describes the editable defaults shown by the voice settings
 // page. Runtime providers never use these values implicitly.
 type ProviderPreset struct {
-	ID             string   `json:"id"`
-	BaseURL        string   `json:"base_url"`
-	Model          string   `json:"model"`
-	DesignModel    string   `json:"design_model,omitempty"`
-	DefaultVoice   string   `json:"default_voice"`
-	SampleRate     int      `json:"sample_rate,omitempty"`
-	SupportedModes []string `json:"supported_modes"`
+	ID             string                `json:"id"`
+	BaseURL        string                `json:"base_url"`
+	Model          string                `json:"model"`
+	DesignModel    string                `json:"design_model,omitempty"`
+	DefaultVoice   string                `json:"default_voice"`
+	SampleRate     int                   `json:"sample_rate,omitempty"`
+	SupportedModes []string              `json:"supported_modes"`
+	Voices         []ProviderVoiceOption `json:"voices,omitempty"`
+}
+
+type ProviderVoiceOption struct {
+	ID       string `json:"id"`
+	Label    string `json:"label"`
+	Language string `json:"language,omitempty"`
+	Gender   string `json:"gender,omitempty"`
+}
+
+func mimoVoiceOptions() []ProviderVoiceOption {
+	return []ProviderVoiceOption{
+		{ID: "mimo_default", Label: "MiMo Default"},
+		{ID: "冰糖", Label: "冰糖", Language: "Chinese", Gender: "Female"},
+		{ID: "茉莉", Label: "茉莉", Language: "Chinese", Gender: "Female"},
+		{ID: "苏打", Label: "苏打", Language: "Chinese", Gender: "Male"},
+		{ID: "白桦", Label: "白桦", Language: "Chinese", Gender: "Male"},
+		{ID: "Mia", Label: "Mia", Language: "English", Gender: "Female"},
+		{ID: "Chloe", Label: "Chloe", Language: "English", Gender: "Female"},
+		{ID: "Milo", Label: "Milo", Language: "English", Gender: "Male"},
+		{ID: "Dean", Label: "Dean", Language: "English", Gender: "Male"},
+	}
+}
+
+func qwenAudioVoiceOptions() []ProviderVoiceOption {
+	// Official qwen-audio-3.1-tts-flash system voices. The list is tied to the
+	// configured model; the voice field remains freely editable for other models.
+	return []ProviderVoiceOption{
+		{ID: "longanhuan_v3.1", Label: "龙安欢_v3.1"},
+		{ID: "longanlingxin_v3.1", Label: "龙安灵心_v3.1"},
+		{ID: "longanfengyue_v3.1", Label: "龙安风悦_v3.1"},
+		{ID: "xunanchuan_v3.1", Label: "许南川"},
+		{ID: "yuxiaoyun_v3.1", Label: "于小云"},
+		{ID: "qiaoxiaojiao_v3.1", Label: "乔小娇"},
+		{ID: "xiaxiaochen_v3.1", Label: "夏小晨"},
+		{ID: "anmingyuan_v3.1", Label: "安明远"},
+		{ID: "wenhuaiqing_v3.1", Label: "温怀清"},
+		{ID: "anxiaolan_v3.1", Label: "安小岚"},
+		{ID: "xieshurou_v3.1", Label: "谢舒柔"},
+		{ID: "baiqinglan_v3.1", Label: "白清岚"},
+		{ID: "xuyuyuan_v3.1", Label: "许玉远"},
+		{ID: "anruorou_v3.1", Label: "安若柔"},
+		{ID: "wenhuaizhi_v3.1", Label: "闻怀之"},
+		{ID: "xiaoxingzhi_v3.1", Label: "萧行之"},
+		{ID: "guyunshu_v3.1", Label: "顾云舒"},
+		{ID: "huozhuoshi_v3.1", Label: "霍拙石"},
+		{ID: "yeqinghe_v3.1", Label: "叶清禾"},
+		{ID: "yunhuanhuan_v3.1", Label: "云欢欢"},
+		{ID: "xuxiaoqiao_v3.1", Label: "徐小俏"},
+		{ID: "baianran_v3.1", Label: "白安然"},
+		{ID: "xuyanchu_v3.1", Label: "许言初"},
+		{ID: "yezhiqing_v3.1", Label: "叶知晴"},
+		{ID: "andi_v3.1", Label: "安迪"},
+		{ID: "anyuqing_v3.1", Label: "安语晴"},
+		{ID: "linxiaoling_v3.1", Label: "林小灵"},
+		{ID: "longfeifei_v3.1", Label: "龙菲菲_v3.1"},
+		{ID: "longjing_v3.1", Label: "龙婧_v3.1"},
+		{ID: "longqiang_v3.1", Label: "龙嫱_v3.1"},
+		{ID: "longyan_v3.1", Label: "龙颜_v3.1"},
+		{ID: "longxiaobai_v3.1", Label: "龙小白_v3.1"},
+		{ID: "longyue_v3.1", Label: "龙悦_v3.1"},
+		{ID: "longcheng_v3.1", Label: "龙橙_v3.1"},
+		{ID: "longlaotie_v3.1", Label: "龙老铁_v3.1"},
+		{ID: "longshao_v3.1", Label: "龙邵_v3.1"},
+		{ID: "longshu_v3.1", Label: "龙书_v3.1"},
+		{ID: "longze_v3.1", Label: "龙泽_v3.1"},
+		{ID: "longhao_v3.1", Label: "龙浩_v3.1"},
+		{ID: "longjin_v3.1", Label: "龙津_v3.1"},
+		{ID: "longnan_v3.1", Label: "龙楠_v3.1"},
+		{ID: "longshuo_v3.1", Label: "龙硕_v3.1"},
+		{ID: "longtian_v3.1", Label: "龙天_v3.1"},
+		{ID: "longxiaocheng_v3.1", Label: "龙小诚_v3.1"},
+		{ID: "longke_v3.1", Label: "龙可_v3.1"},
+		{ID: "loongbella_v3.1", Label: "Bella_v3.1"},
+		{ID: "Emily_v3.1", Label: "Emily"},
+		{ID: "Luna_v3.1", Label: "Luna"},
+		{ID: "Eric_v3.1", Label: "Eric"},
+		{ID: "Luca_v3.1", Label: "Luca"},
+		{ID: "Abby_v3.1", Label: "Abby"},
+		{ID: "Annie_v3.1", Label: "Annie"},
+		{ID: "Ava_v3.1", Label: "Ava"},
+		{ID: "Beth_v3.1", Label: "Beth"},
+		{ID: "Betty_v3.1", Label: "Betty"},
+		{ID: "Cally_v3.1", Label: "Cally"},
+		{ID: "Cindy_v3.1", Label: "Cindy"},
+		{ID: "Donna_v3.1", Label: "Donna"},
+		{ID: "Andy_v3.1", Label: "Andy"},
+		{ID: "Brian_v3.1", Label: "Brian"},
+		{ID: "David_v3.1", Label: "David"},
+		{ID: "longanyuanfei_v3.1", Label: "龙安元妃_v3.1"},
+		{ID: "longjielidou_v3.1", Label: "龙杰力豆_v3.1"},
+		{ID: "longanlingxi_v3.1", Label: "龙安灵希_v3.1"},
+		{ID: "longhuohuo_v3.1", Label: "龙火火_v3.1"},
+		{ID: "longyingtao_v3.1", Label: "龙应桃_v3.1"},
+		{ID: "longanya_v3.1", Label: "龙安雅_v3.1"},
+		{ID: "longwan_v3.1", Label: "龙婉_v3.1"},
+		{ID: "longxing_v3.1", Label: "龙星_v3.1"},
+		{ID: "longhua_v3.1", Label: "龙华_v3.1"},
+		{ID: "longhan_v3.1", Label: "龙寒_v3.1"},
+		{ID: "longanzhi_v3.1", Label: "龙安智_v3.1"},
+		{ID: "longzhe_v3.1", Label: "龙哲_v3.1"},
+		{ID: "longanyang_v3.1", Label: "龙安洋_v3.1"},
+		{ID: "libai_v3.1", Label: "李白_v3.1"},
+		{ID: "longling_v3.1", Label: "龙铃_v3.1"},
+		{ID: "longniuniu_v3.1", Label: "龙牛牛_v3.1"},
+		{ID: "longshanshan_v3.1", Label: "龙闪闪_v3.1"},
+		{ID: "longpaopao_v3.1", Label: "龙泡泡_v3.1"},
+		{ID: "loongstella_v3.1", Label: "loongstella_v3.1"},
+		{ID: "longyuan_v3.1", Label: "龙媛_v3.1"},
+		{ID: "longmiao_v3.1", Label: "龙妙_v3.1"},
+		{ID: "longsanshu_v3.1", Label: "龙三叔_v3.1"},
+		{ID: "longanli_v3.1", Label: "龙安莉_v3.1"},
+		{ID: "longanwen_v3.1", Label: "龙安温_v3.1"},
+		{ID: "longanlang_v3.1", Label: "龙安朗_v3.1"},
+		{ID: "longxiaoxia_v3.1", Label: "龙小夏_v3.1"},
+		{ID: "longanchong_v3.1", Label: "龙安冲_v3.1"},
+	}
 }
 
 func ProviderPresets() []ProviderPreset {
@@ -38,6 +210,7 @@ func ProviderPresets() []ProviderPreset {
 			DesignModel:    "mimo-v2.5-tts-voicedesign",
 			DefaultVoice:   "mimo_default",
 			SupportedModes: []string{ModePreset, ModeStyle, ModeDesign},
+			Voices:         mimoVoiceOptions(),
 		},
 		{
 			ID:             ProviderQwenAudio,
@@ -46,6 +219,7 @@ func ProviderPresets() []ProviderPreset {
 			DefaultVoice:   "longanhuan_v3.1",
 			SampleRate:     24000,
 			SupportedModes: []string{ModePreset, ModeStyle},
+			Voices:         qwenAudioVoiceOptions(),
 		},
 	}
 }
@@ -174,6 +348,10 @@ func validateProviderProfile(providerID string, profile config.VoiceTTSProviderC
 	if err != nil {
 		return err
 	}
+	designMode, err := normalizeVoiceDesignMode(profile.VoiceDesignMode)
+	if err != nil {
+		return err
+	}
 	switch providerID {
 	case ProviderMimo:
 		if mode == ModeDesign && strings.TrimSpace(profile.DesignModel) == "" {
@@ -182,12 +360,20 @@ func validateProviderProfile(providerID string, profile config.VoiceTTSProviderC
 		if mode == ModeStyle && strings.TrimSpace(profile.DefaultStyle) == "" {
 			return fmt.Errorf("MiMo default style is required for style mode")
 		}
-		if mode == ModeDesign && strings.TrimSpace(profile.VoiceDesign) == "" {
-			return fmt.Errorf("MiMo voice design description is required for design mode")
+		if mode == ModeDesign &&
+			designMode == VoiceDesignModeCustom &&
+			strings.TrimSpace(profile.VoiceDesign) == "" {
+			return fmt.Errorf("MiMo voice design description is required for custom-preset design mode")
 		}
 	case ProviderQwenAudio:
-		if mode == ModeStyle && strings.TrimSpace(profile.DefaultInstruction) == "" {
-			return fmt.Errorf("Qwen default instruction is required for style mode")
+		instructionMode, err := normalizeInstructionMode(profile.InstructionMode)
+		if err != nil {
+			return err
+		}
+		if mode == ModeStyle &&
+			instructionMode == InstructionModeCustom &&
+			strings.TrimSpace(profile.DefaultInstruction) == "" {
+			return fmt.Errorf("Qwen default instruction is required for custom-preset style mode")
 		}
 	}
 	return nil

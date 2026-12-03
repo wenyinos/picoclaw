@@ -731,7 +731,7 @@ func (p *Pipeline) CallLLM(
 		ts.recordPersistedMessage(assistantMsg)
 		ts.ingestMessage(turnCtx, al, assistantMsg)
 	}
-	if shouldPublishPicoToolCallInterim {
+	if shouldPublishPicoToolCallInterim && !toolCallsIncludeVoiceReply(assistantMsg.ToolCalls) {
 		al.publishPicoToolCallInterim(
 			turnCtx,
 			ts,

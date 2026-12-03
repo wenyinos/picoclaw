@@ -3,8 +3,10 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/audio/tts"
 	"github.com/sipeed/picoclaw/pkg/config"
@@ -18,7 +20,9 @@ type voiceProviderConfigResponse struct {
 	DefaultVoice        string   `json:"default_voice"`
 	DefaultStyle        string   `json:"default_style,omitempty"`
 	VoiceDesign         string   `json:"voice_design,omitempty"`
+	VoiceDesignMode     string   `json:"voice_design_mode"`
 	DefaultInstruction  string   `json:"default_instruction,omitempty"`
+	InstructionMode     string   `json:"instruction_mode"`
 	OptimizeTextPreview bool     `json:"optimize_text_preview"`
 	SampleRate          int      `json:"sample_rate,omitempty"`
 	APIKeySet           bool     `json:"api_key_set"`
@@ -49,7 +53,9 @@ type voiceProviderConfigUpdate struct {
 	DefaultVoice        string  `json:"default_voice"`
 	DefaultStyle        string  `json:"default_style"`
 	VoiceDesign         string  `json:"voice_design"`
+	VoiceDesignMode     string  `json:"voice_design_mode"`
 	DefaultInstruction  string  `json:"default_instruction"`
+	InstructionMode     string  `json:"instruction_mode"`
 	OptimizeTextPreview bool    `json:"optimize_text_preview"`
 	SampleRate          int     `json:"sample_rate"`
 	APIKey              *string `json:"api_key"`
@@ -69,9 +75,28 @@ type voiceConfigUpdate struct {
 	MediaCleanup   voiceCleanupConfigUpdate             `json:"media_cleanup"`
 }
 
+type voiceTestRequest struct {
+	Provider string                    `json:"provider"`
+	Profile  voiceProviderConfigUpdate `json:"profile"`
+}
+
+type voiceTestResponse struct {
+	OK         bool   `json:"ok"`
+	Provider   string `json:"provider"`
+	LatencyMS  int64  `json:"latency_ms"`
+	AudioBytes int64  `json:"audio_bytes"`
+}
+
+const (
+	voiceTestText              = "PicoClaw 语音配置检测成功。"
+	voiceTestDesignDescription = "自然清晰的女声，语速适中"
+	voiceTestStyleInstruction  = "温柔自然，语速适中"
+)
+
 func (h *Handler) registerVoiceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/voice/config", h.handleGetVoiceConfig)
 	mux.HandleFunc("PUT /api/voice/config", h.handleUpdateVoiceConfig)
+	mux.HandleFunc("POST /api/voice/test", h.handleTestVoiceConfig)
 }
 
 func (h *Handler) handleGetVoiceConfig(w http.ResponseWriter, _ *http.Request) {
@@ -114,40 +139,10 @@ func (h *Handler) handleUpdateVoiceConfig(w http.ResponseWriter, r *http.Request
 		cfg.Voice.TTS.Providers = make(map[string]config.VoiceTTSProviderConfig)
 	}
 	for providerID, requested := range update.Providers {
-		if _, ok := tts.ProviderPresetByID(providerID); !ok {
-			http.Error(w, fmt.Sprintf("Unsupported voice provider %q", providerID), http.StatusBadRequest)
+		profile, err := mergeVoiceProviderConfig(cfg.Voice.TTS.Providers[providerID], providerID, requested)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
-		}
-		profile := cfg.Voice.TTS.Providers[providerID]
-		profile.BaseURL = strings.TrimSpace(requested.BaseURL)
-		profile.Model = strings.TrimSpace(requested.Model)
-		profile.DesignModel = strings.TrimSpace(requested.DesignModel)
-		profile.DefaultMode = strings.ToLower(strings.TrimSpace(requested.DefaultMode))
-		profile.DefaultVoice = strings.TrimSpace(requested.DefaultVoice)
-		profile.DefaultStyle = strings.TrimSpace(requested.DefaultStyle)
-		profile.VoiceDesign = strings.TrimSpace(requested.VoiceDesign)
-		profile.DefaultInstruction = strings.TrimSpace(requested.DefaultInstruction)
-		profile.OptimizeTextPreview = requested.OptimizeTextPreview
-		profile.SampleRate = requested.SampleRate
-		if providerID == tts.ProviderQwenAudio {
-			profile.SampleRate = 24000
-		} else {
-			profile.SampleRate = 0
-		}
-		if requested.ClearAPIKey {
-			profile.APIKey = config.SecureString{}
-		} else if requested.APIKey != nil {
-			key := strings.TrimSpace(*requested.APIKey)
-			if key != "" {
-				profile.APIKey = *config.NewSecureString(key)
-			}
-		}
-
-		if profile.BaseURL != "" {
-			if err := tts.ValidateProviderBaseURL(providerID, profile.BaseURL); err != nil {
-				http.Error(w, fmt.Sprintf("%s: %v", providerID, err), http.StatusBadRequest)
-				return
-			}
 		}
 		cfg.Voice.TTS.Providers[providerID] = profile
 	}
@@ -179,6 +174,137 @@ func (h *Handler) handleUpdateVoiceConfig(w http.ResponseWriter, r *http.Request
 	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 }
 
+func (h *Handler) handleTestVoiceConfig(w http.ResponseWriter, r *http.Request) {
+	var request voiceTestRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&request); err != nil {
+		http.Error(w, fmt.Sprintf("Invalid JSON: %v", err), http.StatusBadRequest)
+		return
+	}
+	providerID := strings.TrimSpace(request.Provider)
+	if _, ok := tts.ProviderPresetByID(providerID); !ok {
+		http.Error(w, fmt.Sprintf("Unsupported voice provider %q", providerID), http.StatusBadRequest)
+		return
+	}
+
+	cfg, err := config.LoadConfig(h.configPath)
+	if err != nil {
+		http.Error(w, "Failed to load config", http.StatusInternalServerError)
+		return
+	}
+	profile, err := mergeVoiceProviderConfig(cfg.Voice.TTS.Providers[providerID], providerID, request.Profile)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	provider, err := tts.NewProviderFromProfile(providerID, profile)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	started := time.Now()
+	var audioBytes int64
+	if requestProvider, ok := provider.(tts.RequestTTSProvider); ok {
+		synthesis := tts.SynthesisRequest{Text: voiceTestText}
+		if designMode, ok := provider.(tts.VoiceDesignModeProvider); ok &&
+			designMode.VoiceDesignMode() == tts.VoiceDesignModeAuto {
+			synthesis.VoiceDescription = voiceTestDesignDescription
+		}
+		if instructionMode, ok := provider.(tts.VoiceInstructionModeProvider); ok &&
+			instructionMode.VoiceInstructionMode() == tts.InstructionModeAuto {
+			synthesis.Style = voiceTestStyleInstruction
+		}
+		result, synthErr := requestProvider.SynthesizeWithRequest(r.Context(), synthesis)
+		if synthErr != nil {
+			http.Error(w, synthErr.Error(), http.StatusBadGateway)
+			return
+		}
+		audioBytes, synthErr = io.Copy(io.Discard, result.Stream)
+		_ = result.Stream.Close()
+		if synthErr != nil {
+			http.Error(w, fmt.Sprintf("Failed to read synthesized audio: %v", synthErr), http.StatusBadGateway)
+			return
+		}
+	} else {
+		stream, synthErr := provider.Synthesize(r.Context(), voiceTestText)
+		if synthErr != nil {
+			http.Error(w, synthErr.Error(), http.StatusBadGateway)
+			return
+		}
+		audioBytes, synthErr = io.Copy(io.Discard, stream)
+		_ = stream.Close()
+		if synthErr != nil {
+			http.Error(w, fmt.Sprintf("Failed to read synthesized audio: %v", synthErr), http.StatusBadGateway)
+			return
+		}
+	}
+	if audioBytes == 0 {
+		http.Error(w, "TTS provider returned empty audio", http.StatusBadGateway)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(voiceTestResponse{
+		OK:         true,
+		Provider:   providerID,
+		LatencyMS:  time.Since(started).Milliseconds(),
+		AudioBytes: audioBytes,
+	})
+}
+
+func mergeVoiceProviderConfig(
+	profile config.VoiceTTSProviderConfig,
+	providerID string,
+	requested voiceProviderConfigUpdate,
+) (config.VoiceTTSProviderConfig, error) {
+	if _, ok := tts.ProviderPresetByID(providerID); !ok {
+		return profile, fmt.Errorf("unsupported voice provider %q", providerID)
+	}
+	profile.BaseURL = strings.TrimSpace(requested.BaseURL)
+	profile.Model = strings.TrimSpace(requested.Model)
+	profile.DesignModel = strings.TrimSpace(requested.DesignModel)
+	profile.DefaultMode = strings.ToLower(strings.TrimSpace(requested.DefaultMode))
+	profile.DefaultVoice = strings.TrimSpace(requested.DefaultVoice)
+	profile.DefaultStyle = strings.TrimSpace(requested.DefaultStyle)
+	profile.VoiceDesign = strings.TrimSpace(requested.VoiceDesign)
+	profile.VoiceDesignMode = strings.ToLower(strings.TrimSpace(requested.VoiceDesignMode))
+	profile.DefaultInstruction = strings.TrimSpace(requested.DefaultInstruction)
+	profile.InstructionMode = strings.ToLower(strings.TrimSpace(requested.InstructionMode))
+	profile.OptimizeTextPreview = requested.OptimizeTextPreview
+	profile.SampleRate = requested.SampleRate
+	if providerID == tts.ProviderQwenAudio {
+		profile.SampleRate = 24000
+	} else {
+		profile.SampleRate = 0
+	}
+	if providerID == tts.ProviderMimo &&
+		strings.EqualFold(profile.DefaultMode, tts.ModeDesign) &&
+		tts.EffectiveVoiceDesignMode(profile.VoiceDesignMode) == tts.VoiceDesignModeCustom &&
+		profile.VoiceDesign == "" {
+		return profile, fmt.Errorf("MiMo voice design description is required for custom-preset design mode")
+	}
+	if providerID == tts.ProviderQwenAudio &&
+		strings.EqualFold(profile.DefaultMode, tts.ModeStyle) &&
+		tts.EffectiveInstructionMode(profile.InstructionMode) == tts.InstructionModeCustom &&
+		profile.DefaultInstruction == "" {
+		return profile, fmt.Errorf("Qwen default instruction is required for custom-preset style mode")
+	}
+	if requested.ClearAPIKey {
+		profile.APIKey = config.SecureString{}
+	} else if requested.APIKey != nil {
+		key := strings.TrimSpace(*requested.APIKey)
+		if key != "" {
+			profile.APIKey = *config.NewSecureString(key)
+		}
+	}
+	if profile.BaseURL != "" {
+		if err := tts.ValidateProviderBaseURL(providerID, profile.BaseURL); err != nil {
+			return profile, fmt.Errorf("%s: %w", providerID, err)
+		}
+	}
+	return profile, nil
+}
+
 func buildVoiceConfigResponse(cfg *config.Config) voiceConfigResponse {
 	response := voiceConfigResponse{
 		Enabled:        cfg.Tools.IsToolEnabled("send_tts"),
@@ -201,7 +327,9 @@ func buildVoiceConfigResponse(cfg *config.Config) voiceConfigResponse {
 			DefaultVoice:        profile.DefaultVoice,
 			DefaultStyle:        profile.DefaultStyle,
 			VoiceDesign:         profile.VoiceDesign,
+			VoiceDesignMode:     tts.EffectiveVoiceDesignMode(profile.VoiceDesignMode),
 			DefaultInstruction:  profile.DefaultInstruction,
+			InstructionMode:     tts.EffectiveInstructionMode(profile.InstructionMode),
 			OptimizeTextPreview: profile.OptimizeTextPreview,
 			SampleRate:          profile.SampleRate,
 			APIKeySet:           strings.TrimSpace(profile.APIKey.String()) != "",

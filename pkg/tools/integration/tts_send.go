@@ -3,15 +3,19 @@ package integrationtools
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/audio/tts"
+	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/media"
 )
 
 type SendTTSTool struct {
-	provider    tts.TTSProvider
-	mediaStore  media.MediaStore
-	channelGate func(channel string) error
+	provider             tts.TTSProvider
+	mediaStore           media.MediaStore
+	channelGate          func(channel string) error
+	descriptionGenerator func(ctx context.Context, request string) (string, error)
+	styleGenerator       func(ctx context.Context, request string) (string, error)
 }
 
 func NewSendTTSTool(provider tts.TTSProvider, store media.MediaStore) *SendTTSTool {
@@ -24,8 +28,15 @@ func NewSendTTSTool(provider tts.TTSProvider, store media.MediaStore) *SendTTSTo
 func (t *SendTTSTool) Name() string { return "send_tts" }
 
 func (t *SendTTSTool) Description() string {
-	return "Synthesize speech from text and send MP3 audio to the current user. " +
-		"Supported modes depend on the configured provider; voice is available only when enabled for the current channel."
+	return "Synthesize speech and send MP3 audio as the reply. " +
+		"Use this tool when the user asks you to speak, sing, tell a joke or story aloud, or explicitly requests a voice/audio reply. " +
+		"The voice message is the entire reply; do not also send the same content as text. " +
+		"Supported modes depend on the configured provider; voice is available only when enabled for the current channel. " +
+		"For MiMo design mode with the auto-generate setting, provide a short voice_request describing the desired voice; " +
+		"send_tts quickly asks the text model for one concise voice-design sentence and passes it to MiMo. " +
+		"For Qwen style mode with the auto-generate setting, provide a short voice_request; send_tts asks the text model for one concise speaking-style instruction. " +
+		"When the backend uses a custom preset, the preset is authoritative and voice_request is ignored. " +
+		"Do not overthink or spend extra turns refining the description. The spoken content belongs in text."
 }
 
 func (t *SendTTSTool) Parameters() map[string]any {
@@ -47,11 +58,15 @@ func (t *SendTTSTool) Parameters() map[string]any {
 			},
 			"style": map[string]any{
 				"type":        "string",
-				"description": "Optional natural-language style instruction for preset/style modes.",
+				"description": "Optional style instruction for MiMo style mode or Qwen auto-generate style mode. Ignored by Qwen custom-preset style mode.",
+			},
+			"voice_request": map[string]any{
+				"type":        "string",
+				"description": "Short user voice or style request for auto-generate design/style modes, for example '温柔御姐音，语速稍慢' or '开心一点，语速快些'. Ignored when the backend uses a custom preset. No extra planning is needed.",
 			},
 			"voice_description": map[string]any{
 				"type":        "string",
-				"description": "Voice description for MiMo design mode.",
+				"description": "Optional prewritten MiMo design-mode description for auto-generate mode. Custom-preset mode ignores it.",
 			},
 			"optimize_text_preview": map[string]any{
 				"type":        "boolean",
@@ -74,6 +89,22 @@ func (t *SendTTSTool) SetMediaStore(store media.MediaStore) {
 // agent host must set this for the tool to be usable.
 func (t *SendTTSTool) SetChannelGate(gate func(channel string) error) {
 	t.channelGate = gate
+}
+
+// SetDescriptionGenerator injects a fast text-model call used only for MiMo
+// design mode. The callback must return a short description or an error.
+func (t *SendTTSTool) SetDescriptionGenerator(
+	generator func(ctx context.Context, request string) (string, error),
+) {
+	t.descriptionGenerator = generator
+}
+
+// SetStyleGenerator injects a fast text-model call used only for Qwen style
+// mode when the backend selects auto-generation.
+func (t *SendTTSTool) SetStyleGenerator(
+	generator func(ctx context.Context, request string) (string, error),
+) {
+	t.styleGenerator = generator
 }
 
 func (t *SendTTSTool) Execute(ctx context.Context, args map[string]any) *ToolResult {
@@ -109,18 +140,44 @@ func (t *SendTTSTool) Execute(ctx context.Context, args map[string]any) *ToolRes
 		request.OptimizeTextPreview = &value
 	}
 
+	voiceRequest := strings.TrimSpace(stringArg(args, "voice_request"))
+	effectiveMode := request.Mode
+	if effectiveMode == "" {
+		if provider, ok := t.provider.(tts.VoiceModeProvider); ok {
+			effectiveMode = provider.DefaultVoiceMode()
+		}
+	}
+	if voiceRequest != "" {
+		switch {
+		case effectiveMode == tts.ModeDesign && request.VoiceDescription == "":
+			if provider, ok := t.provider.(tts.VoiceDesignModeProvider); ok &&
+				provider.VoiceDesignMode() == tts.VoiceDesignModeAuto {
+				request.VoiceDescription = t.generateInstruction(ctx, t.descriptionGenerator, voiceRequest)
+				if request.VoiceDescription == "" {
+					request.VoiceDescription = normalizeGeneratedInstruction(voiceRequest)
+				}
+			}
+		case effectiveMode == tts.ModeStyle && request.Style == "":
+			if provider, ok := t.provider.(tts.VoiceInstructionModeProvider); ok &&
+				provider.VoiceInstructionMode() == tts.InstructionModeAuto {
+				request.Style = t.generateInstruction(ctx, t.styleGenerator, voiceRequest)
+				if request.Style == "" {
+					request.Style = normalizeGeneratedInstruction(voiceRequest)
+				}
+			}
+		}
+	}
+
 	filename := strings.TrimSpace(stringArg(args, "filename"))
 	var (
-		ref     string
-		preview string
-		err     error
+		ref string
+		err error
 	)
 	if provider, ok := t.provider.(tts.RequestTTSProvider); ok {
 		result, requestErr := provider.SynthesizeWithRequest(ctx, request)
 		if requestErr != nil {
 			return ErrorResult(requestErr.Error()).WithError(requestErr)
 		}
-		preview = strings.TrimSpace(result.FinalTextPreview)
 		ref, err = tts.StoreSynthesisResult(result, t.mediaStore, filename, channel, chatID)
 	} else {
 		if request.Mode != "" && request.Mode != tts.ModePreset {
@@ -144,14 +201,8 @@ func (t *SendTTSTool) Execute(ctx context.Context, args map[string]any) *ToolRes
 		return ErrorResult(err.Error()).WithError(err)
 	}
 
-	forUser := text
-	if preview != "" {
-		forUser = preview
-	}
-
 	return &ToolResult{
 		ForLLM:          "TTS audio sent",
-		ForUser:         forUser,
 		Media:           []string{ref},
 		ResponseHandled: true,
 	}
@@ -160,4 +211,36 @@ func (t *SendTTSTool) Execute(ctx context.Context, args map[string]any) *ToolRes
 func stringArg(args map[string]any, key string) string {
 	value, _ := args[key].(string)
 	return value
+}
+
+func (t *SendTTSTool) generateInstruction(
+	ctx context.Context,
+	generator func(ctx context.Context, request string) (string, error),
+	request string,
+) string {
+	if generator == nil {
+		return ""
+	}
+	genCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	result, err := generator(genCtx, request)
+	cancel()
+	if err != nil {
+		logger.WarnCF("voice-tts", "Voice instruction generation failed; using raw request", map[string]any{
+			"error": err.Error(),
+		})
+	}
+	return normalizeGeneratedInstruction(result)
+}
+
+func normalizeGeneratedInstruction(instruction string) string {
+	instruction = strings.TrimSpace(instruction)
+	if idx := strings.IndexByte(instruction, '\n'); idx >= 0 {
+		instruction = strings.TrimSpace(instruction[:idx])
+	}
+	instruction = strings.Trim(instruction, "\"'`“”‘’ ")
+	runes := []rune(instruction)
+	if len(runes) > 240 {
+		instruction = string(runes[:240])
+	}
+	return strings.TrimSpace(instruction)
 }

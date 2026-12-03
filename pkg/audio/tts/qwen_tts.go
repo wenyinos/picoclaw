@@ -16,14 +16,15 @@ import (
 )
 
 type QwenTTSProvider struct {
-	apiKey      string
-	apiBase     string
-	model       string
-	voice       string
-	instruction string
-	defaultMode string
-	sampleRate  int
-	httpClient  *http.Client
+	apiKey          string
+	apiBase         string
+	model           string
+	voice           string
+	instruction     string
+	instructionMode string
+	defaultMode     string
+	sampleRate      int
+	httpClient      *http.Client
 }
 
 type qwenAudioStream struct {
@@ -52,19 +53,32 @@ func NewQwenTTSProviderFromConfig(
 	}
 	sampleRate := 24000
 	return &QwenTTSProvider{
-		apiKey:      apiKey,
-		apiBase:     endpoint,
-		model:       strings.TrimSpace(profile.Model),
-		voice:       strings.TrimSpace(profile.DefaultVoice),
-		instruction: strings.TrimSpace(profile.DefaultInstruction),
-		defaultMode: profile.DefaultMode,
-		sampleRate:  sampleRate,
-		httpClient:  &http.Client{Timeout: providerTimeout},
+		apiKey:          apiKey,
+		apiBase:         endpoint,
+		model:           strings.TrimSpace(profile.Model),
+		voice:           strings.TrimSpace(profile.DefaultVoice),
+		instruction:     strings.TrimSpace(profile.DefaultInstruction),
+		instructionMode: effectiveInstructionMode(profile.InstructionMode),
+		defaultMode:     profile.DefaultMode,
+		sampleRate:      sampleRate,
+		httpClient:      &http.Client{Timeout: providerTimeout},
 	}, nil
 }
 
 func (t *QwenTTSProvider) Name() string {
 	return ProviderQwenAudio
+}
+
+func (t *QwenTTSProvider) VoiceInstructionMode() string {
+	return effectiveInstructionMode(t.instructionMode)
+}
+
+func (t *QwenTTSProvider) DefaultVoiceMode() string {
+	mode, err := effectiveMode(ProviderQwenAudio, t.defaultMode)
+	if err != nil {
+		return ModePreset
+	}
+	return mode
 }
 
 func (t *QwenTTSProvider) Synthesize(ctx context.Context, text string) (io.ReadCloser, error) {
@@ -103,6 +117,16 @@ func (t *QwenTTSProvider) SynthesizeWithRequest(
 		"sample_rate": t.sampleRate,
 	}
 	instruction := strings.TrimSpace(firstNonEmpty(req.Style, t.instruction))
+	if mode == ModeStyle {
+		if t.VoiceInstructionMode() == InstructionModeCustom {
+			instruction = strings.TrimSpace(t.instruction)
+		} else {
+			instruction = strings.TrimSpace(req.Style)
+		}
+		if instruction == "" {
+			return nil, fmt.Errorf("style instruction is required for style mode")
+		}
+	}
 	if instruction != "" {
 		input["instruction"] = instruction
 	}

@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/sipeed/picoclaw/pkg/audio/tts"
 	"github.com/sipeed/picoclaw/pkg/config"
 	picotools "github.com/sipeed/picoclaw/pkg/tools"
 )
@@ -135,6 +136,12 @@ var toolCatalog = []toolCatalogEntry{
 		Description: "Send an outbound file or media attachment to the active chat.",
 		Category:    "communication",
 		ConfigKey:   "send_file",
+	},
+	{
+		Name:        "send_tts",
+		Description: "Synthesize an MP3 voice reply and send it to the active chat when voice is enabled for that channel.",
+		Category:    "communication",
+		ConfigKey:   "send_tts",
 	},
 	{
 		Name:        "find_skills",
@@ -270,6 +277,16 @@ func buildToolSupport(cfg *config.Config) []toolSupportItem {
 			status, reasonCode = resolveDiscoveryToolSupport(cfg, cfg.Tools.MCP.Discovery.UseBM25)
 		case "web_search":
 			status, reasonCode = resolveWebSearchToolSupport(cfg)
+		case "send_tts":
+			if cfg.Tools.IsToolEnabled(entry.ConfigKey) {
+				provider, err := tts.ResolveTTS(cfg)
+				if err != nil || provider == nil {
+					status = "blocked"
+					reasonCode = "requires_tts_provider"
+				} else {
+					status = "enabled"
+				}
+			}
 		case "i2c", "spi":
 			status, reasonCode = resolveHardwareToolSupport(cfg.Tools.IsToolEnabled(entry.ConfigKey))
 		case "serial":
@@ -358,6 +375,8 @@ func applyToolState(cfg *config.Config, toolName string, enabled bool) error {
 		cfg.Tools.Message.Enabled = enabled
 	case "send_file":
 		cfg.Tools.SendFile.Enabled = enabled
+	case "send_tts":
+		cfg.Tools.SendTTS.Enabled = enabled
 	case "find_skills":
 		cfg.Tools.FindSkills.Enabled = enabled
 		if enabled {

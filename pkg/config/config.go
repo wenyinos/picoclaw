@@ -861,7 +861,9 @@ type VoiceTTSProviderConfig struct {
 	DefaultVoice        string       `json:"default_voice,omitempty"`
 	DefaultStyle        string       `json:"default_style,omitempty"`
 	VoiceDesign         string       `json:"voice_design,omitempty"`
+	VoiceDesignMode     string       `json:"voice_design_mode,omitempty"`
 	DefaultInstruction  string       `json:"default_instruction,omitempty"`
+	InstructionMode     string       `json:"instruction_mode,omitempty"`
 	OptimizeTextPreview bool         `json:"optimize_text_preview,omitempty"`
 	SampleRate          int          `json:"sample_rate,omitempty"`
 	APIKey              SecureString `json:"api_key,omitzero" yaml:"api_key,omitempty"`

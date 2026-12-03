@@ -63,6 +63,7 @@ const (
 	PromptSourceSubTurnResult  PromptSourceID = "turn:subturn_result"
 	PromptSourceToolResult     PromptSourceID = "turn:tool_result"
 	PromptSourceInterrupt      PromptSourceID = "turn:interrupt"
+	PromptSourceVoiceReply     PromptSourceID = "runtime.voice_reply"
 )
 
 type PromptCachePolicy string
@@ -240,6 +241,13 @@ func builtinPromptSources() []PromptSourceDescriptor {
 			Description:     "Output formatting policy",
 			Allowed:         []PromptPlacement{{Layer: PromptLayerContext, Slot: PromptSlotOutput}},
 			StableByDefault: true,
+		},
+		{
+			ID:              PromptSourceVoiceReply,
+			Owner:           "agent",
+			Description:     "Per-turn instruction for an explicit voice reply request",
+			Allowed:         []PromptPlacement{{Layer: PromptLayerInstruction, Slot: PromptSlotOutput}},
+			StableByDefault: false,
 		},
 		{
 			ID:              PromptSourceSubTurnProfile,

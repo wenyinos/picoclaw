@@ -313,6 +313,113 @@ func TestHandleListTools_ReportsWebSearchEnabledWhenToolIsOn(t *testing.T) {
 	}
 }
 
+func TestHandleListTools_ReportsSendTTSBlockedWithoutProvider(t *testing.T) {
+	configPath, cleanup := setupOAuthTestEnv(t)
+	defer cleanup()
+
+	cfg, err := config.LoadConfig(configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig() error = %v", err)
+	}
+	cfg.Tools.SendTTS.Enabled = true
+	if err := config.SaveConfig(configPath, cfg); err != nil {
+		t.Fatalf("SaveConfig() error = %v", err)
+	}
+
+	h := NewHandler(configPath)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/tools", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var resp toolSupportResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("Unmarshal() error = %v", err)
+	}
+	var sendTTS *toolSupportItem
+	for i := range resp.Tools {
+		if resp.Tools[i].Name == "send_tts" {
+			sendTTS = &resp.Tools[i]
+			break
+		}
+	}
+	if sendTTS == nil {
+		t.Fatal("send_tts missing from tool catalog")
+	}
+	if sendTTS.Status != "blocked" || sendTTS.ReasonCode != "requires_tts_provider" {
+		t.Fatalf("send_tts = %#v, want blocked/requires_tts_provider", sendTTS)
+	}
+
+	// The Tools page toggle persists through the existing state endpoint.
+	rec = httptest.NewRecorder()
+	req := httptest.NewRequest(
+		http.MethodPut,
+		"/api/tools/send_tts/state",
+		bytes.NewBufferString(`{"enabled":false}`),
+	)
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT status = %d: %s", rec.Code, rec.Body.String())
+	}
+	reloaded, err := config.LoadConfig(configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig after PUT error = %v", err)
+	}
+	if reloaded.Tools.SendTTS.Enabled {
+		t.Fatal("send_tts state was not saved")
+	}
+}
+
+func TestHandleListTools_SendTTSEnabledWithProvider(t *testing.T) {
+	configPath, cleanup := setupOAuthTestEnv(t)
+	defer cleanup()
+
+	cfg, err := config.LoadConfig(configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig() error = %v", err)
+	}
+	cfg.Tools.SendTTS.Enabled = true
+	cfg.Voice.TTS.ActiveProvider = "mimo"
+	cfg.Voice.TTS.Providers = map[string]config.VoiceTTSProviderConfig{
+		"mimo": {
+			BaseURL:      "https://api.xiaomimimo.com/v1",
+			Model:        "mimo-v2.5-tts",
+			DesignModel:  "mimo-v2.5-tts-voicedesign",
+			DefaultMode:  "preset",
+			DefaultVoice: "mimo_default",
+			APIKey:       *config.NewSecureString("sk-test-tools-catalog"),
+		},
+	}
+	if err := config.SaveConfig(configPath, cfg); err != nil {
+		t.Fatalf("SaveConfig() error = %v", err)
+	}
+
+	h := NewHandler(configPath)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/tools", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var resp toolSupportResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("Unmarshal() error = %v", err)
+	}
+	for _, tool := range resp.Tools {
+		if tool.Name == "send_tts" {
+			if tool.Status != "enabled" {
+				t.Fatalf("send_tts status = %q, want enabled", tool.Status)
+			}
+			return
+		}
+	}
+	t.Fatal("send_tts missing from tool catalog")
+}
+
 func TestHandleGetWebSearchConfig(t *testing.T) {
 	configPath, cleanup := setupOAuthTestEnv(t)
 	defer cleanup()

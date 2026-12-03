@@ -32,6 +32,7 @@ type MimoTTSProvider struct {
 	defaultMode  string
 	defaultStyle string
 	voiceDesign  string
+	designMode   string
 	optimizeText bool
 	httpClient   *http.Client
 }
@@ -92,6 +93,7 @@ func NewMimoTTSProviderFromConfig(profile config.VoiceTTSProviderConfig) (*MimoT
 		Voice:               profile.DefaultVoice,
 		DefaultStyle:        profile.DefaultStyle,
 		VoiceDesign:         profile.VoiceDesign,
+		VoiceDesignMode:     effectiveVoiceDesignMode(profile.VoiceDesignMode),
 		OptimizeTextPreview: profile.OptimizeTextPreview,
 	}), nil
 }
@@ -105,6 +107,7 @@ type MimoTTSOptions struct {
 	Voice               string
 	DefaultStyle        string
 	VoiceDesign         string
+	VoiceDesignMode     string
 	OptimizeTextPreview bool
 	ProxyURL            string
 }
@@ -135,6 +138,7 @@ func newMimoTTSProvider(options MimoTTSOptions) *MimoTTSProvider {
 		defaultMode:  options.DefaultMode,
 		defaultStyle: options.DefaultStyle,
 		voiceDesign:  options.VoiceDesign,
+		designMode:   effectiveVoiceDesignMode(options.VoiceDesignMode),
 		optimizeText: options.OptimizeTextPreview,
 		httpClient:   client,
 	}
@@ -150,6 +154,18 @@ func legacyMimoEndpoint(apiBase string) (string, error) {
 
 func (t *MimoTTSProvider) Name() string {
 	return "mimo-tts"
+}
+
+func (t *MimoTTSProvider) VoiceDesignMode() string {
+	return effectiveVoiceDesignMode(t.designMode)
+}
+
+func (t *MimoTTSProvider) DefaultVoiceMode() string {
+	mode, err := effectiveMode(ProviderMimo, t.defaultMode)
+	if err != nil {
+		return ModePreset
+	}
+	return mode
 }
 
 func (t *MimoTTSProvider) Synthesize(ctx context.Context, text string) (io.ReadCloser, error) {
@@ -181,7 +197,10 @@ func (t *MimoTTSProvider) SynthesizeWithRequest(
 
 	voice := strings.TrimSpace(firstNonEmpty(req.Voice, t.voice))
 	style := strings.TrimSpace(firstNonEmpty(req.Style, t.defaultStyle))
-	voiceDescription := strings.TrimSpace(firstNonEmpty(req.VoiceDescription, t.voiceDesign))
+	voiceDescription := strings.TrimSpace(req.VoiceDescription)
+	if t.VoiceDesignMode() == VoiceDesignModeCustom {
+		voiceDescription = strings.TrimSpace(t.voiceDesign)
+	}
 	if mode == ModeDesign && voiceDescription == "" {
 		return nil, fmt.Errorf("voice description is required for design mode")
 	}

@@ -258,6 +258,12 @@ func registerSharedTools(
 		if ttsProvider != nil {
 			sendTTSTool := tools.NewSendTTSTool(ttsProvider, nil)
 			sendTTSTool.SetChannelGate(al.voiceChannelGate)
+			sendTTSTool.SetDescriptionGenerator(func(ctx context.Context, request string) (string, error) {
+				return generateVoiceDesignDescription(ctx, agent.Provider, agent.Model, request)
+			})
+			sendTTSTool.SetStyleGenerator(func(ctx context.Context, request string) (string, error) {
+				return generateVoiceStyleInstruction(ctx, agent.Provider, agent.Model, request)
+			})
 			agent.Tools.Register(sendTTSTool)
 		}
 

@@ -1213,6 +1213,9 @@ func (c *PicoChannel) handleMessage(pc *picoConn, msg PicoMessage) {
 	case TypeMessageSend:
 		c.handleMessageSend(pc, msg)
 
+	case TypeMessageStop:
+		c.handleMessageStop(pc, msg)
+
 	case TypeMediaSend:
 		c.handleMessageSend(pc, msg)
 
@@ -1220,6 +1223,43 @@ func (c *PicoChannel) handleMessage(pc *picoConn, msg PicoMessage) {
 		errMsg := newError("unknown_type", fmt.Sprintf("unknown message type: %s", msg.Type))
 		pc.writeJSON(errMsg)
 	}
+}
+
+// handleMessageStop forwards a client stop request as a silent /stop command.
+func (c *PicoChannel) handleMessageStop(pc *picoConn, msg PicoMessage) {
+	sessionID := msg.SessionID
+	if sessionID == "" {
+		sessionID = pc.sessionID
+	}
+
+	chatID := "pico:" + sessionID
+	senderID := "pico-user"
+
+	metadata := map[string]string{
+		"platform":             "pico",
+		"session_id":           sessionID,
+		"conn_id":              pc.id,
+		bus.MetadataSilentStop: "true",
+	}
+
+	sender := bus.SenderInfo{
+		Platform:    "pico",
+		PlatformID:  senderID,
+		CanonicalID: identity.BuildCanonicalID("pico", senderID),
+	}
+	if !c.IsAllowedSender(sender) {
+		return
+	}
+
+	inboundCtx := bus.InboundContext{
+		Channel:   "pico",
+		ChatID:    chatID,
+		ChatType:  "direct",
+		SenderID:  senderID,
+		MessageID: msg.ID,
+		Raw:       metadata,
+	}
+	c.HandleInboundContext(c.ctx, chatID, "/stop", nil, inboundCtx, sender)
 }
 
 // handleMessageSend processes an inbound message.send from a client.

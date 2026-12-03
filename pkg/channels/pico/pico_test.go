@@ -69,6 +69,39 @@ func TestHandleMessageSend_ForwardsMessageMetadata(t *testing.T) {
 	}
 }
 
+func TestHandleMessageStop_ForwardsSilentStop(t *testing.T) {
+	msgBus := bus.NewMessageBus()
+	bc := &config.Channel{Type: config.ChannelPico, Enabled: true}
+	cfg := &config.PicoSettings{}
+	cfg.SetToken("test-token")
+	ch, err := NewPicoChannel(bc, cfg, msgBus)
+	if err != nil {
+		t.Fatalf("NewPicoChannel: %v", err)
+	}
+	ch.ctx = context.Background()
+
+	ch.handleMessage(&picoConn{id: "conn-1", sessionID: "sess-1"}, PicoMessage{
+		Type:      TypeMessageStop,
+		ID:        "stop-1",
+		SessionID: "sess-1",
+	})
+
+	select {
+	case inbound := <-msgBus.InboundChan():
+		if inbound.Content != "/stop" {
+			t.Fatalf("content = %q, want /stop", inbound.Content)
+		}
+		if inbound.ChatID != "pico:sess-1" {
+			t.Fatalf("chat_id = %q", inbound.ChatID)
+		}
+		if got := inbound.Context.Raw[bus.MetadataSilentStop]; got != "true" {
+			t.Fatalf("silent_stop = %q, want true", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("expected inbound silent stop")
+	}
+}
+
 func TestFinalizeTrackedToolFeedbackMessage_StopsTrackingBeforeEdit(t *testing.T) {
 	ch := &PicoChannel{
 		progress: channels.NewToolFeedbackAnimator(nil),
