@@ -12,6 +12,7 @@ import {
   IconSettings,
   IconSparkles,
   IconTools,
+  IconVolume,
 } from "@tabler/icons-react"
 import { Link, useRouterState } from "@tanstack/react-router"
 import * as React from "react"
@@ -116,6 +117,12 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             title: "navigation.credentials",
             url: "/credentials",
             icon: IconKey,
+            translateTitle: true,
+          },
+          {
+            title: "navigation.voice",
+            url: "/voice",
+            icon: IconVolume,
             translateTitle: true,
           },
         ],

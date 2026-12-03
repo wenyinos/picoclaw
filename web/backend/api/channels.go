@@ -9,27 +9,28 @@ import (
 )
 
 type channelCatalogItem struct {
-	Name      string `json:"name"`
-	ConfigKey string `json:"config_key"`
-	Variant   string `json:"variant,omitempty"`
+	Name         string `json:"name"`
+	ConfigKey    string `json:"config_key"`
+	Variant      string `json:"variant,omitempty"`
+	VoiceCapable bool   `json:"voice_capable"`
 }
 
 var channelCatalog = []channelCatalogItem{
-	{Name: "weixin", ConfigKey: "weixin"},
-	{Name: "telegram", ConfigKey: "telegram"},
-	{Name: "discord", ConfigKey: "discord"},
-	{Name: "slack", ConfigKey: "slack"},
-	{Name: "feishu", ConfigKey: "feishu"},
+	{Name: "weixin", ConfigKey: "weixin", VoiceCapable: true},
+	{Name: "telegram", ConfigKey: "telegram", VoiceCapable: true},
+	{Name: "discord", ConfigKey: "discord", VoiceCapable: true},
+	{Name: "slack", ConfigKey: "slack", VoiceCapable: true},
+	{Name: "feishu", ConfigKey: "feishu", VoiceCapable: true},
 	{Name: "dingtalk", ConfigKey: "dingtalk"},
-	{Name: "line", ConfigKey: "line"},
-	{Name: "qq", ConfigKey: "qq"},
-	{Name: "onebot", ConfigKey: "onebot"},
-	{Name: "wecom", ConfigKey: "wecom"},
+	{Name: "line", ConfigKey: "line", VoiceCapable: true},
+	{Name: "qq", ConfigKey: "qq", VoiceCapable: true},
+	{Name: "onebot", ConfigKey: "onebot", VoiceCapable: true},
+	{Name: "wecom", ConfigKey: "wecom", VoiceCapable: true},
 	{Name: "whatsapp", ConfigKey: "whatsapp", Variant: "bridge"},
 	{Name: "whatsapp_native", ConfigKey: "whatsapp", Variant: "native"},
-	{Name: "pico", ConfigKey: "pico"},
+	{Name: "pico", ConfigKey: "pico", VoiceCapable: true},
 	{Name: "maixcam", ConfigKey: "maixcam"},
-	{Name: "matrix", ConfigKey: "matrix"},
+	{Name: "matrix", ConfigKey: "matrix", VoiceCapable: true},
 	{Name: "irc", ConfigKey: "irc"},
 	{Name: "mqtt", ConfigKey: "mqtt"},
 }
@@ -156,6 +157,7 @@ func defaultChannelConfig(configKey string) *config.Channel {
 
 func addChannelCommonConfig(settings map[string]any, bc *config.Channel) {
 	settings["enabled"] = bc.Enabled
+	settings["voice_enabled"] = bc.VoiceEnabled
 	if len(bc.AllowFrom) > 0 {
 		settings["allow_from"] = []string(bc.AllowFrom)
 	}

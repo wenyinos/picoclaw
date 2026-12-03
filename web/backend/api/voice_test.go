@@ -1,0 +1,277 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/sipeed/picoclaw/pkg/config"
+)
+
+func newVoiceTestHandler(t *testing.T) (*Handler, *http.ServeMux) {
+	t.Helper()
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(configPath, []byte(`{"version":3}`), 0o600); err != nil {
+		t.Fatalf("WriteFile(): %v", err)
+	}
+	handler := NewHandler(configPath)
+	mux := http.NewServeMux()
+	handler.registerVoiceRoutes(mux)
+	return handler, mux
+}
+
+func performVoiceRequest(t *testing.T, mux *http.ServeMux, method, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, "/api/voice/config", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestVoiceConfigAPI_DefaultsAndSaveWithoutKeyExposure(t *testing.T) {
+	handler, mux := newVoiceTestHandler(t)
+
+	rec := performVoiceRequest(t, mux, http.MethodGet, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var initial voiceConfigResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &initial); err != nil {
+		t.Fatalf("decode GET: %v", err)
+	}
+	if initial.Enabled || initial.Ready || len(initial.Presets) != 2 {
+		t.Fatalf("unexpected initial response: %+v", initial)
+	}
+	if initial.Providers["mimo"].APIKeySet || initial.Providers["qwen-audio-tts"].APIKeySet {
+		t.Fatal("new config must not report API keys")
+	}
+
+	const key = "sk-voice-api-test"
+	update := map[string]any{
+		"enabled":         true,
+		"active_provider": "mimo",
+		"providers": map[string]any{
+			"mimo": map[string]any{
+				"base_url":      "https://api.xiaomimimo.com/v1",
+				"model":         "mimo-v2.5-tts",
+				"design_model":  "mimo-v2.5-tts-voicedesign",
+				"default_mode":  "preset",
+				"default_voice": "mimo_default",
+				"api_key":       key,
+			},
+		},
+		"media_cleanup": map[string]any{
+			"enabled":          true,
+			"max_age_minutes":  30,
+			"interval_minutes": 5,
+		},
+	}
+	body, _ := json.Marshal(update)
+	rec = performVoiceRequest(t, mux, http.MethodPut, string(body))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT status = %d: %s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), key) {
+		t.Fatal("PUT response exposed the API key")
+	}
+
+	rec = performVoiceRequest(t, mux, http.MethodGet, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET after save status = %d", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), key) {
+		t.Fatal("GET response exposed the API key")
+	}
+	var saved voiceConfigResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &saved); err != nil {
+		t.Fatalf("decode GET after save: %v", err)
+	}
+	if !saved.Enabled || !saved.Ready || !saved.Providers["mimo"].APIKeySet {
+		t.Fatalf("saved response = %+v", saved)
+	}
+
+	cfg, err := config.LoadConfig(handler.configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	profile := cfg.Voice.TTS.Providers["mimo"]
+	if got := profile.APIKey.String(); got != key {
+		t.Fatalf("stored API key mismatch: %q", got)
+	}
+	configData, err := os.ReadFile(handler.configPath)
+	if err != nil {
+		t.Fatalf("ReadFile config: %v", err)
+	}
+	if strings.Contains(string(configData), key) {
+		t.Fatal("config.json contains the API key")
+	}
+}
+
+func TestVoiceConfigAPI_RejectsInvalidProviderURLs(t *testing.T) {
+	_, mux := newVoiceTestHandler(t)
+	update := map[string]any{
+		"enabled":         true,
+		"active_provider": "qwen-audio-tts",
+		"providers": map[string]any{
+			"qwen-audio-tts": map[string]any{
+				"base_url":      "https://dashscope.aliyuncs.com/api/v1",
+				"model":         "qwen-audio-3.1-tts-flash",
+				"default_mode":  "preset",
+				"default_voice": "longanhuan_v3.1",
+				"api_key":       "key",
+			},
+		},
+		"media_cleanup": map[string]any{
+			"enabled":          true,
+			"max_age_minutes":  30,
+			"interval_minutes": 5,
+		},
+	}
+	body, _ := json.Marshal(update)
+	rec := performVoiceRequest(t, mux, http.MethodPut, string(body))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "/compatible-mode/v1") {
+		t.Fatalf("error does not explain Qwen base URL: %s", rec.Body.String())
+	}
+}
+
+func TestVoiceConfigAPI_ClearKeyPreservesOtherSettings(t *testing.T) {
+	handler, mux := newVoiceTestHandler(t)
+	cfg, err := config.LoadConfig(handler.configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	cfg.Voice.TTS.ActiveProvider = "mimo"
+	cfg.Voice.TTS.Providers = map[string]config.VoiceTTSProviderConfig{
+		"mimo": {
+			BaseURL:      "https://api.xiaomimimo.com/v1",
+			Model:        "mimo-v2.5-tts",
+			DefaultMode:  "preset",
+			DefaultVoice: "mimo_default",
+			APIKey:       *config.NewSecureString("old-key"),
+		},
+	}
+	if err := config.SaveConfig(handler.configPath, cfg); err != nil {
+		t.Fatalf("SaveConfig: %v", err)
+	}
+
+	update := map[string]any{
+		"enabled":         false,
+		"active_provider": "mimo",
+		"providers": map[string]any{
+			"mimo": map[string]any{
+				"base_url":      "https://api.xiaomimimo.com/v1",
+				"model":         "mimo-v2.5-tts",
+				"default_mode":  "preset",
+				"default_voice": "mimo_default",
+				"clear_api_key": true,
+			},
+		},
+		"media_cleanup": map[string]any{
+			"enabled":          true,
+			"max_age_minutes":  30,
+			"interval_minutes": 5,
+		},
+	}
+	body, _ := json.Marshal(update)
+	rec := performVoiceRequest(t, mux, http.MethodPut, string(body))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT status = %d: %s", rec.Code, rec.Body.String())
+	}
+	loaded, err := config.LoadConfig(handler.configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig after clear: %v", err)
+	}
+	profile := loaded.Voice.TTS.Providers["mimo"]
+	if got := profile.APIKey.String(); got != "" {
+		t.Fatalf("API key was not cleared: %q", got)
+	}
+}
+
+func TestChannelConfigResponseIncludesVoiceDefaults(t *testing.T) {
+	item := channelCatalogItem{Name: "qq", ConfigKey: "qq", VoiceCapable: true}
+	cfg := config.DefaultConfig()
+	response := buildChannelConfigResponse(cfg, item)
+	settings, ok := response.Config.(map[string]any)
+	if !ok {
+		t.Fatalf("config type = %T", response.Config)
+	}
+	if settings["voice_enabled"] != false {
+		t.Fatalf("voice_enabled = %#v", settings["voice_enabled"])
+	}
+	if !item.VoiceCapable {
+		t.Fatal("QQ must be voice capable")
+	}
+}
+
+func TestChannelCatalogMarksUnsupportedChannels(t *testing.T) {
+	irc, ok := findChannelCatalogItem("irc")
+	if !ok {
+		t.Fatal("irc missing")
+	}
+	if irc.VoiceCapable {
+		t.Fatal("IRC must not be voice capable")
+	}
+	qq, _ := findChannelCatalogItem("qq")
+	if !qq.VoiceCapable {
+		t.Fatal("QQ must be voice capable")
+	}
+}
+
+func TestPatchConfigPersistsChannelVoiceFlag(t *testing.T) {
+	handler, _ := newVoiceTestHandler(t)
+	mux := http.NewServeMux()
+	handler.registerConfigRoutes(mux)
+	body := `{
+		"channel_list": {
+			"qq": {
+				"enabled": false,
+				"type": "qq",
+				"voice_enabled": true,
+				"settings": {
+					"app_id": "test-app",
+					"app_secret": "test-secret"
+				}
+			}
+		}
+	}`
+	req := httptest.NewRequest(http.MethodPatch, "/api/config", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH status = %d: %s", rec.Code, rec.Body.String())
+	}
+	cfg, err := config.LoadConfig(handler.configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if !cfg.Channels["qq"].VoiceEnabled {
+		t.Fatal("channel voice_enabled was not persisted")
+	}
+}
+
+func TestVoiceConfigAPI_MediaCleanupValidation(t *testing.T) {
+	_, mux := newVoiceTestHandler(t)
+	update := map[string]any{
+		"enabled":         false,
+		"active_provider": "",
+		"providers":       map[string]any{},
+		"media_cleanup": map[string]any{
+			"enabled":          true,
+			"max_age_minutes":  0,
+			"interval_minutes": 5,
+		},
+	}
+	body, _ := json.Marshal(update)
+	rec := performVoiceRequest(t, mux, http.MethodPut, string(body))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+}

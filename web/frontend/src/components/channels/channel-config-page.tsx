@@ -1,4 +1,5 @@
 import { IconLoader2 } from "@tabler/icons-react"
+import { Link } from "@tanstack/react-router"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -100,6 +101,7 @@ const CHANNEL_COMMON_CONFIG_KEYS = new Set([
   "placeholder",
   "reasoning_channel_id",
   "typing",
+  "voice_enabled",
 ])
 
 function normalizeConfig(
@@ -407,6 +409,8 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
   }, [channel, channelName, t])
 
   const hidesPageLevelEnableToggle = channel?.name === "wecom"
+  const voiceCapable = channel?.voice_capable !== false
+  const voiceEnabled = asBool(editConfig.voice_enabled)
 
   const hiddenKeys = useMemo(() => {
     if (!channel) return []
@@ -724,6 +728,38 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
                 <Switch checked={enabled} onCheckedChange={setEnabled} />
               </div>
             )}
+
+            <div className="bg-card text-card-foreground border-border/60 flex items-center justify-between gap-6 rounded-xl border px-6 py-4 shadow-sm">
+              <div className="space-y-1">
+                <p className="text-sm font-medium">
+                  {t("channels.page.voiceLabel", "Allow voice replies")}
+                </p>
+                <p className="text-muted-foreground text-sm">
+                  {voiceCapable
+                    ? t(
+                        "channels.page.voiceHint",
+                        "Requires a voice provider configured on the Voice page.",
+                      )
+                    : t(
+                        "channels.page.voiceUnsupported",
+                        "This channel cannot send audio.",
+                      )}
+                </p>
+                <Link
+                  to="/voice"
+                  className="text-muted-foreground hover:text-foreground text-xs underline underline-offset-2"
+                >
+                  {t("channels.page.voiceSettings", "Open voice settings")}
+                </Link>
+              </div>
+              <Switch
+                checked={voiceEnabled}
+                disabled={!voiceCapable}
+                onCheckedChange={(checked) =>
+                  handleChange("voice_enabled", checked)
+                }
+              />
+            </div>
 
             {renderForm()}
 
