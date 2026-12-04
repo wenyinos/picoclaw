@@ -646,10 +646,12 @@ type SlackSettings struct {
 	AppToken SecureString `json:"app_token,omitzero" yaml:"app_token,omitempty" env:"PICOCLAW_CHANNELS_SLACK_APP_TOKEN"`
 }
 
+// MatrixSettings is retained only so older config.json files continue to load.
+// The Matrix channel and its mautrix dependency were removed.
 type MatrixSettings struct {
-	Homeserver         string       `json:"homeserver"                     yaml:"-"                      env:"PICOCLAW_CHANNELS_MATRIX_HOMESERVER"`
-	UserID             string       `json:"user_id"                        yaml:"-"                      env:"PICOCLAW_CHANNELS_MATRIX_USER_ID"`
-	AccessToken        SecureString `json:"access_token,omitzero"          yaml:"access_token,omitempty" env:"PICOCLAW_CHANNELS_MATRIX_ACCESS_TOKEN"`
+	Homeserver         string       `json:"homeserver"                     yaml:"-"`
+	UserID             string       `json:"user_id"                        yaml:"-"`
+	AccessToken        SecureString `json:"access_token,omitzero"          yaml:"access_token,omitempty"`
 	DeviceID           string       `json:"device_id,omitempty"            yaml:"-"`
 	JoinOnInvite       bool         `json:"join_on_invite"                 yaml:"-"`
 	MessageFormat      string       `json:"message_format,omitempty"       yaml:"-"`
@@ -883,7 +885,7 @@ func (c ModelStreamingConfig) IsZero() bool {
 // The Model field may be either a plain model identifier or a provider-prefixed
 // identifier such as "openai/gpt-5.4" or "nvidia/z-ai/glm-5.1".
 // Supported providers include openai, anthropic, antigravity, claude-cli,
-// codex-cli, github-copilot, and named OpenAI-compatible protocols such as
+// codex-cli, and named OpenAI-compatible protocols such as
 // groq, deepseek, modelscope, and novita.
 type ModelConfig struct {
 	// Required fields
@@ -897,7 +899,7 @@ type ModelConfig struct {
 	Fallbacks []string `json:"fallbacks,omitempty"` // Fallback model names for failover
 
 	// Special providers (CLI-based, OAuth, etc.)
-	AuthMethod  string `json:"auth_method,omitempty"`  // Authentication method: oauth, token
+	AuthMethod  string `json:"auth_method,omitempty"`  // Deprecated: retained for legacy config loading; OAuth/token login is removed.
 	ConnectMode string `json:"connect_mode,omitempty"` // Connection mode: stdio, grpc
 	Workspace   string `json:"workspace,omitempty"`    // Workspace path for CLI-based providers
 

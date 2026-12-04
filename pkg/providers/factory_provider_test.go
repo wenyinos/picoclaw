@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sipeed/picoclaw/pkg/auth"
 	"github.com/sipeed/picoclaw/pkg/config"
 )
 
@@ -604,23 +603,6 @@ func TestCreateProviderFromConfig_Anthropic(t *testing.T) {
 	}
 }
 
-func TestCreateProviderFromConfig_Antigravity(t *testing.T) {
-	cfg := &config.ModelConfig{
-		ModelName: "test-antigravity",
-		Model:     "antigravity/gemini-2.0-flash",
-	}
-
-	provider, modelID, err := CreateProviderFromConfig(cfg)
-	if err != nil {
-		t.Fatalf("CreateProviderFromConfig() error = %v", err)
-	}
-	if provider == nil {
-		t.Fatal("CreateProviderFromConfig() returned nil provider")
-	}
-	if modelID != "gemini-2.0-flash" {
-		t.Errorf("modelID = %q, want %q", modelID, "gemini-2.0-flash")
-	}
-}
 
 func TestCreateProviderFromConfig_Gemini(t *testing.T) {
 	cfg := &config.ModelConfig{
@@ -711,41 +693,6 @@ func TestCreateProviderFromConfig_CodexCLI(t *testing.T) {
 	}
 	if modelID != "codex" {
 		t.Errorf("modelID = %q, want %q", modelID, "codex")
-	}
-}
-
-func TestCreateProviderFromConfig_OpenAIMixedCaseAuthMethodUsesOAuthBranch(t *testing.T) {
-	origGetCredential := getCredential
-	getCredential = func(provider string) (*auth.AuthCredential, error) {
-		if provider != "openai" {
-			t.Fatalf("provider = %q, want %q", provider, "openai")
-		}
-		return &auth.AuthCredential{
-			AccessToken: "test-token",
-			AccountID:   "acct-test",
-			Provider:    "openai",
-			AuthMethod:  "oauth",
-		}, nil
-	}
-	t.Cleanup(func() {
-		getCredential = origGetCredential
-	})
-
-	cfg := &config.ModelConfig{
-		ModelName:  "test-openai-oauth",
-		Model:      "openai/gpt-5.4",
-		AuthMethod: "OAuth",
-	}
-
-	provider, modelID, err := CreateProviderFromConfig(cfg)
-	if err != nil {
-		t.Fatalf("CreateProviderFromConfig() error = %v", err)
-	}
-	if provider == nil {
-		t.Fatal("CreateProviderFromConfig() returned nil provider")
-	}
-	if modelID != "gpt-5.4" {
-		t.Errorf("modelID = %q, want %q", modelID, "gpt-5.4")
 	}
 }
 
@@ -1161,26 +1108,6 @@ func TestModelProviderOptions(t *testing.T) {
 		if option.DefaultModelAllowed {
 			t.Fatal("elevenlabs should be ASR-only and therefore not allowed as a default chat model")
 		}
-	}
-	if option, ok := seen["antigravity"]; !ok {
-		t.Fatal("antigravity option missing")
-	} else {
-		if !option.CreateAllowed {
-			t.Fatal("antigravity should be creatable")
-		}
-		if option.DefaultAuthMethod != "oauth" {
-			t.Fatalf("antigravity default_auth_method = %q, want %q", option.DefaultAuthMethod, "oauth")
-		}
-		if !option.AuthMethodLocked {
-			t.Fatal("antigravity auth method should be locked")
-		}
-	}
-	if option, ok := seen["github-copilot"]; !ok {
-		t.Fatal("github-copilot option missing")
-	} else if option.DefaultAPIBase != "localhost:4321" {
-		t.Fatalf("github-copilot default_api_base = %q, want %q", option.DefaultAPIBase, "localhost:4321")
-	} else if !option.Local {
-		t.Fatal("github-copilot should be marked local")
 	}
 	if option, ok := seen["qwen-portal"]; !ok {
 		t.Fatal("qwen-portal option missing")

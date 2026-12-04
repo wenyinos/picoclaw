@@ -57,12 +57,9 @@ This enables **multi-agent support** with flexible provider selection:
 | **ModelScope** | `modelscope/` | `https://api-inference.modelscope.cn/v1` | OpenAI-compatible | [Get Key](https://modelscope.cn/my/tokens) |
 | **Novita** | `novita/` | `https://api.novita.ai/openai` | OpenAI-compatible | [Get Key](https://novita.ai) |
 | **MiMo** | `mimo/` | `https://api.xiaomimimo.com/v1` | OpenAI-compatible | [Get Key](https://platform.xiaomimimo.com) |
-| **Antigravity** | `antigravity/` | Google Cloud | OAuth | OAuth only |
-| **GitHub Copilot** | `github-copilot/` | `localhost:4321` | gRPC | — |
 | **Claude CLI** | `claude-cli/` | N/A | CLI | Local CLI auth |
 | **Codex CLI** | `codex-cli/` | N/A | CLI | Local CLI auth |
 
-Protocol aliases are also supported, for example: `qwen-international`/`dashscope-intl`, `dashscope-us`, `alibaba-coding`, `qwen-coding`, `alibaba-coding-anthropic`, `copilot`, `claudecli`, and `codexcli`.
 
 ## Local Model Selection Note
 
@@ -133,7 +130,6 @@ model_list:
 | `model` | string | Yes | `vendor/model-id` format. The leading `vendor/` is used for protocol/API base resolution only and is not sent to the upstream API as-is. |
 | `api_keys` | array | Depends | API keys for this model. Put credentials in `.security.yml` whenever possible. |
 | `api_base` | string | No | Override default API base URL |
-| `auth_method` | string | No | Authentication method (e.g., `oauth`) |
 | `connect_mode` | string | No | Connection mode (e.g., `grpc`, `stdio`) |
 | `proxy` | string | No | HTTP/SOCKS proxy for this model's API calls |
 | `user_agent` | string | No | Custom `User-Agent` header for API requests |
@@ -179,7 +175,6 @@ For config schema version `3`, a singular `model_list[].api_key` in `config.json
 }
 ```
 
-> Run `picoclaw auth login --provider anthropic` to paste your API token.
 
 ### OpenRouter
 

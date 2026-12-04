@@ -42,7 +42,6 @@ export function ModelCard({
   deleteDisabled,
 }: ModelCardProps) {
   const { t } = useTranslation()
-  const isOAuth = model.auth_method === "oauth"
   const status = model.status
   const statusLabel = t(`models.status.${status}`)
   const canSetDefault = model.available && !isDefault && defaultChainAllowed
@@ -231,11 +230,7 @@ export function ModelCard({
       </p>
 
       <div className="flex items-center gap-2">
-        {isOAuth ? (
-          <span className="text-muted-foreground bg-muted rounded px-1.5 py-0.5 text-[10px] font-medium">
-            OAuth
-          </span>
-        ) : status === "available" && model.api_key ? (
+        {status === "available" && model.api_key ? (
           <span className="text-muted-foreground/70 flex items-center gap-1 font-mono text-[11px]">
             <IconKey className="size-3" />
             {model.api_key}

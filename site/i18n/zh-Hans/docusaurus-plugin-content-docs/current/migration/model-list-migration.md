@@ -109,7 +109,6 @@ PicoClaw 0.8.20 使用 **配置 schema 版本 3**。本页同时说明旧的 `pr
 | `api_keys` | 否 | 一个或多个 API Key |
 | `enabled` | 否 | 是否启用该条目 |
 | `proxy` | 否 | HTTP 代理地址 |
-| `auth_method` | 否 | 特殊 Provider 的 `oauth` 或 `token` |
 | `connect_mode` | 否 | CLI Provider 的 `stdio` 或 `grpc` |
 | `rpm` | 否 | 每分钟请求上限 |
 | `request_timeout` | 否 | 请求超时（秒） |

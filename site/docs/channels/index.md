@@ -67,7 +67,6 @@ the current shape directly.
 | `feishu` | Feishu / Lark | Enterprise collaboration; set `is_lark` for the international service. |
 | `line` | LINE | HTTPS webhook through the shared gateway server. |
 | `onebot` | OneBot | NapCat / Go-CQHTTP compatible WebSocket. |
-| `matrix` | Matrix | Federated protocol, optional E2EE fields. |
 | `whatsapp` | WhatsApp bridge | Connects to a WhatsApp bridge URL. |
 | `whatsapp_native` | WhatsApp native | Native mode, requires a build with the `whatsapp_native` tag. |
 | `maixcam` | MaixCam | Sipeed AI camera integration. |
@@ -83,7 +82,7 @@ the current shape directly.
 Webhook-based channels share the gateway HTTP server (`gateway.host` and
 `gateway.port`, default port `18790`). Socket, stream and polling channels do not
 depend on that shared server: Telegram, Discord, Slack Socket Mode, Feishu, DingTalk,
-WeCom, Matrix, IRC, MQTT and Delta Chat manage their own connections.
+WeCom, IRC, MQTT and Delta Chat manage their own connections.
 
 ## Access control and privacy
 

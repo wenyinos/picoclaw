@@ -120,14 +120,14 @@ const features = [
     titleId: 'feature.channels.title',
     title: 'Chat apps you already use',
     bodyId: 'feature.channels.body',
-    body: 'Telegram, Discord, Slack, Feishu, WeCom, WeChat, QQ, DingTalk, LINE, Matrix, IRC, MQTT, VK, DeltaChat and the native Pico WebSocket UI.',
+    body: 'Telegram, Discord, Slack, Feishu, WeCom, WeChat, QQ, DingTalk, LINE, IRC, MQTT, VK, DeltaChat and the native Pico WebSocket UI.',
   },
   {
     icon: '🔌',
     titleId: 'feature.providers.title',
     title: 'Provider catalog',
     bodyId: 'feature.providers.body',
-    body: 'OpenAI-compatible APIs, Anthropic, Gemini, Bedrock, Azure, OAuth providers and local runtimes, with fallback chains and a light model for side questions.',
+    body: 'OpenAI-compatible APIs, Anthropic, Gemini, Bedrock, Azure, and local runtimes, with fallback chains and a light model for side questions.',
   },
   {
     icon: '🧰',

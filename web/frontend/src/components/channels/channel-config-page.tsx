@@ -211,12 +211,6 @@ function isConfigured(
       return hasValue("token")
     case "maixcam":
       return hasValue("host")
-    case "matrix":
-      return (
-        hasValue("homeserver") &&
-        hasValue("user_id") &&
-        hasValue("access_token")
-      )
     case "irc":
       return hasValue("server")
     case "mqtt":
@@ -252,8 +246,6 @@ function getRequiredFieldKeys(channelName: string): string[] {
       return ["token"]
     case "maixcam":
       return ["host"]
-    case "matrix":
-      return ["homeserver", "user_id", "access_token"]
     case "irc":
       return ["server"]
     case "mqtt":

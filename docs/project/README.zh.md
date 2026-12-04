@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Go-1.25+-00ADD8?style=flat&logo=go&logoColor=white" alt="Go">
+  <img src="https://img.shields.io/badge/Go-1.27+-00ADD8?style=flat&logo=go&logoColor=white" alt="Go">
   <img src="https://img.shields.io/github/v/release/wenyinos/picoclaw?label=Version&color=blue" alt="版本">
   <img src="https://img.shields.io/badge/Arch-x86__64%20%7C%20ARM64%20%7C%20RISC--V%20%7C%20LoongArch-blue" alt="架构">
   <img src="https://img.shields.io/badge/License-MIT-green" alt="许可证">
@@ -105,7 +105,7 @@ Launcher 新增独立的 **记忆** 页面（`/memory`）：
 - 不发布 Linux/mipsle：纯 Go SQLite 驱动不支持 MIPS32。
 - Linux、macOS、Windows、Android/Termux、Docker。
 - OpenAI 兼容接口、Anthropic、Gemini、Bedrock、Azure、本地模型等。
-- Telegram、Discord、Slack、飞书、企业微信、QQ、Matrix、IRC、MQTT，以及原生 Pico WebSocket 界面。
+- Telegram、Discord、Slack、飞书、企业微信、QQ、IRC、MQTT，以及原生 Pico WebSocket 界面。
 
 ---
 
@@ -113,8 +113,8 @@ Launcher 新增独立的 **记忆** 页面（`/memory`）：
 
 0.7 的记忆能力建立在 PicoClaw 原有功能之上：
 
-- **聊天渠道** — Telegram、Discord、Slack、飞书/Lark、企业微信、微信、QQ、钉钉、LINE、Matrix、IRC、MQTT、VK，以及原生 Pico WebSocket 界面。见[聊天应用](../guides/chat-apps.zh.md)。
-- **模型服务** — OpenAI 兼容接口、Anthropic、Gemini、Bedrock、Azure、OAuth 服务和本地模型；支持 fallback 链和侧问题轻量模型。见[模型配置](../guides/providers.zh.md)。
+- **聊天渠道** — Telegram、Discord、Slack、飞书/Lark、企业微信、微信、QQ、钉钉、LINE、IRC、MQTT、VK，以及原生 Pico WebSocket 界面。见[聊天应用](../guides/chat-apps.zh.md)。
+- **模型服务** — OpenAI 兼容接口、Anthropic、Gemini、Bedrock、Azure、本地模型；支持 fallback 链和侧问题轻量模型。见[模型配置](../guides/providers.zh.md)。
 - **工具** — 文件读写编辑、Shell 执行、网页搜索/抓取、消息发送、媒体与图片处理、定时任务和子代理。见[工具配置](../reference/tools_configuration.zh.md)。
 - **MCP** — 连接外部 Model Context Protocol 服务，把其工具暴露给 Agent。见 [MCP CLI](../reference/mcp-cli.md)。
 - **技能** — 工作区、全局和内置技能源；支持搜索、安装并在对话中使用。见[配置指南](../guides/configuration.zh.md)。
@@ -140,7 +140,7 @@ picoclaw-launcher
 
 ### 从源码构建
 
-需要 Go 1.25+、Node.js 20+、pnpm、make。
+需要 Go 1.27+、Node.js 20+、pnpm、make。
 
 ```bash
 git clone https://github.com/wenyinos/picoclaw.git
@@ -155,10 +155,10 @@ make build-launcher     # 内嵌 Web UI 的桌面 Launcher
 如果直接调用 Go，请带上项目构建标签：
 
 ```bash
-CGO_ENABLED=0 go build -tags goolm,stdjson ./...
+CGO_ENABLED=0 go build -tags stdjson ./...
 ```
 
-`goolm` 选择 mautrix 的纯 Go 加密实现。缺少它时会走默认的 libolm 后端，需要 CGO 和系统 libolm，因此 `CGO_ENABLED=0` 构建会因为 `crypto/libolm` 包没有可编译文件而失败。
+`stdjson` 选择标准库 JSON 后端。
 
 ---
 
@@ -268,7 +268,7 @@ picoclaw memory render
 
 PicoClaw 支持 OpenAI 兼容接口，以及 Anthropic、Gemini、Bedrock、Azure 和本地模型。在 `model_list` 中配置模型，Launcher 的模型页面可以添加和测试。
 
-聊天渠道包括 Telegram、Discord、Slack、飞书/Lark、企业微信、微信、QQ、钉钉、LINE、Matrix、IRC、MQTT、VK，以及原生 Pico WebSocket 界面。
+聊天渠道包括 Telegram、Discord、Slack、飞书/Lark、企业微信、微信、QQ、钉钉、LINE、IRC、MQTT、VK，以及原生 Pico WebSocket 界面。
 
 - [模型配置指南](../guides/providers.zh.md)
 - [聊天应用配置](../guides/chat-apps.zh.md)

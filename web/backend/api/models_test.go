@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sipeed/picoclaw/pkg/auth"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
@@ -22,14 +21,12 @@ import (
 func resetModelProbeHooks(t *testing.T) {
 	t.Helper()
 
-	origTCPProbe := probeTCPServiceFunc
 	origOllamaProbe := probeOllamaModelFunc
 	origOpenAIProbe := probeOpenAICompatibleModelFunc
 	origCommandProbe := probeCommandAvailableFunc
 	origNow := modelProbeNowFunc
 	resetModelProbeCache()
 	t.Cleanup(func() {
-		probeTCPServiceFunc = origTCPProbe
 		probeOllamaModelFunc = origOllamaProbe
 		probeOpenAICompatibleModelFunc = origOpenAIProbe
 		probeCommandAvailableFunc = origCommandProbe
@@ -250,7 +247,6 @@ func TestHandleListModels_AvailabilityUsesRuntimeProbesForLocalModels(t *testing
 	var mu sync.Mutex
 	var openAIProbes []string
 	var ollamaProbes []string
-	var tcpProbes []string
 
 	probeOpenAICompatibleModelFunc = func(apiBase, modelID, apiKey string) bool {
 		mu.Lock()
@@ -264,13 +260,6 @@ func TestHandleListModels_AvailabilityUsesRuntimeProbesForLocalModels(t *testing
 		mu.Unlock()
 		return apiBase == "http://localhost:11434/v1" && modelID == "llama3"
 	}
-	probeTCPServiceFunc = func(apiBase string) bool {
-		mu.Lock()
-		tcpProbes = append(tcpProbes, apiBase)
-		mu.Unlock()
-		return apiBase == "http://127.0.0.1:4321"
-	}
-
 	cfg, err := config.LoadConfig(configPath)
 	if err != nil {
 		t.Fatalf("LoadConfig() error = %v", err)
@@ -295,12 +284,6 @@ func TestHandleListModels_AvailabilityUsesRuntimeProbesForLocalModels(t *testing
 			Model:     "vllm/custom-model",
 			APIBase:   "https://models.example.com/v1",
 			APIKeys:   config.SimpleSecureStrings("remote-key"),
-		},
-		{
-			ModelName:  "copilot-gpt-5.4",
-			Model:      "github-copilot/gpt-5.4",
-			APIBase:    "http://127.0.0.1:4321",
-			AuthMethod: "oauth",
 		},
 	}
 	cfg.Agents.Defaults.ModelName = "openai-oauth"
@@ -348,9 +331,6 @@ func TestHandleListModels_AvailabilityUsesRuntimeProbesForLocalModels(t *testing
 	if !gotAvailable["vllm-remote"] {
 		t.Fatalf("remote vllm model available = false, want true with api_key")
 	}
-	if !gotAvailable["copilot-gpt-5.4"] {
-		t.Fatalf("copilot model available = false, want true when local bridge probe succeeds")
-	}
 	if gotStatus["openai-oauth"] != modelStatusUnconfigured {
 		t.Fatalf("openai oauth model status = %q, want %q", gotStatus["openai-oauth"], modelStatusUnconfigured)
 	}
@@ -363,150 +343,11 @@ func TestHandleListModels_AvailabilityUsesRuntimeProbesForLocalModels(t *testing
 	if gotStatus["vllm-remote"] != modelStatusAvailable {
 		t.Fatalf("remote vllm model status = %q, want %q", gotStatus["vllm-remote"], modelStatusAvailable)
 	}
-	if gotStatus["copilot-gpt-5.4"] != modelStatusAvailable {
-		t.Fatalf("copilot model status = %q, want %q", gotStatus["copilot-gpt-5.4"], modelStatusAvailable)
-	}
 	if len(openAIProbes) != 1 || openAIProbes[0] != "http://127.0.0.1:8000/v1|custom-model|" {
 		t.Fatalf("openAI probes = %#v, want only local vllm probe", openAIProbes)
 	}
 	if len(ollamaProbes) != 1 || ollamaProbes[0] != "http://localhost:11434/v1|llama3" {
 		t.Fatalf("ollama probes = %#v, want default local probe", ollamaProbes)
-	}
-	if len(tcpProbes) != 1 || tcpProbes[0] != "http://127.0.0.1:4321" {
-		t.Fatalf("tcp probes = %#v, want only local copilot probe", tcpProbes)
-	}
-}
-
-func TestHandleListModels_AvailabilityForOAuthModelWithCredential(t *testing.T) {
-	configPath, cleanup := setupOAuthTestEnv(t)
-	defer cleanup()
-	resetOAuthHooks(t)
-	resetModelProbeHooks(t)
-
-	cfg, err := config.LoadConfig(configPath)
-	if err != nil {
-		t.Fatalf("LoadConfig() error = %v", err)
-	}
-	cfg.ModelList = []*config.ModelConfig{{
-		ModelName:  "claude-oauth",
-		Model:      "anthropic/claude-sonnet-4.6",
-		AuthMethod: "oauth",
-	}}
-	cfg.Agents.Defaults.ModelName = "claude-oauth"
-	err = config.SaveConfig(configPath, cfg)
-	if err != nil {
-		t.Fatalf("SaveConfig() error = %v", err)
-	}
-
-	if setCredentialErr := auth.SetCredential(oauthProviderAnthropic, &auth.AuthCredential{
-		AccessToken: "anthropic-token",
-		Provider:    oauthProviderAnthropic,
-		AuthMethod:  "oauth",
-	}); setCredentialErr != nil {
-		t.Fatalf("SetCredential() error = %v", setCredentialErr)
-	}
-
-	h := NewHandler(configPath)
-	mux := http.NewServeMux()
-	h.RegisterRoutes(mux)
-
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/api/models", nil)
-	mux.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d, body=%s", rec.Code, http.StatusOK, rec.Body.String())
-	}
-
-	var resp struct {
-		Models []modelResponse `json:"models"`
-	}
-	err = json.Unmarshal(rec.Body.Bytes(), &resp)
-	if err != nil {
-		t.Fatalf("Unmarshal() error = %v", err)
-	}
-	if len(resp.Models) != 1 {
-		t.Fatalf("len(models) = %d, want 1", len(resp.Models))
-	}
-	if !resp.Models[0].Available {
-		t.Fatalf("oauth model available = false, want true with stored credential")
-	}
-}
-
-func TestHasModelConfiguration_OAuthWithoutMappedCredentialFallsBackToAPIKey(t *testing.T) {
-	noKey := &config.ModelConfig{
-		Provider:   "gemini",
-		Model:      "gemini-2.5-flash",
-		AuthMethod: "oauth",
-	}
-	if hasModelConfiguration(noKey) {
-		t.Fatal("oauth model without credential mapping and api key should be unconfigured")
-	}
-
-	withKey := &config.ModelConfig{
-		Provider:   "gemini",
-		Model:      "gemini-2.5-flash",
-		AuthMethod: "oauth",
-		APIKeys:    config.SimpleSecureStrings("gemini-key"),
-	}
-	if !hasModelConfiguration(withKey) {
-		t.Fatal("oauth model without credential mapping should fall back to api key configuration")
-	}
-}
-
-func TestHandleListModels_AntigravityImplicitOAuthAvailability(t *testing.T) {
-	configPath, cleanup := setupOAuthTestEnv(t)
-	defer cleanup()
-	resetOAuthHooks(t)
-	resetModelProbeHooks(t)
-
-	cfg, err := config.LoadConfig(configPath)
-	if err != nil {
-		t.Fatalf("LoadConfig() error = %v", err)
-	}
-	cfg.ModelList = []*config.ModelConfig{{
-		ModelName: "gemini-flash",
-		Provider:  "antigravity",
-		Model:     "gemini-3-flash",
-	}}
-	err = config.SaveConfig(configPath, cfg)
-	if err != nil {
-		t.Fatalf("SaveConfig() error = %v", err)
-	}
-
-	err = auth.SetCredential(oauthProviderGoogleAntigravity, &auth.AuthCredential{
-		AccessToken: "antigravity-token",
-		Provider:    oauthProviderGoogleAntigravity,
-		AuthMethod:  "oauth",
-	})
-	if err != nil {
-		t.Fatalf("SetCredential() error = %v", err)
-	}
-
-	h := NewHandler(configPath)
-	mux := http.NewServeMux()
-	h.RegisterRoutes(mux)
-
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/api/models", nil)
-	mux.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d, body=%s", rec.Code, http.StatusOK, rec.Body.String())
-	}
-
-	var resp struct {
-		Models []modelResponse `json:"models"`
-	}
-	err = json.Unmarshal(rec.Body.Bytes(), &resp)
-	if err != nil {
-		t.Fatalf("Unmarshal() error = %v", err)
-	}
-	if len(resp.Models) != 1 {
-		t.Fatalf("len(models) = %d, want 1", len(resp.Models))
-	}
-	if !resp.Models[0].Available {
-		t.Fatal("antigravity model available = false, want true with stored credential even without auth_method")
 	}
 }
 
@@ -1303,35 +1144,6 @@ func TestHandleAddModel_RejectsMissingCLIProviderCommand(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), `provider "claude-cli" is not available for new models`) {
 		t.Fatalf("body = %q, want missing cli command error", rec.Body.String())
-	}
-}
-
-func TestHandleAddModel_DefaultsAntigravityToOAuth(t *testing.T) {
-	configPath, cleanup := setupOAuthTestEnv(t)
-	defer cleanup()
-
-	added := addModelAndLoadLatest(t, configPath, `{
-		"model_name":"gemini-flash",
-		"provider":"antigravity",
-		"model":"gemini-3-flash"
-	}`)
-	if got := added.AuthMethod; got != "oauth" {
-		t.Fatalf("auth_method = %q, want %q", got, "oauth")
-	}
-}
-
-func TestHandleAddModel_NormalizesMixedCaseAuthMethod(t *testing.T) {
-	configPath, cleanup := setupOAuthTestEnv(t)
-	defer cleanup()
-
-	added := addModelAndLoadLatest(t, configPath, `{
-		"model_name":"openai-oauth",
-		"provider":"openai",
-		"model":"gpt-5.4",
-		"auth_method":"OAuth"
-	}`)
-	if got := added.AuthMethod; got != "oauth" {
-		t.Fatalf("auth_method = %q, want %q", got, "oauth")
 	}
 }
 
@@ -2227,13 +2039,6 @@ func TestHandleListModels_ReturnsProviderOptionsWithoutPersistingLegacyMigration
 	if _, ok := optionsByID["azure"]; !ok {
 		t.Fatal("azure provider option missing")
 	}
-	if option, ok := optionsByID["github-copilot"]; !ok {
-		t.Fatal("github-copilot provider option missing")
-	} else if option.DefaultAPIBase != "localhost:4321" {
-		t.Fatalf("github-copilot default_api_base = %q, want %q", option.DefaultAPIBase, "localhost:4321")
-	} else if !option.Local {
-		t.Fatal("github-copilot should be marked local")
-	}
 	if option, ok := optionsByID["elevenlabs"]; !ok {
 		t.Fatal("elevenlabs provider option missing")
 	} else {
@@ -2282,16 +2087,6 @@ func TestHandleListModels_ReturnsProviderOptionsWithoutPersistingLegacyMigration
 		t.Fatal("bedrock provider option missing")
 	} else if !option.CreateAllowed {
 		t.Fatal("bedrock should stay creatable and defer AWS credential failures to runtime")
-	}
-	if option, ok := optionsByID["antigravity"]; !ok {
-		t.Fatal("antigravity provider option missing")
-	} else {
-		if option.DefaultAuthMethod != "oauth" {
-			t.Fatalf("antigravity default_auth_method = %q, want %q", option.DefaultAuthMethod, "oauth")
-		}
-		if !option.AuthMethodLocked {
-			t.Fatal("antigravity auth method should be locked")
-		}
 	}
 	if option, ok := optionsByID["qwen-portal"]; !ok {
 		t.Fatal("qwen-portal provider option missing")

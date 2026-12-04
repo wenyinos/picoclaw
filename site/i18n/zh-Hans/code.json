@@ -171,13 +171,13 @@
     "message": "接入常用聊天应用"
   },
   "feature.channels.body": {
-    "message": "Telegram、Discord、Slack、飞书、企业微信、微信、QQ、钉钉、LINE、Matrix、IRC、MQTT、VK、DeltaChat 以及原生 Pico WebSocket UI。"
+    "message": "Telegram、Discord、Slack、飞书、企业微信、微信、QQ、钉钉、LINE、IRC、MQTT、VK、DeltaChat 以及原生 Pico WebSocket UI。"
   },
   "feature.providers.title": {
     "message": "Provider 目录"
   },
   "feature.providers.body": {
-    "message": "OpenAI 兼容 API、Anthropic、Gemini、Bedrock、Azure、OAuth Provider 与本地运行时，支持 fallback 链与旁路轻量模型。"
+    "message": "OpenAI 兼容 API、Anthropic、Gemini、Bedrock、Azure、本地运行时，支持 fallback 链与旁路轻量模型。"
   },
   "feature.tools.title": {
     "message": "工具与自动化"

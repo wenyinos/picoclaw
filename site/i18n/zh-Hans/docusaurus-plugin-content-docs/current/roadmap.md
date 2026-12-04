@@ -36,7 +36,7 @@ title: 路线图与边界
 - 混合检索，状态/域/realm/受众/TTL 在 `LIMIT` 之前由 SQL 过滤。
 - `/memory` owner 控制台：总览、搜索、复核、关系/人设、设置、迁移、修复与 0.7.26 升级向导。
 - QQ 群全量消息、按钮/键盘互动、撤回、结构化发送、生命周期通知与可选 Webhook。
-- 42 个模型 Provider ID、22 种渠道类型、工具、MCP、Skills、Cron、Hooks、Heartbeat 与子代理。
+- 40 个模型 Provider ID、21 种渠道类型、工具、MCP、Skills、Cron、Hooks、Heartbeat 与子代理。
 - 中英双语文档站：[wenyinos.github.io/picoclaw](https://wenyinos.github.io/picoclaw/)。
 
 ### 新工具边界

@@ -6,7 +6,6 @@ import (
 
 	"github.com/sipeed/picoclaw/cmd/picoclaw/internal"
 	"github.com/sipeed/picoclaw/cmd/picoclaw/internal/cliui"
-	"github.com/sipeed/picoclaw/pkg/auth"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
@@ -126,19 +125,6 @@ func statusCmd() {
 			{Name: "Ollama", Val: val(hasOllama, ollamaBase)},
 		}
 
-		store, _ := auth.LoadStore()
-		if store != nil && len(store.Credentials) > 0 {
-			for provider, cred := range store.Credentials {
-				st := "authenticated"
-				if cred.IsExpired() {
-					st = "expired"
-				} else if cred.NeedsRefresh() {
-					st = "needs refresh"
-				}
-				report.OAuthLines = append(report.OAuthLines,
-					fmt.Sprintf("%s (%s): %s", provider, cred.AuthMethod, st))
-			}
-		}
 	}
 
 	cliui.PrintStatus(report)

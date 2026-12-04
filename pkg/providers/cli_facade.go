@@ -7,10 +7,9 @@ import (
 )
 
 type (
-	ClaudeCliProvider     = cliprovider.ClaudeCliProvider
-	CodexCliProvider      = cliprovider.CodexCliProvider
-	CodexCliAuth          = cliprovider.CodexCliAuth
-	GitHubCopilotProvider = cliprovider.GitHubCopilotProvider
+	ClaudeCliProvider = cliprovider.ClaudeCliProvider
+	CodexCliProvider  = cliprovider.CodexCliProvider
+	CodexCliAuth      = cliprovider.CodexCliAuth
 )
 
 const CodexHomeEnvVar = cliprovider.CodexHomeEnvVar
@@ -21,10 +20,6 @@ func NewClaudeCliProvider(workspace string) *ClaudeCliProvider {
 
 func NewCodexCliProvider(workspace string) *CodexCliProvider {
 	return cliprovider.NewCodexCliProvider(workspace)
-}
-
-func NewGitHubCopilotProvider(uri string, connectMode string, model string) (*GitHubCopilotProvider, error) {
-	return cliprovider.NewGitHubCopilotProvider(uri, connectMode, model)
 }
 
 func ReadCodexCliCredentials() (accessToken, accountID string, expiresAt time.Time, err error) {

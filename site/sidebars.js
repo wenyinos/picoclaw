@@ -79,7 +79,6 @@ const sidebars = {
         'channels/onebot',
         'channels/whatsapp',
         'channels/whatsapp-native',
-        'channels/matrix',
         'channels/maixcam',
         'channels/vk',
         'channels/weixin',
@@ -99,8 +98,6 @@ const sidebars = {
       collapsed: true,
       link: { type: 'doc', id: 'providers/index' },
       items: [
-        'providers/antigravity',
-        'providers/antigravity-usage',
         'providers/openai-api',
         'providers/gemini-api',
         'providers/openrouter-api',

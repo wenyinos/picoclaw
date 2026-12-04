@@ -51,10 +51,10 @@ The 0.7.26 one-time Database repair wizard remains available. See the
 ## Core capabilities
 
 - **Chat channels** — Telegram, Discord, Slack, Feishu/Lark, WeCom, WeChat, QQ,
-  DingTalk, LINE, Matrix, IRC, MQTT, VK, DeltaChat, WhatsApp (bridge or native) and the
+  DingTalk, LINE, IRC, MQTT, VK, DeltaChat, WhatsApp (bridge or native) and the
   Pico WebSocket UI.
-- **Model providers** — 42 provider IDs, OpenAI-compatible endpoints, Anthropic,
-  Gemini, Bedrock, Azure, OAuth providers, local runtimes and fallback chains.
+- **Model providers** — 40 provider IDs, OpenAI-compatible endpoints, Anthropic,
+  Gemini, Bedrock, Azure, local runtimes and fallback chains.
 - **Tools** — files, shell, web search/fetch, messaging, media, MCP, skills, cron,
   heartbeat, hooks and async sub-agents.
 - **Voice** — MiMo and Qwen-Audio-TTS providers, MP3 output, per-channel opt-in and

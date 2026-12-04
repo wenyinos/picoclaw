@@ -16,9 +16,7 @@ function isLocalModel(model: ModelInfo): boolean {
     model.api_base?.includes("127.0.0.1"),
   )
 
-  return (
-    model.auth_method === "local" || (!model.auth_method && isLocalHostBase)
-  )
+  return isLocalHostBase
 }
 
 export function useChatModels({ isConnected }: UseChatModelsOptions) {
@@ -123,14 +121,6 @@ export function useChatModels({ isConnected }: UseChatModelsOptions) {
     [defaultSelectableModels],
   )
 
-  const oauthModels = useMemo(
-    () =>
-      defaultSelectableModels.filter(
-        (m) => m.available && m.auth_method === "oauth",
-      ),
-    [defaultSelectableModels],
-  )
-
   const localModels = useMemo(
     () => defaultSelectableModels.filter((m) => m.available && isLocalModel(m)),
     [defaultSelectableModels],
@@ -138,9 +128,7 @@ export function useChatModels({ isConnected }: UseChatModelsOptions) {
 
   const apiKeyModels = useMemo(
     () =>
-      defaultSelectableModels.filter(
-        (m) => m.available && m.auth_method !== "oauth" && !isLocalModel(m),
-      ),
+      defaultSelectableModels.filter((m) => m.available && !isLocalModel(m)),
     [defaultSelectableModels],
   )
 
@@ -148,7 +136,6 @@ export function useChatModels({ isConnected }: UseChatModelsOptions) {
     defaultModelName,
     hasAvailableModels,
     apiKeyModels,
-    oauthModels,
     localModels,
     settingDefault,
     handleSetDefault,

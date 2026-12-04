@@ -6,7 +6,7 @@ sidebar_label: 概览
 
 # 提供商
 
-PicoClaw 通过 `model_list` 支持 42 个模型 Provider ID。日常配置优先使用 launcher 的 Web UI，也可以直接编辑 `config.json`。
+PicoClaw 通过 `model_list` 支持 40 个模型 Provider ID。日常配置优先使用 launcher 的 Web UI，也可以直接编辑 `config.json`。
 
 ![Web UI 模型配置](/img/providers/webuimodel.png)
 
@@ -75,8 +75,6 @@ PicoClaw 通过 `model_list` 支持 42 个模型 Provider ID。日常配置优�
 | `elevenlabs` | ElevenLabs ASR | `https://api.elevenlabs.io` |
 | `azure` | Azure OpenAI | 配置 `api_base` |
 | `bedrock` | AWS Bedrock | AWS 配置 |
-| `antigravity` | Google Code Assist | OAuth |
-| `github-copilot` | GitHub Copilot | 本地 bridge |
 | `claude-cli` | Claude CLI | 本地 CLI 登录 |
 | `codex-cli` | Codex CLI | 本地 CLI 登录 |
 | `ollama` | Ollama | `http://localhost:11434/v1` |
@@ -86,7 +84,7 @@ PicoClaw 通过 `model_list` 支持 42 个模型 Provider ID。日常配置优�
 | `gpt4free` | GPT4Free | `http://localhost:1337/v1` |
 
 `model` 前缀也接受 Provider 别名，例如 `google/...`、`claude/...`、`glm/...`、
-`qwen/...`、`z.ai/...`、`copilot/...`、`codexcli/...`。`provider` 字段建议使用上表的规范 ID。
+`qwen/...`、`z.ai/...`、`codexcli/...`。`provider` 字段建议使用上表的规范 ID。
 
 ## 模型 failover
 
@@ -163,7 +161,5 @@ PicoClaw 对 HTTP 429、配额/限流错误和超时等可重试失败会尝试�
 
 ## 特殊 Provider
 
-- **[Antigravity](./antigravity.md)** —— Google Code Assist，使用 OAuth 而不是 API Key。
-- **[Antigravity 用量](./antigravity-usage.md)** —— 配额与用量查询。
 - **Groq** —— 同时提供 Whisper 语音转写。
 - **ElevenLabs** —— 用于 `voice.model_name` 的 ASR 专用条目。

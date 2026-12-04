@@ -119,7 +119,6 @@ model_list:
 | `channel_list.dingtalk.client_secret` | `string` |
 | `channel_list.slack.bot_token` | `string` |
 | `channel_list.slack.app_token` | `string` |
-| `channel_list.matrix.access_token` | `string` |
 | `channel_list.line.channel_secret` | `string` |
 | `channel_list.line.channel_access_token` | `string` |
 | `channel_list.onebot.access_token` | `string` |

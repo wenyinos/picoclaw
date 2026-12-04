@@ -37,14 +37,13 @@ func (h *Handler) registerModelRoutes(mux *http.ServeMux) {
 // modelResponse is the JSON structure returned for each model in the list.
 // All ModelConfig fields are included so the frontend can display and edit them.
 type modelResponse struct {
-	Index      int    `json:"index"`
-	ModelName  string `json:"model_name"`
-	Provider   string `json:"provider,omitempty"`
-	Model      string `json:"model"`
-	APIBase    string `json:"api_base,omitempty"`
-	APIKey     string `json:"api_key"`
-	Proxy      string `json:"proxy,omitempty"`
-	AuthMethod string `json:"auth_method,omitempty"`
+	Index     int    `json:"index"`
+	ModelName string `json:"model_name"`
+	Provider  string `json:"provider,omitempty"`
+	Model     string `json:"model"`
+	APIBase   string `json:"api_base,omitempty"`
+	APIKey    string `json:"api_key"`
+	Proxy     string `json:"proxy,omitempty"`
 	// Advanced fields
 	ConnectMode         string                      `json:"connect_mode,omitempty"`
 	Workspace           string                      `json:"workspace,omitempty"`
@@ -97,12 +96,6 @@ func normalizeStoredModelConfig(mc *config.ModelConfig, defaultProvider string) 
 		mc.Provider = provider
 		changed = true
 	}
-	authMethod := strings.ToLower(strings.TrimSpace(mc.AuthMethod))
-	if authMethod != mc.AuthMethod {
-		mc.AuthMethod = authMethod
-		changed = true
-	}
-
 	if provider != "" {
 		normalizedProvider := providers.NormalizeProvider(provider)
 		if providers.IsSupportedModelProvider(normalizedProvider) && normalizedProvider != provider {
@@ -152,7 +145,7 @@ func normalizeIncomingModelConfig(mc *config.ModelConfig, defaultProvider string
 	mc.ModelName = strings.TrimSpace(mc.ModelName)
 	mc.Model = strings.TrimSpace(mc.Model)
 	mc.Provider = strings.TrimSpace(mc.Provider)
-	mc.AuthMethod = strings.ToLower(strings.TrimSpace(mc.AuthMethod))
+	mc.AuthMethod = ""
 	if mc.Provider == "" {
 		mc.Provider, mc.Model = providers.SplitModelProviderAndID(mc.Model, defaultProvider)
 	} else {
@@ -165,9 +158,6 @@ func normalizeIncomingModelConfig(mc *config.ModelConfig, defaultProvider string
 				}
 			}
 		}
-	}
-	if mc.Provider == "antigravity" && mc.AuthMethod == "" {
-		mc.AuthMethod = "oauth"
 	}
 }
 
@@ -626,7 +616,6 @@ func (h *Handler) handleListModels(w http.ResponseWriter, r *http.Request) {
 			APIBase:             m.APIBase,
 			APIKey:              maskAPIKey(m.APIKey()),
 			Proxy:               m.Proxy,
-			AuthMethod:          m.AuthMethod,
 			ConnectMode:         m.ConnectMode,
 			Workspace:           m.Workspace,
 			RPM:                 m.RPM,
@@ -1507,7 +1496,6 @@ func (h *Handler) handleTestInlineModel(w http.ResponseWriter, r *http.Request) 
 		Model      string `json:"model"`
 		APIBase    string `json:"api_base"`
 		APIKey     string `json:"api_key"`
-		AuthMethod string `json:"auth_method"`
 		ModelIndex *int   `json:"model_index"`
 	}
 	if err := json.Unmarshal(body, &req); err != nil {
@@ -1516,10 +1504,9 @@ func (h *Handler) handleTestInlineModel(w http.ResponseWriter, r *http.Request) 
 	}
 
 	m := &config.ModelConfig{
-		Provider:   strings.TrimSpace(req.Provider),
-		Model:      strings.TrimSpace(req.Model),
-		APIBase:    strings.TrimSpace(req.APIBase),
-		AuthMethod: strings.TrimSpace(req.AuthMethod),
+		Provider: strings.TrimSpace(req.Provider),
+		Model:    strings.TrimSpace(req.Model),
+		APIBase:  strings.TrimSpace(req.APIBase),
 	}
 	if req.APIKey != "" {
 		m.SetAPIKey(req.APIKey)
@@ -1600,8 +1587,6 @@ func probeModelConnectivity(m *config.ModelConfig) bool {
 		return probeOllamaModel(apiBase, modelID)
 	case "vllm", "lmstudio", "gpt4free":
 		return probeOpenAICompatibleModel(apiBase, modelID, m.APIKey())
-	case "github-copilot":
-		return probeTCPService(apiBase)
 	case "claude-cli":
 		return probeCommandAvailable("claude")
 	case "codex-cli":

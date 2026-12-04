@@ -51,8 +51,6 @@ title: 完整配置参考
     },
     {
       "model_name": "gemini",
-      "model": "antigravity/gemini-2.0-flash",
-      "auth_method": "oauth"
     },
     {
       "model_name": "deepseek",
@@ -287,27 +285,7 @@ title: 完整配置参考
         "send_thinking_message": true
       }
     },
-    "matrix": {
-      "enabled": false,
-      "type": "matrix",
-      "allow_from": [],
-      "reasoning_channel_id": "",
-      "group_trigger": {
-        "mention_only": true
-      },
-      "placeholder": {
-        "enabled": true,
-        "text": "正在思考..."
-      },
-      "settings": {
-        "homeserver": "https://matrix.org",
-        "user_id": "@your-bot:matrix.org",
-        "access_token": "YOUR_MATRIX_ACCESS_TOKEN",
-        "device_id": "",
-        "join_on_invite": true
-      }
-    }
-  }
+}
 }
 ```
 
@@ -356,7 +334,6 @@ title: 完整配置参考
 | `api_keys` | array | 视情况 | API 认证密钥（数组；支持多个密钥用于负载均衡）。基于 HTTP 的提供商必填，除非 `api_base` 指向本地服务。 |
 | `api_base` | string | 否 | 覆盖默认 API 地址 |
 | `enabled` | bool | 否 | 该模型条目是否启用。迁移期间默认为 `true`（有 API 密钥或名为 `local-model` 的模型自动启用）。设为 `false` 可禁用模型但不删除配置。 |
-| `auth_method` | string | 否 | 认证方式（如 `oauth`） |
 | `proxy` | string | 否 | 该模型的 HTTP/SOCKS 代理 |
 | `request_timeout` | int | 否 | 请求超时时间（秒）；`<=0` 使用默认值 120s |
 | `rpm` | int | 否 | 速率限制（每分钟请求数） |
@@ -410,7 +387,7 @@ title: 完整配置参考
 | `enabled` | bool | 启用占位消息 |
 | `text` | string | 处理期间显示的占位文本（如"正在思考..."） |
 
-支持的通道：飞书、Slack、Matrix。
+支持的通道：飞书、Slack。
 
 #### `typing`
 
@@ -418,7 +395,7 @@ title: 完整配置参考
 | --- | --- | --- |
 | `enabled` | bool | 处理期间显示"正在输入"状态 |
 
-支持的通道：Slack、Matrix。
+支持的通道：Slack。
 
 ## 安全配置
 

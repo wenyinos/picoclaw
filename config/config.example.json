@@ -52,12 +52,6 @@
       "api_base": "https://api.anthropic.com"
     },
     {
-      "model_name": "gemini",
-      "_comment": "Optional: set \"tool_schema_transform\": \"simple\" for providers that reject complex tool JSON Schema.",
-      "model": "antigravity/gemini-2.0-flash",
-      "auth_method": "oauth"
-    },
-    {
       "model_name": "deepseek",
       "model": "deepseek/deepseek-chat",
       "api_keys": ["sk-your-deepseek-key"]
@@ -208,28 +202,6 @@
       "settings": {
         "bot_token": "xoxb-YOUR-BOT-TOKEN",
         "app_token": "xapp-YOUR-APP-TOKEN"
-      }
-    },
-    "matrix": {
-      "enabled": false,
-      "type": "matrix",
-      "allow_from": [],
-      "group_trigger": {
-        "mention_only": true
-      },
-      "placeholder": {
-        "enabled": true,
-        "text": ["Thinking...", "Processing...", "Typing..."]
-      },
-      "reasoning_channel_id": "",
-      "settings": {
-        "homeserver": "https://matrix.org",
-        "user_id": "@your-bot:matrix.org",
-        "access_token": "YOUR_MATRIX_ACCESS_TOKEN",
-        "device_id": "",
-        "join_on_invite": true,
-        "crypto_database_path": "",
-        "crypto_passphrase": "YOUR_MATRIX_CRYPTO_PICKLE_KEY"
       }
     },
     "line": {

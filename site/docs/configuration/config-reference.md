@@ -51,8 +51,6 @@ For day-to-day model management, Web UI is recommended. Use manual JSON editing 
     },
     {
       "model_name": "gemini",
-      "model": "antigravity/gemini-2.0-flash",
-      "auth_method": "oauth"
     },
     {
       "model_name": "deepseek",
@@ -287,27 +285,7 @@ For day-to-day model management, Web UI is recommended. Use manual JSON editing 
         "send_thinking_message": true
       }
     },
-    "matrix": {
-      "enabled": false,
-      "type": "matrix",
-      "allow_from": [],
-      "reasoning_channel_id": "",
-      "group_trigger": {
-        "mention_only": true
-      },
-      "placeholder": {
-        "enabled": true,
-        "text": "Thinking..."
-      },
-      "settings": {
-        "homeserver": "https://matrix.org",
-        "user_id": "@your-bot:matrix.org",
-        "access_token": "YOUR_MATRIX_ACCESS_TOKEN",
-        "device_id": "",
-        "join_on_invite": true
-      }
     }
-  }
 }
 ```
 
@@ -356,7 +334,6 @@ When enabled, PicoClaw scores each incoming message against structural features 
 | `api_keys` | array | Depends | API authentication keys (array; supports multiple keys for load balancing). Required for HTTP-based providers unless `api_base` points to a local server. |
 | `api_base` | string | No | Override default API base URL |
 | `enabled` | bool | No | Whether this model entry is active. Defaults to `true` during migration for models with API keys or named `local-model`. Set to `false` to disable a model without removing its configuration. |
-| `auth_method` | string | No | Authentication method (e.g., `oauth`) |
 | `proxy` | string | No | HTTP/SOCKS proxy for this model |
 | `request_timeout` | int | No | Request timeout in seconds; `<=0` uses default 120s |
 | `rpm` | int | No | Rate limit (requests per minute) |
@@ -410,7 +387,7 @@ All channels support these fields:
 | `enabled` | bool | Enable placeholder messages |
 | `text` | string | Placeholder text shown while processing (e.g., "Thinking...") |
 
-Supported by: Feishu, Slack, Matrix.
+Supported by: Feishu, Slack.
 
 #### `typing`
 
@@ -418,7 +395,7 @@ Supported by: Feishu, Slack, Matrix.
 | --- | --- | --- |
 | `enabled` | bool | Show typing indicator while processing |
 
-Supported by: Slack, Matrix.
+Supported by: Slack.
 
 ## Security Configuration
 

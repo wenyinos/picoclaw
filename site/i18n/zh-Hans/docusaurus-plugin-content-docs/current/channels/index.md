@@ -64,7 +64,6 @@ picoclaw gateway
 | `feishu` | 飞书 / Lark | 企业协作；国际版需设置 `is_lark`。 |
 | `line` | LINE | 通过共享 gateway HTTP 服务的 HTTPS webhook。 |
 | `onebot` | OneBot | 兼容 NapCat / Go-CQHTTP 的 WebSocket。 |
-| `matrix` | Matrix | 联邦协议，可选 E2EE 字段。 |
 | `whatsapp` | WhatsApp bridge | 连接 WhatsApp bridge URL。 |
 | `whatsapp_native` | WhatsApp 原生 | 原生模式，需要使用 `whatsapp_native` 构建标签。 |
 | `maixcam` | MaixCam | Sipeed AI 摄像头集成。 |
@@ -77,7 +76,7 @@ picoclaw gateway
 | `pico` | Pico | 原生 PicoClaw WebSocket 服务端通道。 |
 | `pico_client` | Pico client | 把 PicoClaw 连接到远程 Pico 端点。 |
 
-Webhook 类通道共享 gateway HTTP 服务（`gateway.host`、`gateway.port`，默认端口 `18790`）。Socket、Stream 与轮询通道不依赖该共享服务：Telegram、Discord、Slack Socket Mode、飞书、钉钉、企业微信、Matrix、IRC、MQTT 与 Delta Chat 各自维护连接。
+Webhook 类通道共享 gateway HTTP 服务（`gateway.host`、`gateway.port`，默认端口 `18790`）。Socket、Stream 与轮询通道不依赖该共享服务：Telegram、Discord、Slack Socket Mode、飞书、钉钉、企业微信、IRC、MQTT 与 Delta Chat 各自维护连接。
 
 ## 访问控制与隐私
 

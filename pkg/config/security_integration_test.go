@@ -231,11 +231,6 @@ func TestAllSecurityKeysAccessible(t *testing.T) {
     "slack": {
       "enabled": true
     },
-    "matrix": {
-      "enabled": true,
-      "homeserver": "https://matrix.org",
-      "user_id": "@test:matrix.org"
-    },
     "line": {
       "enabled": true,
       "webhook_host": "localhost",
@@ -310,8 +305,6 @@ channels:
   slack:
     bot_token: "xoxb-slack-bot-token-123"
     app_token: "xapp-slack-app-token-456"
-  matrix:
-    access_token: "matrix_test_access_token"
   line:
     channel_secret: "line_test_channel_secret"
     channel_access_token: "line_test_channel_access_token"
@@ -412,11 +405,6 @@ skills:
 		assert.Equal(t, "xapp-slack-app-token-456", secureStr(slSec.(*SlackSettings).AppToken))
 		t.Logf("Slack BotToken(): %s", secureStr(slSec.(*SlackSettings).BotToken))
 		t.Logf("Slack AppToken(): %s", secureStr(slSec.(*SlackSettings).AppToken))
-
-		// Matrix
-		matSec := decodeChannel("matrix")
-		assert.Equal(t, "matrix_test_access_token", secureStr(matSec.(*MatrixSettings).AccessToken))
-		t.Logf("Matrix AccessToken(): %s", secureStr(matSec.(*MatrixSettings).AccessToken))
 
 		// LINE
 		lineSec := decodeChannel("line")

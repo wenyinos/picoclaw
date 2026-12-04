@@ -215,8 +215,6 @@ channels:
 	slack:
 	  bot_token: "value"
 	  app_token: "value"
-	matrix:
-	  access_token: "value"
 	line:
 	  channel_secret: "value"
 	  channel_access_token: "value"

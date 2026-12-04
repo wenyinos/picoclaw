@@ -34,7 +34,7 @@ tar -xzf picoclaw_Linux_arm64.tar.gz
 
 ## 方式二：从源码构建
 
-需要 Go 1.25+。
+需要 Go 1.27+。
 
 ```bash
 git clone https://github.com/wenyinos/picoclaw.git

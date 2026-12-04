@@ -8,7 +8,7 @@ It is not just a frontend: it is a small launcher service that bundles a React d
 ## What This Directory Provides
 
 - A browser-based chat UI backed by the Pico channel WebSocket proxy.
-- A dashboard for models, credentials, channels, agent tools, skills, logs, and runtime settings.
+- A dashboard for models, channels, agent tools, skills, logs, and runtime settings.
 - A launcher process that can auto-open the browser, show a system tray menu, and persist launcher-specific settings.
 - A controlled way to start, stop, restart, and inspect the `picoclaw gateway` subprocess.
 - A single-binary deployment target where the frontend is embedded into the Go backend.
@@ -41,13 +41,10 @@ The current frontend exposes these major pages and flows:
   - Chat UI with session history, default model selection, and Pico channel messaging.
 - `/models`
   - Add, edit, delete, and set the default model.
-  - Supports API-key models, OAuth-backed models, and local/CLI-backed models.
-- `/credentials`
-  - Manage provider credentials.
-  - Current built-in flows: OpenAI, Anthropic, and Google Antigravity.
+  - Supports API-key models and local/CLI-backed models.
 - `/channels/*`
   - Configure supported channels from a shared catalog.
-  - Current catalog: `weixin`, `telegram`, `discord`, `slack`, `feishu`, `dingtalk`, `line`, `qq`, `onebot`, `wecom`, `whatsapp`, `whatsapp_native`, `pico`, `maixcam`, `matrix`, `irc`, `mqtt`.
+  - Current catalog: `weixin`, `telegram`, `discord`, `slack`, `feishu`, `dingtalk`, `line`, `qq`, `onebot`, `wecom`, `whatsapp`, `whatsapp_native`, `pico`, `maixcam`, `irc`, `mqtt`.
   - Includes QR-based binding helpers for WeChat and WeCom.
 - `/agent/skills`
   - Browse built-in, global, and workspace skills.
@@ -111,7 +108,7 @@ On startup it tries to auto-start or attach to the gateway, but only when startu
 
 - a default model is configured
 - the default model entry is valid
-- the default model has usable credentials
+- the default model has a usable API key or local endpoint
 - local/runtime-probed models are reachable
 
 When a gateway process is started by the launcher, the launcher:
@@ -163,7 +160,7 @@ When public access is enabled:
 
 ### Prerequisites
 
-- Go `1.25+`
+- Go `1.27+`
 - Node.js 20.19+ or 22.13+
 - `pnpm`
 
@@ -345,7 +342,7 @@ The launcher only allows gateway startup when the configured default model is us
 Check these in the dashboard:
 
 - a default model is selected
-- the model has credentials or OAuth state
+- the model has an API key or local endpoint
 - local models such as Ollama or vLLM are reachable
 
 ### The launcher cannot find `picoclaw`

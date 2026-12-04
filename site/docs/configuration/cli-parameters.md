@@ -99,7 +99,7 @@ picoclaw agent --model gpt-5.2 -m "Explain quantum computing"
 
 ## picoclaw auth
 
-Manage authentication, including login, logout, and status.
+Manage channel authentication. Provider credentials use API keys.
 
 ```bash
 picoclaw auth [command]
@@ -107,84 +107,11 @@ picoclaw auth [command]
 
 ### Subcommands
 
-- [`login`](#picoclaw-auth-login) - Login
-- [`logout`](#picoclaw-auth-logout) - Logout
-- [`status`](#picoclaw-auth-status) - Show authentication status
-- [`models`](#picoclaw-auth-models) - Show available models
 - [`weixin`](#picoclaw-auth-weixin) - Connect WeChat personal account
 - [`wecom`](#picoclaw-auth-wecom) - Connect WeCom (Enterprise WeChat)
 
 ---
 
-### picoclaw auth login
-
-Login via OAuth or paste token.
-
-```bash
-picoclaw auth login [flags]
-```
-
-#### Parameters
-
-| Parameter | Short | Description |
-| --- | --- | --- |
-| `--provider` | `-p` | **Required**. Login provider (`openai`, `anthropic`, `google-antigravity`, `antigravity`) |
-| `--device-code` | | Use device code flow (for headless environments) |
-| `--no-browser` | | Do not auto-open browser for OAuth login |
-| `--setup-token` | | Use Anthropic's setup-token flow |
-
-#### Examples
-
-```bash
-picoclaw auth login -p openai
-picoclaw auth login -p anthropic --setup-token
-picoclaw auth login -p openai --device-code
-```
-
----
-
-### picoclaw auth logout
-
-Remove stored credentials.
-
-```bash
-picoclaw auth logout [flags]
-```
-
-#### Parameters
-
-| Parameter | Short | Description |
-| --- | --- | --- |
-| `--provider` | `-p` | Provider to logout from (`openai`, `anthropic`); empty = logout all |
-
-#### Examples
-
-```bash
-picoclaw auth logout -p openai
-picoclaw auth logout
-```
-
----
-
-### picoclaw auth status
-
-Show current authentication status.
-
-```bash
-picoclaw auth status
-```
-
----
-
-### picoclaw auth models
-
-Show available models.
-
-```bash
-picoclaw auth models
-```
-
----
 
 ### picoclaw auth weixin
 

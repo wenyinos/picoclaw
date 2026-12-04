@@ -5,7 +5,6 @@ import {
   IconBrain,
   IconChevronsDown,
   IconChevronsUp,
-  IconKey,
   IconListDetails,
   IconMessageCircle,
   IconSearch,
@@ -111,12 +110,6 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             title: "navigation.models",
             url: "/models",
             icon: IconAtom,
-            translateTitle: true,
-          },
-          {
-            title: "navigation.credentials",
-            url: "/credentials",
-            icon: IconKey,
             translateTitle: true,
           },
           {

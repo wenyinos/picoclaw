@@ -3049,11 +3049,6 @@ func TestFilterSensitiveData_AllTokenTypes(t *testing.T) {
 			want:    "Slack bot: [FILTERED], app: [FILTERED]",
 		},
 		{
-			name:    "matrix_token",
-			content: "Matrix access token: matrix-access-token-abc",
-			want:    "Matrix access token: [FILTERED]",
-		},
-		{
 			name:    "brave_api_key",
 			content: "Brave key: brave-api-key",
 			want:    "Brave key: [FILTERED]",
@@ -3270,7 +3265,6 @@ func testChannelsConfigWithTokens() ChannelsConfig {
 				AppToken: *NewSecureString("xapp-slack-app-token"),
 			},
 		},
-		{"matrix", MatrixSettings{AccessToken: *NewSecureString("matrix-access-token-abc")}},
 		{
 			"feishu",
 			FeishuSettings{

@@ -57,12 +57,9 @@ PicoClaw 采用**以模型为中心**的配置方式。只需指定 `vendor/mode
 | **ModelScope** | `modelscope/` | `https://api-inference.modelscope.cn/v1` | OpenAI 兼容 | [获取](https://modelscope.cn/my/tokens) |
 | **Novita** | `novita/` | `https://api.novita.ai/openai` | OpenAI 兼容 | [获取](https://novita.ai) |
 | **MiMo** | `mimo/` | `https://api.xiaomimimo.com/v1` | OpenAI 兼容 | [获取](https://platform.xiaomimimo.com) |
-| **Antigravity** | `antigravity/` | Google Cloud | OAuth | 仅 OAuth |
-| **GitHub Copilot** | `github-copilot/` | `localhost:4321` | gRPC | — |
 | **Claude CLI** | `claude-cli/` | 不适用 | CLI | 本地 CLI 鉴权 |
 | **Codex CLI** | `codex-cli/` | 不适用 | CLI | 本地 CLI 鉴权 |
 
-另外也支持别名，例如：`qwen-international`、`dashscope-intl`、`dashscope-us`、`alibaba-coding`、`qwen-coding`、`alibaba-coding-anthropic`、`copilot`、`claudecli`、`codexcli`。
 
 ## 本地模型选型提示
 
@@ -131,7 +128,6 @@ model_list:
 | `model` | string | 是 | `vendor/model-id` 格式。前导 `vendor/` 仅用于协议与默认 `api_base` 识别，不会原样发送给上游 API。 |
 | `api_keys` | array | 视情况 | 模型 API 密钥数组。建议放在 `.security.yml` 中。 |
 | `api_base` | string | 否 | 覆盖默认 API 地址 |
-| `auth_method` | string | 否 | 认证方式（如 `oauth`） |
 | `connect_mode` | string | 否 | 连接模式（如 `grpc`、`stdio`） |
 | `proxy` | string | 否 | 该模型 API 调用的 HTTP/SOCKS 代理 |
 | `user_agent` | string | 否 | API 请求的自定义 `User-Agent` 请求头 |
@@ -177,7 +173,6 @@ model_list:
 }
 ```
 
-> 也可运行 `picoclaw auth login --provider anthropic` 粘贴 API Token。
 
 ### OpenRouter
 

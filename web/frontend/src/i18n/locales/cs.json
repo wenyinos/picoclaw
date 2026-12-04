@@ -3,7 +3,6 @@
     "chat": "Chat",
     "model_group": "Modely",
     "models": "Modely",
-    "credentials": "Přihlašovací údaje",
     "agent_group": "Agent",
     "hub": "Hub",
     "skills": "Dovednosti",
@@ -116,7 +115,6 @@
     },
     "modelGroup": {
       "apikey": "API Key",
-      "oauth": "OAuth",
       "local": "Lokální"
     }
   },
@@ -165,71 +163,6 @@
     "commit": "Commit",
     "build": "Build",
     "version_unknown": "Neznámá"
-  },
-  "credentials": {
-    "description": "Správa OAuth a token přihlašovacích údajů pro podporované providery.",
-    "loading": "Načítám přihlašovací údaje...",
-    "providers": {
-      "openai": {
-        "description": "Podporuje browser OAuth, device code a token přihlášení."
-      },
-      "anthropic": {
-        "description": "Používá token přihlášení pro přístup ke Claude."
-      },
-      "antigravity": {
-        "description": "Používá browser OAuth pro Google Cloud Code Assist."
-      }
-    },
-    "status": {
-      "connected": "Připojeno",
-      "needsRefresh": "Vyžaduje obnovení",
-      "expired": "Vypršelo",
-      "notLoggedIn": "Nepřihlášeno"
-    },
-    "actions": {
-      "browser": "Browser OAuth",
-      "deviceCode": "Device Code",
-      "stopLoading": "Zastavit načítání",
-      "saveToken": "Uložit",
-      "logout": "Odhlásit"
-    },
-    "logoutDialog": {
-      "title": "Odhlásit providera?",
-      "description": "Tím se odstraní uložené přihlašovací údaje pro {{provider}}."
-    },
-    "fields": {
-      "openaiToken": "OpenAI token",
-      "anthropicToken": "Anthropic token"
-    },
-    "labels": {
-      "account": "Účet",
-      "email": "E-mail",
-      "project": "Projekt"
-    },
-    "errors": {
-      "loadFailed": "Načtení přihlašovacích údajů selhalo",
-      "flowFailed": "Ověření auth flow selhalo",
-      "loginFailed": "Přihlášení selhalo",
-      "logoutFailed": "Odhlášení selhalo",
-      "invalidBrowserResponse": "Neplatná odpověď browser přihlášení",
-      "invalidDeviceResponse": "Neplatná odpověď device code",
-      "popupBlocked": "Nelze otevřít novou záložku. Povolte prosím pop-upy a zkuste to znovu."
-    },
-    "flow": {
-      "current": "Aktuální stav autentizace",
-      "pending": "Čekám na autorizaci...",
-      "success": "Autentizace úspěšná",
-      "error": "Autentizace selhala",
-      "expired": "Autentizační relace vypršela"
-    },
-    "device": {
-      "title": "OpenAI Device Login",
-      "description": "Otevřete ověřovací stránku a zadejte níže uvedený kód. Tato stránka se obnoví automaticky.",
-      "code": "Uživatelský kód",
-      "url": "Ověřovací URL",
-      "polling": "Zjišťuji stav přihlášení...",
-      "open": "Otevřít ověřovací stránku"
-    }
   },
   "models": {
     "description": "Nastavení API klíčů pro AI providery. V chatu jsou dostupné pouze nakonfigurované modely.",
@@ -330,13 +263,10 @@
       "apiKeyPlaceholderSet": "Ponechte prázdné pro zachování stávajícího klíče",
       "proxy": "HTTP Proxy",
       "proxyHint": "Volitelné. např. http://127.0.0.1:7890",
-      "authMethod": "Metoda autentizace",
-      "authMethodHint": "Metoda autentizace: oauth, token. Ponechte prázdné pro autentizaci API klíčem.",
-      "authMethodManagedHint": "Tento poskytovatel spravuje režim ověřování automaticky.",
       "connectMode": "Režim připojení",
       "connectModeHint": "Režim připojení pro CLI-based providery: stdio nebo grpc.",
       "workspace": "Cesta k workspace",
-      "workspaceHint": "Pracovní adresář pro CLI-based providery (např. GitHub Copilot).",
+      "workspaceHint": "Pracovní adresář pro CLI-based providery (např. Codex CLI).",
       "requestTimeout": "Timeout požadavku (s)",
       "requestTimeoutHint": "Maximální počet sekund čekání na odpověď. 0 = použít výchozí.",
       "rpm": "Rate Limit (RPM)",
@@ -361,7 +291,6 @@
     "edit": {
       "title": "Nastavení {{name}}",
       "apiKeyHint": "Klíč je již nastaven. Ponechte prázdné pro zachování beze změny.",
-      "oauthNote": "Tento provider používá OAuth — API klíč není vyžadován.",
       "saveError": "Uložení selhalo",
       "saveSuccess": "Konfigurace modelu uložena."
     },
@@ -452,7 +381,6 @@
       "whatsapp_native": "WhatsApp Native",
       "pico": "Web",
       "maixcam": "MaixCam",
-      "matrix": "Matrix",
       "irc": "IRC",
       "weixin": "WeChat",
       "mqtt": "MQTT"
@@ -561,7 +489,6 @@
         "useNative": "Zda použít nativní klientský režim.",
         "host": "Adresa hostitele služby.",
         "port": "Port služby.",
-        "homeserver": "URL Matrix homeserveru.",
         "userId": "Uživatelské ID účtu.",
         "deviceId": "ID zařízení.",
         "joinOnInvite": "Automaticky vstoupit do místností při pozvání.",

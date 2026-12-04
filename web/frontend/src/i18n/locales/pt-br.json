@@ -3,7 +3,6 @@
     "chat": "Chat",
     "model_group": "Modelos",
     "models": "Modelos",
-    "credentials": "Credenciais",
     "agent_group": "Agente",
     "hub": "Hub",
     "skills": "Skills",
@@ -118,7 +117,6 @@
     },
     "modelGroup": {
       "apikey": "API Key",
-      "oauth": "OAuth",
       "local": "Local"
     }
   },
@@ -167,71 +165,6 @@
     "commit": "Commit",
     "build": "Build",
     "version_unknown": "Desconhecido"
-  },
-  "credentials": {
-    "description": "Gerencie credenciais OAuth e baseadas em token para os provedores suportados.",
-    "loading": "Carregando credenciais...",
-    "providers": {
-      "openai": {
-        "description": "Suporta OAuth via navegador, device code e login por token."
-      },
-      "anthropic": {
-        "description": "Usa login por token para acesso ao Claude."
-      },
-      "antigravity": {
-        "description": "Usa OAuth via navegador para o Google Cloud Code Assist."
-      }
-    },
-    "status": {
-      "connected": "Conectado",
-      "needsRefresh": "Precisa atualizar",
-      "expired": "Expirado",
-      "notLoggedIn": "Não autenticado"
-    },
-    "actions": {
-      "browser": "OAuth via Navegador",
-      "deviceCode": "Device Code",
-      "stopLoading": "Parar Carregamento",
-      "saveToken": "Salvar",
-      "logout": "Sair"
-    },
-    "logoutDialog": {
-      "title": "Sair do provedor?",
-      "description": "Isso removerá sua credencial salva para {{provider}}."
-    },
-    "fields": {
-      "openaiToken": "Token OpenAI",
-      "anthropicToken": "Token Anthropic"
-    },
-    "labels": {
-      "account": "Conta",
-      "email": "Email",
-      "project": "Projeto"
-    },
-    "errors": {
-      "loadFailed": "Falha ao carregar credenciais",
-      "flowFailed": "Falha ao verificar fluxo de autenticação",
-      "loginFailed": "Falha no login",
-      "logoutFailed": "Falha ao sair",
-      "invalidBrowserResponse": "Resposta de login do navegador inválida",
-      "invalidDeviceResponse": "Resposta de device code inválida",
-      "popupBlocked": "Não foi possível abrir uma nova aba. Permita popups e tente novamente."
-    },
-    "flow": {
-      "current": "Status atual de autenticação",
-      "pending": "Aguardando autorização...",
-      "success": "Autenticação bem-sucedida",
-      "error": "Falha na autenticação",
-      "expired": "Sessão de autenticação expirada"
-    },
-    "device": {
-      "title": "Login por Device do OpenAI",
-      "description": "Abra a página de verificação e digite o código abaixo. Esta página será atualizada automaticamente.",
-      "code": "Código do Usuário",
-      "url": "URL de Verificação",
-      "polling": "Verificando status do login...",
-      "open": "Abrir Página de Verificação"
-    }
   },
   "models": {
     "description": "Configure API Keys para provedores de IA. Apenas modelos configurados ficam disponíveis para o chat.",
@@ -332,13 +265,10 @@
       "apiKeyPlaceholderSet": "Deixe em branco para manter a chave existente",
       "proxy": "Proxy HTTP",
       "proxyHint": "Opcional. ex: http://127.0.0.1:7890",
-      "authMethod": "Método de Autenticação",
-      "authMethodHint": "Método de autenticação: oauth, token. Deixe em branco para autenticação por API Key.",
-      "authMethodManagedHint": "O método de autenticação deste provider é gerenciado pelo sistema.",
       "connectMode": "Modo de Conexão",
       "connectModeHint": "Modo de conexão para providers baseados em CLI: stdio ou grpc.",
       "workspace": "Caminho do Workspace",
-      "workspaceHint": "Diretório de trabalho para providers baseados em CLI (ex: GitHub Copilot).",
+      "workspaceHint": "Diretório de trabalho para providers baseados em CLI (ex: Codex CLI).",
       "requestTimeout": "Timeout da Requisição (s)",
       "requestTimeoutHint": "Tempo máximo em segundos para aguardar uma resposta. 0 = usar padrão.",
       "rpm": "Limite de Taxa (RPM)",
@@ -363,7 +293,6 @@
     "edit": {
       "title": "Configurar {{name}}",
       "apiKeyHint": "Já existe uma chave definida. Deixe em branco para mantê-la inalterada.",
-      "oauthNote": "Este provider usa OAuth — não é necessária API Key.",
       "saveError": "Falha ao salvar",
       "saveSuccess": "Configuração do modelo salva."
     },
@@ -454,7 +383,6 @@
       "whatsapp_native": "WhatsApp Nativo",
       "pico": "Web",
       "maixcam": "MaixCam",
-      "matrix": "Matrix",
       "irc": "IRC",
       "weixin": "WeChat",
       "mqtt": "MQTT"
@@ -563,7 +491,6 @@
         "useNative": "Se deve usar modo de cliente nativo.",
         "host": "Endereço do host do serviço.",
         "port": "Porta do serviço.",
-        "homeserver": "URL do homeserver Matrix.",
         "userId": "ID de usuário da conta.",
         "deviceId": "ID do dispositivo.",
         "joinOnInvite": "Entrar automaticamente em salas quando convidado.",

@@ -64,8 +64,6 @@ channels:
   slack:
     bot_token: "your-slack-bot-token"
     app_token: "your-slack-app-token"
-  matrix:
-    access_token: "your-matrix-access-token"
   line:
     channel_secret: "your-line-channel-secret"
     channel_access_token: "your-line-channel-access-token"

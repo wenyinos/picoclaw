@@ -52,7 +52,6 @@ The same formats apply to both `api_key` (singular, legacy) and individual eleme
 | Plaintext       | `sk-abc123...`                             | Used as-is (not recommended for production). |
 | File reference   | `file://openai.key`                       | Content read from the same directory as the config file. |
 | Encrypted       | `enc://c2FsdC4uLm5vbmNlLi4uY2lwaGVydGV4dA==` | Decrypted at startup using passphrase + SSH key. |
-| Empty           | `""`                                       | Passed through unchanged (used with `auth_method: oauth`). |
 
 ## Cryptographic Design
 

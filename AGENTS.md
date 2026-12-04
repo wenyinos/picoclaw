@@ -23,7 +23,7 @@ PicoClaw 是一个自托管的个人 AI 助手/虚拟伴侣运行时：Go 核心
 
 | 层 | 技术 |
 |---|---|
-| 后端 | 最低工具链以 `go.mod` 为准，当前 Go 1.25.13；Cobra CLI、modernc.org/sqlite（默认无 CGO） |
+| 后端 | 最低工具链以 `go.mod` 为准，当前 Go 1.27.4；Cobra CLI、modernc.org/sqlite（默认无 CGO） |
 | 存储 | SQLite（WAL）、JSONL 会话、独立遗忘账本 |
 | 前端 | React 19、TypeScript、Vite、Tailwind、Radix UI；Node/pnpm 以 `web/frontend/package.json` 为准 |
 | 渠道 | 微信 / QQ / pico / WebSocket / Discord 等适配器 |
@@ -66,14 +66,14 @@ docs/                          用户文档、参考、设计、发布说明（�
 普通开发检查使用默认构建标签；特殊平台以对应 Makefile 目标为准：
 
 ```sh
-go build -tags 'goolm stdjson' ./...
-go test -tags 'goolm stdjson' ./pkg/memstore -count=1 -timeout=120s
+go build -tags 'stdjson' ./...
+go test -tags 'stdjson' ./pkg/memstore -count=1 -timeout=120s
 ```
 
-- `goolm`：纯 Go 的 olm 实现；`stdjson`：标准库 JSON。默认 `GO_BUILD_TAGS=goolm,stdjson`；Android 等专用目标有不同标签，不能机械覆盖。
+- `stdjson`：标准库 JSON。默认 `GO_BUILD_TAGS=stdjson`；Android 等专用目标有不同标签，不能机械覆盖。
 - 根 Makefile 默认 `CGO_ENABLED=0`、`GOTOOLCHAIN=local`，旧工具链应先升级，不依赖自动下载；Darwin Launcher 等平台目标可能需要 CGO。
 - `go build ./...` 是包编译检查，不等于生成完整发布资产。根目录 `make build` 生成核心，`make build-launcher` 生成 Launcher；生成/嵌入流程以根 `Makefile` 与 `web/Makefile` 为准。
-- race 必须使用兼容平台及 C 工具链，例如 `CGO_ENABLED=1 go test -race -tags 'goolm stdjson' ./pkg/memstore -count=1 -timeout=5m`；不能沿用默认 CGO=0 并声称跑过 race。
+- race 必须使用兼容平台及 C 工具链，例如 `CGO_ENABLED=1 go test -race -tags 'stdjson' ./pkg/memstore -count=1 -timeout=5m`；不能沿用默认 CGO=0 并声称跑过 race。
 - 下载依赖需要获准的网络/缓存权限。若使用本机 `127.0.0.1:7890` 代理，先确认可用及访问权限，不改写用户代理配置或回显凭据；可选 `go-sqlite3` 的 C 编译 warning 与真正编译错误要分开判断。
 
 ### 2.2 前端
@@ -172,7 +172,7 @@ pnpm run format
 4. **迁移不得猜测归属。** 旧数据进入 `legacy_unassigned` 隔离域；`sources` 逐字段保留证据原文、模型、prompt 版本、置信度、确认标志与 `message_id`，缺失列才用显式默认值。
 5. **备份/恢复必须保全独立账本及 HMAC 身份。** `forget-ledger.db` 当前与 `memory.db` 同目录、权限 0600，但主库 `VACUUM INTO` 不会包含它。恢复旧主库必须使用最新有效账本，不能拿旧账本覆盖最新墓碑；身份缺失/损坏时应故障关闭，不得静默换新身份。主库与账本没有共同原子事务，恢复后必须用 `ledger-verify` 核对身份并重放未完成的删除义务。
 6. **文档一致性。** 前端、API 文案、guides、迁移参考与发布说明中不得再出现“v1/v2 → v3”的现行迁移描述；修改迁移行为必须同步 `docs/reference/memory-schema-v4.md`（及 `.zh.md`）、`docs/guides/memory*.md`、`CHANGELOG.md` 与 `docs/releases/`。
-7. 迁移测试入口：`go test -tags 'goolm stdjson' ./pkg/memstore -count=1 -timeout=120s`；用例见 `migrate_test.go`（v3 库必须 pending、受保护读写拒绝、显式迁移后可用、缺对象需再次显式迁移）。维护入口的预检/备份例外不构成完整恢复保证，必须用 `ledger-verify`、`recovery-status` 和恢复演练核对。
+7. 迁移测试入口：`go test -tags 'stdjson' ./pkg/memstore -count=1 -timeout=120s`；用例见 `migrate_test.go`（v3 库必须 pending、受保护读写拒绝、显式迁移后可用、缺对象需再次显式迁移）。维护入口的预检/备份例外不构成完整恢复保证，必须用 `ledger-verify`、`recovery-status` 和恢复演练核对。
 8. **0.7.26 一次性升级向导必须保持显式 owner 操作。** 入口是 `/memory` →「数据库修复」：只读预览 → `confirm=true` → 备份主库+账本 → Schema/默认域修复 → 历史 `cancelled/blocked/failed` cleanup 结案 → 重新计算恢复状态 → 返回 `restart_required=true`。不得在 `Open`/启动时自动执行。无法验证的历史任务只能标记为 `legacy_closed` 并记录 `legacy_cleanup_unverified` 审计，不能标记 `done` 或宣称副本已验证删除；报告必须保留 `residual_risk`。pending/running cleanup、pending/blocked ledger intent、不支持/未来 Schema 和账本不可用时必须拒绝一次性完成，不能顺带结案。数据库 ready 不等于运行中的 gateway 已重新加载；页面和文档必须提示重启，且 `runRecoveryPreflight` 不得关闭 `OpenForWorkspace` 返回的共享 Store。
 
 ### 4.3 写入、去重与治理
@@ -316,7 +316,7 @@ Dashboard 前端支持 **5 种 UI 语言**：`en`、`zh`、`pt-BR`、`bn-IN`、`
 
 **仅在用户明确要求版本发布时执行。** “补全文档并提交推送”不等于授权改版本号、打 tag、触发 Release 或部署；普通提交按第 10 节处理。
 
-1. 通过测试：目标包 `go test -tags 'goolm stdjson' ... -count=1`，前端 `lint` + `build`。
+1. 通过测试：目标包 `go test -tags 'stdjson' ... -count=1`，前端 `lint` + `build`。
 2. 写中文发布说明 `docs/releases/v<version>.md`（缺失会导致 Release workflow 直接失败）。
 3. 同步 `site/` 文档站（第 6.1 节）：首页版本与新特性、intro、changelog、roadmap、当前行为页面及中文镜像；运行 `make lint-docs` 与 `cd site && npm run build`，确认无断链/warning。
 4. 更新 `CHANGELOG.md` 顶部为新版本，按“新增/修复/升级/已知边界”组织。

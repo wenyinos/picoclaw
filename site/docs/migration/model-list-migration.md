@@ -112,7 +112,6 @@ Resolution rules:
 | `api_keys` | No | One or more API keys |
 | `enabled` | No | Whether the entry is active |
 | `proxy` | No | HTTP proxy URL |
-| `auth_method` | No | `oauth` or `token` for special providers |
 | `connect_mode` | No | `stdio` or `grpc` for CLI providers |
 | `rpm` | No | Requests-per-minute limit |
 | `request_timeout` | No | Request timeout in seconds |

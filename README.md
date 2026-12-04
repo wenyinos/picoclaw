@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Go-1.25+-00ADD8?style=flat&logo=go&logoColor=white" alt="Go">
+  <img src="https://img.shields.io/badge/Go-1.27+-00ADD8?style=flat&logo=go&logoColor=white" alt="Go">
   <img src="https://img.shields.io/github/v/release/wenyinos/picoclaw?label=Version&color=blue" alt="Version">
   <img src="https://img.shields.io/badge/Arch-x86__64%20%7C%20ARM64%20%7C%20RISC--V%20%7C%20LoongArch-blue" alt="Architectures">
   <img src="https://img.shields.io/badge/License-MIT-green" alt="License">
@@ -106,7 +106,7 @@ The 0.5 streaming work also tightened the streaming path: intermediate Pico fram
 - Linux/mipsle is not published: the pure-Go SQLite driver does not support MIPS32.
 - Linux, macOS, Windows, Android/Termux, Docker.
 - OpenAI-compatible APIs, Anthropic, Gemini, Bedrock, Azure, local models, and more.
-- Telegram, Discord, Slack, Feishu, WeCom, QQ, Matrix, IRC, MQTT, and a native Pico WebSocket UI.
+- Telegram, Discord, Slack, Feishu, WeCom, QQ, IRC, MQTT, and a native Pico WebSocket UI.
 
 ---
 
@@ -114,8 +114,8 @@ The 0.5 streaming work also tightened the streaming path: intermediate Pico fram
 
 The 0.7 memory work sits alongside PicoClaw's original assistant features:
 
-- **Chat channels** — Telegram, Discord, Slack, Feishu/Lark, WeCom, WeChat, QQ, DingTalk, LINE, Matrix, IRC, MQTT, VK, and the native Pico WebSocket UI. See [Chat apps](docs/guides/chat-apps.md).
-- **Model providers** — OpenAI-compatible APIs, Anthropic, Gemini, Bedrock, Azure, OAuth providers, and local runtimes; fallback chains and a light model for side questions. See [Providers](docs/guides/providers.md).
+- **Chat channels** — Telegram, Discord, Slack, Feishu/Lark, WeCom, WeChat, QQ, DingTalk, LINE, IRC, MQTT, VK, and the native Pico WebSocket UI. See [Chat apps](docs/guides/chat-apps.md).
+- **Model providers** — OpenAI-compatible APIs, Anthropic, Gemini, Bedrock, Azure, and local runtimes; fallback chains and a light model for side questions. See [Providers](docs/guides/providers.md).
 - **Tools** — file read/write/edit, shell execution, web search/fetch, messaging, media and image handling, scheduling, and sub-agents. See [Tools](docs/reference/tools_configuration.md).
 - **MCP** — connect external Model Context Protocol servers and expose their tools to the agent. See [MCP CLI](docs/reference/mcp-cli.md).
 - **Skills** — workspace, global, and builtin skill sources; search, install, and use skills from chat. See [Configuration](docs/guides/configuration.md).
@@ -142,7 +142,7 @@ Open `http://localhost:18800` for the launcher. The memory page is at `/memory`.
 
 ### Build from source
 
-Requirements: Go 1.25+, Node.js 20+, pnpm, make.
+Requirements: Go 1.27+, Node.js 20+, pnpm, make.
 
 ```bash
 git clone https://github.com/wenyinos/picoclaw.git
@@ -157,10 +157,10 @@ Artifacts are written to `build/`.
 If you invoke Go directly, include the project build tags:
 
 ```bash
-CGO_ENABLED=0 go build -tags goolm,stdjson ./...
+CGO_ENABLED=0 go build -tags stdjson ./...
 ```
 
-`goolm` selects mautrix's pure-Go crypto implementation. Without it, the default libolm backend requires CGO and a system libolm installation, so a `CGO_ENABLED=0` build fails with an empty `crypto/libolm` package.
+`stdjson` selects the standard-library JSON backend.
 
 ---
 
@@ -273,7 +273,7 @@ Notes:
 
 PicoClaw supports OpenAI-compatible endpoints plus Anthropic, Gemini, Bedrock, Azure, and local runtimes. Configure models in `model_list`; the launcher's Models page can add and test them.
 
-Chat channels include Telegram, Discord, Slack, Feishu/Lark, WeCom, WeChat, QQ, DingTalk, LINE, Matrix, IRC, MQTT, VK, and the native Pico WebSocket UI.
+Chat channels include Telegram, Discord, Slack, Feishu/Lark, WeCom, WeChat, QQ, DingTalk, LINE, IRC, MQTT, VK, and the native Pico WebSocket UI.
 
 - [Provider guide](docs/guides/providers.md)
 - [Chat apps guide](docs/guides/chat-apps.md)

@@ -3,7 +3,6 @@
     "chat": "চ্যাট",
     "model_group": "মডেল",
     "models": "মডেল",
-    "credentials": "ক্রেডেনশিয়াল",
     "agent_group": "এজেন্ট",
     "hub": "Hub",
     "skills": "দক্ষতা",
@@ -117,7 +116,6 @@
     },
     "modelGroup": {
       "apikey": "API Key",
-      "oauth": "OAuth",
       "local": "লোকাল"
     }
   },
@@ -166,71 +164,6 @@
     "commit": "কমিট",
     "build": "বিল্ড",
     "version_unknown": "অজানা"
-  },
-  "credentials": {
-    "description": "সমর্থিত প্রোভাইডারদের জন্য OAuth এবং টোকেন-ভিত্তিক ক্রেডেনশিয়াল পরিচালনা করুন।",
-    "loading": "ক্রেডেনশিয়াল লোড হচ্ছে...",
-    "providers": {
-      "openai": {
-        "description": "ব্রাউজার OAuth, ডিভাইস কোড এবং টোকেন লগইন সমর্থন করে।"
-      },
-      "anthropic": {
-        "description": "Claude অ্যাক্সেসের জন্য টোকেন লগইন ব্যবহার করে।"
-      },
-      "antigravity": {
-        "description": "Google Cloud Code Assist-এর জন্য ব্রাউজার OAuth ব্যবহার করে।"
-      }
-    },
-    "status": {
-      "connected": "সংযুক্ত",
-      "needsRefresh": "রিফ্রেশ প্রয়োজন",
-      "expired": "মেয়াদ শেষ",
-      "notLoggedIn": "লগ ইন করা নেই"
-    },
-    "actions": {
-      "browser": "ব্রাউজার OAuth",
-      "deviceCode": "ডিভাইস কোড",
-      "stopLoading": "লোডিং বন্ধ করুন",
-      "saveToken": "সংরক্ষণ করুন",
-      "logout": "লগআউট"
-    },
-    "logoutDialog": {
-      "title": "প্রোভাইডার থেকে লগআউট করবেন?",
-      "description": "এটি {{provider}}-এর জন্য সংরক্ষিত আপনার ক্রেডেনশিয়াল মুছে ফেলবে।"
-    },
-    "fields": {
-      "openaiToken": "OpenAI টোকেন",
-      "anthropicToken": "Anthropic টোকেন"
-    },
-    "labels": {
-      "account": "অ্যাকাউন্ট",
-      "email": "ইমেল",
-      "project": "প্রকল্প"
-    },
-    "errors": {
-      "loadFailed": "ক্রেডেনশিয়াল লোড করতে ব্যর্থ",
-      "flowFailed": "প্রমাণীকরণ প্রবাহ পরীক্ষা করতে ব্যর্থ",
-      "loginFailed": "লগইন ব্যর্থ",
-      "logoutFailed": "লগআউট ব্যর্থ",
-      "invalidBrowserResponse": "ব্রাউজার লগইন প্রতিক্রিয়া অবৈধ",
-      "invalidDeviceResponse": "ডিভাইস কোড প্রতিক্রিয়া অবৈধ",
-      "popupBlocked": "নতুন ট্যাব খোলা যাচ্ছে না। অনুগ্রহ করে পপআপ অনুমতি দিন এবং আবার চেষ্টা করুন।"
-    },
-    "flow": {
-      "current": "বর্তমান প্রমাণীকরণ অবস্থা",
-      "pending": "অনুমোদনের জন্য অপেক্ষা করা হচ্ছে...",
-      "success": "প্রমাণীকরণ সফল",
-      "error": "প্রমাণীকরণ ব্যর্থ",
-      "expired": "প্রমাণীকরণ সেশনের মেয়াদ শেষ"
-    },
-    "device": {
-      "title": "OpenAI ডিভাইস লগইন",
-      "description": "যাচাইকরণ পৃষ্ঠা খুলুন এবং নিচের কোডটি লিখুন। এই পৃষ্ঠাটি স্বয়ংক্রিয়ভাবে রিফ্রেশ হবে।",
-      "code": "ইউজার কোড",
-      "url": "যাচাইকরণ URL",
-      "polling": "লগইন অবস্থা পোলিং করা হচ্ছে...",
-      "open": "যাচাইকরণ পৃষ্ঠা খুলুন"
-    }
   },
   "models": {
     "description": "AI প্রোভাইডারদের জন্য API কী কনফিগার করুন। শুধুমাত্র কনফিগার করা মডেলগুলি চ্যাটের জন্য উপলব্ধ।",
@@ -331,13 +264,10 @@
       "apiKeyPlaceholderSet": "বিদ্যমান কী রাখতে খালি রাখুন",
       "proxy": "HTTP প্রক্সি",
       "proxyHint": "ঐচ্ছিক। যেমন http://127.0.0.1:7890",
-      "authMethod": "প্রমাণীকরণ পদ্ধতি",
-      "authMethodHint": "প্রমাণীকরণ পদ্ধতি: oauth, token। API কী প্রমাণীকরণের জন্য খালি রাখুন।",
-      "authMethodManagedHint": "এই প্রোভাইডারের প্রমাণীকরণ পদ্ধতি সিস্টেম দ্বারা পরিচালিত।",
       "connectMode": "সংযোগ মোড",
       "connectModeHint": "CLI-ভিত্তিক প্রোভাইডারদের জন্য সংযোগ মোড: stdio বা grpc।",
       "workspace": "ওয়ার্কস্পেস পাথ",
-      "workspaceHint": "CLI-ভিত্তিক প্রোভাইডারদের জন্য কাজের ডিরেক্টরি (যেমন GitHub Copilot)।",
+      "workspaceHint": "CLI-ভিত্তিক প্রোভাইডারদের জন্য কাজের ডিরেক্টরি (যেমন Codex CLI)।",
       "requestTimeout": "অনুরোধ টাইমআউট (সেকেন্ড)",
       "requestTimeoutHint": "উত্তরের জন্য অপেক্ষা করার সর্বাধিক সেকেন্ড। 0 = ডিফল্ট ব্যবহার করুন।",
       "rpm": "রেট সীমা (RPM)",
@@ -362,7 +292,6 @@
     "edit": {
       "title": "{{name}} কনফিগার করুন",
       "apiKeyHint": "একটি কী ইতিমধ্যে সেট করা হয়েছে। অপরিবর্তিত রাখতে খালি রাখুন।",
-      "oauthNote": "এই প্রোভাইডার OAuth ব্যবহার করে — কোনো API কী প্রয়োজন নেই।",
       "saveError": "সংরক্ষণ করতে ব্যর্থ",
       "saveSuccess": "মডেল কনফিগারেশন সংরক্ষিত হয়েছে।"
     },
@@ -453,7 +382,6 @@
       "whatsapp_native": "WhatsApp Native",
       "pico": "Web",
       "maixcam": "MaixCam",
-      "matrix": "Matrix",
       "irc": "IRC",
       "weixin": "উইচ্যাট",
       "mqtt": "MQTT"
@@ -562,7 +490,6 @@
         "useNative": "নেটিভ ক্লায়েন্ট মোড ব্যবহার করবেন কিনা।",
         "host": "সার্ভিস হোস্ট ঠিকানা।",
         "port": "সার্ভিস পোর্ট।",
-        "homeserver": "Matrix হোমসার্ভার URL।",
         "userId": "অ্যাকাউন্ট ইউজার ID।",
         "deviceId": "ডিভাইস ID।",
         "joinOnInvite": "আমন্ত্রিত হলে স্বয়ংক্রিয়ভাবে রুমে যোগ দিন।",

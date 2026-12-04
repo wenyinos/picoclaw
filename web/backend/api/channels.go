@@ -30,7 +30,6 @@ var channelCatalog = []channelCatalogItem{
 	{Name: "whatsapp_native", ConfigKey: "whatsapp", Variant: "native"},
 	{Name: "pico", ConfigKey: "pico", VoiceCapable: true},
 	{Name: "maixcam", ConfigKey: "maixcam"},
-	{Name: "matrix", ConfigKey: "matrix", VoiceCapable: true},
 	{Name: "irc", ConfigKey: "irc"},
 	{Name: "mqtt", ConfigKey: "mqtt"},
 }
@@ -104,7 +103,6 @@ var channelSecretFieldMap = map[string][]string{
 	"onebot":          {"access_token"},
 	"wecom":           {"secret"},
 	"pico":            {"token"},
-	"matrix":          {"access_token"},
 	"irc":             {"password", "nickserv_password", "sasl_password"},
 	"whatsapp":        {},
 	"whatsapp_native": {},

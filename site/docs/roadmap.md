@@ -59,7 +59,7 @@ config field or database table is not proof that a capability is active.
   settings, migration, repair and the 0.7.26 upgrade wizard.
 - QQ group full messages, button/keyboard interactions, message recall, structured
   sends, lifecycle notifications and optional webhook mode.
-- 42 model provider IDs, 22 channel types, tools, MCP, skills, cron, hooks, heartbeat
+- 40 model provider IDs, 21 channel types, tools, MCP, skills, cron, hooks, heartbeat
   and subagents.
 - A bilingual Docusaurus documentation site at
   [wenyinos.github.io/picoclaw](https://wenyinos.github.io/picoclaw/).

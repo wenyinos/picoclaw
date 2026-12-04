@@ -208,23 +208,6 @@ func DefaultConfig() *Config {
 				APIBase:   "https://api.shengsuanyun.com/v1",
 			},
 
-			// Antigravity (Google Cloud Code Assist) - OAuth only
-			{
-				ModelName:  "gemini-flash",
-				Provider:   "antigravity",
-				Model:      "gemini-3-flash",
-				AuthMethod: "oauth",
-			},
-
-			// GitHub Copilot - https://github.com/settings/tokens
-			{
-				ModelName:  "copilot-gpt-5.4",
-				Provider:   "github-copilot",
-				Model:      "gpt-5.4",
-				APIBase:    "http://localhost:4321",
-				AuthMethod: "oauth",
-			},
-
 			// Ollama (local) - https://ollama.com
 			{
 				ModelName: "llama3",
@@ -584,14 +567,6 @@ func defaultChannels() ChannelsConfig {
 		},
 		"dingtalk": map[string]any{},
 		"slack":    map[string]any{},
-		"matrix": map[string]any{
-			"group_trigger": map[string]any{"mention_only": true},
-			"placeholder":   map[string]any{"enabled": true, "text": []string{"Thinking... 💭"}},
-			"settings": map[string]any{
-				"homeserver":     "https://matrix.org",
-				"join_on_invite": true,
-			},
-		},
 		"deltachat": map[string]any{
 			"group_trigger": map[string]any{"mention_only": true},
 			"settings": map[string]any{

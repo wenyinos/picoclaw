@@ -13,6 +13,5 @@ Task-oriented guides for setup, configuration, and common PicoClaw workflows.
 - [Voice Synthesis](voice.md): MiMo and Qwen-Audio-TTS providers, channel authorization, MP3 output, and cache cleanup. [中文](voice.zh.md)
 - [Spawn & Async Tasks](spawn-tasks.md): background work, long-running tasks, and sub-agent orchestration.
 - [PicoClaw Hardware Compatibility List](hardware-compatibility.md): tested boards and platform notes.
-- [Using Antigravity Provider in PicoClaw](ANTIGRAVITY_USAGE.md): Google Cloud Code Assist setup and usage.
 
 Translations usually live beside the English source when available.

@@ -99,7 +99,7 @@ picoclaw agent --model gpt-5.2 -m "Explain quantum computing"
 
 ## picoclaw auth
 
-管理认证，包括登录、登出和状态查看。
+管理渠道认证。服务商凭据使用 API Key。
 
 ```bash
 picoclaw auth [command]
@@ -107,84 +107,11 @@ picoclaw auth [command]
 
 ### 子命令
 
-- [`login`](#picoclaw-auth-login) - 登录
-- [`logout`](#picoclaw-auth-logout) - 登出
-- [`status`](#picoclaw-auth-status) - 显示认证状态
-- [`models`](#picoclaw-auth-models) - 显示可用模型
 - [`weixin`](#picoclaw-auth-weixin) - 连接微信个人账号
 - [`wecom`](#picoclaw-auth-wecom) - 连接企业微信
 
 ---
 
-### picoclaw auth login
-
-通过 OAuth 或粘贴令牌进行登录。
-
-```bash
-picoclaw auth login [flags]
-```
-
-#### 参数
-
-| 参数 | 短参数 | 说明 |
-|------|--------|------|
-| `--provider` | `-p` | **必需**。登录提供商（`openai`, `anthropic`, `google-antigravity`, `antigravity`） |
-| `--device-code` | | 使用设备代码流程（适用于无头环境） |
-| `--no-browser` | | OAuth 登录时不自动打开浏览器 |
-| `--setup-token` | | 使用 Anthropic 的 setup-token 流程 |
-
-#### 示例
-
-```bash
-picoclaw auth login -p openai
-picoclaw auth login -p anthropic --setup-token
-picoclaw auth login -p openai --device-code
-```
-
----
-
-### picoclaw auth logout
-
-移除存储的凭证。
-
-```bash
-picoclaw auth logout [flags]
-```
-
-#### 参数
-
-| 参数 | 短参数 | 说明 |
-|------|--------|------|
-| `--provider` | `-p` | 要登出的提供商（`openai`, `anthropic`）；为空则登出所有 |
-
-#### 示例
-
-```bash
-picoclaw auth logout -p openai
-picoclaw auth logout
-```
-
----
-
-### picoclaw auth status
-
-显示当前认证状态。
-
-```bash
-picoclaw auth status
-```
-
----
-
-### picoclaw auth models
-
-显示可用模型。
-
-```bash
-picoclaw auth models
-```
-
----
 
 ### picoclaw auth weixin
 

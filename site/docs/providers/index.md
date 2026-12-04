@@ -6,7 +6,7 @@ sidebar_label: Overview
 
 # Providers
 
-PicoClaw supports 42 model provider IDs through `model_list`. Use the Web UI in the
+PicoClaw supports 40 model provider IDs through `model_list`. Use the Web UI in the
 launcher for the shortest setup path, or edit `config.json` directly.
 
 ![Web UI Model Setup](/img/providers/webuimodel.png)
@@ -81,8 +81,6 @@ See [Model Configuration](../configuration/model-list.md) for all fields and
 | `elevenlabs` | ElevenLabs ASR | `https://api.elevenlabs.io` |
 | `azure` | Azure OpenAI | Configure `api_base` |
 | `bedrock` | AWS Bedrock | AWS configuration |
-| `antigravity` | Google Code Assist | OAuth |
-| `github-copilot` | GitHub Copilot | Local bridge |
 | `claude-cli` | Claude CLI | Local CLI auth |
 | `codex-cli` | Codex CLI | Local CLI auth |
 | `ollama` | Ollama | `http://localhost:11434/v1` |
@@ -92,7 +90,7 @@ See [Model Configuration](../configuration/model-list.md) for all fields and
 | `gpt4free` | GPT4Free | `http://localhost:1337/v1` |
 
 Provider aliases are accepted in `model` prefixes, for example `google/...`,
-`claude/...`, `glm/...`, `qwen/...`, `z.ai/...`, `copilot/...` and `codexcli/...`.
+`claude/...`, `glm/...`, `qwen/...`, `z.ai/...` and `codexcli/...`.
 The canonical ID above is preferred in `provider`.
 
 ## Model failover
@@ -185,7 +183,5 @@ OpenAI-compatible endpoints.
 
 ## Special providers
 
-- **[Antigravity](./antigravity.md)** — Google Code Assist, uses OAuth instead of API keys.
-- **[Antigravity usage](./antigravity-usage.md)** — quota and usage reporting.
 - **Groq** — also provides voice transcription (Whisper).
 - **ElevenLabs** — ASR-only entry for `voice.model_name`.

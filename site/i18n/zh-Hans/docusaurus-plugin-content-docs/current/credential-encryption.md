@@ -52,7 +52,6 @@ model_list:
 | 明文           | `sk-abc123...`                             | 直接使用（生产环境不推荐）。    |
 | 文件引用       | `file://openai.key`                        | 从配置文件同目录下读取内容。    |
 | 加密           | `enc://c2FsdC4uLm5vbmNlLi4uY2lwaGVydGV4dA==` | 使用 `PICOCLAW_KEY_PASSPHRASE` 在启动时解密。 |
-| 空值           | `""`                                       | 原样传递（用于 `auth_method: oauth`）。 |
 
 ## 加密设计
 

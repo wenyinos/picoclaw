@@ -69,7 +69,6 @@ var channelRateConfig = map[string]float64{
 	"telegram": 20,
 	"discord":  1,
 	"slack":    1,
-	"matrix":   2,
 	"line":     10,
 	"qq":       5,
 	"irc":      2,
@@ -1053,8 +1052,6 @@ func (m *Manager) getChannelConfigAndEnabled(channelName string) (*config.Channe
 			return bc, settings.BridgeURL != ""
 		}
 		return bc, channelType == config.ChannelWhatsAppNative && settings.UseNative
-	case *config.MatrixSettings:
-		return bc, settings.Homeserver != "" && settings.UserID != "" && settings.AccessToken.String() != ""
 	case *config.WeComSettings:
 		return bc, settings.BotID != "" && settings.Secret.String() != ""
 	case *config.PicoClientSettings:

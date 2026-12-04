@@ -17,15 +17,16 @@ import (
 
 // Channel type constants — single source of truth for all channel type names.
 const (
-	ChannelPico           = "pico"
-	ChannelPicoClient     = "pico_client"
-	ChannelTelegram       = "telegram"
-	ChannelDiscord        = "discord"
-	ChannelFeishu         = "feishu"
-	ChannelWeixin         = "weixin"
-	ChannelWeCom          = "wecom"
-	ChannelDingTalk       = "dingtalk"
-	ChannelSlack          = "slack"
+	ChannelPico       = "pico"
+	ChannelPicoClient = "pico_client"
+	ChannelTelegram   = "telegram"
+	ChannelDiscord    = "discord"
+	ChannelFeishu     = "feishu"
+	ChannelWeixin     = "weixin"
+	ChannelWeCom      = "wecom"
+	ChannelDingTalk   = "dingtalk"
+	ChannelSlack      = "slack"
+	// ChannelMatrix is deprecated and retained for config compatibility.
 	ChannelMatrix         = "matrix"
 	ChannelDeltaChat      = "deltachat"
 	ChannelLINE           = "line"
