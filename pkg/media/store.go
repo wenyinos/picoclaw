@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -282,6 +281,16 @@ func (s *FileMediaStore) CleanExpired() int {
 // pipeline. Registered files remain governed by CleanExpired and reference
 // counting.
 func (s *FileMediaStore) cleanExpiredTTSOrphans() int {
+	return s.cleanExpiredOrphans(isTTSCacheFile)
+}
+
+// cleanExpiredImageOrphans removes stale, unregistered images downloaded by
+// the send_image tool. Registered files remain governed by CleanExpired.
+func (s *FileMediaStore) cleanExpiredImageOrphans() int {
+	return s.cleanExpiredOrphans(isImageCacheFile)
+}
+
+func (s *FileMediaStore) cleanExpiredOrphans(match func(string) bool) int {
 	dir := s.cleanerCfg.Dir
 	maxAge := s.cleanerCfg.MaxAge
 	if dir == "" || maxAge <= 0 {
@@ -308,7 +317,7 @@ func (s *FileMediaStore) cleanExpiredTTSOrphans() int {
 			continue
 		}
 		name := entry.Name()
-		if !strings.HasPrefix(name, "tts-") || !strings.HasSuffix(strings.ToLower(name), ".mp3") {
+		if !match(name) {
 			continue
 		}
 		info, err := entry.Info()
@@ -393,6 +402,7 @@ func (s *FileMediaStore) Start() {
 			runCleanup := func() {
 				removed := s.CleanExpired()
 				removed += s.cleanExpiredTTSOrphans()
+				removed += s.cleanExpiredImageOrphans()
 				if removed > 0 {
 					logger.InfoCF("media", "cleanup: removed expired entries", map[string]any{
 						"count": removed,

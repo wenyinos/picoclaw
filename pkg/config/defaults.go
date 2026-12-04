@@ -341,13 +341,18 @@ func DefaultConfig() *Config {
 					Enabled:    false,
 					MaxResults: 5,
 				},
+				SerpAPI: SerpAPIConfig{
+					Enabled:    false,
+					BaseURL:    "https://serpapi.com/search.json",
+					MaxResults: 10,
+				},
 				Kagi: KagiConfig{
 					Enabled:    false,
 					BaseURL:    "https://kagi.com/api/v1/search",
 					MaxResults: 5,
 				},
 				Sogou: SogouConfig{
-					Enabled:    true,
+					Enabled:    false,
 					MaxResults: 5,
 				},
 				DuckDuckGo: DuckDuckGoConfig{
@@ -424,11 +429,26 @@ func DefaultConfig() *Config {
 					TTLSeconds: 300,
 				},
 			},
+			DownloadFile: ToolConfig{
+				Enabled: true,
+			},
+			Question: ToolConfig{
+				Enabled: true,
+			},
+			SearchFiles: ToolConfig{
+				Enabled: true,
+			},
 			SendFile: ToolConfig{
+				Enabled: true,
+			},
+			SendImage: ToolConfig{
 				Enabled: true,
 			},
 			SendTTS: ToolConfig{
 				Enabled: false,
+			},
+			Todo: ToolConfig{
+				Enabled: true,
 			},
 			MCP: MCPConfig{
 				ToolConfig: ToolConfig{

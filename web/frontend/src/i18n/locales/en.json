@@ -853,7 +853,8 @@
           "requires_subagent": "Enable `tools.subagent` before the spawn tool can delegate work.",
           "requires_mcp_discovery": "Enable `tools.mcp.discovery` before MCP discovery tools become available.",
           "requires_web_search_provider": "Configure at least one ready external web-search provider.",
-          "requires_tts_provider": "Configure and enable a MiMo or Qwen-Audio-TTS provider on the Voice page before using send_tts."
+          "requires_tts_provider": "Configure and enable a MiMo or Qwen-Audio-TTS provider on the Voice page before using send_tts.",
+          "requires_search_provider": "Configure and enable Tavily, SerpAPI, or DeepSeek Search before using web_search."
         }
       }
     },

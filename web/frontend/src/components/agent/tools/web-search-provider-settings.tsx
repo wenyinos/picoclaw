@@ -19,9 +19,9 @@ interface WebSearchProviderSettingsProps {
   onUpdateDraft: WebSearchDraftUpdater
 }
 
-const baseUrlProviders = new Set(["tavily", "deepseek_search"])
+const baseUrlProviders = new Set(["tavily", "serpapi", "deepseek_search"])
 
-const apiKeyProviders = new Set(["tavily", "deepseek_search"])
+const apiKeyProviders = new Set(["tavily", "serpapi", "deepseek_search"])
 
 export function WebSearchProviderSettings({
   providerLabelMap,

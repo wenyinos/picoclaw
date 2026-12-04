@@ -102,6 +102,18 @@ var toolCatalog = []toolCatalogEntry{
 		ConfigKey:   "append_file",
 	},
 	{
+		Name:        "search_files",
+		Description: "Search file paths or contents within the workspace without invoking a shell.",
+		Category:    "filesystem",
+		ConfigKey:   "search_files",
+	},
+	{
+		Name:        "download_file",
+		Description: "Download a public URL into the workspace for later reading or delivery.",
+		Category:    "filesystem",
+		ConfigKey:   "download_file",
+	},
+	{
 		Name:        "exec",
 		Description: "Run shell commands inside the configured workspace sandbox.",
 		Category:    "filesystem",
@@ -132,10 +144,28 @@ var toolCatalog = []toolCatalogEntry{
 		ConfigKey:   "message",
 	},
 	{
+		Name:        "question",
+		Description: "Ask the user a numbered multiple-choice question and wait for the next reply.",
+		Category:    "communication",
+		ConfigKey:   "question",
+	},
+	{
+		Name:        "todo",
+		Description: "Create and update the current session's structured task list.",
+		Category:    "agents",
+		ConfigKey:   "todo",
+	},
+	{
 		Name:        "send_file",
 		Description: "Send an outbound file or media attachment to the active chat.",
 		Category:    "communication",
 		ConfigKey:   "send_file",
+	},
+	{
+		Name:        "send_image",
+		Description: "Search for an image or sticker, download it into the workspace cache, and send it to the active chat.",
+		Category:    "communication",
+		ConfigKey:   "send_image",
 	},
 	{
 		Name:        "send_tts",
@@ -348,6 +378,10 @@ func resolveWebSearchToolSupport(cfg *config.Config) (string, string) {
 	if !cfg.Tools.IsToolEnabled("web") {
 		return "disabled", ""
 	}
+	name, err := picotools.ResolveWebSearchProviderName(picotools.WebSearchToolOptionsFromConfig(cfg), "")
+	if err != nil || name == "" {
+		return "blocked", "requires_search_provider"
+	}
 	return "enabled", ""
 }
 
@@ -363,6 +397,8 @@ func applyToolState(cfg *config.Config, toolName string, enabled bool) error {
 		cfg.Tools.EditFile.Enabled = enabled
 	case "append_file":
 		cfg.Tools.AppendFile.Enabled = enabled
+	case "download_file":
+		cfg.Tools.DownloadFile.Enabled = enabled
 	case "exec":
 		cfg.Tools.Exec.Enabled = enabled
 	case "cron":
@@ -373,8 +409,14 @@ func applyToolState(cfg *config.Config, toolName string, enabled bool) error {
 		cfg.Tools.WebFetch.Enabled = enabled
 	case "message":
 		cfg.Tools.Message.Enabled = enabled
+	case "question":
+		cfg.Tools.Question.Enabled = enabled
+	case "search_files":
+		cfg.Tools.SearchFiles.Enabled = enabled
 	case "send_file":
 		cfg.Tools.SendFile.Enabled = enabled
+	case "send_image":
+		cfg.Tools.SendImage.Enabled = enabled
 	case "send_tts":
 		cfg.Tools.SendTTS.Enabled = enabled
 	case "find_skills":
@@ -398,6 +440,8 @@ func applyToolState(cfg *config.Config, toolName string, enabled bool) error {
 			cfg.Tools.Spawn.Enabled = true
 			cfg.Tools.Subagent.Enabled = true
 		}
+	case "todo":
+		cfg.Tools.Todo.Enabled = enabled
 	case "i2c":
 		cfg.Tools.I2C.Enabled = enabled
 	case "spi":
@@ -458,16 +502,20 @@ func (h *Handler) handleUpdateWebSearchConfig(w http.ResponseWriter, r *http.Req
 	cfg.Tools.Web.PreferNative = req.PreferNative
 	cfg.Tools.Web.Proxy = strings.TrimSpace(req.Proxy)
 
-	if settings, ok := req.Settings["sogou"]; ok {
-		cfg.Tools.Web.Sogou.Enabled = settings.Enabled
-		cfg.Tools.Web.Sogou.MaxResults = settings.MaxResults
-	}
 	if settings, ok := req.Settings["tavily"]; ok {
 		cfg.Tools.Web.Tavily.Enabled = settings.Enabled
 		cfg.Tools.Web.Tavily.MaxResults = settings.MaxResults
 		cfg.Tools.Web.Tavily.BaseURL = strings.TrimSpace(settings.BaseURL)
 		if keys, ok := normalizeWebSearchAPIKeys(settings.APIKeys, settings.APIKey); ok {
 			cfg.Tools.Web.Tavily.SetAPIKeys(keys)
+		}
+	}
+	if settings, ok := req.Settings["serpapi"]; ok {
+		cfg.Tools.Web.SerpAPI.Enabled = settings.Enabled
+		cfg.Tools.Web.SerpAPI.MaxResults = settings.MaxResults
+		cfg.Tools.Web.SerpAPI.BaseURL = strings.TrimSpace(settings.BaseURL)
+		if key := strings.TrimSpace(settings.APIKey); key != "" {
+			cfg.Tools.Web.SerpAPI.APIKey = *config.NewSecureString(key)
 		}
 	}
 	if settings, ok := req.Settings["deepseek_search"]; ok {
@@ -494,7 +542,7 @@ func normalizeWebSearchProvider(provider string) string {
 	switch strings.ToLower(strings.TrimSpace(provider)) {
 	case "", "auto":
 		return "auto"
-	case "sogou", "tavily", "deepseek_search":
+	case "tavily", "serpapi", "deepseek_search":
 		return strings.ToLower(strings.TrimSpace(provider))
 	default:
 		return ""
@@ -530,15 +578,17 @@ func buildWebSearchConfigResponse(cfg *config.Config) webSearchConfigResponse {
 	opts := picotools.WebSearchToolOptionsFromConfig(cfg)
 	current := resolveCurrentWebSearchProvider(cfg)
 	settings := map[string]webSearchProviderConfig{
-		"sogou": {
-			Enabled:    cfg.Tools.Web.Sogou.Enabled,
-			MaxResults: cfg.Tools.Web.Sogou.MaxResults,
-		},
 		"tavily": {
 			Enabled:    cfg.Tools.Web.Tavily.Enabled,
 			MaxResults: cfg.Tools.Web.Tavily.MaxResults,
 			BaseURL:    cfg.Tools.Web.Tavily.BaseURL,
 			APIKeySet:  len(cfg.Tools.Web.Tavily.APIKeys.Values()) > 0,
+		},
+		"serpapi": {
+			Enabled:    cfg.Tools.Web.SerpAPI.Enabled,
+			MaxResults: cfg.Tools.Web.SerpAPI.MaxResults,
+			BaseURL:    cfg.Tools.Web.SerpAPI.BaseURL,
+			APIKeySet:  cfg.Tools.Web.SerpAPI.APIKey.String() != "",
 		},
 		"deepseek_search": {
 			Enabled:    cfg.Tools.Web.DeepSeekSearch.Enabled,
@@ -557,16 +607,17 @@ func buildWebSearchConfigResponse(cfg *config.Config) webSearchConfigResponse {
 				cfg.Tools.Web.Provider == "auto",
 		},
 		{
-			ID:         "sogou",
-			Label:      "Sogou",
-			Configured: picotools.WebSearchProviderReady(opts, "sogou"),
-			Current:    current == "sogou",
-		},
-		{
 			ID:           "tavily",
 			Label:        "Tavily",
 			Configured:   picotools.WebSearchProviderReady(opts, "tavily"),
 			Current:      current == "tavily",
+			RequiresAuth: true,
+		},
+		{
+			ID:           "serpapi",
+			Label:        "SerpAPI",
+			Configured:   picotools.WebSearchProviderReady(opts, "serpapi"),
+			Current:      current == "serpapi",
 			RequiresAuth: true,
 		},
 		{

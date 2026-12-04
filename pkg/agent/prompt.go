@@ -64,6 +64,7 @@ const (
 	PromptSourceToolResult     PromptSourceID = "turn:tool_result"
 	PromptSourceInterrupt      PromptSourceID = "turn:interrupt"
 	PromptSourceVoiceReply     PromptSourceID = "runtime.voice_reply"
+	PromptSourceImageReply     PromptSourceID = "runtime.image_reply"
 )
 
 type PromptCachePolicy string
@@ -246,6 +247,13 @@ func builtinPromptSources() []PromptSourceDescriptor {
 			ID:              PromptSourceVoiceReply,
 			Owner:           "agent",
 			Description:     "Per-turn instruction for an explicit voice reply request",
+			Allowed:         []PromptPlacement{{Layer: PromptLayerInstruction, Slot: PromptSlotOutput}},
+			StableByDefault: false,
+		},
+		{
+			ID:              PromptSourceImageReply,
+			Owner:           "agent",
+			Description:     "Per-turn instruction for an explicit image or sticker request",
 			Allowed:         []PromptPlacement{{Layer: PromptLayerInstruction, Slot: PromptSlotOutput}},
 			StableByDefault: false,
 		},

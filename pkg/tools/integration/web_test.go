@@ -1323,79 +1323,64 @@ func TestWebTool_TavilySearch_Failover(t *testing.T) {
 	}
 }
 
-func TestWebTool_SogouSearch_Success(t *testing.T) {
-	provider := &SogouSearchProvider{
+func TestWebTool_SerpAPISearch_Success(t *testing.T) {
+	provider := &SerpAPISearchProvider{
+		apiKey: "serp-key",
 		client: &http.Client{
 			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if req.URL.Query().Get("engine") != "google" ||
+					req.URL.Query().Get("api_key") != "serp-key" ||
+					req.URL.Query().Get("tbs") != "qdr:w" {
+					t.Errorf("unexpected SerpAPI query: %s", req.URL.RawQuery)
+				}
 				rec := httptest.NewRecorder()
-				fmt.Fprint(rec, `<html><body>
-<a class=resultLink href="/link?url=https%3A%2F%2Fexample.com%2Fa" id="sogou_vr_0_0">Result A</a>
-<div class="clamp3">Snippet A</div>
-<a class=resultLink href="/link?url=https%3A%2F%2Fexample.com%2Fb" id="sogou_vr_0_1">Result B</a>
-<div class="clamp3">Snippet B</div>
-</body></html>`)
+				fmt.Fprint(rec, `{"organic_results":[
+					{"title":"Result A","link":"https://example.com/a","snippet":"Snippet A"},
+					{"title":"Result B","link":"https://example.com/b","snippet":"Snippet B"}
+				]}`)
 				return rec.Result(), nil
 			}),
 		},
 	}
 
-	out, err := provider.Search(context.Background(), "test query", 2, "")
+	out, err := provider.Search(context.Background(), "test query", 2, "w")
 	if err != nil {
 		t.Fatalf("Search() error: %v", err)
 	}
-	if !strings.Contains(out, "via Sogou") || !strings.Contains(out, "https://example.com/a") {
+	if !strings.Contains(out, "via SerpAPI") ||
+		!strings.Contains(out, "https://example.com/a") ||
+		!strings.Contains(out, "Snippet B") {
 		t.Fatalf("unexpected output: %s", out)
-	}
-}
-
-func TestApplySogouRangeHint(t *testing.T) {
-	tests := []struct {
-		name      string
-		query     string
-		rangeCode string
-		want      string
-	}{
-		{name: "empty range", query: "golang", rangeCode: "", want: "golang"},
-		{name: "day", query: "golang", rangeCode: "d", want: "golang 最近一天"},
-		{name: "week", query: "golang", rangeCode: "w", want: "golang 最近一周"},
-		{name: "month", query: "golang", rangeCode: "m", want: "golang 最近一个月"},
-		{name: "year", query: "golang", rangeCode: "y", want: "golang 最近一年"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := applySogouRangeHint(tt.query, tt.rangeCode); got != tt.want {
-				t.Fatalf("applySogouRangeHint(%q, %q) = %q, want %q", tt.query, tt.rangeCode, got, tt.want)
-			}
-		})
 	}
 }
 
 func TestWebTool_UnknownExplicitProviderFallsBackToAuto(t *testing.T) {
 	tool, err := NewWebSearchTool(WebSearchToolOptions{
-		Provider:        "totally_unknown",
-		SogouEnabled:    true,
-		SogouMaxResults: 5,
+		Provider:          "totally_unknown",
+		SerpAPIEnabled:    true,
+		SerpAPIAPIKey:     "serp-key",
+		SerpAPIMaxResults: 5,
 	})
 	if err != nil {
 		t.Fatalf("NewWebSearchTool() error: %v", err)
 	}
-	if _, ok := tool.provider.(*SogouSearchProvider); !ok {
-		t.Fatalf("expected SogouSearchProvider after fallback, got %T", tool.provider)
+	if _, ok := tool.provider.(*SerpAPISearchProvider); !ok {
+		t.Fatalf("expected SerpAPISearchProvider after fallback, got %T", tool.provider)
 	}
 }
 
 func TestResolveWebSearchProviderName_FallsBackFromUnknownProvider(t *testing.T) {
 	got, err := ResolveWebSearchProviderName(WebSearchToolOptions{
-		Provider:        "totally_unknown",
-		SogouEnabled:    true,
-		SogouMaxResults: 5,
+		Provider:          "totally_unknown",
+		SerpAPIEnabled:    true,
+		SerpAPIAPIKey:     "serp-key",
+		SerpAPIMaxResults: 5,
 	}, "")
 	if err != nil {
 		t.Fatalf("ResolveWebSearchProviderName() error: %v", err)
 	}
-	if got != "sogou" {
-		t.Fatalf("ResolveWebSearchProviderName() = %q, want sogou", got)
+	if got != "serpapi" {
+		t.Fatalf("ResolveWebSearchProviderName() = %q, want serpapi", got)
 	}
 }
 
@@ -1548,7 +1533,8 @@ func TestWebTool_AutoProviderPriority(t *testing.T) {
 		DeepSeekSearchAPIKey:  "deepseek-key",
 		TavilyEnabled:         true,
 		TavilyAPIKeys:         []string{"tavily-key"},
-		SogouEnabled:          true,
+		SerpAPIEnabled:        true,
+		SerpAPIAPIKey:         "serp-key",
 	}
 	name, err := ResolveWebSearchProviderName(opts, "")
 	if err != nil {
@@ -1566,32 +1552,34 @@ func TestWebTool_AutoProviderPriority(t *testing.T) {
 
 	opts.TavilyEnabled = false
 	name, _ = ResolveWebSearchProviderName(opts, "")
-	if name != "sogou" {
-		t.Fatalf("provider = %q, want sogou", name)
+	if name != "serpapi" {
+		t.Fatalf("provider = %q, want serpapi", name)
 	}
 }
 
 func TestWebTool_ExplicitProviderFallsBackWhenUnavailable(t *testing.T) {
 	tool, err := NewWebSearchTool(WebSearchToolOptions{
-		Provider:        "deepseek_search",
-		SogouEnabled:    true,
-		SogouMaxResults: 5,
+		Provider:          "deepseek_search",
+		SerpAPIEnabled:    true,
+		SerpAPIAPIKey:     "serp-key",
+		SerpAPIMaxResults: 5,
 	})
 	if err != nil {
 		t.Fatalf("NewWebSearchTool() error: %v", err)
 	}
 	if tool == nil {
-		t.Fatal("expected fallback to Sogou")
+		t.Fatal("expected fallback to SerpAPI")
 	}
-	if _, ok := tool.provider.(*SogouSearchProvider); !ok {
-		t.Fatalf("provider type = %T, want *SogouSearchProvider", tool.provider)
+	if _, ok := tool.provider.(*SerpAPISearchProvider); !ok {
+		t.Fatalf("provider type = %T, want *SerpAPISearchProvider", tool.provider)
 	}
 }
 
 func TestWebTool_WebSearch_InvalidRange(t *testing.T) {
 	tool, err := NewWebSearchTool(WebSearchToolOptions{
-		SogouEnabled:    true,
-		SogouMaxResults: 5,
+		SerpAPIEnabled:    true,
+		SerpAPIAPIKey:     "serp-key",
+		SerpAPIMaxResults: 5,
 	})
 	if err != nil {
 		t.Fatalf("NewWebSearchTool() error: %v", err)
@@ -1607,8 +1595,9 @@ func TestWebTool_WebSearch_InvalidRange(t *testing.T) {
 
 func TestWebTool_WebSearch_MissingQuery(t *testing.T) {
 	tool, err := NewWebSearchTool(WebSearchToolOptions{
-		SogouEnabled:    true,
-		SogouMaxResults: 5,
+		SerpAPIEnabled:    true,
+		SerpAPIAPIKey:     "serp-key",
+		SerpAPIMaxResults: 5,
 	})
 	if err != nil {
 		t.Fatalf("NewWebSearchTool() error: %v", err)

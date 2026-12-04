@@ -18,14 +18,18 @@ type (
 	FindSkillsTool          = integrationtools.FindSkillsTool
 	InstallSkillTool        = integrationtools.InstallSkillTool
 	MessageTool             = integrationtools.MessageTool
+	QuestionTool            = integrationtools.QuestionTool
+	QuestionRequest         = integrationtools.QuestionRequest
 	ReactionTool            = integrationtools.ReactionTool
+	SendImageTool           = integrationtools.SendImageTool
 	SendTTSTool             = integrationtools.SendTTSTool
+	TodoTool                = integrationtools.TodoTool
 	APIKeyPool              = integrationtools.APIKeyPool
 	APIKeyIterator          = integrationtools.APIKeyIterator
 	SearchProvider          = integrationtools.SearchProvider
 	SearchResultItem        = integrationtools.SearchResultItem
 	TavilySearchProvider    = integrationtools.TavilySearchProvider
-	SogouSearchProvider     = integrationtools.SogouSearchProvider
+	SerpAPISearchProvider   = integrationtools.SerpAPISearchProvider
 	WebSearchTool           = integrationtools.WebSearchTool
 	WebSearchToolOptions    = integrationtools.WebSearchToolOptions
 	WebFetchTool            = integrationtools.WebFetchTool
@@ -51,8 +55,25 @@ func NewReactionTool() *ReactionTool {
 	return integrationtools.NewReactionTool()
 }
 
+func NewQuestionTool() *QuestionTool {
+	return integrationtools.NewQuestionTool()
+}
+
 func NewSendTTSTool(provider tts.TTSProvider, store media.MediaStore) *SendTTSTool {
 	return integrationtools.NewSendTTSTool(provider, store)
+}
+
+func NewTodoTool() *TodoTool {
+	return integrationtools.NewTodoTool()
+}
+
+func NewSendImageTool(
+	workspace string,
+	maxFileSize int,
+	store media.MediaStore,
+	proxy string,
+) (*SendImageTool, error) {
+	return integrationtools.NewSendImageTool(workspace, maxFileSize, store, proxy)
 }
 
 func NewAPIKeyPool(keys []string) *APIKeyPool {

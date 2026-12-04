@@ -1022,6 +1022,13 @@ type TavilyConfig struct {
 	MaxResults int           `json:"max_results"       yaml:"-"                  env:"PICOCLAW_TOOLS_WEB_TAVILY_MAX_RESULTS"`
 }
 
+type SerpAPIConfig struct {
+	Enabled    bool         `json:"enabled"    yaml:"-"                 env:"PICOCLAW_TOOLS_WEB_SERPAPI_ENABLED"`
+	APIKey     SecureString `json:"api_key,omitzero" yaml:"api_key,omitempty" env:"PICOCLAW_TOOLS_WEB_SERPAPI_API_KEY"`
+	BaseURL    string       `json:"base_url"   yaml:"-"                 env:"PICOCLAW_TOOLS_WEB_SERPAPI_BASE_URL"`
+	MaxResults int          `json:"max_results" yaml:"-"                env:"PICOCLAW_TOOLS_WEB_SERPAPI_MAX_RESULTS"`
+}
+
 // APIKey returns the Tavily API key
 func (c *TavilyConfig) APIKey() string {
 	if len(c.APIKeys) == 0 {
@@ -1073,6 +1080,9 @@ type DuckDuckGoConfig struct {
 	MaxResults int  `json:"max_results" env:"PICOCLAW_TOOLS_WEB_DUCKDUCKGO_MAX_RESULTS"`
 }
 
+// Deprecated: Sogou search was removed from runtime because its endpoints are
+// commonly blocked by anti-bot controls. The field remains only so previously
+// published config.json files still pass strict unknown-field validation.
 type SogouConfig struct {
 	Enabled    bool `json:"enabled"     env:"PICOCLAW_TOOLS_WEB_SOGOU_ENABLED"`
 	MaxResults int  `json:"max_results" env:"PICOCLAW_TOOLS_WEB_SOGOU_MAX_RESULTS"`
@@ -1138,6 +1148,7 @@ type WebToolsConfig struct {
 	ToolConfig     `                   yaml:"-"                      envPrefix:"PICOCLAW_TOOLS_WEB_"`
 	Brave          BraveConfig          `yaml:"brave,omitempty"                                        json:"brave"`
 	Tavily         TavilyConfig         `yaml:"tavily,omitempty"                                       json:"tavily"`
+	SerpAPI        SerpAPIConfig        `yaml:"serpapi,omitempty"                                      json:"serpapi"`
 	Kagi           KagiConfig           `yaml:"kagi,omitempty"                                         json:"kagi"`
 	Sogou          SogouConfig          `yaml:"-"                                                      json:"sogou"`
 	DuckDuckGo     DuckDuckGoConfig     `yaml:"-"                                                      json:"duckduckgo"`
@@ -1234,6 +1245,7 @@ type ToolsConfig struct {
 	MediaCleanup    MediaCleanupConfig `json:"media_cleanup"     yaml:"-"`
 	MCP             MCPConfig          `json:"mcp"               yaml:"-"`
 	AppendFile      ToolConfig         `json:"append_file"       yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_APPEND_FILE_"`
+	DownloadFile    ToolConfig         `json:"download_file"     yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_DOWNLOAD_FILE_"`
 	EditFile        ToolConfig         `json:"edit_file"         yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_EDIT_FILE_"`
 	FindSkills      ToolConfig         `json:"find_skills"       yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_FIND_SKILLS_"`
 	I2C             ToolConfig         `json:"i2c"               yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_I2C_"`
@@ -1241,14 +1253,18 @@ type ToolsConfig struct {
 	ListDir         ToolConfig         `json:"list_dir"          yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_LIST_DIR_"`
 	LoadImage       ToolConfig         `json:"load_image"        yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_LOAD_IMAGE_"`
 	Message         MessageToolsConfig `json:"message"           yaml:"-"`
+	Question        ToolConfig         `json:"question"          yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_QUESTION_"`
 	ReadFile        ReadFileToolConfig `json:"read_file"         yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_READ_FILE_"`
+	SearchFiles     ToolConfig         `json:"search_files"      yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_SEARCH_FILES_"`
 	Serial          ToolConfig         `json:"serial"            yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_SERIAL_"`
 	SendFile        ToolConfig         `json:"send_file"         yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_SEND_FILE_"`
+	SendImage       ToolConfig         `json:"send_image"        yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_SEND_IMAGE_"`
 	SendTTS         ToolConfig         `json:"send_tts"          yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_SEND_TTS_"`
 	Spawn           ToolConfig         `json:"spawn"             yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_SPAWN_"`
 	SpawnStatus     ToolConfig         `json:"spawn_status"      yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_SPAWN_STATUS_"`
 	SPI             ToolConfig         `json:"spi"               yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_SPI_"`
 	Subagent        ToolConfig         `json:"subagent"          yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_SUBAGENT_"`
+	Todo            ToolConfig         `json:"todo"              yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_TODO_"`
 	WebFetch        ToolConfig         `json:"web_fetch"         yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_WEB_FETCH_"`
 	WriteFile       ToolConfig         `json:"write_file"        yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_WRITE_FILE_"`
 }
@@ -1677,8 +1693,21 @@ func LoadConfig(path string) (*Config, error) {
 		}
 	}
 	applyMemoryDefaults(cfg, enabledConfigured)
+	applyRemovedSearchProviderDefaults(cfg)
 
 	return cfg, nil
+}
+
+func applyRemovedSearchProviderDefaults(cfg *Config) {
+	if cfg == nil {
+		return
+	}
+	if cfg.Tools.Web.Sogou.Enabled {
+		logger.WarnCF("config",
+			"tools.web.sogou has been removed and is ignored; configure Tavily or SerpAPI instead",
+			nil)
+		cfg.Tools.Web.Sogou.Enabled = false
+	}
 }
 
 func applyMemoryDefaults(cfg *Config, enabledConfigured bool) {
@@ -2031,6 +2060,8 @@ func (t *ToolsConfig) IsToolEnabled(name string) bool {
 		return t.MediaCleanup.Enabled
 	case "append_file":
 		return t.AppendFile.Enabled
+	case "download_file":
+		return t.DownloadFile.Enabled
 	case "edit_file":
 		return t.EditFile.Enabled
 	case "find_skills":
@@ -2045,8 +2076,12 @@ func (t *ToolsConfig) IsToolEnabled(name string) bool {
 		return t.LoadImage.Enabled
 	case "message":
 		return t.Message.Enabled
+	case "question":
+		return t.Question.Enabled
 	case "read_file":
 		return t.ReadFile.Enabled
+	case "search_files":
+		return t.SearchFiles.Enabled
 	case "serial":
 		return t.Serial.Enabled
 	case "spawn":
@@ -2057,10 +2092,14 @@ func (t *ToolsConfig) IsToolEnabled(name string) bool {
 		return t.SPI.Enabled
 	case "subagent":
 		return t.Subagent.Enabled
+	case "todo":
+		return t.Todo.Enabled
 	case "web_fetch":
 		return t.WebFetch.Enabled
 	case "send_file":
 		return t.SendFile.Enabled
+	case "send_image":
+		return t.SendImage.Enabled
 	case "send_tts":
 		return t.SendTTS.Enabled
 	case "write_file":

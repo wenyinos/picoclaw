@@ -64,6 +64,14 @@ func TestHandleListTools(t *testing.T) {
 	if gotTools["cron"].Status != "enabled" {
 		t.Fatalf("cron status = %q, want enabled", gotTools["cron"].Status)
 	}
+	if gotTools["send_image"].Status != "enabled" {
+		t.Fatalf("send_image = %#v, want enabled by default", gotTools["send_image"])
+	}
+	for _, name := range []string{"search_files", "download_file", "question", "todo"} {
+		if gotTools[name].Status != "enabled" {
+			t.Fatalf("%s = %#v, want enabled by default", name, gotTools[name])
+		}
+	}
 	if gotTools["spawn"].Status != "blocked" || gotTools["spawn"].ReasonCode != "requires_subagent" {
 		t.Fatalf("spawn = %#v, want blocked/requires_subagent", gotTools["spawn"])
 	}
@@ -274,9 +282,8 @@ func TestHandleListTools_ReportsWebSearchEnabledWhenToolIsOn(t *testing.T) {
 			}
 			cfg.Tools.Web.PreferNative = tt.preferNative
 			cfg.Tools.Web.Provider = "tavily"
-			cfg.Tools.Web.Sogou.Enabled = false
 			cfg.Tools.Web.Tavily.Enabled = true
-			cfg.Tools.Web.Tavily.SetAPIKeys(nil)
+			cfg.Tools.Web.Tavily.SetAPIKey("test-key")
 			if err := config.SaveConfig(configPath, cfg); err != nil {
 				t.Fatalf("SaveConfig() error = %v", err)
 			}
@@ -429,9 +436,10 @@ func TestHandleGetWebSearchConfig(t *testing.T) {
 		t.Fatalf("LoadConfig() error = %v", err)
 	}
 	cfg.Tools.Web.PreferNative = false
-	cfg.Tools.Web.Provider = "sogou"
-	cfg.Tools.Web.Sogou.Enabled = true
-	cfg.Tools.Web.Sogou.MaxResults = 6
+	cfg.Tools.Web.Provider = "serpapi"
+	cfg.Tools.Web.SerpAPI.Enabled = true
+	cfg.Tools.Web.SerpAPI.MaxResults = 6
+	cfg.Tools.Web.SerpAPI.APIKey = *config.NewSecureString("serp-test-key")
 	cfg.Tools.Web.Tavily.Enabled = true
 	cfg.Tools.Web.Tavily.SetAPIKey("tavily-test-key")
 	if err := config.SaveConfig(configPath, cfg); err != nil {
@@ -454,14 +462,17 @@ func TestHandleGetWebSearchConfig(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("Unmarshal() error = %v", err)
 	}
-	if resp.Provider != "sogou" {
-		t.Fatalf("provider = %q, want sogou", resp.Provider)
+	if resp.Provider != "serpapi" {
+		t.Fatalf("provider = %q, want serpapi", resp.Provider)
 	}
-	if resp.CurrentService != "sogou" {
-		t.Fatalf("current_service = %q, want sogou", resp.CurrentService)
+	if resp.CurrentService != "serpapi" {
+		t.Fatalf("current_service = %q, want serpapi", resp.CurrentService)
 	}
 	if !resp.Settings["tavily"].APIKeySet {
 		t.Fatalf("tavily api_key_set should be true: %#v", resp.Settings["tavily"])
+	}
+	if !resp.Settings["serpapi"].APIKeySet {
+		t.Fatalf("serpapi api_key_set should be true: %#v", resp.Settings["serpapi"])
 	}
 }
 
@@ -475,7 +486,6 @@ func TestHandleGetWebSearchConfig_DoesNotExposeNativeAsCurrentService(t *testing
 	}
 	cfg.Tools.Web.PreferNative = true
 	cfg.Tools.Web.Provider = "tavily"
-	cfg.Tools.Web.Sogou.Enabled = false
 	cfg.Tools.Web.Tavily.Enabled = true
 	cfg.Tools.Web.Tavily.SetAPIKeys(nil)
 	if err := config.SaveConfig(configPath, cfg); err != nil {
@@ -532,7 +542,7 @@ func TestHandleUpdateWebSearchConfig(t *testing.T) {
 			"prefer_native":false,
 			"proxy":"http://127.0.0.1:7890",
 			"settings":{
-				"sogou":{"enabled":true,"max_results":4},
+				"serpapi":{"enabled":true,"max_results":4,"api_key":"serp-new-key"},
 				"tavily":{"enabled":true,"max_results":7,"api_key":"tavily-new-key"}
 			}
 		}`),
@@ -557,8 +567,11 @@ func TestHandleUpdateWebSearchConfig(t *testing.T) {
 	if updated.Tools.Web.Proxy != "http://127.0.0.1:7890" {
 		t.Fatalf("proxy = %q", updated.Tools.Web.Proxy)
 	}
-	if !updated.Tools.Web.Sogou.Enabled || updated.Tools.Web.Sogou.MaxResults != 4 {
-		t.Fatalf("sogou config not updated: %#v", updated.Tools.Web.Sogou)
+	if !updated.Tools.Web.SerpAPI.Enabled || updated.Tools.Web.SerpAPI.MaxResults != 4 {
+		t.Fatalf("serpapi config not updated: %#v", updated.Tools.Web.SerpAPI)
+	}
+	if updated.Tools.Web.SerpAPI.APIKey.String() != "serp-new-key" {
+		t.Fatalf("serpapi api key not updated")
 	}
 	if !updated.Tools.Web.Tavily.Enabled || updated.Tools.Web.Tavily.MaxResults != 7 {
 		t.Fatalf("tavily config not updated: %#v", updated.Tools.Web.Tavily)
@@ -647,7 +660,6 @@ func TestHandleUpdateWebSearchConfig_PreservesAndReplacesMultiKeys(t *testing.T)
 func TestResolveCurrentWebSearchProvider_PrefersConfiguredProvidersInAutoMode(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.Tools.Web.Provider = "auto"
-	cfg.Tools.Web.Sogou.Enabled = true
 	cfg.Tools.Web.Tavily.Enabled = true
 	cfg.Tools.Web.Tavily.SetAPIKey("tavily-test-key")
 
@@ -660,27 +672,30 @@ func TestResolveCurrentWebSearchProvider_FallsBackWhenExplicitProviderUnavailabl
 	cfg := config.DefaultConfig()
 	cfg.Tools.Web.Provider = "tavily"
 	cfg.Tools.Web.Tavily.Enabled = true
-	cfg.Tools.Web.Sogou.Enabled = true
+	cfg.Tools.Web.SerpAPI.Enabled = true
+	cfg.Tools.Web.SerpAPI.APIKey = *config.NewSecureString("serp-key")
 
-	if got := resolveCurrentWebSearchProvider(cfg); got != "sogou" {
-		t.Fatalf("resolveCurrentWebSearchProvider() = %q, want sogou", got)
+	if got := resolveCurrentWebSearchProvider(cfg); got != "serpapi" {
+		t.Fatalf("resolveCurrentWebSearchProvider() = %q, want serpapi", got)
 	}
 }
 
 func TestResolveCurrentWebSearchProvider_FallsBackWhenProviderIsUnknown(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.Tools.Web.Provider = "totally_unknown"
-	cfg.Tools.Web.Sogou.Enabled = true
+	cfg.Tools.Web.SerpAPI.Enabled = true
+	cfg.Tools.Web.SerpAPI.APIKey = *config.NewSecureString("serp-key")
 
-	if got := resolveCurrentWebSearchProvider(cfg); got != "sogou" {
-		t.Fatalf("resolveCurrentWebSearchProvider() = %q, want sogou", got)
+	if got := resolveCurrentWebSearchProvider(cfg); got != "serpapi" {
+		t.Fatalf("resolveCurrentWebSearchProvider() = %q, want serpapi", got)
 	}
 }
 
-func TestResolveCurrentWebSearchProvider_PrefersTavilyOverSogouWhenKeyIsSet(t *testing.T) {
+func TestResolveCurrentWebSearchProvider_PrefersTavilyOverSerpAPIWhenKeyIsSet(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.Tools.Web.Provider = "auto"
-	cfg.Tools.Web.Sogou.Enabled = true
+	cfg.Tools.Web.SerpAPI.Enabled = true
+	cfg.Tools.Web.SerpAPI.APIKey = *config.NewSecureString("serp-key")
 	cfg.Tools.Web.Tavily.Enabled = true
 	cfg.Tools.Web.Tavily.APIKeys = config.SimpleSecureStrings("tvly-test-key")
 
@@ -699,7 +714,6 @@ func TestResolveCurrentWebSearchProvider_IgnoresPreferNativeInConfigView(t *test
 	cfg.Agents.Defaults.ModelName = "custom-default"
 	cfg.Tools.Web.PreferNative = true
 	cfg.Tools.Web.Provider = "tavily"
-	cfg.Tools.Web.Sogou.Enabled = false
 	cfg.Tools.Web.Tavily.Enabled = true
 
 	if got := resolveCurrentWebSearchProvider(cfg); got != "" {

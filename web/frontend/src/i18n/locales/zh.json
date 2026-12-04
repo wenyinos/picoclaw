@@ -853,7 +853,8 @@
           "requires_subagent": "需要先启用 `tools.subagent`，`spawn` 才能委派任务。",
           "requires_mcp_discovery": "需要先启用 `tools.mcp.discovery`，MCP 发现工具才会可用。",
           "requires_web_search_provider": "请至少配置一个可用的外部网络搜索 provider。",
-          "requires_tts_provider": "请先在“语音”页配置并启用 MiMo 或 Qwen-Audio-TTS，再使用 send_tts。"
+          "requires_tts_provider": "请先在“语音”页配置并启用 MiMo 或 Qwen-Audio-TTS，再使用 send_tts。",
+          "requires_search_provider": "请先配置并启用 Tavily、SerpAPI 或 DeepSeek 搜索，再使用 web_search。"
         }
       }
     },

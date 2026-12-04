@@ -14,7 +14,9 @@ type (
 	ListDirTool       = fstools.ListDirTool
 	EditFileTool      = fstools.EditFileTool
 	AppendFileTool    = fstools.AppendFileTool
+	DownloadFileTool  = fstools.DownloadFileTool
 	LoadImageTool     = fstools.LoadImageTool
+	SearchFilesTool   = fstools.SearchFilesTool
 	SendFileTool      = fstools.SendFileTool
 )
 
@@ -79,6 +81,16 @@ func NewAppendFileTool(
 	return fstools.NewAppendFileTool(workspace, restrict, allowPaths...)
 }
 
+func NewDownloadFileTool(
+	workspace string,
+	restrict bool,
+	maxSize int,
+	proxy string,
+	allowPaths ...[]*regexp.Regexp,
+) (*DownloadFileTool, error) {
+	return fstools.NewDownloadFileTool(workspace, restrict, maxSize, proxy, allowPaths...)
+}
+
 func NewLoadImageTool(
 	workspace string,
 	restrict bool,
@@ -87,6 +99,14 @@ func NewLoadImageTool(
 	allowPaths ...[]*regexp.Regexp,
 ) *LoadImageTool {
 	return fstools.NewLoadImageTool(workspace, restrict, maxFileSize, store, allowPaths...)
+}
+
+func NewSearchFilesTool(
+	workspace string,
+	restrict bool,
+	allowPaths ...[]*regexp.Regexp,
+) *SearchFilesTool {
+	return fstools.NewSearchFilesTool(workspace, restrict, allowPaths...)
 }
 
 func NewSendFileTool(

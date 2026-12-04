@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -24,11 +25,10 @@ import (
 
 const (
 	userAgent       = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-	sogouUserAgent  = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1"
 	userAgentHonest = "picoclaw/%s (+https://github.com/sipeed/picoclaw; AI assistant bot)"
 
 	// HTTP client timeouts for web tool providers.
-	searchTimeout         = 10 * time.Second // Tavily, Sogou
+	searchTimeout         = 10 * time.Second // Tavily, SerpAPI
 	deepSeekSearchTimeout = 30 * time.Second // DeepSeek Search
 	fetchTimeout          = 60 * time.Second // WebFetchTool
 
@@ -43,13 +43,6 @@ var (
 	reTags       = regexp.MustCompile(`<[^>]+>`)
 	reWhitespace = regexp.MustCompile(`[^\S\n]+`)
 	reBlankLines = regexp.MustCompile(`\n{3,}`)
-
-	// Sogou result extraction
-	reSogouTitle = regexp.MustCompile(
-		`<a\s+class="?resultLink"?\s+href="([^"]+)"[^>]*id="sogou_vr_\d+_\d+"[^>]*>\s*(.*?)\s*</a>`,
-	)
-	reSogouSnippet = regexp.MustCompile(`<div class="clamp\d*[^"]*">\s*(.*?)\s*</div>`)
-	reSogouRealURL = regexp.MustCompile(`url=([^&]+)`)
 )
 
 type APIKeyPool struct {
@@ -99,33 +92,6 @@ type SearchResultItem struct {
 	URL       string
 	Snippet   string
 	Published string
-}
-
-func extractSogouURL(href string) string {
-	match := reSogouRealURL.FindStringSubmatch(href)
-	if len(match) < 2 {
-		return ""
-	}
-	decoded, err := url.QueryUnescape(match[1])
-	if err != nil {
-		return ""
-	}
-	return decoded
-}
-
-func applySogouRangeHint(query string, rangeCode string) string {
-	switch rangeCode {
-	case "d":
-		return query + " 最近一天"
-	case "w":
-		return query + " 最近一周"
-	case "m":
-		return query + " 最近一个月"
-	case "y":
-		return query + " 最近一年"
-	default:
-		return query
-	}
 }
 
 func normalizeSearchRange(raw string) (string, error) {
@@ -270,106 +236,129 @@ func (p *TavilySearchProvider) Search(
 	return "", fmt.Errorf("all api keys failed, last error: %w", lastErr)
 }
 
-func cleanSearchText(content string) string {
-	return strings.TrimSpace(html.UnescapeString(stripTags(content)))
+func mapSerpAPITimeRange(rangeCode string) string {
+	switch rangeCode {
+	case "d":
+		return "qdr:d"
+	case "w":
+		return "qdr:w"
+	case "m":
+		return "qdr:m"
+	case "y":
+		return "qdr:y"
+	default:
+		return ""
+	}
 }
 
-type SogouSearchProvider struct {
-	proxy  string
-	client *http.Client
+type SerpAPISearchProvider struct {
+	apiKey  string
+	baseURL string
+	proxy   string
+	client  *http.Client
 }
 
-func (p *SogouSearchProvider) Search(
+func (p *SerpAPISearchProvider) Search(
 	ctx context.Context,
 	query string,
 	count int,
 	rangeCode string,
 ) (string, error) {
-	const sogouWAPURL = "https://wap.sogou.com/web/searchList.jsp"
+	if strings.TrimSpace(p.apiKey) == "" {
+		return "", errors.New("no API key provided")
+	}
+	if count < 1 {
+		count = 10
+	}
+	if count > 10 {
+		count = 10
+	}
+	endpoint := strings.TrimSpace(p.baseURL)
+	if endpoint == "" {
+		endpoint = "https://serpapi.com/search.json"
+	}
+	params := url.Values{}
+	params.Set("engine", "google")
+	params.Set("q", query)
+	params.Set("api_key", p.apiKey)
+	params.Set("num", strconv.Itoa(count))
+	if tbs := mapSerpAPITimeRange(rangeCode); tbs != "" {
+		params.Set("tbs", tbs)
+	}
+	separator := "?"
+	if strings.Contains(endpoint, "?") {
+		separator = "&"
+	}
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodGet,
+		endpoint+separator+params.Encode(),
+		nil,
+	)
+	if err != nil {
+		return "", fmt.Errorf("create SerpAPI request: %w", err)
+	}
+	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("Accept", "application/json")
 
-	results := make([]SearchResultItem, 0, count)
-	seenURLs := make(map[string]bool)
-	maxPages := min(3, (count+1)/2+1)
-
-	for page := 1; page <= maxPages && len(results) < count; page++ {
-		params := url.Values{}
-		params.Set("keyword", applySogouRangeHint(query, rangeCode))
-		params.Set("v", "5")
-		params.Set("p", fmt.Sprintf("%d", page))
-
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, sogouWAPURL+"?"+params.Encode(), nil)
-		if err != nil {
-			return "", fmt.Errorf("failed to create request: %w", err)
-		}
-		req.Header.Set("User-Agent", sogouUserAgent)
-
-		resp, err := p.client.Do(req)
-		if err != nil {
-			return "", fmt.Errorf("request failed: %w", err)
-		}
-
-		body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-		_ = resp.Body.Close()
-		if err != nil {
-			return "", fmt.Errorf("failed to read response: %w", err)
-		}
-		if resp.StatusCode != http.StatusOK {
-			return "", fmt.Errorf("Sogou returned status %d", resp.StatusCode)
-		}
-
-		html := string(body)
-		if len(html) < 200 {
-			break
-		}
-
-		matches := reSogouTitle.FindAllStringSubmatch(html, -1)
-		for _, match := range matches {
-			if len(match) < 3 {
-				continue
-			}
-
-			title := stripTags(match[2])
-			link := extractSogouURL(match[1])
-			if title == "" || link == "" || seenURLs[link] {
-				continue
-			}
-			seenURLs[link] = true
-
-			start := strings.Index(html, match[0])
-			snippet := ""
-			if start >= 0 {
-				after := html[start+len(match[0]):]
-				if len(after) > 2000 {
-					after = after[:2000]
-				}
-				if snippetMatch := reSogouSnippet.FindStringSubmatch(after); len(snippetMatch) > 1 {
-					snippet = stripTags(snippetMatch[1])
-				}
-			}
-
-			results = append(results, SearchResultItem{
-				Title:   title,
-				URL:     link,
-				Snippet: snippet,
-			})
-			if len(results) >= count {
-				break
-			}
-		}
+	resp, err := p.client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("SerpAPI request failed: %w", err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return "", fmt.Errorf("read SerpAPI response: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("SerpAPI error (status %d): %s", resp.StatusCode, string(body))
 	}
 
-	if len(results) == 0 {
+	var result struct {
+		OrganicResults []struct {
+			Title   string `json:"title"`
+			Link    string `json:"link"`
+			Snippet string `json:"snippet"`
+			Date    string `json:"date"`
+			Source  string `json:"source"`
+		} `json:"organic_results"`
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(body, &result); err != nil {
+		return "", fmt.Errorf("parse SerpAPI response: %w", err)
+	}
+	if strings.TrimSpace(result.Error) != "" {
+		return "", fmt.Errorf("SerpAPI error: %s", result.Error)
+	}
+	if len(result.OrganicResults) == 0 {
 		return fmt.Sprintf("No results for: %s", query), nil
 	}
 
-	lines := []string{fmt.Sprintf("Results for: %s (via Sogou)", query)}
-	for i, item := range results {
-		lines = append(lines, fmt.Sprintf("%d. %s\n   %s", i+1, item.Title, item.URL))
-		if item.Snippet != "" {
-			lines = append(lines, fmt.Sprintf("   %s", item.Snippet))
+	lines := []string{fmt.Sprintf("Results for: %s (via SerpAPI)", query)}
+	for i, item := range result.OrganicResults {
+		if i >= count {
+			break
+		}
+		title := cleanSearchText(item.Title)
+		if title == "" {
+			title = item.Link
+		}
+		lines = append(lines, fmt.Sprintf("%d. %s\n   %s", i+1, title, item.Link))
+		if snippet := cleanSearchText(item.Snippet); snippet != "" {
+			lines = append(lines, "   "+snippet)
+		}
+		if item.Date != "" {
+			lines = append(lines, "   Published: "+item.Date)
+		}
+		if item.Source != "" {
+			lines = append(lines, "   Source: "+item.Source)
 		}
 	}
 	return strings.Join(lines, "\n"), nil
+}
+
+func cleanSearchText(content string) string {
+	return strings.TrimSpace(html.UnescapeString(stripTags(content)))
 }
 
 func stripTags(content string) string {
@@ -518,8 +507,10 @@ type WebSearchToolOptions struct {
 	TavilyBaseURL            string
 	TavilyMaxResults         int
 	TavilyEnabled            bool
-	SogouMaxResults          int
-	SogouEnabled             bool
+	SerpAPIAPIKey            string
+	SerpAPIBaseURL           string
+	SerpAPIMaxResults        int
+	SerpAPIEnabled           bool
 	DeepSeekSearchAPIKey     string
 	DeepSeekSearchBaseURL    string
 	DeepSeekSearchMaxResults int
@@ -534,8 +525,10 @@ func WebSearchToolOptionsFromConfig(cfg *config.Config) WebSearchToolOptions {
 		TavilyBaseURL:            cfg.Tools.Web.Tavily.BaseURL,
 		TavilyMaxResults:         cfg.Tools.Web.Tavily.MaxResults,
 		TavilyEnabled:            cfg.Tools.Web.Tavily.Enabled,
-		SogouMaxResults:          cfg.Tools.Web.Sogou.MaxResults,
-		SogouEnabled:             cfg.Tools.Web.Sogou.Enabled,
+		SerpAPIAPIKey:            cfg.Tools.Web.SerpAPI.APIKey.String(),
+		SerpAPIBaseURL:           cfg.Tools.Web.SerpAPI.BaseURL,
+		SerpAPIMaxResults:        cfg.Tools.Web.SerpAPI.MaxResults,
+		SerpAPIEnabled:           cfg.Tools.Web.SerpAPI.Enabled,
 		DeepSeekSearchAPIKey:     cfg.Tools.Web.DeepSeekSearch.APIKey.String(),
 		DeepSeekSearchBaseURL:    cfg.Tools.Web.DeepSeekSearch.BaseURL,
 		DeepSeekSearchMaxResults: cfg.Tools.Web.DeepSeekSearch.MaxResults,
@@ -554,11 +547,11 @@ func ResolveWebSearchProviderName(opts WebSearchToolOptions, query string) (stri
 
 var (
 	knownWebSearchProviders = []string{
-		"sogou",
 		"tavily",
+		"serpapi",
 		"deepseek_search",
 	}
-	autoWebSearchProviders = []string{"deepseek_search", "tavily", "sogou"}
+	autoWebSearchProviders = []string{"deepseek_search", "tavily", "serpapi"}
 )
 
 func isKnownWebSearchProvider(name string) bool {
@@ -573,10 +566,10 @@ func isKnownWebSearchProvider(name string) bool {
 
 func (opts WebSearchToolOptions) providerReady(name string) bool {
 	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "sogou":
-		return opts.SogouEnabled
 	case "tavily":
 		return opts.TavilyEnabled && len(opts.TavilyAPIKeys) > 0
+	case "serpapi":
+		return opts.SerpAPIEnabled && strings.TrimSpace(opts.SerpAPIAPIKey) != ""
 	case "deepseek_search":
 		return opts.DeepSeekSearchEnabled && strings.TrimSpace(opts.DeepSeekSearchAPIKey) != ""
 	default:
@@ -614,21 +607,23 @@ func (opts WebSearchToolOptions) providerByName(name string) (SearchProvider, in
 	switch strings.ToLower(strings.TrimSpace(name)) {
 	case "", "auto":
 		return nil, 0, nil
-	case "sogou":
-		if !opts.providerReady("sogou") {
+	case "serpapi":
+		if !opts.providerReady("serpapi") {
 			return nil, 0, nil
 		}
 		client, err := utils.CreateHTTPClient(opts.Proxy, searchTimeout)
 		if err != nil {
-			return nil, 0, fmt.Errorf("failed to create HTTP client for Sogou: %w", err)
+			return nil, 0, fmt.Errorf("failed to create HTTP client for SerpAPI: %w", err)
 		}
 		maxResults := 10
-		if opts.SogouMaxResults > 0 {
-			maxResults = min(opts.SogouMaxResults, 10)
+		if opts.SerpAPIMaxResults > 0 {
+			maxResults = min(opts.SerpAPIMaxResults, 10)
 		}
-		return &SogouSearchProvider{
-			proxy:  opts.Proxy,
-			client: client,
+		return &SerpAPISearchProvider{
+			apiKey:  opts.SerpAPIAPIKey,
+			baseURL: opts.SerpAPIBaseURL,
+			proxy:   opts.Proxy,
+			client:  client,
 		}, maxResults, nil
 	case "tavily":
 		if !opts.providerReady("tavily") {

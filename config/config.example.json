@@ -333,11 +333,13 @@
         "base_url": "",
         "max_results": 5
       },
-      "provider": "auto",
-      "sogou": {
-        "enabled": true,
-        "max_results": 5
+      "serpapi": {
+        "enabled": false,
+        "api_key": "",
+        "base_url": "https://serpapi.com/search.json",
+        "max_results": 10
       },
+      "provider": "auto",
       "deepseek_search": {
         "enabled": false,
         "api_key": "",
@@ -458,6 +460,9 @@
     "append_file": {
       "enabled": true
     },
+    "download_file": {
+      "enabled": true
+    },
     "edit_file": {
       "enabled": true
     },
@@ -476,12 +481,21 @@
     "message": {
       "enabled": true
     },
+    "question": {
+      "enabled": true
+    },
     "read_file": {
       "enabled": true,
       "mode": "bytes"
     },
+    "search_files": {
+      "enabled": true
+    },
     "serial": {
       "enabled": false
+    },
+    "send_image": {
+      "enabled": true
     },
     "send_tts": {
       "enabled": false
@@ -493,6 +507,9 @@
       "enabled": false
     },
     "subagent": {
+      "enabled": true
+    },
+    "todo": {
       "enabled": true
     },
     "web_fetch": {

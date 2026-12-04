@@ -1515,6 +1515,35 @@ func TestDefaultConfig_LoadImageEnabled(t *testing.T) {
 	}
 }
 
+func TestDefaultConfig_SendImageEnabled(t *testing.T) {
+	cfg := DefaultConfig()
+	if !cfg.Tools.SendImage.Enabled {
+		t.Fatal("DefaultConfig().Tools.SendImage.Enabled should be true")
+	}
+	if !cfg.Tools.IsToolEnabled("send_image") {
+		t.Fatal("DefaultConfig().Tools.IsToolEnabled(send_image) should be true")
+	}
+}
+
+func TestDefaultConfig_NewAgentToolsEnabled(t *testing.T) {
+	cfg := DefaultConfig()
+	for _, name := range []string{"search_files", "download_file", "question", "todo"} {
+		if !cfg.Tools.IsToolEnabled(name) {
+			t.Fatalf("DefaultConfig().Tools.IsToolEnabled(%s) should be true", name)
+		}
+	}
+}
+
+func TestDefaultConfig_ImageSearchProviders(t *testing.T) {
+	cfg := DefaultConfig()
+	if cfg.Tools.Web.SerpAPI.Enabled {
+		t.Fatal("SerpAPI should default to disabled")
+	}
+	if cfg.Tools.Web.SerpAPI.BaseURL == "" {
+		t.Fatal("SerpAPI base URL should have a default")
+	}
+}
+
 func TestLoadConfig_LoadImageCanBeDisabled(t *testing.T) {
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.json")
@@ -3300,6 +3329,34 @@ func TestLoadConfig_LegacyPrivateChannelsStillLoads(t *testing.T) {
 	assert.Nil(t, cfg.Memory.PrivateChannels,
 		"deprecated allow-list must be cleared after load")
 	assert.Equal(t, []string{"weixin"}, cfg.Memory.PrivateChannelExclusions)
+}
+
+func TestLoadConfig_LegacySogouFieldStillLoads(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.json")
+	// Published configs may still contain tools.web.sogou. The field remains
+	// accepted for strict config validation but must be ignored at runtime.
+	raw := `{
+		"version": 3,
+		"tools": {
+			"web": {
+				"sogou": {
+					"enabled": true,
+					"max_results": 5
+				}
+			}
+		}
+	}`
+	if err := os.WriteFile(configPath, []byte(raw), 0o644); err != nil {
+		t.Fatalf("WriteFile(configPath): %v", err)
+	}
+	cfg, err := LoadConfig(configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig() error: %v", err)
+	}
+	if cfg.Tools.Web.Sogou.Enabled {
+		t.Fatal("legacy Sogou setting must be ignored")
+	}
 }
 
 func TestLoadConfig_PartialAndNullMemoryKeepSafeDefaults(t *testing.T) {

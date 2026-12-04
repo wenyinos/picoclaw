@@ -242,7 +242,8 @@ Research agent.
 	cfg.Tools.Exec.Enabled = true
 	cfg.Tools.Message.Enabled = true
 	cfg.Tools.Web.Enabled = true
-	cfg.Tools.Web.Sogou.Enabled = true
+	cfg.Tools.Web.SerpAPI.Enabled = true
+	cfg.Tools.Web.SerpAPI.APIKey = *config.NewSecureString("serp-key")
 	cfg.Tools.WebFetch.Enabled = true
 	cfg.Tools.Spawn.Enabled = true
 	cfg.Tools.Subagent.Enabled = true
@@ -294,7 +295,6 @@ Research agent.
 	})
 	cfg.Agents.Defaults.Workspace = mainWorkspace
 	cfg.Tools.Web.Enabled = true
-	cfg.Tools.Web.Sogou.Enabled = true
 
 	al := NewAgentLoop(cfg, bus.NewMessageBus(), &mockRegistryProvider{})
 	defer al.Close()

@@ -369,6 +369,8 @@ func newTestAgentLoop(
 func TestNewAgentLoop_RegistersWebSearchTool(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.Agents.Defaults.Workspace = t.TempDir()
+	cfg.Tools.Web.SerpAPI.Enabled = true
+	cfg.Tools.Web.SerpAPI.APIKey = *config.NewSecureString("serp-key")
 
 	al := NewAgentLoop(cfg, bus.NewMessageBus(), &mockProvider{})
 
@@ -386,7 +388,8 @@ func TestNewAgentLoop_RegistersWebSearchTool_WhenExplicitProviderUnavailable(t *
 	cfg.Agents.Defaults.Workspace = t.TempDir()
 	cfg.Tools.Web.Provider = "tavily"
 	cfg.Tools.Web.Tavily.Enabled = true
-	cfg.Tools.Web.Sogou.Enabled = true
+	cfg.Tools.Web.SerpAPI.Enabled = true
+	cfg.Tools.Web.SerpAPI.APIKey = *config.NewSecureString("serp-key")
 
 	al := NewAgentLoop(cfg, bus.NewMessageBus(), &mockProvider{})
 
@@ -404,7 +407,6 @@ func TestNewAgentLoop_DoesNotRegisterWebSearchTool_WhenNoReadyProviders(t *testi
 	cfg.Agents.Defaults.Workspace = t.TempDir()
 	cfg.Tools.Web.Provider = "tavily"
 	cfg.Tools.Web.Tavily.Enabled = true
-	cfg.Tools.Web.Sogou.Enabled = false
 
 	al := NewAgentLoop(cfg, bus.NewMessageBus(), &mockProvider{})
 

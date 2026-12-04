@@ -58,6 +58,7 @@ type AgentLoop struct {
 	evolution         *evolutionBridge
 	hookRuntime       hookRuntime
 	steering          *steeringQueue
+	pendingQuestions  sync.Map
 	pendingSkills     sync.Map
 	pendingStops      sync.Map
 	cleanupOnce       sync.Once

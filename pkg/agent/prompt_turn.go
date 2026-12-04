@@ -56,6 +56,9 @@ func promptBuildRequestForTurn(
 	if turnProfileToolAllowed(ts.profile, "send_tts") {
 		req.Overlays = append(req.Overlays, voiceReplyOverlays(ts.agent, currentMessage)...)
 	}
+	if turnProfileToolAllowed(ts.profile, "send_image") {
+		req.Overlays = append(req.Overlays, imageReplyOverlays(ts.agent, currentMessage)...)
+	}
 	hasCallableTools := true
 	if ts.profile.Enabled {
 		hasCallableTools = turnProfileHasCallableTools(ts.profile, ts.agent.Tools.ToProviderDefs()) ||

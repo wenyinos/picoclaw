@@ -9,10 +9,32 @@ import (
 	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
+// ImageCachePrefix marks downloaded images owned by the send_image tool.
+// Files with this prefix are safe for the media cleaner to remove once they
+// expire; user-provided files keep their original names.
+const ImageCachePrefix = "send-image-"
+
 // TTSCacheCleanupResult reports a manual TTS cache cleanup.
 type TTSCacheCleanupResult struct {
 	RemovedFiles int
 	FreedBytes   int64
+}
+
+func isTTSCacheFile(name string) bool {
+	return strings.HasPrefix(name, "tts-") &&
+		strings.HasSuffix(strings.ToLower(name), ".mp3")
+}
+
+func isImageCacheFile(name string) bool {
+	if !strings.HasPrefix(name, ImageCachePrefix) {
+		return false
+	}
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp":
+		return true
+	default:
+		return false
+	}
 }
 
 // CleanupTTSCache removes cached TTS MP3 files older than minAge. It only
@@ -43,7 +65,7 @@ func CleanupTTSCache(dir string, minAge time.Duration) (TTSCacheCleanupResult, e
 			continue
 		}
 		name := entry.Name()
-		if !strings.HasPrefix(name, "tts-") || !strings.HasSuffix(strings.ToLower(name), ".mp3") {
+		if !isTTSCacheFile(name) {
 			continue
 		}
 		info, err := entry.Info()

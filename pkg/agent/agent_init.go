@@ -113,6 +113,7 @@ func registerSharedTools(
 	provider providers.LLMProvider,
 ) {
 	allowReadPaths := buildAllowReadPatterns(cfg)
+	allowWritePaths := compilePatterns(cfg.Tools.AllowWritePaths)
 	var ttsProvider tts.TTSProvider
 	if cfg.Tools.IsToolEnabled("send_tts") {
 		var err error
@@ -242,6 +243,14 @@ func registerSharedTools(
 			})
 			agent.Tools.Register(reactionTool)
 		}
+		if cfg.Tools.IsToolEnabled("question") {
+			questionTool := tools.NewQuestionTool()
+			questionTool.SetAskCallback(al.storePendingQuestion)
+			agent.Tools.Register(questionTool)
+		}
+		if cfg.Tools.IsToolEnabled("todo") {
+			agent.Tools.Register(tools.NewTodoTool())
+		}
 
 		// Send file tool (outbound media via MediaStore — store injected later by SetMediaStore)
 		if cfg.Tools.IsToolEnabled("send_file") {
@@ -253,6 +262,51 @@ func registerSharedTools(
 				allowReadPaths,
 			)
 			agent.Tools.Register(sendFileTool)
+		}
+
+		if cfg.Tools.IsToolEnabled("download_file") {
+			downloadTool, err := tools.NewDownloadFileTool(
+				agent.Workspace,
+				cfg.Agents.Defaults.RestrictToWorkspace,
+				cfg.Agents.Defaults.GetMaxMediaSize(),
+				cfg.Tools.Web.Proxy,
+				allowWritePaths,
+			)
+			if err != nil {
+				logger.ErrorCF("agent", "Failed to create download_file tool", map[string]any{
+					"error": err.Error(),
+				})
+			} else {
+				agent.Tools.Register(downloadTool)
+			}
+		}
+
+		if cfg.Tools.IsToolEnabled("send_image") {
+			sendImageTool, err := tools.NewSendImageTool(
+				agent.Workspace,
+				cfg.Agents.Defaults.GetMaxMediaSize(),
+				nil,
+				cfg.Tools.Web.Proxy,
+			)
+			if err != nil {
+				logger.ErrorCF("agent", "Failed to create send_image tool", map[string]any{
+					"error": err.Error(),
+				})
+			} else {
+				sendImageTool.SetTavilySearch(
+					cfg.Tools.Web.Tavily.APIKeys.Values(),
+					cfg.Tools.Web.Tavily.BaseURL,
+					cfg.Tools.Web.Enabled && cfg.Tools.Web.Tavily.Enabled,
+				)
+				sendImageTool.SetSerpAPISearch(
+					cfg.Tools.Web.SerpAPI.APIKey.String(),
+					cfg.Tools.Web.SerpAPI.BaseURL,
+					cfg.Tools.Web.SerpAPI.MaxResults,
+					cfg.Tools.Web.Enabled && cfg.Tools.Web.SerpAPI.Enabled,
+				)
+				sendImageTool.SetChannelGate(al.imageChannelGate)
+				agent.Tools.Register(sendImageTool)
+			}
 		}
 
 		if ttsProvider != nil {
@@ -448,6 +502,33 @@ func (al *AgentLoop) voiceChannelGate(channelName string) error {
 	}
 	if _, ok := runtimeChannel.(channels.MediaSender); !ok {
 		return fmt.Errorf("channel %q does not support audio delivery", channelName)
+	}
+	return nil
+}
+
+// imageChannelGate applies the trusted runtime channel check for image output.
+// It is evaluated for every send_image call so a disabled tool or a text-only
+// channel cannot be bypassed by model arguments.
+func (al *AgentLoop) imageChannelGate(channelName string) error {
+	cfg := al.GetConfig()
+	if cfg == nil {
+		return fmt.Errorf("images are unavailable: config is not loaded")
+	}
+	if !cfg.Tools.IsToolEnabled("send_image") {
+		return fmt.Errorf("image sending is disabled")
+	}
+	if cfg.Channels.Get(channelName) == nil {
+		return fmt.Errorf("images are unavailable for channel %q", channelName)
+	}
+	if al.channelManager == nil {
+		return fmt.Errorf("images are unavailable: channel manager is not configured")
+	}
+	runtimeChannel, ok := al.channelManager.GetChannel(channelName)
+	if !ok {
+		return fmt.Errorf("images are unavailable: channel %q is not running", channelName)
+	}
+	if _, ok := runtimeChannel.(channels.MediaSender); !ok {
+		return fmt.Errorf("channel %q does not support image delivery", channelName)
 	}
 	return nil
 }

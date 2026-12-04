@@ -448,6 +448,12 @@ func computeConfigSignature(cfg *config.Config) string {
 	if cfg.Tools.AppendFile.Enabled {
 		toolSignatures = append(toolSignatures, "append_file")
 	}
+	if cfg.Tools.SearchFiles.Enabled {
+		toolSignatures = append(toolSignatures, "search_files")
+	}
+	if cfg.Tools.DownloadFile.Enabled {
+		toolSignatures = append(toolSignatures, "download_file")
+	}
 	if cfg.Tools.Exec.Enabled {
 		toolSignatures = append(toolSignatures, "exec")
 	}
@@ -467,8 +473,17 @@ func computeConfigSignature(cfg *config.Config) string {
 	if cfg.Tools.Message.Enabled {
 		toolSignatures = append(toolSignatures, "message")
 	}
+	if cfg.Tools.Question.Enabled {
+		toolSignatures = append(toolSignatures, "question")
+	}
+	if cfg.Tools.Todo.Enabled {
+		toolSignatures = append(toolSignatures, "todo")
+	}
 	if cfg.Tools.SendFile.Enabled {
 		toolSignatures = append(toolSignatures, "send_file")
+	}
+	if cfg.Tools.SendImage.Enabled {
+		toolSignatures = append(toolSignatures, "send_image")
 	}
 	if cfg.Tools.FindSkills.Enabled {
 		toolSignatures = append(toolSignatures, "find_skills")
