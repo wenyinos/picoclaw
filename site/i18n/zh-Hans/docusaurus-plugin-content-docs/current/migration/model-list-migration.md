@@ -5,7 +5,7 @@ title: 迁移指南：providers → model_list
 
 # 迁移指南：`providers` → `model_list`
 
-PicoClaw 0.8.20 使用 **配置 schema 版本 3**。本页同时说明旧的 `providers` →
+PicoClaw 0.9.0 使用 **配置 schema 版本 3**。本页同时说明旧的 `providers` →
 `model_list` 变更，以及 schema v2 → v3 中影响模型的改动。
 
 ## 当前 schema 变更
@@ -166,7 +166,7 @@ schema v3 中单数 `api_key` **不合法**，会触发严格未知字段校验�
 
 1. 停止 gateway。
 2. 备份 `config.json` 与 `.security.yml`。
-3. 启动一次 0.8.20，让加载器迁移配置文件。
+3. 启动一次 0.9.0，让加载器迁移配置文件。
 4. 确认保存后的配置包含 `"version": 3` 与 `channel_list`。
 5. 把残留的 `agents.defaults.model` 对象改为 `model_name` 与 `model_fallbacks`。
 6. 删除 `model_list` 中的单数 `api_key`，把凭证移到 `api_keys` 或 `.security.yml`。

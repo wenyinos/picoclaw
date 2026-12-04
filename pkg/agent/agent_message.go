@@ -44,6 +44,16 @@ func (al *AgentLoop) ProcessDirectWithChannel(
 	ctx context.Context,
 	content, sessionKey, channel, chatID string,
 ) (string, error) {
+	return al.ProcessDirectWithChannelType(ctx, content, sessionKey, channel, chatID, "direct")
+}
+
+// ProcessDirectWithChannelType runs a synthetic turn with an explicit chat
+// type. Cron jobs created from group chats must keep that type so prompt
+// assembly, memory visibility and outbound routing use group semantics.
+func (al *AgentLoop) ProcessDirectWithChannelType(
+	ctx context.Context,
+	content, sessionKey, channel, chatID, chatType string,
+) (string, error) {
 	if err := al.ensureHooksInitialized(ctx); err != nil {
 		return "", err
 	}
@@ -55,7 +65,7 @@ func (al *AgentLoop) ProcessDirectWithChannel(
 		Context: bus.InboundContext{
 			Channel:  channel,
 			ChatID:   chatID,
-			ChatType: "direct",
+			ChatType: normalizeDirectChatType(chatType),
 			SenderID: "cron",
 		},
 		Content:    content,
@@ -63,6 +73,17 @@ func (al *AgentLoop) ProcessDirectWithChannel(
 	}
 
 	return al.processMessage(ctx, msg)
+}
+
+func normalizeDirectChatType(chatType string) string {
+	switch strings.ToLower(strings.TrimSpace(chatType)) {
+	case "group":
+		return "group"
+	case "channel", "public":
+		return "channel"
+	default:
+		return "direct"
+	}
 }
 
 func (al *AgentLoop) ProcessHeartbeat(

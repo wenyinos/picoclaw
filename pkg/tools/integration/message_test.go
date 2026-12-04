@@ -89,7 +89,7 @@ func TestMessageTool_Execute_WithCustomChannel(t *testing.T) {
 		return nil
 	})
 
-	ctx := WithToolContext(context.Background(), "default-channel", "default-chat-id")
+	ctx := WithToolContext(context.Background(), "cli", "default-chat-id")
 	args := map[string]any{
 		"content": "Test message",
 		"channel": "custom-channel",
@@ -111,6 +111,92 @@ func TestMessageTool_Execute_WithCustomChannel(t *testing.T) {
 	}
 	if result.ForLLM != "Message sent to custom-channel:custom-chat-id" {
 		t.Errorf("Expected ForLLM 'Message sent to custom-channel:custom-chat-id', got '%s'", result.ForLLM)
+	}
+}
+
+func TestMessageTool_Execute_RejectsCrossConversationOnRemoteChannel(t *testing.T) {
+	tool := NewMessageTool()
+	sent := false
+	tool.SetSendCallback(func(
+		ctx context.Context,
+		channel, chatID, content, replyToMessageID string,
+		mediaParts []bus.MediaPart,
+	) error {
+		sent = true
+		return nil
+	})
+
+	ctx := WithToolContext(context.Background(), "qq", "group-open-1")
+	args := map[string]any{
+		"content": "Test message",
+		"channel": "qq",
+		"chat_id": "group-open-2",
+	}
+
+	result := tool.Execute(ctx, args)
+
+	if !result.IsError {
+		t.Fatal("expected cross-conversation send to be rejected")
+	}
+	if sent {
+		t.Fatal("send callback must not run for a rejected target")
+	}
+	if result.ForLLM != "message can only target the current conversation on remote channels" {
+		t.Fatalf("ForLLM = %q", result.ForLLM)
+	}
+}
+
+func TestMessageTool_Execute_AllowsCurrentTargetOnRemoteChannel(t *testing.T) {
+	tool := NewMessageTool()
+	var sentChannel, sentChatID string
+	tool.SetSendCallback(func(
+		ctx context.Context,
+		channel, chatID, content, replyToMessageID string,
+		mediaParts []bus.MediaPart,
+	) error {
+		sentChannel = channel
+		sentChatID = chatID
+		return nil
+	})
+
+	ctx := WithToolContext(context.Background(), "qq", "group-open-1")
+	result := tool.Execute(ctx, map[string]any{
+		"content": "Test message",
+		"channel": "qq",
+		"chat_id": "group-open-1",
+	})
+
+	if result.IsError {
+		t.Fatalf("unexpected error: %s", result.ForLLM)
+	}
+	if sentChannel != "qq" || sentChatID != "group-open-1" {
+		t.Fatalf("sent target = %s:%s", sentChannel, sentChatID)
+	}
+}
+
+func TestMessageTool_Execute_NormalizesScopedQQTarget(t *testing.T) {
+	tool := NewMessageTool()
+	var sentChatID string
+	tool.SetSendCallback(func(
+		ctx context.Context,
+		channel, chatID, content, replyToMessageID string,
+		mediaParts []bus.MediaPart,
+	) error {
+		sentChatID = chatID
+		return nil
+	})
+
+	ctx := WithToolContext(context.Background(), "qq", "group-open-1")
+	result := tool.Execute(ctx, map[string]any{
+		"content": "Test message",
+		"chat_id": "group:group-open-1",
+	})
+
+	if result.IsError {
+		t.Fatalf("unexpected error: %s", result.ForLLM)
+	}
+	if sentChatID != "group-open-1" {
+		t.Fatalf("sent chat id = %q, want group-open-1", sentChatID)
 	}
 }
 

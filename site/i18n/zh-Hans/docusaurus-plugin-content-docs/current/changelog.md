@@ -5,7 +5,35 @@ title: 更新日志
 
 # 更新日志
 
-## 0.8.21 —— 当前稳定版
+## 0.9.0 —— 当前稳定版
+
+### 运行时与依赖
+
+- 最低工具链升级到 Go 1.27.4，直接依赖同步更新；保留 `stdjson` 与 `goolm` 构建标签，SQLite 使用纯 Go 驱动。
+- 核心、Launcher、前端与文档站均使用 Go 1.27.4 重新构建和验证。
+
+### 认证与渠道
+
+- 移除 OAuth/Token 登录、凭据页、设备码流程与本地 token 存储；模型、语音和搜索 Provider 只使用 API Key。
+- 移除 Copilot、Antigravity、Codex OAuth、Claude OAuth 与 Matrix/mautrix 运行时。旧 `matrix` 配置字段仍可加载，但通道不再注册。
+
+### QQ 路由与定时任务
+
+- QQ 发送、媒体、输入状态、撤回与结构化消息统一使用裸 `group_openid`；会话作用域的 `group:` / `direct:` 前缀在发送前剥离。
+- 入站日志新增 `group_openid`；缺少该字段并回退旧 `group_id` 时记录告警。
+- 定时任务保存裸 Chat ID 与 `payload.chat_type`，智能体回合保留群聊/私聊/频道语义。
+- 远程渠道的 `message` 工具只能发送到当前会话。
+- QQ 新增 `settings.allowed_groups`，校验入站消息、互动回调与群内 cron 创建；留空允许所有群。
+- 新增 `/cron` 页面与 `/api/cron/jobs` API，可查看、创建、编辑、启停和删除 `<workspace>/cron/jobs.json` 中的任务；运行中的 gateway 自动重载。
+
+### 升级
+
+- 主库 Schema 仍为 v4，配置 Schema 仍为 v3，无数据库迁移。
+- `allowed_groups` 为可选字段，留空保持原来的允许所有群行为；旧配置文件继续加载。
+- OAuth 凭据不会迁移为 API Key；Matrix 用户需要迁移到其他受支持渠道。
+- 旧定时任务继续运行；缺少 `chat_type` 时按原行为执行。已被转成小写的 OpenID 无法恢复大小写，需要重新创建任务。
+
+## 0.8.21 —— 上一稳定版
 
 ### 语音投递
 

@@ -14,6 +14,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/constants"
 	"github.com/sipeed/picoclaw/pkg/media"
 	fstools "github.com/sipeed/picoclaw/pkg/tools/fs"
 )
@@ -197,6 +198,9 @@ func (t *MessageTool) Execute(ctx context.Context, args map[string]any) *ToolRes
 	channel, _ := args["channel"].(string)
 	chatID, _ := args["chat_id"].(string)
 	replyToMessageID, _ := args["reply_to_message_id"].(string)
+	channel = strings.TrimSpace(channel)
+	chatID = strings.TrimSpace(chatID)
+	replyToMessageID = strings.TrimSpace(replyToMessageID)
 
 	if channel == "" {
 		channel = ToolChannel(ctx)
@@ -204,9 +208,32 @@ func (t *MessageTool) Execute(ctx context.Context, args map[string]any) *ToolRes
 	if chatID == "" {
 		chatID = ToolChatID(ctx)
 	}
+	if strings.EqualFold(channel, "qq") {
+		chatID = normalizeQQChatID(chatID)
+	}
 
 	if channel == "" || chatID == "" {
 		return &ToolResult{ForLLM: "No target channel/chat specified", IsError: true}
+	}
+
+	// Remote channels must not be able to redirect a message into another
+	// conversation. Only internal callers (CLI/system/subagent) may choose an
+	// arbitrary target.
+	if !constants.IsInternalChannel(ToolChannel(ctx)) {
+		currentChannel := ToolChannel(ctx)
+		currentChatID := ToolChatID(ctx)
+		if currentChannel != "" || currentChatID != "" {
+			if strings.EqualFold(currentChannel, "qq") {
+				currentChatID = normalizeQQChatID(currentChatID)
+			}
+			if currentChannel == "" || currentChatID == "" ||
+				!strings.EqualFold(channel, currentChannel) || chatID != currentChatID {
+				return &ToolResult{
+					ForLLM:  "message can only target the current conversation on remote channels",
+					IsError: true,
+				}
+			}
+		}
 	}
 
 	if t.sendCallback == nil {
@@ -335,6 +362,19 @@ func (t *MessageTool) buildMediaParts(
 		parts = append(parts, part)
 	}
 	return parts, nil
+}
+
+func normalizeQQChatID(chatID string) string {
+	chatID = strings.TrimSpace(chatID)
+	lower := strings.ToLower(chatID)
+	switch {
+	case strings.HasPrefix(lower, "group:"):
+		return strings.TrimSpace(chatID[len("group:"):])
+	case strings.HasPrefix(lower, "direct:"):
+		return strings.TrimSpace(chatID[len("direct:"):])
+	default:
+		return chatID
+	}
 }
 
 func detectMessageMediaType(path string) string {

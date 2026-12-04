@@ -14,7 +14,8 @@
     "memory": "Memória",
     "config": "Configuração",
     "logs": "Logs",
-    "voice": "Voz"
+    "voice": "Voz",
+    "cron": "Tarefas agendadas"
   },
   "launcherLogin": {
     "title": "Entrar",
@@ -448,7 +449,9 @@
       "allowOriginsPlaceholder": "ex: https://exemplo.com, http://localhost:5173",
       "removeListItem": "Remover {{value}}",
       "secretPlaceholder": "Digite o segredo",
-      "secretHintSet": "Já existe um valor definido. Deixe em branco para mantê-lo inalterado."
+      "secretHintSet": "Já existe um valor definido. Deixe em branco para mantê-lo inalterado.",
+      "allowedGroups": "Grupos permitidos",
+      "allowedGroupsPlaceholder": "ex.: GROUP_OPENID, 6A1B..."
     },
     "page": {
       "notFound": "Canal \"{{name}}\" não é suportado.",
@@ -525,7 +528,8 @@
         "mqttPassword": "Senha de autenticação do broker (opcional).",
         "mqttClientId": "ID do cliente MQTT. Deixe em branco para gerar automaticamente.",
         "keepAlive": "Intervalo de keepalive em segundos. O padrão é 60.",
-        "qos": "Nível de qualidade de serviço da mensagem: 0 = no máximo uma vez, 1 = pelo menos uma vez, 2 = exatamente uma vez."
+        "qos": "Nível de qualidade de serviço da mensagem: 0 = no máximo uma vez, 1 = pelo menos uma vez, 2 = exatamente uma vez.",
+        "allowedGroups": "Lista opcional de OpenIDs de grupos QQ. Vazia permite todos os grupos. Mensagens de outros grupos são ignoradas."
       }
     },
     "mqtt": {
@@ -1205,5 +1209,58 @@
     "cacheCleanSuccess": "{{count}} arquivos de áudio em cache removidos.",
     "cacheCleanError": "Falha ao limpar o cache de áudio",
     "cleanCacheHint": "Remove arquivos MP3 de TTS em cache com mais de um minuto."
+  },
+  "cron": {
+    "title": "Tarefas agendadas",
+    "refresh": "Atualizar",
+    "newJob": "Nova tarefa",
+    "enabled": "Ativa",
+    "disabled": "Desativada",
+    "toggleJob": "Ativar ou desativar tarefa",
+    "editJob": "Editar tarefa",
+    "deleteJob": "Excluir tarefa",
+    "deleteConfirm": "Excluir a tarefa agendada \"{{name}}\"?",
+    "deleteSuccess": "Tarefa agendada excluída.",
+    "createSuccess": "Tarefa agendada criada.",
+    "updateSuccess": "Tarefa agendada atualizada.",
+    "requiredFields": "Nome, mensagem, canal e Chat ID são obrigatórios.",
+    "invalidAt": "Escolha um horário futuro.",
+    "invalidEvery": "O intervalo deve ser maior que zero.",
+    "invalidCron": "A expressão cron é obrigatória.",
+    "emptyTitle": "Nenhuma tarefa agendada",
+    "emptyDescription": "Tarefas criadas pela ferramenta cron ou CLI aparecem aqui. Você também pode criar uma manualmente.",
+    "target": "Destino",
+    "nextRun": "Próxima execução",
+    "lastRun": "Última execução",
+    "message": "Mensagem",
+    "lastError": "Último erro",
+    "modeCommand": "Comando",
+    "modeDeliver": "Direto",
+    "modeAgent": "Agente",
+    "scheduleAt": "Uma vez em {{time}}",
+    "scheduleEvery": "A cada {{interval}}",
+    "scheduleCron": "Cron {{expr}}",
+    "everyHours": "A cada {{count}} horas",
+    "everyMinutes": "A cada {{count}} minutos",
+    "everySeconds": "Intervalo (segundos)",
+    "dialogDescription": "O gateway recarrega jobs.json automaticamente; não é preciso reiniciar.",
+    "name": "Nome",
+    "namePlaceholder": "Relatório matinal",
+    "messagePlaceholder": "O que o agente deve fazer quando esta tarefa executar?",
+    "channel": "Canal",
+    "chatId": "Chat ID",
+    "chatIdPlaceholder": "OpenID do grupo ou usuário",
+    "chatType": "Tipo de conversa",
+    "chatTypeGroup": "Grupo",
+    "chatTypeDirect": "Direto",
+    "chatTypeChannel": "Canal",
+    "schedule": "Agendamento",
+    "kindEvery": "Intervalo",
+    "kindCron": "Expressão cron",
+    "kindAt": "Uma vez",
+    "cronExpr": "Expressão cron",
+    "runAt": "Executar em",
+    "deliver": "Enviar mensagem diretamente",
+    "deliverHint": "Pula o turno do agente e envia a mensagem salva como está."
   }
 }

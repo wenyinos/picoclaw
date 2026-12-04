@@ -605,15 +605,16 @@ type MaixCamSettings struct {
 }
 
 type QQSettings struct {
-	AppID                   string       `json:"app_id"                      yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_APP_ID"`
-	AppSecret               SecureString `json:"app_secret,omitzero"         yaml:"app_secret,omitempty"   env:"PICOCLAW_CHANNELS_QQ_APP_SECRET"`
-	MaxMessageLength        int          `json:"max_message_length"          yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_MAX_MESSAGE_LENGTH"`
-	MaxBase64FileSizeMiB    int64        `json:"max_base64_file_size_mib"    yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_MAX_BASE64_FILE_SIZE_MIB"`
-	SendMarkdown            bool         `json:"send_markdown"               yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_SEND_MARKDOWN"`
-	ReceiveAllGroupMessages bool         `json:"receive_all_group_messages"  yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_RECEIVE_ALL_GROUP_MESSAGES"`
-	NotifyGroupEvents       bool         `json:"notify_group_events"         yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_NOTIFY_GROUP_EVENTS"`
-	Transport               string       `json:"transport,omitempty"         yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_TRANSPORT"`
-	WebhookPath             string       `json:"webhook_path,omitempty"      yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_WEBHOOK_PATH"`
+	AppID                   string              `json:"app_id"                      yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_APP_ID"`
+	AppSecret               SecureString        `json:"app_secret,omitzero"         yaml:"app_secret,omitempty"   env:"PICOCLAW_CHANNELS_QQ_APP_SECRET"`
+	MaxMessageLength        int                 `json:"max_message_length"          yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_MAX_MESSAGE_LENGTH"`
+	MaxBase64FileSizeMiB    int64               `json:"max_base64_file_size_mib"    yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_MAX_BASE64_FILE_SIZE_MIB"`
+	SendMarkdown            bool                `json:"send_markdown"               yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_SEND_MARKDOWN"`
+	ReceiveAllGroupMessages bool                `json:"receive_all_group_messages"  yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_RECEIVE_ALL_GROUP_MESSAGES"`
+	NotifyGroupEvents       bool                `json:"notify_group_events"         yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_NOTIFY_GROUP_EVENTS"`
+	AllowedGroups           FlexibleStringSlice `json:"allowed_groups,omitempty" yaml:"-"                 env:"PICOCLAW_CHANNELS_QQ_ALLOWED_GROUPS"`
+	Transport               string              `json:"transport,omitempty"         yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_TRANSPORT"`
+	WebhookPath             string              `json:"webhook_path,omitempty"      yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_WEBHOOK_PATH"`
 }
 
 // QQWebhookMode reports whether the QQ channel should receive events over HTTP
@@ -634,6 +635,32 @@ func (c *QQSettings) QQWebhookPath() string {
 		}
 	}
 	return "/webhook/qq"
+}
+
+// IsGroupAllowed reports whether a QQ group OpenID may interact with the bot.
+// An empty allowlist keeps the historical allow-all behavior; entries may use
+// the raw OpenID or the session-scoped "group:<id>" form.
+func (c *QQSettings) IsGroupAllowed(groupID string) bool {
+	if c == nil || len(c.AllowedGroups) == 0 {
+		return true
+	}
+	groupID = strings.TrimSpace(groupID)
+	if groupID == "" {
+		return false
+	}
+	if lower := strings.ToLower(groupID); strings.HasPrefix(lower, "group:") {
+		groupID = strings.TrimSpace(groupID[len("group:"):])
+	}
+	for _, entry := range c.AllowedGroups {
+		entry = strings.TrimSpace(entry)
+		if lower := strings.ToLower(entry); strings.HasPrefix(lower, "group:") {
+			entry = strings.TrimSpace(entry[len("group:"):])
+		}
+		if entry != "" && strings.EqualFold(entry, groupID) {
+			return true
+		}
+	}
+	return false
 }
 
 type DingTalkSettings struct {

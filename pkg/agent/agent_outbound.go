@@ -40,6 +40,16 @@ func (al *AgentLoop) publishResponseOrError(
 }
 
 func (al *AgentLoop) PublishResponseIfNeeded(ctx context.Context, channel, chatID, sessionKey, response string) {
+	al.PublishResponseIfNeededWithChatType(ctx, channel, chatID, "", sessionKey, response)
+}
+
+// PublishResponseIfNeededWithChatType publishes the final response with an
+// explicit chat type, so channels without a cached routing entry (for example
+// after a gateway restart) still send a cron reply to the right chat kind.
+func (al *AgentLoop) PublishResponseIfNeededWithChatType(
+	ctx context.Context,
+	channel, chatID, chatType, sessionKey, response string,
+) {
 	if response == "" {
 		return
 	}
@@ -73,8 +83,12 @@ func (al *AgentLoop) PublishResponseIfNeeded(ctx context.Context, channel, chatI
 		return
 	}
 
+	outboundCtx := bus.NewOutboundContext(channel, chatID, "")
+	if normalized := normalizeDirectChatType(chatType); chatType != "" {
+		outboundCtx.ChatType = normalized
+	}
 	msg := bus.OutboundMessage{
-		Context:    bus.NewOutboundContext(channel, chatID, ""),
+		Context:    outboundCtx,
 		SessionKey: sessionKey,
 		Content:    response,
 	}

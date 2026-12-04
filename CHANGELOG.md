@@ -1,5 +1,36 @@
 # 变更日志
 
+## v0.9.0
+
+### 运行时与依赖
+
+- 最低工具链升级到 Go 1.27.4，`go.mod`、容器构建与 GoReleaser 保持一致。
+- 直接依赖更新到当前可用版本；保留 `stdjson` 与 `goolm` 构建标签，SQLite 仍为纯 Go 驱动。
+- 核心、Launcher、前端与文档站均用 Go 1.27.4 重新验证。
+
+### 认证与渠道精简
+
+- 移除 OAuth/Token 登录、凭据管理页、设备码流程与本地凭据存储；模型、语音、搜索只使用 API Key。
+- 移除 Copilot、Antigravity、Codex OAuth、Claude OAuth 与 Matrix/mautrix 运行时。
+- 旧 `matrix` 配置字段仅为严格字段校验兼容保留；旧 `config.json` 可加载，但不会启动 Matrix 通道。
+
+### QQ 群路由与定时任务
+
+- QQ 发送、媒体、输入状态、撤回和结构化发送统一使用裸 `group_openid`，发送前剥离会话作用域的 `group:` / `direct:` 前缀。
+- 入站日志新增 `group_openid`；只有旧 `group_id` 时记录告警。
+- 定时任务保存裸 Chat ID 与 `payload.chat_type`，执行智能体回合时保留群聊/私聊/频道语义。
+- 远程渠道的 `message` 工具只能发送到当前会话，禁止模型跨群或跨渠道改投。
+- QQ 新增 `settings.allowed_groups` 群白名单；入站消息、互动回调和群内 cron 创建都会校验。
+- 后台新增 `/cron` 定时任务管理页与 `/api/cron/jobs` API：列表、创建、编辑、启停、删除、查看上次/下次运行。
+- `/cron` 读写与 gateway、CLI 相同的 `<workspace>/cron/jobs.json`，运行中的 gateway 自动重载。
+
+### 兼容与升级
+
+- 主库 Schema 仍为 v4，配置 Schema 仍为 v3，无数据库迁移。
+- `allowed_groups` 为可选字段；空列表保持允许所有群。旧配置文件继续加载。
+- OAuth 凭据不会迁移为 API Key；Matrix 用户需要迁移到其他受支持渠道。
+- 旧定时任务继续读取；缺少 `chat_type` 时按原行为执行。已被转成小写的旧 OpenID 无法恢复大小写，需要重新创建任务。
+
 ## v0.8.21
 
 ### 语音投递

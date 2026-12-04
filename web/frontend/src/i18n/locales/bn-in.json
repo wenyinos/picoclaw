@@ -14,7 +14,8 @@
     "memory": "স্মৃতি",
     "config": "কনফিগ",
     "logs": "লগ",
-    "voice": "ভয়েস"
+    "voice": "ভয়েস",
+    "cron": "নির্ধারিত কাজ"
   },
   "launcherLogin": {
     "title": "সাইন ইন",
@@ -447,7 +448,9 @@
       "allowOriginsPlaceholder": "যেমন https://example.com, http://localhost:5173",
       "removeListItem": "{{value}} সরান",
       "secretPlaceholder": "সিক্রেট লিখুন",
-      "secretHintSet": "একটি মান ইতিমধ্যে সেট করা হয়েছে। অপরিবর্তিত রাখতে খালি রাখুন।"
+      "secretHintSet": "একটি মান ইতিমধ্যে সেট করা হয়েছে। অপরিবর্তিত রাখতে খালি রাখুন।",
+      "allowedGroups": "অনুমোদিত গ্রুপ",
+      "allowedGroupsPlaceholder": "যেমন GROUP_OPENID, 6A1B..."
     },
     "page": {
       "notFound": "চ্যানেল \"{{name}}\" সমর্থিত নয়।",
@@ -524,7 +527,8 @@
         "mqttPassword": "ব্রোকার প্রমাণীকরণ পাসওয়ার্ড (ঐচ্ছিক)।",
         "mqttClientId": "MQTT ক্লায়েন্ট ID। স্বয়ংক্রিয়ভাবে তৈরি করতে খালি রাখুন।",
         "keepAlive": "সেকেন্ডে Keepalive ব্যবধান। ডিফল্ট 60।",
-        "qos": "বার্তার সেবার গুণমান স্তর: 0 = সর্বাধিক একবার, 1 = কমপক্ষে একবার, 2 = ঠিক একবার।"
+        "qos": "বার্তার সেবার গুণমান স্তর: 0 = সর্বাধিক একবার, 1 = কমপক্ষে একবার, 2 = ঠিক একবার।",
+        "allowedGroups": "ঐচ্ছিক QQ গ্রুপ OpenID তালিকা। খালি থাকলে সব গ্রুপ অনুমোদিত। অন্য গ্রুপের বার্তা উপেক্ষা করা হবে।"
       }
     },
     "validation": {
@@ -1204,5 +1208,58 @@
     "cacheCleanSuccess": "{{count}}টি ক্যাশ করা অডিও ফাইল পরিষ্কার হয়েছে।",
     "cacheCleanError": "অডিও ক্যাশ পরিষ্কার করতে ব্যর্থ হয়েছে",
     "cleanCacheHint": "এক মিনিটের বেশি পুরোনো TTS MP3 ক্যাশ ফাইল সরায়।"
+  },
+  "cron": {
+    "title": "নির্ধারিত কাজ",
+    "refresh": "রিফ্রেশ",
+    "newJob": "নতুন কাজ",
+    "enabled": "সক্রিয়",
+    "disabled": "নিষ্ক্রিয়",
+    "toggleJob": "কাজ সক্রিয় বা নিষ্ক্রিয় করুন",
+    "editJob": "কাজ সম্পাদনা",
+    "deleteJob": "কাজ মুছুন",
+    "deleteConfirm": "নির্ধারিত কাজ \"{{name}}\" মুছবেন?",
+    "deleteSuccess": "নির্ধারিত কাজ মুছে ফেলা হয়েছে।",
+    "createSuccess": "নির্ধারিত কাজ তৈরি হয়েছে।",
+    "updateSuccess": "নির্ধারিত কাজ হালনাগাদ হয়েছে।",
+    "requiredFields": "নাম, বার্তা, চ্যানেল এবং Chat ID আবশ্যক।",
+    "invalidAt": "ভবিষ্যতের একটি সময় চয়ন করুন।",
+    "invalidEvery": "বিরতি শূন্যের বেশি হতে হবে।",
+    "invalidCron": "Cron অভিব্যক্তি আবশ্যক।",
+    "emptyTitle": "কোনো নির্ধারিত কাজ নেই",
+    "emptyDescription": "cron টুল বা CLI দিয়ে তৈরি কাজ এখানে দেখা যায়। আপনি নিজেও একটি তৈরি করতে পারেন।",
+    "target": "গন্তব্য",
+    "nextRun": "পরবর্তী রান",
+    "lastRun": "শেষ 실행",
+    "message": "বার্তা",
+    "lastError": "শেষ ত্রুটি",
+    "modeCommand": "কমান্ড",
+    "modeDeliver": "সরাসরি",
+    "modeAgent": "এজেন্ট",
+    "scheduleAt": "একবার {{time}}",
+    "scheduleEvery": "প্রতি {{interval}}",
+    "scheduleCron": "Cron {{expr}}",
+    "everyHours": "প্রতি {{count}} ঘণ্টা",
+    "everyMinutes": "প্রতি {{count}} মিনিট",
+    "everySeconds": "বিরতি (সেকেন্ড)",
+    "dialogDescription": "গেটওয়ে jobs.json স্বয়ংক্রিয়ভাবে পুনরায় লোড করে; রিস্টার্ট দরকার নেই।",
+    "name": "নাম",
+    "namePlaceholder": "সকালের রিপোর্ট",
+    "messagePlaceholder": "এই কাজ চললে এজেন্ট কী করবে?",
+    "channel": "চ্যানেল",
+    "chatId": "Chat ID",
+    "chatIdPlaceholder": "গ্রুপ বা ব্যবহারকারীর OpenID",
+    "chatType": "চ্যাট ধরন",
+    "chatTypeGroup": "গ্রুপ",
+    "chatTypeDirect": "সরাসরি",
+    "chatTypeChannel": "চ্যানেল",
+    "schedule": "সময়সূচি",
+    "kindEvery": "বিরতি",
+    "kindCron": "Cron অভিব্যক্তি",
+    "kindAt": "একবার",
+    "cronExpr": "Cron অভিব্যক্তি",
+    "runAt": "চালানোর সময়",
+    "deliver": "বার্তা সরাসরি পাঠান",
+    "deliverHint": "এজেন্ট টার্ন এড়িয়ে সংরক্ষিত বার্তা যেমন আছে পাঠান।"
   }
 }

@@ -22,6 +22,7 @@ PicoClaw 通过 [QQ 开放平台](https://q.qq.com/) Bot API v2 接入 QQ 群聊
         "send_markdown": false,
         "receive_all_group_messages": false,
         "notify_group_events": false,
+        "allowed_groups": [],
         "transport": "websocket",
         "webhook_path": "/webhook/qq"
       }
@@ -37,6 +38,7 @@ PicoClaw 通过 [QQ 开放平台](https://q.qq.com/) Bot API v2 接入 QQ 群聊
 | `send_markdown` | bool | `false` | 使用 Markdown 消息而不是纯文本 |
 | `receive_all_group_messages` | bool | `false` | 接收 `GROUP_MESSAGE_CREATE`（群内所有消息）；需先在 QQ 平台开启“接收所有消息” |
 | `notify_group_events` | bool | `false` | 把群/好友生命周期事件通知到会话；不会触发记忆抽取 |
+| `allowed_groups` | array | `[]` | 可选的 QQ 群 OpenID 白名单；留空允许所有群。其他群的消息与定时任务会被忽略 |
 | `transport` | string | `websocket` | `websocket` 或 `webhook` |
 | `webhook_path` | string | `/webhook/qq` | Webhook 模式在共享 gateway 上的路径 |
 | `max_message_length` | int | `2000` | 超过该长度的出站消息会拆分 |
@@ -89,6 +91,10 @@ QQ 语音默认关闭，需要在后台“语音”页配置服务，再在 QQ �
 
 QQ 入站语音只使用平台提供的 `asr_refer_text`。字段缺失或为空时直接回复“没听清，再说一遍”，
 不下载 SILK/WAV，也不运行本地 ASR。
+
+`allowed_groups` 是可选的群 OpenID 白名单。留空允许所有群；设置后，其他群的群消息、
+互动回调和从这些群创建的定时任务都会被拒绝。`group:<openid>` 这类会话作用域 ID 会在
+持久化和发送前归一化为裸 `group_openid`。
 
 ## 群触发行为
 

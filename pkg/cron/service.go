@@ -24,12 +24,13 @@ type CronSchedule struct {
 }
 
 type CronPayload struct {
-	Kind    string `json:"kind"`
-	Message string `json:"message"`
-	Command string `json:"command,omitempty"`
-	Channel string `json:"channel,omitempty"`
-	To      string `json:"to,omitempty"`
-	Deliver bool   `json:"deliver,omitempty"`
+	Kind     string `json:"kind"`
+	Message  string `json:"message"`
+	Command  string `json:"command,omitempty"`
+	Channel  string `json:"channel,omitempty"`
+	To       string `json:"to,omitempty"`
+	ChatType string `json:"chat_type,omitempty"`
+	Deliver  bool   `json:"deliver,omitempty"`
 }
 
 type CronJobState struct {

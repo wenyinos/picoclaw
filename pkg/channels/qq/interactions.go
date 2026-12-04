@@ -52,6 +52,15 @@ func (c *QQChannel) SendStructured(
 		return nil, channels.ErrNotRunning
 	}
 
+	normalized, kindHint, normErr := normalizeOutboundChatID(chatID)
+	if normErr != nil {
+		return nil, fmt.Errorf("qq send structured: %w", normErr)
+	}
+	chatID = normalized
+	if kindHint != "" {
+		c.chatType.Store(chatID, kindHint)
+	}
+
 	chatKind := c.getChatKind(chatID)
 	toCreate := &dto.MessageToCreate{
 		Content:          msg.Content,
@@ -106,6 +115,14 @@ func (c *QQChannel) RecallMessage(ctx context.Context, chatID, messageID string)
 	if chatID == "" || messageID == "" {
 		return fmt.Errorf("qq recall: chat_id and message_id are required")
 	}
+	normalized, kindHint, err := normalizeOutboundChatID(chatID)
+	if err != nil {
+		return fmt.Errorf("qq recall: %w", err)
+	}
+	chatID = normalized
+	if kindHint != "" {
+		c.chatType.Store(chatID, kindHint)
+	}
 	if c.getChatKind(chatID) == "group" {
 		return c.api.RetractGroupMessage(ctx, chatID, messageID)
 	}
@@ -133,6 +150,13 @@ func (c *QQChannel) handleInteraction() event.InteractionEventHandler {
 			logger.DebugCF("qq", "Ignoring interaction without group/C2C target", map[string]any{
 				"interaction_id": data.ID,
 				"type":           interactionType,
+			})
+			return nil
+		}
+		if chatType == "group" && !c.config.IsGroupAllowed(chatID) {
+			logger.WarnCF("qq", "Ignoring interaction from a group outside allowed_groups", map[string]any{
+				"interaction_id": data.ID,
+				"group_openid":   chatID,
 			})
 			return nil
 		}

@@ -3,6 +3,7 @@ import {
   IconAdjustments,
   IconAtom,
   IconBrain,
+  IconCalendarEvent,
   IconChevronsDown,
   IconChevronsUp,
   IconListDetails,
@@ -167,6 +168,12 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             title: "navigation.memory",
             url: "/memory",
             icon: IconBrain,
+            translateTitle: true,
+          },
+          {
+            title: "navigation.cron",
+            url: "/cron",
+            icon: IconCalendarEvent,
             translateTitle: true,
           },
           {

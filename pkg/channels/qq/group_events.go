@@ -199,6 +199,17 @@ func (c *QQChannel) handleGroupMessageData(data *qqGroupMessageData, mentioned b
 		logger.WarnC("qq", "Received group message with no group OpenID")
 		return nil
 	}
+	if data.GroupOpenID == "" {
+		logger.WarnCF("qq", "Group message has no group_openid; using legacy group_id", map[string]any{
+			"group_id": data.GroupID,
+		})
+	}
+	if !c.config.IsGroupAllowed(chatID) {
+		logger.WarnCF("qq", "Ignoring group message from a group outside allowed_groups", map[string]any{
+			"group_openid": chatID,
+		})
+		return nil
+	}
 
 	sender := bus.SenderInfo{
 		Platform:    "qq",
@@ -256,11 +267,12 @@ func (c *QQChannel) handleGroupMessageData(data *qqGroupMessageData, mentioned b
 	}
 
 	logger.InfoCF("qq", "Received group message", map[string]any{
-		"sender":      senderID,
-		"group":       chatID,
-		"mentioned":   mentioned,
-		"length":      len(content),
-		"media_count": len(mediaPaths),
+		"sender":       senderID,
+		"group":        chatID,
+		"group_openid": chatID,
+		"mentioned":    mentioned,
+		"length":       len(content),
+		"media_count":  len(mediaPaths),
 	})
 
 	c.chatType.Store(chatID, "group")

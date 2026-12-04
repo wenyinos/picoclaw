@@ -50,6 +50,7 @@ PicoClaw 通过 [QQ 开放平台](https://q.qq.com/) Bot API v2 接入 QQ 群聊
         "send_markdown": false,
         "receive_all_group_messages": false,
         "notify_group_events": false,
+        "allowed_groups": [],
         "transport": "websocket",
         "webhook_path": "/webhook/qq"
       }
@@ -78,6 +79,7 @@ Launcher 的 QQ 设置页已提供下列字段，无需手工编辑 JSON。
 | `send_markdown` | bool | 否 | 使用 Markdown 而不是纯文本 |
 | `receive_all_group_messages` | bool | 否 | 接收群内所有消息（`GROUP_MESSAGE_CREATE`），需要平台权限 |
 | `notify_group_events` | bool | 否 | 把群/好友生命周期事件通知到会话 |
+| `allowed_groups` | array | 否 | 可选的 QQ 群 OpenID 白名单；留空允许所有群。其他群的消息与定时任务会被忽略 |
 | `transport` | string | 否 | `websocket`（默认）或 `webhook` |
 | `webhook_path` | string | 否 | Webhook 模式在共享 gateway 上的路径（默认 `/webhook/qq`） |
 
@@ -96,6 +98,7 @@ PicoClaw 处理以下 QQ 机器人消息类型：
 
 ### 关键行为
 
+- **群白名单**：`allowed_groups` 是可选的群 OpenID 白名单。留空允许所有群；其他群的消息、互动回调和定时任务会被拒绝。`group:<openid>` 这类会话作用域 ID 会在持久化和发送前归一化为裸 `group_openid`。
 - **群聊默认 @提及**：AT 事件始终视为 mention；群全量消息遵循 `group_trigger`，未配置触发条件时会响应所有消息。
 - **消息去重**：PicoClaw 跟踪已处理的消息 ID，防止重复处理
 - **Token 自动刷新**：Bot SDK 自动管理 access token 的续期

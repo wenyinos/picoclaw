@@ -14,7 +14,8 @@
     "memory": "Paměť",
     "config": "Nastavení",
     "logs": "Logy",
-    "voice": "Hlas"
+    "voice": "Hlas",
+    "cron": "Naplánované úlohy"
   },
   "launcherLogin": {
     "title": "Přihlášení",
@@ -446,7 +447,9 @@
       "allowOriginsPlaceholder": "např. https://example.com, http://localhost:5173",
       "removeListItem": "Odebrat {{value}}",
       "secretPlaceholder": "Zadejte secret",
-      "secretHintSet": "Hodnota je již nastavena. Ponechte prázdné pro zachování beze změny."
+      "secretHintSet": "Hodnota je již nastavena. Ponechte prázdné pro zachování beze změny.",
+      "allowedGroups": "Povolené skupiny",
+      "allowedGroupsPlaceholder": "např. GROUP_OPENID, 6A1B..."
     },
     "page": {
       "notFound": "Kanál \"{{name}}\" není podporován.",
@@ -523,7 +526,8 @@
         "mqttPassword": "Heslo pro ověření u brokeru (volitelné).",
         "mqttClientId": "ID MQTT klienta. Ponechte prázdné pro automatické generování.",
         "keepAlive": "Interval keepalive v sekundách. Výchozí hodnota je 60.",
-        "qos": "Úroveň QoS zpráv: 0 = nejvýše jednou, 1 = alespoň jednou, 2 = přesně jednou."
+        "qos": "Úroveň QoS zpráv: 0 = nejvýše jednou, 1 = alespoň jednou, 2 = přesně jednou.",
+        "allowedGroups": "Volitelný seznam OpenID skupin QQ. Prázdný seznam povolí všechny skupiny. Zprávy z ostatních skupin se ignorují."
       }
     },
     "validation": {
@@ -1203,5 +1207,58 @@
     "cacheCleanSuccess": "Vyčištěno {{count}} souborů audia v mezipaměti.",
     "cacheCleanError": "Nepodařilo se vyčistit mezipaměť audia",
     "cleanCacheHint": "Odstraní soubory TTS MP3 v mezipaměti starší než jednu minutu."
+  },
+  "cron": {
+    "title": "Naplánované úlohy",
+    "refresh": "Obnovit",
+    "newJob": "Nová úloha",
+    "enabled": "Povoleno",
+    "disabled": "Zakázáno",
+    "toggleJob": "Povolit nebo zakázat úlohu",
+    "editJob": "Upravit úlohu",
+    "deleteJob": "Smazat úlohu",
+    "deleteConfirm": "Smazat naplánovanou úlohu \"{{name}}\"?",
+    "deleteSuccess": "Naplánovaná úloha smazána.",
+    "createSuccess": "Naplánovaná úloha vytvořena.",
+    "updateSuccess": "Naplánovaná úloha aktualizována.",
+    "requiredFields": "Název, zpráva, kanál a Chat ID jsou povinné.",
+    "invalidAt": "Zvolte budoucí čas.",
+    "invalidEvery": "Interval musí být větší než nula.",
+    "invalidCron": "Výraz cron je povinný.",
+    "emptyTitle": "Žádné naplánované úlohy",
+    "emptyDescription": "Úlohy vytvořené nástrojem cron nebo CLI se zobrazují zde. Můžete také vytvořit vlastní.",
+    "target": "Cíl",
+    "nextRun": "Další spuštění",
+    "lastRun": "Poslední spuštění",
+    "message": "Zpráva",
+    "lastError": "Poslední chyba",
+    "modeCommand": "Příkaz",
+    "modeDeliver": "Přímo",
+    "modeAgent": "Agent",
+    "scheduleAt": "Jednorázově v {{time}}",
+    "scheduleEvery": "Každých {{interval}}",
+    "scheduleCron": "Cron {{expr}}",
+    "everyHours": "Každých {{count}} hodin",
+    "everyMinutes": "Každých {{count}} minut",
+    "everySeconds": "Interval (sekundy)",
+    "dialogDescription": "Gateway znovu načte jobs.json automaticky; restart není potřeba.",
+    "name": "Název",
+    "namePlaceholder": "Ranní přehled",
+    "messagePlaceholder": "Co má agent udělat, když se úloha spustí?",
+    "channel": "Kanál",
+    "chatId": "Chat ID",
+    "chatIdPlaceholder": "OpenID skupiny nebo uživatele",
+    "chatType": "Typ chatu",
+    "chatTypeGroup": "Skupina",
+    "chatTypeDirect": "Přímý",
+    "chatTypeChannel": "Kanál",
+    "schedule": "Plán",
+    "kindEvery": "Interval",
+    "kindCron": "Výraz cron",
+    "kindAt": "Jednorázově",
+    "cronExpr": "Výraz cron",
+    "runAt": "Spustit v",
+    "deliver": "Odeslat zprávu přímo",
+    "deliverHint": "Přeskočí tah agenta a odešle uloženou zprávu tak, jak je."
   }
 }

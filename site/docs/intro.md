@@ -11,7 +11,7 @@ PicoClaw is a self-hosted personal AI assistant written in Go. It runs on a lapt
 home server or a small board, connects to the chat apps you already use, executes
 tools, and keeps a workspace you own.
 
-This documentation follows the **`wenyinos/picoclaw` fork** at release **0.8.21**. The
+This documentation follows the **`wenyinos/picoclaw` fork** at release **0.9.0**. The
 upstream project is [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw).
 
 ## Why this fork
@@ -28,22 +28,23 @@ The 0.7 line turns the memory V4 foundation into a governed, fail-closed memory 
 | 🖥️ **Companion dashboard** | `/memory` provides overview, search, review, relationship/persona editing, settings, migration, repair and the 0.7.26 upgrade wizard. |
 | 📦 **Portable workspace** | Relative paths, `memory.db` + `forget-ledger.db` as a pair, no machine-specific absolute paths. |
 
-## What's new in 0.8.21
+## What's new in 0.9.0
 
-- **Telegram native voice notes**: `send_tts` MP3 output is sent through `SendVoice`
-  without transcoding. Ordinary audio remains an audio attachment.
-- **WeCom remains format-honest**: WeCom voice messages accept AMR only, so TTS MP3 is
-  delivered as a file attachment instead of a fake voice note. No transcoding is
-  performed.
-- **Optional Telegram rich messages**: the dashboard Telegram page adds a
-  `use_rich_messages` switch. Final replies and streamed drafts use Bot API rich
-  messages when supported, with automatic fallback to standard messages.
-- **0.8.20 tools retained**: `send_image`, `search_files`, `download_file`, `question`,
-  `todo`, unified Tavily/SerpAPI search, and the governed memory V4 foundation remain
-  available.
-- **Bot API audit**: the adapter was checked against Bot API 10.5; the pinned telego
-  supports 10.1, so newer ephemeral messages, widgets, TON and `setMySettings` are not
-  enabled in this patch.
+- **Go 1.27.4 runtime**: the minimum toolchain and direct dependencies are updated,
+  while the `stdjson`/`goolm` build tags and pure-Go SQLite path remain.
+- **API-key-only authentication**: OAuth/token login, the credentials page and local
+  token storage are removed; model, voice and search providers use dashboard API keys.
+- **Focused channels**: Copilot and the Matrix runtime are removed. Legacy `matrix`
+  config fields still load so an existing `config.json` does not fail strict validation,
+  but the channel is not registered.
+- **QQ group routing**: sends use the bare `group_openid`, session-scope prefixes are
+  normalized, cron jobs persist `chat_type`, and the `message` tool cannot cross chats.
+- **QQ `allowed_groups`**: an optional group OpenID allowlist for inbound messages,
+  interactions and cron creation; empty keeps the allow-all behavior.
+- **Scheduled-task dashboard**: `/cron` lists, creates, edits, enables/disables and
+  deletes jobs from the same `<workspace>/cron/jobs.json` used by the CLI and gateway.
+- **Retained surface**: the V4 memory system, voice/Telegram delivery, workspace tools,
+  unified Tavily/SerpAPI search and five-language dashboard remain available.
 
 The 0.7.26 one-time Database repair wizard remains available. See the
 [changelog](./changelog.md) for previous releases.

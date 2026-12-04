@@ -183,6 +183,9 @@ func registerSharedTools(
 				mediaParts []bus.MediaPart,
 			) error {
 				outboundCtx := bus.NewOutboundContext(channel, chatID, replyToMessageID)
+				if chatKind := tools.ToolChatKind(ctx); chatKind != "" {
+					outboundCtx.ChatType = normalizeDirectChatType(chatKind)
+				}
 				outboundAgentID, outboundSessionKey, outboundScope := outboundTurnMetadata(
 					tools.ToolAgentID(ctx),
 					tools.ToolSessionKey(ctx),

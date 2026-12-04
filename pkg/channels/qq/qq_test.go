@@ -619,6 +619,8 @@ type fakeQQAPI struct {
 	transportCalls  []fakeTransportCall
 	groupMessages   []dto.APIMessage
 	c2cMessages     []dto.APIMessage
+	groupTargets    []string
+	c2cTargets      []string
 	retractGroup    []string
 	retractC2C      []string
 	interactions    []string
@@ -640,21 +642,23 @@ func (f *fakeQQAPI) WS(
 
 func (f *fakeQQAPI) PostGroupMessage(
 	_ context.Context,
-	_ string,
+	groupID string,
 	msg dto.APIMessage,
 	_ ...options.Option,
 ) (*dto.Message, error) {
 	f.groupMessages = append(f.groupMessages, msg)
+	f.groupTargets = append(f.groupTargets, groupID)
 	return &dto.Message{}, f.groupErr
 }
 
 func (f *fakeQQAPI) PostC2CMessage(
 	_ context.Context,
-	_ string,
+	userID string,
 	msg dto.APIMessage,
 	_ ...options.Option,
 ) (*dto.Message, error) {
 	f.c2cMessages = append(f.c2cMessages, msg)
+	f.c2cTargets = append(f.c2cTargets, userID)
 	return &dto.Message{}, f.c2cErr
 }
 

@@ -24,12 +24,24 @@ type JobExecutor interface {
 	PublishResponseIfNeeded(ctx context.Context, channel, chatID, sessionKey, response string)
 }
 
+// chatTypeJobExecutor is implemented by AgentLoop. Keeping it optional lets
+// existing tests and embedders keep the legacy direct-only interface.
+type chatTypeJobExecutor interface {
+	ProcessDirectWithChannelType(
+		ctx context.Context, content, sessionKey, channel, chatID, chatType string,
+	) (string, error)
+	PublishResponseIfNeededWithChatType(
+		ctx context.Context, channel, chatID, chatType, sessionKey, response string,
+	)
+}
+
 // CronTool provides scheduling capabilities for the agent
 type CronTool struct {
 	cronService           *cron.CronService
 	executor              JobExecutor
 	msgBus                *bus.MessageBus
 	execTool              *ExecTool
+	config                *config.Config
 	allowCommand          bool
 	execEnabled           bool
 	execTimeout           time.Duration
@@ -68,6 +80,7 @@ func NewCronTool(
 		executor:              executor,
 		msgBus:                msgBus,
 		execTool:              execTool,
+		config:                config,
 		allowCommand:          allowCommand,
 		execEnabled:           execEnabled,
 		execTimeout:           execTimeout,
@@ -78,6 +91,61 @@ func NewCronTool(
 // Name returns the tool name
 func (t *CronTool) Name() string {
 	return "cron"
+}
+
+func normalizeCronChatType(chatType string) string {
+	switch strings.ToLower(strings.TrimSpace(chatType)) {
+	case "group":
+		return "group"
+	case "private", "direct":
+		return "direct"
+	case "public", "channel":
+		return "channel"
+	default:
+		return ""
+	}
+}
+
+// normalizeCronTarget strips session-scope prefixes such as "group:" before a
+// target is persisted. QQ's Bot API expects the bare group_openid.
+func normalizeCronTarget(channel, chatID string) string {
+	chatID = strings.TrimSpace(chatID)
+	if !strings.EqualFold(strings.TrimSpace(channel), "qq") {
+		return chatID
+	}
+	lower := strings.ToLower(chatID)
+	switch {
+	case strings.HasPrefix(lower, "group:"):
+		chatID = strings.TrimSpace(chatID[len("group:"):])
+	case strings.HasPrefix(lower, "direct:"):
+		chatID = strings.TrimSpace(chatID[len("direct:"):])
+	}
+	return chatID
+}
+
+func (t *CronTool) validateCronTarget(channel, chatID, chatType string) *ToolResult {
+	if t == nil || t.config == nil || !strings.EqualFold(channel, "qq") || chatType != "group" {
+		return nil
+	}
+	bc := t.config.Channels.Get("qq")
+	if bc == nil {
+		bc = t.config.Channels.GetByType("qq")
+	}
+	if bc == nil {
+		return nil
+	}
+	decoded, err := bc.GetDecoded()
+	if err != nil {
+		return ErrorResult(fmt.Sprintf("invalid QQ channel settings: %v", err))
+	}
+	settings, ok := decoded.(*config.QQSettings)
+	if !ok || settings == nil {
+		return nil
+	}
+	if !settings.IsGroupAllowed(chatID) {
+		return ErrorResult("this QQ group is not in allowed_groups")
+	}
+	return nil
 }
 
 // Description returns the tool description
@@ -173,10 +241,14 @@ func (t *CronTool) Execute(ctx context.Context, args map[string]any) *ToolResult
 
 func (t *CronTool) addJob(ctx context.Context, args map[string]any) *ToolResult {
 	channel := ToolChannel(ctx)
-	chatID := ToolChatID(ctx)
+	chatID := normalizeCronTarget(channel, ToolChatID(ctx))
+	chatType := normalizeCronChatType(ToolChatKind(ctx))
 
 	if channel == "" || chatID == "" {
 		return ErrorResult("no session context (channel/chat_id not set). Use this tool in an active conversation.")
+	}
+	if errResult := t.validateCronTarget(channel, chatID, chatType); errResult != nil {
+		return errResult
 	}
 
 	message, ok := args["message"].(string)
@@ -255,6 +327,10 @@ func (t *CronTool) addJob(ctx context.Context, args map[string]any) *ToolResult 
 	// Apply optional payload fields and persist in a single UpdateJob call.
 	// Command jobs always use command mode, regardless of the deliver flag.
 	needsUpdate := false
+	if chatType != "" {
+		job.Payload.ChatType = chatType
+		needsUpdate = true
+	}
 	if command != "" {
 		job.Payload.Command = command
 		job.Payload.Deliver = false
@@ -581,11 +657,12 @@ func (t *CronTool) canAccessJob(ctx context.Context, job *cron.CronJob) bool {
 		return true
 	}
 
-	chatID := ToolChatID(ctx)
+	chatID := normalizeCronTarget(channel, ToolChatID(ctx))
 	if channel == "" || chatID == "" {
 		return false
 	}
-	if job.Payload.Channel != channel || job.Payload.To != chatID {
+	jobChatID := normalizeCronTarget(job.Payload.Channel, job.Payload.To)
+	if job.Payload.Channel != channel || jobChatID != chatID {
 		return false
 	}
 	if job.Payload.Command != "" {
@@ -628,11 +705,20 @@ func (t *CronTool) enableJob(ctx context.Context, args map[string]any, enable bo
 	return SilentResult(fmt.Sprintf("Cron job '%s' %s", updatedJob.Name, status))
 }
 
+func cronOutboundContext(channel, chatID, chatType string) bus.InboundContext {
+	ctx := bus.NewOutboundContext(channel, chatID, "")
+	if normalized := normalizeCronChatType(chatType); normalized != "" {
+		ctx.ChatType = normalized
+	}
+	return ctx
+}
+
 // ExecuteJob executes a cron job through the agent, a shell command, or a
 // direct delivery. The returned error is persisted in the job state.
 func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) (string, error) {
 	channel := strings.TrimSpace(job.Payload.Channel)
-	chatID := strings.TrimSpace(job.Payload.To)
+	chatID := normalizeCronTarget(channel, job.Payload.To)
+	chatType := normalizeCronChatType(job.Payload.ChatType)
 	if channel == "" || chatID == "" {
 		return "", fmt.Errorf("job has no delivery target (channel/to)")
 	}
@@ -644,7 +730,7 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) (string, e
 			pubCtx, pubCancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer pubCancel()
 			_ = t.msgBus.PublishOutbound(pubCtx, bus.OutboundMessage{
-				Context: bus.NewOutboundContext(channel, chatID, ""),
+				Context: cronOutboundContext(channel, chatID, chatType),
 				Content: output,
 			})
 			return "", fmt.Errorf("command execution is disabled")
@@ -668,7 +754,7 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) (string, e
 		pubCtx, pubCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer pubCancel()
 		if err := t.msgBus.PublishOutbound(pubCtx, bus.OutboundMessage{
-			Context: bus.NewOutboundContext(channel, chatID, ""),
+			Context: cronOutboundContext(channel, chatID, chatType),
 			Content: output,
 		}); err != nil {
 			return "", fmt.Errorf("publish scheduled command result: %w", err)
@@ -686,7 +772,7 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) (string, e
 		pubCtx, pubCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer pubCancel()
 		if err := t.msgBus.PublishOutbound(pubCtx, bus.OutboundMessage{
-			Context: bus.NewOutboundContext(channel, chatID, ""),
+			Context: cronOutboundContext(channel, chatID, chatType),
 			Content: job.Payload.Message,
 		}); err != nil {
 			return "", fmt.Errorf("deliver scheduled message: %w", err)
@@ -704,19 +790,41 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) (string, e
 	}
 
 	// Call agent with the job message
-	response, err := t.executor.ProcessDirectWithChannel(
-		ctx,
-		job.Payload.Message,
-		sessionKey,
-		channel,
-		chatID,
+	typedExecutor, hasChatType := t.executor.(chatTypeJobExecutor)
+	var (
+		response string
+		err      error
 	)
+	if hasChatType {
+		response, err = typedExecutor.ProcessDirectWithChannelType(
+			ctx,
+			job.Payload.Message,
+			sessionKey,
+			channel,
+			chatID,
+			chatType,
+		)
+	} else {
+		response, err = t.executor.ProcessDirectWithChannel(
+			ctx,
+			job.Payload.Message,
+			sessionKey,
+			channel,
+			chatID,
+		)
+	}
 	if err != nil {
 		return "", err
 	}
 
 	if response != "" {
-		t.executor.PublishResponseIfNeeded(ctx, channel, chatID, sessionKey, response)
+		if hasChatType {
+			typedExecutor.PublishResponseIfNeededWithChatType(
+				ctx, channel, chatID, chatType, sessionKey, response,
+			)
+		} else {
+			t.executor.PublishResponseIfNeeded(ctx, channel, chatID, sessionKey, response)
+		}
 	}
 	return "ok", nil
 }

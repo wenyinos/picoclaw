@@ -152,6 +152,29 @@ Example:
 }
 ```
 
+## Dashboard Management
+
+The dashboard sidebar includes **Scheduled tasks** (`/cron`). It reads and writes
+the same `<workspace>/cron/jobs.json` file as the gateway and CLI, and lists every
+job, including disabled ones.
+
+- create, edit, enable/disable, and delete jobs
+- inspect schedule, delivery target, mode, last status/error, and next run
+- create one-time (`at`), interval (`every`), and cron-expression jobs
+- choose the target `channel` and `chat_id`; `chat_type` preserves whether a
+  scheduled agent turn runs as a group, direct, or channel conversation
+
+The running gateway reloads the file through its existing watcher, so dashboard
+changes take effect without restarting it.
+
+When a job was created from a group chat, the cron tool now stores the bare chat
+ID together with `payload.chat_type`. QQ targets are normalized by removing
+internal `group:` / `direct:` scope prefixes before they are persisted or sent,
+because the QQ Bot API only accepts the raw `group_openid` / member OpenID.
+Older jobs that already contain a prefixed target are normalized when they run.
+An old job whose OpenID was already lowercased by session-scope storage cannot
+recover its original case; delete and recreate that job from the chat.
+
 ## Persistence and Location
 
 Cron jobs are stored in:

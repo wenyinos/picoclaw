@@ -50,6 +50,7 @@ Newly created bots default to **sandbox mode**. You must add test users and grou
         "send_markdown": false,
         "receive_all_group_messages": false,
         "notify_group_events": false,
+        "allowed_groups": [],
         "transport": "websocket",
         "webhook_path": "/webhook/qq"
       }
@@ -78,6 +79,7 @@ The Launcher QQ settings page exposes all fields below; manual JSON editing is o
 | `send_markdown` | bool | No | Send Markdown instead of plain text |
 | `receive_all_group_messages` | bool | No | Receive every group message (`GROUP_MESSAGE_CREATE`); requires the platform permission |
 | `notify_group_events` | bool | No | Send group/friend lifecycle notices to the chat |
+| `allowed_groups` | array | No | Optional QQ group OpenID allowlist; empty allows every group. Messages and cron jobs from other groups are ignored |
 | `transport` | string | No | `websocket` (default) or `webhook` |
 | `webhook_path` | string | No | Shared-gateway path for webhook mode (default `/webhook/qq`) |
 
@@ -96,6 +98,7 @@ PicoClaw handles these QQ bot message types:
 
 ### Key Behaviors
 
+- **Group allowlist**: `allowed_groups` is an optional group OpenID allowlist. Empty allows every group; messages, interactions, and cron jobs from other groups are rejected. Session-scoped IDs such as `group:<openid>` are normalized to the bare `group_openid` before persistence and delivery.
 - **Group chats default to @mention**: AT events always count as a mention. Full group messages follow `group_trigger`; with no trigger configured, the bot responds to every message.
 - **Message deduplication**: PicoClaw tracks processed message IDs to prevent duplicate processing
 - **Token auto-refresh**: The bot SDK automatically manages access token renewal

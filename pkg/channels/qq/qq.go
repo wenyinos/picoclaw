@@ -320,7 +320,30 @@ func (c *QQChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]string
 		return nil, channels.ErrNotRunning
 	}
 
-	chatKind := c.getChatKind(msg.ChatID)
+	chatID, kindHint, normErr := normalizeOutboundChatID(msg.ChatID)
+	if normErr != nil {
+		logger.ErrorCF("qq", "Rejected outbound message with invalid chat id", map[string]any{
+			"chat_id": msg.ChatID,
+			"error":   normErr.Error(),
+		})
+		return nil, fmt.Errorf("qq send: %v: %w", normErr, channels.ErrSendFailed)
+	}
+	if chatID != msg.ChatID {
+		logger.WarnCF("qq", "Normalized session-scoped chat id for QQ send", map[string]any{
+			"raw_chat_id": msg.ChatID,
+			"chat_id":     chatID,
+			"chat_kind":   kindHint,
+		})
+	}
+	if kindHint != "" {
+		c.chatType.Store(chatID, kindHint)
+	}
+	if hint := normalizeChatKind(msg.Context.ChatType); hint != "" {
+		c.chatType.Store(chatID, hint)
+	}
+	msg.ChatID = chatID
+
+	chatKind := c.getChatKind(chatID)
 
 	// Build message with content.
 	msgToCreate := &dto.MessageToCreate{
@@ -338,7 +361,7 @@ func (c *QQChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]string
 		msgToCreate.Content = ""
 	}
 
-	c.applyPassiveReplyMetadata(msg.ChatID, msgToCreate)
+	c.applyPassiveReplyMetadata(chatID, msgToCreate)
 
 	// Sanitize URLs in group messages to avoid QQ's URL blacklist rejection.
 	if chatKind == "group" {
@@ -356,14 +379,14 @@ func (c *QQChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]string
 		err     error
 	)
 	if chatKind == "group" {
-		sentMsg, err = c.api.PostGroupMessage(ctx, msg.ChatID, msgToCreate)
+		sentMsg, err = c.api.PostGroupMessage(ctx, chatID, msgToCreate)
 	} else {
-		sentMsg, err = c.api.PostC2CMessage(ctx, msg.ChatID, msgToCreate)
+		sentMsg, err = c.api.PostC2CMessage(ctx, chatID, msgToCreate)
 	}
 
 	if err != nil {
 		logger.ErrorCF("qq", "Failed to send message", map[string]any{
-			"chat_id":   msg.ChatID,
+			"chat_id":   chatID,
 			"chat_kind": chatKind,
 			"error":     err.Error(),
 		})
@@ -380,6 +403,15 @@ func (c *QQChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]string
 // It sends an InputNotify (msg_type=6) immediately and re-sends every 8 seconds.
 // The returned stop function is idempotent and cancels the goroutine.
 func (c *QQChannel) StartTyping(ctx context.Context, chatID string) (func(), error) {
+	normalized, kindHint, err := normalizeOutboundChatID(chatID)
+	if err != nil {
+		return func() {}, nil
+	}
+	chatID = normalized
+	if kindHint != "" {
+		c.chatType.Store(chatID, kindHint)
+	}
+
 	// We need a stored msg_id for passive InputNotify; skip if none available.
 	v, ok := c.lastMsgID.Load(chatID)
 	if !ok {
@@ -445,15 +477,38 @@ func (c *QQChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMessage)
 		return nil, channels.ErrNotRunning
 	}
 
-	chatKind := c.getChatKind(msg.ChatID)
+	chatID, kindHint, err := normalizeOutboundChatID(msg.ChatID)
+	if err != nil {
+		logger.ErrorCF("qq", "Rejected outbound media with invalid chat id", map[string]any{
+			"chat_id": msg.ChatID,
+			"error":   err.Error(),
+		})
+		return nil, fmt.Errorf("qq send media: %v: %w", err, channels.ErrSendFailed)
+	}
+	if chatID != msg.ChatID {
+		logger.WarnCF("qq", "Normalized session-scoped chat id for QQ media send", map[string]any{
+			"raw_chat_id": msg.ChatID,
+			"chat_id":     chatID,
+			"chat_kind":   kindHint,
+		})
+	}
+	if kindHint != "" {
+		c.chatType.Store(chatID, kindHint)
+	}
+	if hint := normalizeChatKind(msg.Context.ChatType); hint != "" {
+		c.chatType.Store(chatID, hint)
+	}
+	msg.ChatID = chatID
+
+	chatKind := c.getChatKind(chatID)
 
 	var messageIDs []string
 	for _, part := range msg.Parts {
-		fileInfo, err := c.uploadMedia(ctx, chatKind, msg.ChatID, part)
+		fileInfo, err := c.uploadMedia(ctx, chatKind, chatID, part)
 		if err != nil {
 			logger.ErrorCF("qq", "Failed to upload media", map[string]any{
 				"type":    part.Type,
-				"chat_id": msg.ChatID,
+				"chat_id": chatID,
 				"error":   err.Error(),
 			})
 			if errors.Is(err, channels.ErrSendFailed) {
@@ -462,11 +517,11 @@ func (c *QQChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMessage)
 			return nil, fmt.Errorf("qq send media: %w", channels.ErrTemporary)
 		}
 
-		sentMsg, err := c.sendUploadedMedia(ctx, chatKind, msg.ChatID, part, fileInfo)
+		sentMsg, err := c.sendUploadedMedia(ctx, chatKind, chatID, part, fileInfo)
 		if err != nil {
 			logger.ErrorCF("qq", "Failed to send media", map[string]any{
 				"type":    part.Type,
-				"chat_id": msg.ChatID,
+				"chat_id": chatID,
 				"error":   err.Error(),
 			})
 			return nil, fmt.Errorf("qq send media: %w", channels.ErrTemporary)

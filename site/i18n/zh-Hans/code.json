@@ -1,6 +1,6 @@
 {
   "homepage.badge": {
-    "message": "v0.8.21 · 当前稳定版"
+    "message": "v0.9.0 · 当前稳定版"
   },
   "homepage.title": {
     "message": "PicoClaw"
@@ -30,10 +30,10 @@
     "message": "版本重点"
   },
   "release.title": {
-    "message": "0.8.21 新特性"
+    "message": "0.9.0 新特性"
   },
   "release.subtitle": {
-    "message": "0.8.21 按渠道能力修正语音投递：Telegram 将 TTS MP3 发送为原生语音气泡，企业微信因只接受 AMR 而降级为文件，并新增可选富消息与普通消息回退。"
+    "message": "0.9.0 将运行时升级到 Go 1.27.4，认证只保留 API Key，修复 QQ 群路由，并新增定时任务管理页；既有记忆、语音与工具能力继续保留。"
   },
   "release.telegram.title": {
     "message": "Telegram 原生语音"
@@ -213,7 +213,7 @@
     "message": "项目链接"
   },
   "community.body": {
-    "message": "本站文档对应 wenyinos/picoclaw fork 与 0.8.21 版本；上游项目为 sipeed/picoclaw。"
+    "message": "本站文档对应 wenyinos/picoclaw fork 与 0.9.0 版本；上游项目为 sipeed/picoclaw。"
   },
   "community.issues": {
     "message": "问题反馈"
@@ -558,5 +558,29 @@
   },
   "release.search.body": {
     "message": "web_search 与 send_image 共用同一份 Tavily、SerpAPI Key；Sogou 因反爬风控从运行时移除，Bing Image Search 不接入。"
+  },
+  "release.go.title": {
+    "message": "Go 1.27 运行时"
+  },
+  "release.go.body": {
+    "message": "最低工具链升级到 Go 1.27.4，直接依赖同步更新；保留 stdjson 与 goolm 构建标签，SQLite 仍使用纯 Go 驱动。"
+  },
+  "release.qq.title": {
+    "message": "QQ 群路由"
+  },
+  "release.qq.body": {
+    "message": "QQ 发送统一使用裸 group_openid，会话作用域前缀在发送前归一化；定时任务保存 chat_type，message 工具不能把回复改投到其他群。"
+  },
+  "release.cron.title": {
+    "message": "定时任务管理"
+  },
+  "release.cron.body": {
+    "message": "新增 /cron 页面，可查看、创建、编辑、启停和删除与 CLI、gateway 共用的 jobs.json；运行中的 gateway 自动重载。"
+  },
+  "release.auth.title": {
+    "message": "认证与渠道精简"
+  },
+  "release.auth.body": {
+    "message": "移除 OAuth/Token 登录、凭据页、Copilot 与 Matrix 运行时；API Key 是唯一凭据路径，旧 Matrix 配置仍可安全加载。"
   }
 }

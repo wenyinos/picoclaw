@@ -15,7 +15,8 @@
     "instructions": "System prompt",
     "memory": "Memory",
     "config": "Config",
-    "logs": "Logs"
+    "logs": "Logs",
+    "cron": "Scheduled tasks"
   },
   "voice": {
     "title": "Voice",
@@ -522,7 +523,9 @@
       "maxBase64FileSizeMiB": "Max Local Media (MiB)",
       "removeListItem": "Remove {{value}}",
       "secretPlaceholder": "Enter secret",
-      "secretHintSet": "A value is already set. Leave blank to keep it unchanged."
+      "secretHintSet": "A value is already set. Leave blank to keep it unchanged.",
+      "allowedGroups": "Allowed Groups",
+      "allowedGroupsPlaceholder": "e.g. GROUP_OPENID, 6A1B..."
     },
     "page": {
       "notFound": "Channel \"{{name}}\" is not supported.",
@@ -608,7 +611,8 @@
         "mqttPassword": "Broker authentication password (optional).",
         "mqttClientId": "MQTT client ID. Leave blank to auto-generate.",
         "keepAlive": "Keepalive interval in seconds. Defaults to 60.",
-        "qos": "Message quality of service level: 0 = at most once, 1 = at least once, 2 = exactly once."
+        "qos": "Message quality of service level: 0 = at most once, 1 = at least once, 2 = exactly once.",
+        "allowedGroups": "Optional QQ group OpenID allowlist. Empty allows every group. Messages from other groups are ignored."
       }
     },
     "validation": {
@@ -1256,5 +1260,58 @@
       "importTitle": "One-time import (CLI only)",
       "importDescription": "To prevent the dashboard from reading arbitrary host paths, legacy workspace import is now a maintenance command; imported content defaults to private and pending review."
     }
+  },
+  "cron": {
+    "title": "Scheduled tasks",
+    "refresh": "Refresh",
+    "newJob": "New task",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "toggleJob": "Toggle task",
+    "editJob": "Edit task",
+    "deleteJob": "Delete task",
+    "deleteConfirm": "Delete scheduled task \"{{name}}\"?",
+    "deleteSuccess": "Scheduled task deleted.",
+    "createSuccess": "Scheduled task created.",
+    "updateSuccess": "Scheduled task updated.",
+    "requiredFields": "Name, message, channel and chat ID are required.",
+    "invalidAt": "Choose a future run time.",
+    "invalidEvery": "Interval must be greater than zero.",
+    "invalidCron": "Cron expression is required.",
+    "emptyTitle": "No scheduled tasks",
+    "emptyDescription": "Tasks created by the cron tool or CLI are listed here. You can also create one manually.",
+    "target": "Target",
+    "nextRun": "Next run",
+    "lastRun": "Last run",
+    "message": "Message",
+    "lastError": "Last error",
+    "modeCommand": "Command",
+    "modeDeliver": "Direct",
+    "modeAgent": "Agent",
+    "scheduleAt": "One-time at {{time}}",
+    "scheduleEvery": "Every {{interval}}",
+    "scheduleCron": "Cron {{expr}}",
+    "everyHours": "Every {{count}} hours",
+    "everyMinutes": "Every {{count}} minutes",
+    "everySeconds": "Interval (seconds)",
+    "dialogDescription": "The gateway reloads jobs.json automatically; no restart is needed.",
+    "name": "Name",
+    "namePlaceholder": "Morning report",
+    "messagePlaceholder": "What should the agent do when this task runs?",
+    "channel": "Channel",
+    "chatId": "Chat ID",
+    "chatIdPlaceholder": "Group or user OpenID",
+    "chatType": "Chat type",
+    "chatTypeGroup": "Group",
+    "chatTypeDirect": "Direct",
+    "chatTypeChannel": "Channel",
+    "schedule": "Schedule",
+    "kindEvery": "Interval",
+    "kindCron": "Cron expression",
+    "kindAt": "One time",
+    "cronExpr": "Cron expression",
+    "runAt": "Run at",
+    "deliver": "Deliver message directly",
+    "deliverHint": "Skip the agent turn and send the stored message as-is."
   }
 }

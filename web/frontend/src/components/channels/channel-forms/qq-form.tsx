@@ -142,9 +142,7 @@ export function QqForm({
               label={t("channels.field.sendMarkdown")}
               hint={t("channels.form.desc.sendMarkdown")}
               checked={asBool(config.send_markdown)}
-              onCheckedChange={(checked) =>
-                onChange("send_markdown", checked)
-              }
+              onCheckedChange={(checked) => onChange("send_markdown", checked)}
               ariaLabel={t("channels.field.sendMarkdown")}
             />
           </div>
@@ -197,6 +195,18 @@ export function QqForm({
             placeholder={t("channels.field.allowFromPlaceholder")}
             parser={parseAllowFromInput}
             fieldPath="allow_from"
+            registerFlusher={registerArrayFieldFlusher}
+            resetVersion={arrayFieldResetVersion}
+          />
+
+          <ChannelArrayListField
+            label={t("channels.field.allowedGroups")}
+            hint={t("channels.form.desc.allowedGroups")}
+            value={asStringArray(config.allowed_groups)}
+            onChange={(value) => onChange("allowed_groups", value)}
+            placeholder={t("channels.field.allowedGroupsPlaceholder")}
+            parser={parseAllowFromInput}
+            fieldPath="allowed_groups"
             registerFlusher={registerArrayFieldFlusher}
             resetVersion={arrayFieldResetVersion}
           />

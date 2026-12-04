@@ -26,6 +26,7 @@ The Launcher QQ settings page exposes these fields; manual JSON editing is optio
         "send_markdown": false,
         "receive_all_group_messages": false,
         "notify_group_events": false,
+        "allowed_groups": [],
         "transport": "websocket",
         "webhook_path": "/webhook/qq"
       }
@@ -41,6 +42,7 @@ The Launcher QQ settings page exposes these fields; manual JSON editing is optio
 | `send_markdown` | bool | `false` | Send Markdown messages instead of plain text |
 | `receive_all_group_messages` | bool | `false` | Receive `GROUP_MESSAGE_CREATE` for every group message; enable “receive all messages” on the QQ platform first |
 | `notify_group_events` | bool | `false` | Send group/friend lifecycle notifications to the chat; does not trigger memory extraction |
+| `allowed_groups` | array | `[]` | Optional QQ group OpenID allowlist; empty allows every group. Messages and cron jobs from other groups are ignored |
 | `transport` | string | `websocket` | `websocket` or `webhook` |
 | `webhook_path` | string | `/webhook/qq` | Shared-gateway path used in webhook mode |
 | `max_message_length` | int | `2000` | Split outbound messages longer than this |
@@ -97,6 +99,11 @@ every assistant reply automatically.
 Inbound voice messages use the platform-provided `asr_refer_text` only. If the field is
 missing or empty, PicoClaw replies “没听清，再说一遍” and does not download SILK/WAV or run
 local ASR.
+
+`allowed_groups` is an optional group OpenID allowlist. Empty allows every group;
+when set, group messages, interactions, and cron jobs created from other groups are
+rejected. Session-scoped IDs such as `group:<openid>` are normalized to the bare
+`group_openid` before they are persisted or sent.
 
 ## Group trigger behavior
 

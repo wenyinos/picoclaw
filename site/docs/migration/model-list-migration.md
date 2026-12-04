@@ -5,7 +5,7 @@ title: "Migration: providers → model_list"
 
 # Migration: `providers` → `model_list`
 
-PicoClaw 0.8.20 uses **config schema version 3**. This page covers both the legacy
+PicoClaw 0.9.0 uses **config schema version 3**. This page covers both the legacy
 `providers` → `model_list` change and the schema v2 → v3 changes that affect models.
 
 ## Current schema changes
@@ -171,7 +171,7 @@ from `agents.defaults.model_fallbacks`:
 
 1. Stop the gateway.
 2. Back up `config.json` and `.security.yml`.
-3. Start 0.8.20 once and let the loader migrate the file.
+3. Start 0.9.0 once and let the loader migrate the file.
 4. Confirm `"version": 3` and `channel_list` in the saved config.
 5. Replace any remaining `agents.defaults.model` object with `model_name` and
    `model_fallbacks`.

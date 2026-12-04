@@ -5,7 +5,46 @@ title: Changelog
 
 # Changelog
 
-## 0.8.21 — current stable
+## 0.9.0 — current stable
+
+### Runtime and dependencies
+
+- Minimum toolchain is Go 1.27.4; direct dependencies are refreshed. The
+  `stdjson` and `goolm` build tags remain and SQLite uses a pure-Go driver.
+- Core, Launcher, frontend and documentation site are rebuilt and tested with Go 1.27.4.
+
+### Authentication and channels
+
+- OAuth/token login, the credentials page, device-code flow and local token storage are
+  removed; model, voice and search providers use API keys only.
+- Copilot, Antigravity, Codex OAuth, Claude OAuth and the Matrix/mautrix runtime are
+  removed. Legacy `matrix` config fields still load, but the channel is not registered.
+
+### QQ routing and scheduled tasks
+
+- QQ sends, media, typing, recall and structured messages use the bare
+  `group_openid`; session-scope `group:` / `direct:` prefixes are stripped before send.
+- Inbound logs include `group_openid`; a missing field and legacy `group_id` fallback
+  are logged.
+- Cron jobs persist the bare chat ID and `payload.chat_type`, and agent turns preserve
+  group/direct/channel semantics.
+- The `message` tool can only target the current conversation on remote channels.
+- QQ `settings.allowed_groups` validates inbound messages, interactions and cron
+  creation; an empty list allows every group.
+- New `/cron` dashboard and `/api/cron/jobs` API list, create, edit, enable/disable and
+  delete jobs in `<workspace>/cron/jobs.json`; the running gateway reloads changes.
+
+### Upgrade
+
+- No main-database schema change (v4) and no config migration (schema v3).
+- `allowed_groups` is optional and empty preserves the old allow-all behavior; old
+  configuration files still load.
+- OAuth credentials are not migrated to API keys. Matrix users must move to a
+  supported channel.
+- Existing cron jobs keep running; missing `chat_type` falls back to the old behavior.
+  A previously lowercased OpenID cannot recover its original case; recreate that job.
+
+## 0.8.21 — previous stable
 
 ### Voice delivery
 

@@ -23,6 +23,7 @@ type Handler struct {
 	// Serializes model-related config writes. Other config endpoints still
 	// coordinate their own load-modify-save cycles.
 	configMu    sync.Mutex
+	cronMu      sync.Mutex
 	weixinMu    sync.Mutex
 	weixinFlows map[string]*weixinFlow
 	wecomMu     sync.Mutex
@@ -98,6 +99,9 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	// Skills and tools support/actions
 	h.registerSkillRoutes(mux)
 	h.registerToolRoutes(mux)
+
+	// Scheduled jobs (cron jobs.json)
+	h.registerCronRoutes(mux)
 
 	// Long-term memory management (dashboard)
 	h.registerMemoryRoutes(mux)

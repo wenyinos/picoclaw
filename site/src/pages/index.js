@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '0.8.21',
+    value: '0.9.0',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -34,31 +34,31 @@ const stats = [
 const releaseHighlights = [
   {
     number: '01',
-    titleId: 'release.telegram.title',
-    title: 'Telegram voice notes',
-    bodyId: 'release.telegram.body',
-    body: 'send_tts MP3 output is uploaded through SendVoice and displayed as a native voice note. No audio transcoding is performed; ordinary audio remains an audio attachment.',
+    titleId: 'release.go.title',
+    title: 'Go 1.27 runtime',
+    bodyId: 'release.go.body',
+    body: 'The minimum toolchain is Go 1.27.4 and direct dependencies are refreshed. The stdjson and goolm build tags remain, and SQLite still uses a pure-Go driver.',
   },
   {
     number: '02',
-    titleId: 'release.wecom.title',
-    title: 'WeCom format honesty',
-    bodyId: 'release.wecom.body',
-    body: 'WeCom voice messages accept AMR only. TTS MP3 is delivered as a file attachment instead of a fake voice note, and no implicit transcoding is added.',
+    titleId: 'release.qq.title',
+    title: 'QQ group routing',
+    bodyId: 'release.qq.body',
+    body: 'QQ sends now use the bare group_openid. Session-scope prefixes are normalized, cron jobs store chat_type, and the message tool cannot redirect a reply to another group.',
   },
   {
     number: '03',
-    titleId: 'release.rich.title',
-    title: 'Optional rich messages',
-    bodyId: 'release.rich.body',
-    body: 'A new dashboard switch sends final replies and streamed drafts through Telegram Bot API rich messages when supported, with automatic fallback to standard messages.',
+    titleId: 'release.cron.title',
+    title: 'Scheduled tasks',
+    bodyId: 'release.cron.body',
+    body: 'A new /cron dashboard lists, creates, edits, enables, disables and deletes jobs from the same jobs.json used by the CLI and gateway. The gateway reloads changes automatically.',
   },
   {
     number: '04',
-    titleId: 'release.audit.title',
-    title: 'Bot API audit',
-    bodyId: 'release.audit.body',
-    body: 'The adapter was checked against Bot API 10.5. The pinned telego supports 10.1, so rich messages are enabled; newer ephemeral messages, widgets, TON and setMySettings remain out of scope.',
+    titleId: 'release.auth.title',
+    title: 'Focused credentials',
+    bodyId: 'release.auth.body',
+    body: 'OAuth and token-based sign-in, the credentials page, Copilot and the Matrix runtime are removed. API keys are the only credential path; legacy Matrix config still loads safely.',
   },
 ];
 
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 0.8.21: a self-hosted personal AI assistant in Go with governed long-term memory, Telegram native MP3 voice notes, optional rich messages, and multi-provider voice delivery."
+      description="PicoClaw 0.9.0: a self-hosted personal AI assistant in Go with governed long-term memory, Go 1.27, QQ group routing fixes, and a scheduled-task dashboard."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v0.8.21 · Current stable</Translate>
+            <Translate id="homepage.badge">v0.9.0 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,14 +251,14 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 0.8.21</Translate>
+                <Translate id="release.title">New in 0.9.0</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  0.8.21 fixes voice delivery by channel capability: Telegram
-                  sends TTS MP3 as native voice notes, WeCom falls back to a file
-                  because it accepts AMR only, and an optional rich-message mode
-                  adds structured replies with automatic standard-message fallback.
+                  0.9.0 modernizes the runtime to Go 1.27.4, makes API keys the
+                  only credential path, fixes QQ group routing, and adds a
+                  scheduled-task dashboard. Existing memory, voice and tool
+                  surfaces remain available.
                 </Translate>
               </p>
             </div>
@@ -365,7 +365,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 0.8.21 release. The upstream project is sipeed/picoclaw.
+                the 0.9.0 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

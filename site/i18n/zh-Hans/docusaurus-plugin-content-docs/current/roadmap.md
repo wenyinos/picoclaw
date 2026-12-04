@@ -5,10 +5,17 @@ title: 路线图与边界
 
 # 路线图与边界
 
-本页区分 0.8.21 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效。
+本页区分 0.9.0 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效。
 
-## 0.8.21 已交付
+## 0.9.0 已交付
 
+- Go 1.27.4 最低工具链与直接依赖更新；保留 `stdjson`/`goolm` 构建标签与纯 Go SQLite。
+- 认证只保留 API Key。移除 OAuth/Token 登录、凭据页与本地 token 存储；Copilot 与 Matrix/mautrix 运行时不再注册。
+- 旧 `matrix` 配置字段仍可加载，避免旧 `config.json` 严格校验失败；但通道本身不可用。
+- QQ 发送、媒体、输入状态、撤回与结构化消息统一使用裸 `group_openid`；会话作用域前缀在发送前归一化。
+- QQ `allowed_groups` 与 cron `chat_type`；远程渠道的 `message` 工具不能把回复改投到其他会话。
+- `/cron` 页面与 `/api/cron/jobs`，管理持久化定时任务，并与 CLI、gateway 共用 `<workspace>/cron/jobs.json`。
+- 保留 0.8.21 的语音/Telegram 能力与受治理的 V4 记忆系统。
 - Telegram `send_tts` MP3 通过 `SendVoice` 发送为原生语音气泡，不做转码；普通音频仍是音频附件。
 - MediaStore `tool:send_tts` 来源标记，只有合成语音进入语音消息路径。
 - 企业微信保持 AMR-only 语音限制；TTS MP3 降级为文件附件。
@@ -36,7 +43,7 @@ title: 路线图与边界
 - 混合检索，状态/域/realm/受众/TTL 在 `LIMIT` 之前由 SQL 过滤。
 - `/memory` owner 控制台：总览、搜索、复核、关系/人设、设置、迁移、修复与 0.7.26 升级向导。
 - QQ 群全量消息、按钮/键盘互动、撤回、结构化发送、生命周期通知与可选 Webhook。
-- 40 个模型 Provider ID、21 种渠道类型、工具、MCP、Skills、Cron、Hooks、Heartbeat 与子代理。
+- 40 个模型 Provider ID、20+ 种渠道类型、工具、MCP、Skills、Cron、Hooks、Heartbeat 与子代理。
 - 中英双语文档站：[wenyinos.github.io/picoclaw](https://wenyinos.github.io/picoclaw/)。
 
 ### 新工具边界
@@ -52,7 +59,7 @@ title: 路线图与边界
 
 ## 已预留但未接线
 
-以下内容以配置字段、表或 API 形式存在，但在 0.8.21 中不是生产可用能力：
+以下内容以配置字段、表或 API 形式存在，但在 0.9.0 中不是生产可用能力：
 
 - 音色克隆、Qwen3-TTS 与 Qwen 内联音色设计。
 - 每条回复自动转语音，以及超长音频自动拆分。
