@@ -124,10 +124,6 @@ picoclaw onboard
 {
   "tools": {
     "web": {
-      "sogou": {
-        "enabled": true,
-        "max_results": 5
-      },
       "tavily": {
         "enabled": false,
         "api_keys": ["YOUR_TAVILY_API_KEY"],
@@ -136,6 +132,11 @@ picoclaw onboard
       "deepseek_search": {
         "enabled": false,
         "api_key": "YOUR_DEEPSEEK_API_KEY",
+        "max_results": 10
+      },
+      "serpapi": {
+        "enabled": false,
+        "api_key": "YOUR_SERPAPI_KEY",
         "max_results": 10
       }
     }
@@ -147,9 +148,9 @@ picoclaw onboard
 
 | 服务 | 链接 |
 | --- | --- |
-| 搜狗搜索 | 无需 Key |
 | Tavily | [tavily.com](https://tavily.com)（每月 1000 次免费查询） |
 | DeepSeek 搜索 | [api-docs.deepseek.com](https://api-docs.deepseek.com/zh-cn/guides/search/) |
+| SerpAPI | [serpapi.com](https://serpapi.com/) |
 
 ### 3. 开始对话
 

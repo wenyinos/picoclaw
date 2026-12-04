@@ -52,15 +52,6 @@ General settings for fetching and processing webpage content.
 
 In config schema `3`, `tavily` uses `api_keys` (an array). A singular `api_key` is an unknown field and fails strict config validation. `deepseek_search` uses a singular `api_key`.
 
-### Sogou
-
-Sogou is enabled by default and requires no API key.
-
-| Config        | Type | Default | Description               |
-|---------------|------|---------|---------------------------|
-| `enabled`     | bool | true    | Enable Sogou search       |
-| `max_results` | int  | 5       | Maximum number of results |
-
 ### DeepSeek Search
 
 DeepSeek Search uses the [DeepSeek Search API](https://api-docs.deepseek.com/zh-cn/guides/search/). The key is sent as a Bearer token; `count` is limited to 1–50.
@@ -95,6 +86,40 @@ DeepSeek Search uses the [DeepSeek Search API](https://api-docs.deepseek.com/zh-
 | `base_url`    | string | -       | Custom Tavily API base URL |
 | `max_results` | int    | 5       | Maximum number of results |
 
+### SerpAPI
+
+SerpAPI powers both web search (Google engine) and image search (Google Images).
+It is disabled by default until an API key is configured.
+
+| Config | Type | Default | Description |
+|--------|------|---------|-------------|
+| `enabled` | bool | false | Enable SerpAPI for `web_search` and `send_image` |
+| `api_key` | string | - | SerpAPI API key |
+| `base_url` | string | `https://serpapi.com/search.json` | SerpAPI search endpoint |
+| `max_results` | int | 10 | Maximum results per request |
+
+```json
+{
+  "tools": {
+    "web": {
+      "serpapi": {
+        "enabled": true,
+        "api_key": "YOUR_SERPAPI_KEY",
+        "max_results": 10
+      }
+    }
+  }
+}
+```
+
+For production, keep the key in `.security.yml` instead:
+
+```yaml
+web:
+  serpapi:
+    api_key: "YOUR_SERPAPI_KEY"
+```
+
 ### Additional Web Settings
 
 | Config                   | Type     | Default | Description                                                    |
@@ -112,7 +137,7 @@ At runtime, the `web_search` tool accepts the following parameters:
 | `count` | integer | no | Number of results to return. Default: `10`, max: `10` |
 | `range` | string | no | Optional time filter: `d` (day), `w` (week), `m` (month), `y` (year) |
 
-If `range` is omitted, PicoClaw performs an unrestricted search. Tavily maps it to `time_range`; Sogou appends a Chinese recency keyword; DeepSeek appends an `after:YYYY-MM-DD` query operator.
+If `range` is omitted, PicoClaw performs an unrestricted search. Tavily maps it to `time_range`; SerpAPI maps it to `tbs=qdr:*`; DeepSeek appends an `after:YYYY-MM-DD` query operator.
 
 ### Example `web_search` Call
 
@@ -123,6 +148,74 @@ If `range` is omitted, PicoClaw performs an unrestricted search. Tavily maps it 
   "range": "w"
 }
 ```
+
+## Media Tools
+
+### `send_image`
+
+`send_image` handles explicit requests such as "发个图片", "来张猫图", or
+"发个表情包". It searches Tavily and/or SerpAPI image results in auto mode, downloads the
+first usable raster image into `<workspace>/media/`, registers it in the media
+store, and sends it to the active chat as the reply. With both providers
+configured it randomizes which one is tried first and falls back to the next if
+that provider fails or returns no downloadable image. The tool is enabled by default.
+
+| Config | Type | Default | Description |
+|--------|------|---------|-------------|
+| `tools.send_image.enabled` | bool | `true` | Enable the image search/send tool |
+
+- Query mode uses the same `tools.web.tavily` and `tools.web.serpapi` providers
+  as `web_search`; do not configure separate image-search keys. At least one
+  provider must be enabled with its API key. A direct `url` argument works
+  without search.
+- `kind="sticker"` appends a sticker hint to the query; GIF/WebP candidates are
+  placed first, but the first successfully downloaded image wins. Stickers are
+  still ordinary image files; there is no native sticker message API or built-in
+  sticker library.
+- Up to five candidates are downloaded concurrently. Each image has a 10-second
+  timeout; the whole call remains capped at 60 seconds.
+- Only JPEG, PNG, GIF, WebP, and BMP are accepted. SVG is rejected. The default
+  maximum is the agent `max_media_size` (20 MB).
+- Downloaded files use the `send-image-*` cache prefix. The existing
+  `tools.media_cleanup` schedule removes expired registered files and stale
+  `send-image-*` orphans; defaults are 30 minutes maximum age and a 5-minute
+  scan interval.
+- The active channel must implement media delivery. LINE, for example, only
+  sends a text placeholder for media and cannot deliver the image itself.
+
+## Workspace Tools
+
+### `search_files`
+
+`search_files` searches workspace paths or file contents without invoking a shell. It supports `mode="glob"` for path patterns such as `**/*.go`, and `mode="grep"` for Go/RE2 regular expressions with an optional `include` glob. It respects read restrictions, skips binary files, symlinks, and common dependency/build directories.
+
+| Config | Type | Default | Description |
+|--------|------|---------|-------------|
+| `tools.search_files.enabled` | bool | `true` | Enable workspace file search |
+
+### `download_file`
+
+`download_file` downloads a public http(s) URL into the workspace. It enforces SSRF protection, redirect limits, the agent `max_media_size` limit, and refuses to overwrite an existing file unless `overwrite=true`.
+
+| Config | Type | Default | Description |
+|--------|------|---------|-------------|
+| `tools.download_file.enabled` | bool | `true` | Enable URL downloads into the workspace |
+
+### `question`
+
+`question` asks the user a multiple-choice question and waits for the next matching chat reply. Every channel receives numbered plain text; the user answers with the option number (or free text). The pending question is bound to the same session, channel, and chat, and expires after 15 minutes.
+
+| Config | Type | Default | Description |
+|--------|------|---------|-------------|
+| `tools.question.enabled` | bool | `true` | Enable numbered multiple-choice questions |
+
+### `todo`
+
+`todo` creates or replaces a session-scoped task list with `pending`, `in_progress`, `completed`, and `cancelled` states. At most one item may be `in_progress`. The list is visible to the model but is not long-term memory and is cleared on restart.
+
+| Config | Type | Default | Description |
+|--------|------|---------|-------------|
+| `tools.todo.enabled` | bool | `true` | Enable the session task list |
 
 ## Exec Tool
 

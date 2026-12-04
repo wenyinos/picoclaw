@@ -55,7 +55,7 @@ Error creating provider: model "openrouter/free" not found in model_list
 启用网络搜索：
 
 1. **方式一（推荐）**：获取免费的 [Tavily API Key](https://tavily.com)（每月 1000 次查询）。
-2. **方式二（无需 Key）**：搜狗搜索默认启用，无需 API Key。
+2. **方式二**：配置 [SerpAPI](https://serpapi.com/)，同时支持 Google 网页与图片搜索。
 
 将 Key 添加到 `~/.picoclaw/config.json`：
 

@@ -1,6 +1,6 @@
 # Voice synthesis
 
-PicoClaw 0.8.11 adds a global voice-synthesis page and per-channel voice authorization, plus explicit voice-intent replies, stop generation, custom/auto MiMo design and Qwen style sources, and five-language dashboard pages. Voice remains explicit: enabling a channel does not convert every assistant reply into audio; the model invokes `send_tts`.
+PicoClaw 0.8.20 adds a global voice-synthesis page and per-channel voice authorization, plus explicit voice-intent replies, stop generation, custom/auto MiMo design and Qwen style sources, and five-language dashboard pages. Voice remains explicit: enabling a channel does not convert every assistant reply into audio; the model invokes `send_tts`.
 
 ## Configure a provider
 
@@ -152,4 +152,4 @@ The legacy `voice.tts_model_name` and `model_list` path remains supported when n
 
 ## Boundaries
 
-Version 0.8.11 does not support voice cloning, Qwen3-TTS, Qwen inline voice design, automatic voice for every reply, or automatic splitting of long audio into multiple voice messages. Explicit voice requests such as "讲个笑话" or "唱个歌" trigger `send_tts`, but that is not the same as converting every reply to voice.
+Version 0.8.20 does not support voice cloning, Qwen3-TTS, Qwen inline voice design, automatic voice for every reply, or automatic splitting of long audio into multiple voice messages. Explicit voice requests such as "讲个笑话" or "唱个歌" trigger `send_tts`, but that is not the same as converting every reply to voice.

@@ -80,10 +80,6 @@ For day-to-day model management, Web UI is recommended. Use manual JSON editing 
   ],
   "tools": {
     "web": {
-      "sogou": {
-        "enabled": true,
-        "max_results": 5
-      },
       "tavily": {
         "enabled": false,
         "api_keys": [
@@ -94,6 +90,11 @@ For day-to-day model management, Web UI is recommended. Use manual JSON editing 
       "deepseek_search": {
         "enabled": false,
         "api_key": "YOUR_DEEPSEEK_API_KEY",
+        "max_results": 10
+      },
+      "serpapi": {
+        "enabled": false,
+        "api_key": "YOUR_SERPAPI_KEY",
         "max_results": 10
       },
       "proxy": ""

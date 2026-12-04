@@ -5,7 +5,49 @@ title: Changelog
 
 # Changelog
 
-## 0.8.11 — current stable
+## 0.8.20 — current stable
+
+### Agent tools
+
+- **`send_image`**: detects explicit picture/sticker requests, searches Tavily or
+  SerpAPI, downloads up to five candidates concurrently, and sends the first usable
+  image as the reply. Cache files use `send-image-*` under `<workspace>/media`.
+- **`search_files`**: glob path matching and grep content search without a shell,
+  respecting workspace restrictions and skipping binary files, symlinks and common
+  dependency/build directories.
+- **`download_file`**: saves public http(s) URLs into the workspace with SSRF,
+  redirect, size and overwrite protections.
+- **`question`**: numbered plain text on every channel; the next matching reply is
+  mapped back to the selected option. Pending questions expire after 15 minutes.
+- **`todo`**: session-scoped task list with four states and at most one `in_progress`;
+  in-memory only, not long-term memory.
+
+### Search providers
+
+- Sogou was removed from runtime for both `web_search` and `send_image` because its
+  anti-bot controls blocked frequent use. `tools.web.sogou` remains only for legacy
+  config compatibility and is ignored after loading.
+- SerpAPI is now available for both Google web search and Google Images. Tavily and
+  SerpAPI keys are shared between `web_search` and `send_image`; there are no
+  image-specific API keys.
+- Bing Image Search is not included.
+- `web_search` auto order is DeepSeek Search → Tavily → SerpAPI; `send_image` randomly
+  tries Tavily or SerpAPI and falls back on failure.
+
+### Tool library
+
+- `search_files`, `download_file`, `question`, `todo` and `send_image` have dashboard
+  tool-library cards and independent switches.
+- Without a configured search provider, `web_search` is not registered and its card
+  reports `requires_search_provider`.
+
+### Upgrade
+
+- No main-database schema change (v4) and no required config migration (schema v3).
+- Existing configuration files still load; deprecated Sogou settings are ignored.
+- Restart the gateway or launcher after changing search providers.
+
+## 0.8.11 — previous stable
 
 ### Web console stability
 

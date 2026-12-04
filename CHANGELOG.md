@@ -1,5 +1,37 @@
 # 变更日志
 
+## v0.8.20
+
+### Agent 工具
+
+- 新增 `send_image`：识别“发个图片”“来张猫图”“发个表情包”等明确请求，搜索并下载图片作为回复；支持 `image` / `sticker`，不追加重复文字。
+- 图片下载最多 5 张并发，单张 10 秒、整体 60 秒；首个成功候选获胜，其余文件立即删除；缓存写入 `<workspace>/media/send-image-*`，复用媒体清理任务。
+- 新增 `search_files`：`glob` 路径匹配与 `grep` 内容搜索，遵守 workspace 限制，跳过二进制、符号链接和常见依赖/构建目录。
+- 新增 `download_file`：安全下载公开 http(s) URL 到 workspace，支持目标路径、文件名和覆盖开关。
+- 新增 `question`：全渠道编号文本多选，等待同 session/channel/chat 的下一条回复并映射选项；15 分钟过期，不阻塞 worker。
+- 新增 `todo`：会话级任务清单，支持四种状态，最多一个 `in_progress`；不持久化、不进入长期记忆。
+
+### 搜索 Provider
+
+- 运行时移除 Sogou：`web_search` 与 `send_image` 都不再注册搜狗；`tools.web.sogou` 仅为旧配置严格字段校验保留，加载后忽略并告警。
+- 新增 SerpAPI：`web_search` 使用 Google 引擎，`send_image` 使用 Google Images；共用 `tools.web.serpapi` 的同一个 API Key、Base URL 和结果上限。
+- Tavily 同样由网页搜索与图片搜索共用，不再配置图片专用 Key。
+- 自动选择：`web_search` 为 DeepSeek Search → Tavily → SerpAPI；`send_image` 在 Tavily / SerpAPI 间随机选择并失败回退。
+- 不接入 Bing Image Search。
+
+### 工具库
+
+- `search_files`、`download_file`、`question`、`todo`、`send_image` 全部加入后台工具库卡片，可独立启停。
+- 无搜索 Provider 时 `web_search` 不注册，卡片显示 `requires_search_provider`。
+- AGENTS.md 增加强制规则：新增或删除模型工具必须同步工具目录、配置开关、状态 API 与配置签名。
+
+### 兼容与升级
+
+- 主库 Schema 仍为 v4，配置 Schema 仍为 v3，无数据库迁移。
+- 新增配置字段均可选；旧 `config.json` 与旧 `.security.yml` 继续加载。
+- `tools.web.sogou` 废弃并忽略；历史配置不会因严格字段校验启动失败。
+- 修改配置后需重启 gateway 或 launcher。
+
 ## v0.8.11
 
 ### Web 控制台稳定性

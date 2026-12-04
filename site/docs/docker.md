@@ -124,10 +124,6 @@ Configure a web search provider for the agent's search tool:
 {
   "tools": {
     "web": {
-      "sogou": {
-        "enabled": true,
-        "max_results": 5
-      },
       "tavily": {
         "enabled": false,
         "api_keys": ["YOUR_TAVILY_API_KEY"],
@@ -136,6 +132,11 @@ Configure a web search provider for the agent's search tool:
       "deepseek_search": {
         "enabled": false,
         "api_key": "YOUR_DEEPSEEK_API_KEY",
+        "max_results": 10
+      },
+      "serpapi": {
+        "enabled": false,
+        "api_key": "YOUR_SERPAPI_KEY",
         "max_results": 10
       }
     }
@@ -147,9 +148,9 @@ Configure a web search provider for the agent's search tool:
 
 | Service | Link |
 | --- | --- |
-| Sogou | No key required |
 | Tavily | [tavily.com](https://tavily.com) (1000 free queries/month) |
 | DeepSeek Search | [api-docs.deepseek.com](https://api-docs.deepseek.com/zh-cn/guides/search/) |
+| SerpAPI | [serpapi.com](https://serpapi.com/) |
 
 ### 3. Start Chatting
 

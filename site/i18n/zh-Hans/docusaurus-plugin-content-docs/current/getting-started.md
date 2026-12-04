@@ -8,7 +8,7 @@ title: 快速开始
 2 分钟内启动 PicoClaw。
 
 :::tip 提醒
-请先获取并确保您的 API Key 可用。支持的模型列表请见 [Model 配置](./configuration/model-list.md)。网络搜索是**可选的**，可获取免费的 [Tavily API](https://tavily.com)（每月 1000 次免费查询），或使用无需 Key 的搜狗搜索。
+请先获取并确保您的 API Key 可用。支持的模型列表请见 [Model 配置](./configuration/model-list.md)。网络搜索是**可选的**，可获取免费的 [Tavily API](https://tavily.com)（每月 1000 次免费查询），或使用需要 API Key 的 SerpAPI。
 :::
 
 ## 使用 WebUI（`picoclaw-launcher`）进行配置
@@ -70,7 +70,7 @@ PicoClaw 通过 `cron` 工具支持提醒和周期性任务：
 启用网络搜索：
 
 1. **方式一（推荐）**：获取免费的 [Tavily API Key](https://tavily.com)（每月 1000 次查询）。
-2. **方式二（无需 Key）**：搜狗搜索默认启用，无需 API Key。
+2. **方式二**：配置 [SerpAPI](https://serpapi.com/)，同时支持 Google 网页与图片搜索。
 3. **方式三（付费）**：DeepSeek 搜索使用 DeepSeek API Key，按成功请求计费。
 
 ### 内容过滤错误
@@ -89,7 +89,6 @@ PicoClaw 通过 `cron` 工具支持提醒和周期性任务：
 | **火山引擎 CodingPlan** | 9.9 元首月 | 适合国内用户，多种 SOTA 模型（豆包、DeepSeek 等） |
 | **智谱 AI** | 每月 20 万 token | 适合国内用户 |
 | [**Tavily**](https://tavily.com) | 每月 1000 次查询 | AI Agent 优化搜索 |
-| **搜狗搜索** | 无需 Key | 默认网络搜索 |
 | [**DeepSeek 搜索**](https://api-docs.deepseek.com/zh-cn/guides/search/) | 按成功请求计费 | 高质量排序结果 |
 | **Groq** | 提供免费层级 | 极速推理（Llama、Mixtral） |
 | **Cerebras** | 提供免费层级 | 极速推理（Llama、Qwen） |

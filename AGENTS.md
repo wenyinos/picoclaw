@@ -2,7 +2,7 @@
 
 本文件是 PicoClaw 仓库的工程规范，供人和 AI 代理共同遵守。与全局 `~/.zcode/AGENTS.md` 同时生效；冲突时以更具体、更严格的本文件为准。
 
-**本次核查基线：0.8.11，代码以 `v0.8.11` tag 为准，分支 `main`；主库 Schema v4，0.7.26 引入的「数据库修复」一次性升级向导仍保留且不改变主库版本。** 该基线用于说明实现状态，不是后续任务可以跳过源码核对的依据。
+**本次核查基线：0.8.20，代码以 `v0.8.20` tag 为准，分支 `main`；主库 Schema v4，0.7.26 引入的「数据库修复」一次性升级向导仍保留且不改变主库版本。** 该基线用于说明实现状态，不是后续任务可以跳过源码核对的依据。
 
 ## 0. 开始工作前
 
@@ -230,6 +230,21 @@ pnpm run format
 - TTS 缓存使用统一 MediaStore TTL，音频写入 `<workspace>/media`，不得写系统临时目录；孤儿清理只允许 `tts-*.mp3`、普通文件、未注册且过期的对象，不整目录删除，不跟随符号链接。语音页手动清理同样只处理超过 1 分钟的 `tts-*.mp3`。
 - 当前边界：不支持音色克隆、Qwen3-TTS、Qwen 内联设计、自动全量语音和长音频自动拆分；文档不得把这些写成已实现。
 
+### 4.8 图片发送
+
+- `send_image` 是显式工具：用户明确要求“发个图片”“来张图”“发个表情包”等时，宿主通过 `runtime.image_reply` 提示模型调用；回复只发送图片，不同时追加同内容文字。否定表达优先。
+- 查询模式在 auto 模式下随机选择 Tavily 或 SerpAPI 图片搜索，先试的 Provider 失败或无可用图片时回退到另一个；把位图下载到 `<workspace>/media`，也允许模型传入直接图片 URL。图片搜索与 `web_search` 共用 `tools.web` 下的同一份 Tavily/SerpAPI 配置，不得再增加图片专用 Key。下载必须经过 SSRF 防护、大小上限和真实图片类型校验，拒绝 SVG。
+- 单次最多并发下载 5 张候选图片，单张超时 10 秒，整体上限 60 秒；首个成功下载的候选获胜，未获胜的已下载文件必须删除，不能留给缓存清理兜底。
+- 缓存文件统一使用 `send-image-*` 前缀，由 `tools.media_cleanup` 的后台任务清理；不得写系统临时目录，不删除用户自有文件，不跟随符号链接。
+- 表情包只是普通 GIF/PNG/WebP 图片，不是平台原生表情消息；当前不提供内置表情包库、图片生成或原生 sticker API。
+- 渠道必须实际具备图片投递能力；LINE 的 `SendMedia` 只发文本占位，不能视为支持图片。
+
+### 4.9 搜索 Provider
+
+- `web_search` 与 `send_image` 共用 `tools.web` 下的 Tavily、SerpAPI 配置和 API Key；不得为图片搜索再建独立 Provider 或独立 Key 字段。
+- Sogou 已从运行时移除（包括文本搜索和图片搜索）。`tools.web.sogou` 字段仅为历史 `config.json` 严格字段校验兼容而保留，必须忽略，不得重新接线。
+- SerpAPI 同时用于 Google 文本搜索和 Google Images；Bing Image Search 不接入。
+
 ---
 
 ## 5. 前端规范
@@ -255,6 +270,10 @@ Dashboard 前端支持 **5 种 UI 语言**：`en`、`zh`、`pt-BR`、`bn-IN`、`
 - 日志行使用 memo，未变化行不得重复做 ANSI/Markdown 解析；页面隐藏时降低轮询频率。
 - 流式思考块使用纯文本渲染，正文 Markdown 使用 `useDeferredValue` 等低优先级路径，避免每个增量帧重复执行完整 Markdown/rehype 链。
 - 客户端断开后，服务端不应按每个流式 chunk 反复重试和写日志；相关行为变更需单独评估，不能用“前端已限长”替代后端的失败处理。
+
+### 5.3 工具库卡片同步（强制）
+
+新增或删除模型工具时，必须同步 `web/backend/api/tools.go` 的 `toolCatalog`、`ToolsConfig` 的 `tools.<name>.enabled`、`IsToolEnabled`、`applyToolState` 与 `computeConfigSignature`，确保后台「工具」页出现可启停卡片。只注册到 Agent、只写提示词或只补文档都不算完成；没有卡片和启停状态的工具不得交付。
 
 ---
 

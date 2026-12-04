@@ -118,10 +118,6 @@ picoclaw onboard
       "enabled": true,
       "fetch_limit_bytes": 10485760,
       "format": "plaintext",
-      "sogou": {
-        "enabled": true,
-        "max_results": 5
-      },
       "tavily": {
         "enabled": false,
         "api_keys": ["YOUR_TAVILY_API_KEY"],
@@ -130,6 +126,11 @@ picoclaw onboard
       "deepseek_search": {
         "enabled": false,
         "api_key": "YOUR_DEEPSEEK_API_KEY",
+        "max_results": 10
+      },
+      "serpapi": {
+        "enabled": false,
+        "api_key": "YOUR_SERPAPI_KEY",
         "max_results": 10
       }
     }
@@ -145,7 +146,7 @@ picoclaw onboard
 * **LLM Provider**: [OpenRouter](https://openrouter.ai/keys) · [Zhipu](https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys) · [Anthropic](https://console.anthropic.com) · [OpenAI](https://platform.openai.com) · [Gemini](https://aistudio.google.com/api-keys)
 * **Web Search** (optional):
   * [Tavily](https://tavily.com) - Optimized for AI Agents (1000 requests/month)
-  * Sogou - Built-in default (no API key required)
+  * SerpAPI - Google web and image search (API key required)
   * [DeepSeek Search](https://api-docs.deepseek.com/zh-cn/guides/search/) - Paid per successful request
 
 > **Note**: See `config.example.json` for a complete configuration template.

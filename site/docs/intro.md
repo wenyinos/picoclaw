@@ -11,7 +11,7 @@ PicoClaw is a self-hosted personal AI assistant written in Go. It runs on a lapt
 home server or a small board, connects to the chat apps you already use, executes
 tools, and keeps a workspace you own.
 
-This documentation follows the **`wenyinos/picoclaw` fork** at release **0.8.11**. The
+This documentation follows the **`wenyinos/picoclaw` fork** at release **0.8.20**. The
 upstream project is [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw).
 
 ## Why this fork
@@ -28,21 +28,24 @@ The 0.7 line turns the memory V4 foundation into a governed, fail-closed memory 
 | 🖥️ **Companion dashboard** | `/memory` provides overview, search, review, relationship/persona editing, settings, migration, repair and the 0.7.26 upgrade wizard. |
 | 📦 **Portable workspace** | Relative paths, `memory.db` + `forget-ledger.db` as a pair, no machine-specific absolute paths. |
 
-## What's new in 0.8.11
+## What's new in 0.8.20
 
-- **Bounded Logs page**: the dashboard keeps only the newest 2,000 lines, including
-  after a Gateway run change, so long sessions no longer grow an unbounded DOM.
-- **Lower background load**: log lines are memoized, unchanged lines skip ANSI parsing,
-  and hidden tabs poll every two seconds instead of every second.
-- **Cheaper streaming**: thought blocks render as plain text; normal Markdown uses a
-  deferred value instead of blocking the composer on every frame.
-- **Workspace audio cache**: TTS MP3 files live under `<workspace>/media`, and the
-  Voice page can remove cached files older than one minute on demand.
-- **Corrected WeChat audio**: iLink `voice_item` is SILK-only, so MP3 `VoiceItem` is
-  no longer used; TTS MP3 is sent as a file attachment until SILK encoding exists.
-- **0.8.10 retained**: intent-based voice replies, stop generation, MiMo/Qwen custom
-  and auto sources, official voice lists, QQ platform ASR, and five-language Voice and
-  Memory pages remain available.
+- **Picture and sticker replies**: `send_image` detects explicit picture/sticker
+  requests, searches Tavily or SerpAPI, downloads up to five candidates concurrently,
+  and sends the first usable image. Files are cached under `<workspace>/media`.
+- **Workspace tools**: `search_files` provides glob and grep without a shell;
+  `download_file` saves public URLs with SSRF, redirect and size checks.
+- **Structured dialogue**: `question` sends numbered plain text on every channel and
+  maps the next matching reply back to the options. `todo` keeps a session-scoped task
+  list with `pending`, `in_progress`, `completed` and `cancelled`.
+- **Unified search providers**: `web_search` and `send_image` share the same Tavily and
+  SerpAPI keys. Sogou was removed from runtime because of anti-bot blocking; Bing Image
+  Search is not included.
+- **Tool-library cards**: all new tools appear in the dashboard Tools page with
+  independent enable switches.
+- **Voice and memory retained**: 0.8.10 intent voice replies, stop generation, MiMo/Qwen
+  sources, QQ platform ASR, five-language pages, and the governed memory V4 foundation
+  remain available.
 
 The 0.7.26 one-time Database repair wizard remains available. See the
 [changelog](./changelog.md) for previous releases.

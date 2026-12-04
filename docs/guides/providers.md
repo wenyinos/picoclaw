@@ -643,10 +643,6 @@ picoclaw agent -m "Hello"
   },
   "tools": {
     "web": {
-      "sogou": {
-        "enabled": true,
-        "max_results": 5
-      },
       "tavily": {
         "enabled": false,
         "api_keys": ["YOUR_TAVILY_API_KEY"],
@@ -655,6 +651,11 @@ picoclaw agent -m "Hello"
       "deepseek_search": {
         "enabled": false,
         "api_key": "YOUR_DEEPSEEK_API_KEY",
+        "max_results": 10
+      },
+      "serpapi": {
+        "enabled": false,
+        "api_key": "YOUR_SERPAPI_KEY",
         "max_results": 10
       }
     },
@@ -683,8 +684,8 @@ picoclaw agent -m "Hello"
 | **Volcengine CodingPlan** | ¥9.9/first month | Best for Chinese users, multiple SOTA models (Doubao, DeepSeek, etc.) |
 | **Zhipu**        | Free: 200K tokens/month  | Suitable for Chinese users                |
 | **Tavily**       | Free: 1000 queries/month | AI Agent optimized search             |
-| **Sogou**        | Free (no key)            | Default web search                    |
 | **DeepSeek Search** | ¥5/1000 successful requests | High-quality ranked results      |
+| **SerpAPI** | Free tier / paid | Google web and image search |
 | **Groq**         | Free tier available      | Fast inference (Llama, Mixtral)       |
 | **Cerebras**     | Free tier available      | Fast inference (Llama, Qwen, etc.)    |
 | **LongCat**      | Free: up to 5M tokens/day | Fast inference                       |

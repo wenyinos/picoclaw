@@ -1,6 +1,6 @@
 {
   "homepage.badge": {
-    "message": "v0.8.11 · 当前稳定版"
+    "message": "v0.8.20 · 当前稳定版"
   },
   "homepage.title": {
     "message": "PicoClaw"
@@ -30,10 +30,10 @@
     "message": "版本重点"
   },
   "release.title": {
-    "message": "0.8.11 新特性"
+    "message": "0.8.20 新特性"
   },
   "release.subtitle": {
-    "message": "0.8.11 是 Web 控制台稳定性修复：日志限长、思考流降载、workspace 音频缓存与手动清理、微信音频路径修正；0.8.10 的语音与记忆功能保持不变。"
+    "message": "0.8.20 新增图片搜索发送、workspace 文件搜索/下载、编号文本追问与会话任务清单；网页与图片搜索共用 Tavily、SerpAPI Provider，Sogou 已移除，Bing Image Search 不接入。"
   },
   "release.logs.title": {
     "message": "日志页限长"
@@ -189,7 +189,7 @@
     "message": "项目链接"
   },
   "community.body": {
-    "message": "本站文档对应 wenyinos/picoclaw fork 与 0.8.11 版本；上游项目为 sipeed/picoclaw。"
+    "message": "本站文档对应 wenyinos/picoclaw fork 与 0.8.20 版本；上游项目为 sipeed/picoclaw。"
   },
   "community.issues": {
     "message": "问题反馈"
@@ -510,5 +510,29 @@
   "theme.tags.tagsPageTitle": {
     "message": "标签",
     "description": "The title of the tag list page"
+  },
+  "release.tools.title": {
+    "message": "Workspace 工具"
+  },
+  "release.tools.body": {
+    "message": "search_files 提供不经过 shell 的 glob/grep；download_file 安全下载公开 URL，带 SSRF 与大小校验。两者都遵守现有读写限制。"
+  },
+  "release.dialogue.title": {
+    "message": "结构化对话"
+  },
+  "release.dialogue.body": {
+    "message": "question 在所有渠道发送编号纯文本，并把下一条匹配回复映射回原选项；todo 维护会话级任务清单，支持四种状态。"
+  },
+  "release.image.title": {
+    "message": "图片回复"
+  },
+  "release.image.body": {
+    "message": "send_image 识别图片与表情包请求，搜索 Tavily 或 SerpAPI，最多并发下载 5 张，胜出图片写入 workspace/media 由媒体清理任务管理。"
+  },
+  "release.search.title": {
+    "message": "统一搜索配置"
+  },
+  "release.search.body": {
+    "message": "web_search 与 send_image 共用同一份 Tavily、SerpAPI Key；Sogou 因反爬风控从运行时移除，Bing Image Search 不接入。"
   }
 }

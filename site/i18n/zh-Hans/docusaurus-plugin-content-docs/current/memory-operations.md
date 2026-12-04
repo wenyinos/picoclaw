@@ -61,7 +61,7 @@ JSONL 清理依赖 session locator，并对完整 `Content` / `ReasoningContent`
 picoclaw memory requeue-job <job-id> --yes
 ```
 
-命令创建 successor 任务，并把旧行标记 `superseded`。原始审计行与账本批准保持不变。API 等价接口为 `POST /api/memory/jobs/{id}/requeue`。0.8.11 只校验任务状态，不校验 job kind；请把它当作清理任务的操作工具，而不是通用任务编辑器。
+命令创建 successor 任务，并把旧行标记 `superseded`。原始审计行与账本批准保持不变。API 等价接口为 `POST /api/memory/jobs/{id}/requeue`。0.8.20 只校验任务状态，不校验 job kind；请把它当作清理任务的操作工具，而不是通用任务编辑器。
 
 ## 恢复门禁
 

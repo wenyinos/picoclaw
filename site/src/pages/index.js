@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '0.8.11',
+    value: '0.8.20',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -34,31 +34,31 @@ const stats = [
 const releaseHighlights = [
   {
     number: '01',
-    titleId: 'release.logs.title',
-    title: 'Logs stay bounded',
-    bodyId: 'release.logs.body',
-    body: 'The Logs page keeps only the newest 2,000 lines, including after a Gateway run change. Long dashboard sessions no longer grow an unbounded array and DOM.',
+    titleId: 'release.tools.title',
+    title: 'Workspace tools',
+    bodyId: 'release.tools.body',
+    body: 'search_files adds glob and grep over the workspace without a shell; download_file saves public URLs with SSRF and size checks. Both respect existing read/write restrictions.',
   },
   {
     number: '02',
-    titleId: 'release.poll.title',
-    title: 'Quieter background tabs',
-    bodyId: 'release.poll.body',
-    body: 'Log lines are memoized, unchanged lines skip ANSI parsing, and polling drops from one second to two when the page is hidden.',
+    titleId: 'release.dialogue.title',
+    title: 'Structured dialogue',
+    bodyId: 'release.dialogue.body',
+    body: 'question sends numbered plain text on every channel and maps the next matching reply back to the original options. todo keeps a session-scoped task list with four states.',
   },
   {
     number: '03',
-    titleId: 'release.thought.title',
-    title: 'Cheaper streaming reasoning',
-    bodyId: 'release.thought.body',
-    body: 'Thought blocks stream as plain text instead of re-parsing Markdown, rehype and syntax highlighting on every frame. Normal replies use deferred Markdown.',
+    titleId: 'release.image.title',
+    title: 'Image replies',
+    bodyId: 'release.image.body',
+    body: 'send_image detects picture and sticker requests, searches Tavily or SerpAPI, downloads up to five candidates concurrently, and stores the winner under workspace/media for the media cleaner.',
   },
   {
     number: '04',
-    titleId: 'release.wechat.title',
-    title: 'WeChat audio fallback',
-    bodyId: 'release.wechat.body',
-    body: 'iLink voice_item is SILK-only; MP3 VoiceItem was accepted but never shown in the client. TTS MP3 is now sent as a file attachment, while the 0.8.10 voice surface is retained.',
+    titleId: 'release.search.title',
+    title: 'One search configuration',
+    bodyId: 'release.search.body',
+    body: 'web_search and send_image share the same Tavily and SerpAPI keys. Sogou was removed from runtime because of anti-bot blocking; Bing Image Search is not included.',
   },
 ];
 
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 0.8.11: a self-hosted personal AI assistant in Go with governed long-term memory, a stability-fixed Web console, and multi-provider voice delivery."
+      description="PicoClaw 0.8.20: a self-hosted personal AI assistant in Go with governed long-term memory, workspace tools, unified Tavily/SerpAPI search, and multi-provider voice delivery."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v0.8.11 · Current stable</Translate>
+            <Translate id="homepage.badge">v0.8.20 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,14 +251,14 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 0.8.11</Translate>
+                <Translate id="release.title">New in 0.8.20</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  0.8.11 is a Web-console stability patch: bounded logs,
-                  cheaper streaming reasoning, a workspace audio cache with
-                  manual cleanup, and a corrected WeChat audio path. The 0.8.10
-                  voice and memory feature set remains.
+                  0.8.20 adds workspace tools for image sending, file search and
+                  downloads, structured numbered questions, and a session todo
+                  list. Web and image search now share Tavily and SerpAPI
+                  providers; Sogou was removed and Bing Image Search is not used.
                 </Translate>
               </p>
             </div>
@@ -365,7 +365,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 0.8.11 release. The upstream project is sipeed/picoclaw.
+                the 0.8.20 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

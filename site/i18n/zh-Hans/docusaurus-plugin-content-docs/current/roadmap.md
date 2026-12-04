@@ -5,10 +5,13 @@ title: 路线图与边界
 
 # 路线图与边界
 
-本页区分 0.8.11 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效。
+本页区分 0.8.20 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效。
 
-## 0.8.11 已交付
+## 0.8.20 已交付
 
+- `send_image` 意图识别与图片/表情包发送；Tavily/SerpAPI 搜索、候选并发下载、workspace 媒体缓存与定时清理。
+- `search_files`（glob/grep）、`download_file`、编号文本 `question` 与会话级 `todo`，全部进入后台工具库卡片。
+- `web_search` 与 `send_image` 共用 Tavily/SerpAPI 配置；Sogou 从运行时移除，Bing Image Search 不接入。
 - 日志页 2000 行上限、日志行 memo、隐藏页轮询降频、流式思考纯文本与正文 Markdown 延迟渲染；0.8.10 的语音与记忆功能面保留。
 - TTS 音频改存 `<workspace>/media`；语音页可手动清理超过一分钟的缓存，不影响其他媒体。
 - 明确语音请求的意图回复（笑话、歌曲、故事、语音回复），不重复文字，否定表达优先。
@@ -31,9 +34,17 @@ title: 路线图与边界
 - 42 个模型 Provider ID、22 种渠道类型、工具、MCP、Skills、Cron、Hooks、Heartbeat 与子代理。
 - 中英双语文档站：[wenyinos.github.io/picoclaw](https://wenyinos.github.io/picoclaw/)。
 
+### 新工具边界
+
+- `question` 待回答 15 分钟后过期，不自动续跑。
+- `todo` 仅存在于内存，重启后清空，不写入长期记忆。
+- 表情包是普通 GIF/PNG/WebP 图片，不提供原生 sticker API。
+- Sogou 不再使用；`tools.web.sogou` 仅为旧配置加载保留。
+- 不接入 Bing Image Search。
+
 ## 已预留但未接线
 
-以下内容以配置字段、表或 API 形式存在，但在 0.8.11 中不是生产可用能力：
+以下内容以配置字段、表或 API 形式存在，但在 0.8.20 中不是生产可用能力：
 
 - 音色克隆、Qwen3-TTS 与 Qwen 内联音色设计。
 - 每条回复自动转语音，以及超长音频自动拆分。

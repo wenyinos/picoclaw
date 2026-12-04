@@ -55,7 +55,7 @@ This is normal if you haven't configured a search API key yet. PicoClaw will pro
 To enable web search:
 
 1. **Option 1 (Recommended)**: Get a free [Tavily API key](https://tavily.com) (1,000 queries/month).
-2. **Option 2 (No key required)**: Sogou is enabled by default and needs no API key.
+2. **Option 2**: Configure [SerpAPI](https://serpapi.com/) for Google web and image search.
 
 Add the key to `~/.picoclaw/config.json`:
 

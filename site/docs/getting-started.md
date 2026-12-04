@@ -8,7 +8,7 @@ title: Getting Started
 Get PicoClaw running in 2 minutes.
 
 :::tip Reminder
-Please get and verify your API key first. For supported models, see [Model Configuration](./configuration/model-list.md). Web search is **optional**. You can get a free [Tavily API](https://tavily.com) (1,000 free queries/month), or use Sogou with no key.
+Please get and verify your API key first. For supported models, see [Model Configuration](./configuration/model-list.md). Web search is **optional**. You can get a free [Tavily API](https://tavily.com) (1,000 free queries/month), or use SerpAPI with an API key.
 :::
 
 ## Configure with WebUI (`picoclaw-launcher`)
@@ -72,7 +72,7 @@ If you have not configured a search API key yet, this is expected.
 To enable web search:
 
 1. **Option 1 (Recommended)**: Get a free [Tavily API key](https://tavily.com) (1,000 free queries/month).
-2. **Option 2 (No key required)**: Sogou is enabled by default and needs no API key.
+2. **Option 2**: Configure [SerpAPI](https://serpapi.com/) for Google web and image search.
 3. **Option 3 (Paid)**: DeepSeek Search uses a DeepSeek API key and is billed per successful request.
 
 ### Content filtering errors
@@ -91,7 +91,6 @@ Only one `picoclaw gateway` instance should run at a time. Stop any other instan
 | **Volcengine CodingPlan** | ¥9.9/first month | Best for Chinese users, multiple SOTA models (Doubao, DeepSeek, etc.) |
 | **Zhipu** | 200K tokens/month | For Chinese users |
 | [**Tavily**](https://tavily.com) | 1000 queries/month | AI Agent optimized search |
-| **Sogou** | No key required | Default web search |
 | [**DeepSeek Search**](https://api-docs.deepseek.com/zh-cn/guides/search/) | Paid per request | High-quality ranked results |
 | **Groq** | Free tier | Fast inference (Llama, Mixtral) |
 | **Cerebras** | Free tier | Fast inference (Llama, Qwen) |

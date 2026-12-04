@@ -20,13 +20,13 @@ Edit `~/.picoclaw/config.json`:
 {
   "tools": {
     "web": {
-      "sogou": {
-        "enabled": true,
-        "max_results": 5
-      },
       "tavily": {
         "enabled": true,
         "max_results": 5
+      },
+      "serpapi": {
+        "enabled": true,
+        "max_results": 10
       }
     }
   }
@@ -40,11 +40,13 @@ web:
   tavily:
     api_keys:
       - "YOUR_TAVILY_API_KEY"
+  serpapi:
+    api_key: "YOUR_SERPAPI_KEY"
 ```
 
 Get keys:
 - [Tavily API](https://tavily.com) (1,000 free queries/month)
 - [DeepSeek Search](https://api-docs.deepseek.com/zh-cn/guides/search/) (paid per successful request)
-- Sogou requires no key and is enabled by default
+- [SerpAPI](https://serpapi.com/) (Google search and images)
 
 For the full web tool options, see [Tools Configuration](./tools.md).

@@ -46,15 +46,6 @@ General settings for fetching and processing webpage content.
 | `fetch_limit_bytes` | int | 10485760 | Maximum size of the webpage payload to fetch, in bytes (default is 10MB) |
 | `format` | string | `"plaintext"` | Output format of the fetched content. Options: `plaintext` or `markdown` (recommended) |
 
-### Sogou
-
-Sogou is enabled by default and requires no API key.
-
-| Config | Type | Default | Description |
-|--------|------|---------|-------------|
-| `enabled` | bool | true | Enable Sogou search |
-| `max_results` | int | 5 | Maximum number of results |
-
 ### DeepSeek Search
 
 DeepSeek Search uses the [DeepSeek Search API](https://api-docs.deepseek.com/zh-cn/guides/search/) with a Bearer API key. `count` is limited to 1–50.
@@ -88,6 +79,17 @@ DeepSeek Search uses the [DeepSeek Search API](https://api-docs.deepseek.com/zh-
 | `api_keys` | string[] | -- | One or more Tavily API keys for rotation |
 | `base_url` | string | -- | Custom Tavily API base URL |
 | `max_results` | int | 5 | Maximum number of results |
+
+### SerpAPI
+
+SerpAPI powers both web search (Google engine) and image search (Google Images). It requires a SerpAPI key.
+
+| Config | Type | Default | Description |
+|--------|------|---------|-------------|
+| `enabled` | bool | false | Enable SerpAPI for `web_search` and `send_image` |
+| `api_key` | string | -- | SerpAPI key |
+| `base_url` | string | `https://serpapi.com/search.json` | SerpAPI search endpoint |
+| `max_results` | int | 10 | Maximum results per request |
 
 ### Web Proxy
 
@@ -133,10 +135,6 @@ If `range` is omitted, PicoClaw performs an unrestricted search.
 {
   "tools": {
     "web": {
-      "sogou": {
-        "enabled": true,
-        "max_results": 5
-      },
       "tavily": {
         "enabled": false,
         "api_keys": ["YOUR_TAVILY_API_KEY"],
@@ -504,6 +502,42 @@ The `load_image` tool loads a local image file into the agent's context so visio
 ```
 
 The tool returns a `media://` reference that the agent loop resolves to a base64-encoded image in the next LLM request. This is distinct from `send_file` (which sends the file to the user); `load_image` makes the image visible to the LLM.
+
+### Send Image
+
+The `send_image` tool handles explicit picture or sticker requests such as “发个图片” or “发个表情包”. In auto mode it searches Tavily and/or SerpAPI image results, downloads the first usable image into `<workspace>/media/`, and sends it to the current chat. When both providers are configured, the order is randomized per request and the other provider is used as a fallback.
+
+| Config | Type | Default | Description |
+|--------|------|---------|-------------|
+| `enabled` | bool | true | Enable the send_image tool |
+
+```json
+{
+  "tools": {
+    "send_image": {
+      "enabled": true
+    }
+  }
+}
+```
+
+Query mode uses the same `tools.web.tavily` and `tools.web.serpapi` providers as `web_search`; do not configure separate image-search keys. At least one provider must be enabled with its API key. A direct `url` argument works without search. `kind="sticker"` adds a sticker hint and places GIF/WebP candidates first, but the first successful download wins. Up to five candidates download concurrently, each with a 10-second timeout. Only JPEG, PNG, GIF, WebP and BMP are accepted; SVG is rejected. Downloaded `send-image-*` files live in the workspace and are removed by the `tools.media_cleanup` schedule (30-minute maximum age, 5-minute scan by default).
+
+### Search Files
+
+`search_files` searches workspace paths (`mode="glob"`) or file contents (`mode="grep"`) without invoking a shell. It respects read restrictions and skips binary files, symlinks, and common dependency/build directories. It is enabled by default via `tools.search_files.enabled`.
+
+### Download File
+
+`download_file` saves a public http(s) URL into the workspace, defaulting to `downloads/<filename>`. It enforces SSRF protection, redirect and size limits, and refuses to overwrite unless `overwrite=true`. It is enabled by default via `tools.download_file.enabled`.
+
+### Question
+
+`question` asks a 2-6 option question. Every channel receives numbered plain text and the user replies with the option number (free text is accepted). The pending question is bound to the same session, channel, and chat and expires after 15 minutes. It is enabled by default via `tools.question.enabled`.
+
+### Todo
+
+`todo` maintains a session-scoped task list with `pending`, `in_progress`, `completed`, and `cancelled` items. At most one item may be `in_progress`. It is visible to the model, is not long-term memory, and is cleared on restart. It is enabled by default via `tools.todo.enabled`.
 
 ### Send TTS
 

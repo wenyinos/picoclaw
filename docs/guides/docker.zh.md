@@ -117,10 +117,6 @@ picoclaw onboard
       "enabled": true,
       "fetch_limit_bytes": 10485760,
       "format": "plaintext",
-      "sogou": {
-        "enabled": true,
-        "max_results": 5
-      },
       "tavily": {
         "enabled": false,
         "api_keys": ["YOUR_TAVILY_API_KEY"],
@@ -129,6 +125,11 @@ picoclaw onboard
       "deepseek_search": {
         "enabled": false,
         "api_key": "YOUR_DEEPSEEK_API_KEY",
+        "max_results": 10
+      },
+      "serpapi": {
+        "enabled": false,
+        "api_key": "YOUR_SERPAPI_KEY",
         "max_results": 10
       }
     }
@@ -144,7 +145,7 @@ picoclaw onboard
 * **LLM 提供商**: [OpenRouter](https://openrouter.ai/keys) · [Zhipu](https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys) · [Anthropic](https://console.anthropic.com) · [OpenAI](https://platform.openai.com) · [Gemini](https://aistudio.google.com/api-keys)
 * **网络搜索** (可选):
   * [Tavily](https://tavily.com) - 专为 AI Agent 优化 (1000 请求/月)
-  * 搜狗搜索 - 内置默认（无需 API Key）
+  * SerpAPI - Google 网页与图片搜索（需要 API Key）
   * [DeepSeek 搜索](https://api-docs.deepseek.com/zh-cn/guides/search/) - 按成功请求计费
 
 > **注意**: 完整的配置模板请参考 `config.example.json`。

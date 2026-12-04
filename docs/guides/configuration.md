@@ -706,6 +706,8 @@ web:
       - "tvly-your-tavily-api-key"
   deepseek_search:
     api_key: "your-deepseek-search-api-key"
+  serpapi:
+    api_key: "your-serpapi-api-key"
 ```
 
 2. Set proper permissions:
@@ -1158,10 +1160,6 @@ This keeps the runtime lightweight while making new OpenAI-compatible backends m
   },
   "tools": {
     "web": {
-      "sogou": {
-        "enabled": true,
-        "max_results": 5
-      }
     }
   },
   "heartbeat": {

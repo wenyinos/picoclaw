@@ -17,13 +17,13 @@ Launcher 提供 Web Search 设置页。也可以通过 `config.json` 与 `.secur
 {
   "tools": {
     "web": {
-      "sogou": {
-        "enabled": true,
-        "max_results": 5
-      },
       "tavily": {
         "enabled": true,
         "max_results": 5
+      },
+      "serpapi": {
+        "enabled": true,
+        "max_results": 10
       }
     }
   }
@@ -37,11 +37,13 @@ web:
   tavily:
     api_keys:
       - "YOUR_TAVILY_API_KEY"
+  serpapi:
+    api_key: "YOUR_SERPAPI_KEY"
 ```
 
 申请 Key：
 - [Tavily API](https://tavily.com)（每月 1000 次免费查询）
 - [DeepSeek 搜索](https://api-docs.deepseek.com/zh-cn/guides/search/)（按成功请求计费）
-- 搜狗搜索无需 Key，默认启用
+- [SerpAPI](https://serpapi.com/)（Google 搜索/图片）
 
 完整 Web 工具选项见[工具配置](./tools.md)。

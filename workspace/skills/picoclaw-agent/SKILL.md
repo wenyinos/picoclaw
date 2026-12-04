@@ -225,7 +225,7 @@ Important activation rules:
 
 | Family | Runtime tool names | What they provide |
 | --- | --- | --- |
-| Filesystem | `read_file`, `write_file`, `list_dir`, `edit_file`, `append_file` | Read, write, list, and patch workspace files |
+| Filesystem | `read_file`, `write_file`, `list_dir`, `edit_file`, `append_file`, `search_files`, `download_file` | Read, write, list, patch, search, and download workspace files |
 | Web | `web_search`, `web_fetch` | Search the web and fetch readable page content |
 | Command execution | `exec` | Shell command execution with deny-pattern guardrails |
 | Scheduling | `cron` | Scheduled jobs, reminders, recurring tasks, and command jobs |
@@ -234,12 +234,16 @@ Important activation rules:
 | MCP discovery | `tool_search_tool_bm25`, `tool_search_tool_regex` | Discover deferred hidden MCP tools on demand |
 | Hardware | `i2c`, `spi`, `serial` | Hardware access for supported devices and boards |
 | Messaging | `message`, `reaction` | Send outbound messages and reactions through channel integrations |
-| Media | `send_file`, `load_image`, `send_tts` | Send files, load local images into context, generate TTS output |
+| Dialogue | `question`, `todo` | Ask numbered-text questions and maintain a session task list |
+| Media | `send_file`, `send_image`, `load_image`, `send_tts` | Send files/images, load local images into context, generate TTS output |
 | Subagents | `spawn`, `subagent`, `spawn_status`, `delegate` | Background tasks, synchronous sub-turns, task status, multi-agent delegation |
 
 ### Tool Registration Notes
 
 - `send_tts` is registered only when a TTS provider is available.
+- `web_search` requires a configured search provider; Sogou is no longer available. Tavily and SerpAPI keys are shared by `web_search` and `send_image`.
+- `question` sends numbered plain text on every channel; the pending answer expires after 15 minutes.
+- `todo` is session-scoped and in-memory; it is cleared on restart and is not long-term memory.
 - `spawn` and `spawn_status` require `subagent` support to be enabled.
 - `delegate` is auto-registered only when more than one agent exists.
 - MCP discovery tools are relevant only when deferred MCP discovery is enabled.
@@ -461,13 +465,13 @@ Detection behavior that matters:
 
 ### TTS (Text -> Voice)
 
-Outbound speech is driven by the dashboard **Voice** page and exposed through `send_tts`. The direct 0.8.11 configuration stores independent MiMo and Qwen-Audio-TTS profiles under `voice.tts.providers`, with editable Base URL, model, voice and API key. Every channel has a `voice_enabled` switch that defaults to `false`; enabling a channel does not turn every reply into audio.
+Outbound speech is driven by the dashboard **Voice** page and exposed through `send_tts`. The direct 0.8.20 configuration stores independent MiMo and Qwen-Audio-TTS profiles under `voice.tts.providers`, with editable Base URL, model, voice and API key. Every channel has a `voice_enabled` switch that defaults to `false`; enabling a channel does not turn every reply into audio.
 
 - MiMo uses `/chat/completions` with `messages + audio` and supports preset, style and voice-design modes. Design descriptions use `voice_design_mode=custom|auto`; a custom preset is authoritative and must be non-empty.
 - Qwen-Audio-TTS uses the native non-streaming `SpeechSynthesizer` protocol and must not be sent to `/chat/completions` or `/audio/speech`. Its public Base URL must end in `/compatible-mode/v1`. Style instructions use `instruction_mode=custom|auto`.
 - Explicit voice requests such as “讲个笑话” or “唱个歌” call `send_tts`; the voice message is the whole reply and is not duplicated as text. The chat composer also exposes a silent stop-generation control.
 - Both providers output MP3. QQ sends up to 60 seconds as a voice message and falls back to a file beyond that limit. WeChat `voice_item` is SILK-only, so MP3 is sent as a file attachment instead of a native voice bubble.
-- Voice cloning, Qwen3-TTS and automatic full-reply voice are not supported in 0.8.11.
+- Voice cloning, Qwen3-TTS and automatic full-reply voice are not supported in 0.8.20.
 
 The legacy setup below remains supported:
 

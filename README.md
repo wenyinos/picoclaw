@@ -25,23 +25,24 @@
 
 PicoClaw is a small, self-hosted AI assistant that runs on a laptop, a home server, or a $10 board. It connects to the chat apps and model providers you already use, executes tools, and keeps a workspace you own.
 
-**0.8.11 is the current stable release.** It keeps the 0.8.10 voice and memory feature set and fixes Web-console stability: the Logs page is capped at 2,000 lines, hidden-tab polling is reduced, log lines are memoized, and streaming reasoning renders as plain text while normal Markdown is deferred. The 0.7 line remains the governed, fail-closed memory foundation: ownership domains, an independent forget ledger, evidence-bound summaries, per-backend cleanup receipts, and send-point egress controls. The 0.7.26 one-time migration/repair wizard remains available in “Database repair”.
+**0.8.20 is the current stable release.** It adds workspace tools (`send_image`, `search_files`, `download_file`), a numbered-text `question` tool, and a session-level `todo` list. Web and image search now share Tavily and SerpAPI provider configuration; Sogou was removed from runtime because its anti-bot controls blocked frequent use, and Bing Image Search is not included. The 0.7 line remains the governed, fail-closed memory foundation: ownership domains, an independent forget ledger, evidence-bound summaries, per-backend cleanup receipts, and send-point egress controls. The 0.7.26 one-time migration/repair wizard remains available in “Database repair”.
 
 ### Release progress
 
 | Version | Status | Main work |
 |---|---|---|
-| 0.8.11 | current stable | Logs page 2,000-line cap, hidden-tab polling, memoized log lines, plain-text streaming reasoning, deferred Markdown, workspace TTS cache with manual cleanup, WeChat MP3 file fallback |
+| 0.8.20 | current stable | `send_image` with intent detection and workspace cache, `search_files`, `download_file`, numbered-text `question`, session `todo`, unified Tavily/SerpAPI providers, Sogou runtime removal, tool-library cards |
+| 0.8.11 | released | Logs page 2,000-line cap, hidden-tab polling, memoized log lines, plain-text streaming reasoning, deferred Markdown, workspace TTS cache with manual cleanup, WeChat MP3 file fallback |
 | 0.8.10 | released | Intent-based voice replies without duplicate text, stop generation, MiMo/Qwen custom-auto sources, official voice lists, QQ platform ASR, 5-language Voice/Memory pages; WeChat MP3 voice claim corrected in 0.8.11 |
 | 0.8.0 | released | Global Voice page, MiMo preset/style/design, independent Qwen-Audio-TTS, per-channel opt-in, QQ MP3 voice messages up to 60 seconds, TTS cache cleanup, DeepSeek web search |
 | 0.7.30 | released | QQ group full messages, buttons/interactions, recall and structured send, lifecycle notifications, optional webhook mode; bilingual Docusaurus documentation site and Launcher docs links |
-| 0.7.26 | released | One-time repair wizard in Database repair: preview/confirm, mandatory main+ledger backup, safe default-domain restoration, legacy cleanup closure with residual audit, and recovery recheck; test side-effect cleanup |
 
 <details>
-<summary>Earlier releases (0.7.0–0.7.25)</summary>
+<summary>Earlier releases (0.7.0–0.7.26)</summary>
 
 | Version | Status | Main work |
 |---|---|---|
+| 0.7.26 | released | One-time repair wizard in Database repair: preview/confirm, mandatory main+ledger backup, safe default-domain restoration, legacy cleanup closure with residual audit, and recovery recheck; test side-effect cleanup |
 | 0.7.25 | released | Replay blocked/revision gates, recovery readiness gate, per-locator ledger receipts, successor cleanup jobs, origin-event production wiring, durable extraction references, realm/import isolation, Seahorse race fix, budget/LIKE/egress corrections, OpenAPI 3.1 |
 | 0.7.20 | released | Correct tombstone enforcement, owner-only model governance, strict write DTOs, audit actors/request IDs, atomic fresh bootstrap and repair backup, Seahorse conversation isolation and per-message cleanup, evidence roots, full egress send-point coverage, pre-`LIMIT` TTL/layer filtering |
 | 0.7.10 | released | Chat-kind enforcement across prompts/tools, tool governance, storage-level secret rejection, single-provider egress, ledger backup/verify, FTS/LIKE permission before `LIMIT`, Correct/summary/cleanup consistency |
@@ -53,7 +54,7 @@ PicoClaw is a small, self-hosted AI assistant that runs on a laptop, a home serv
 
 </details>
 
-There is no main-database schema change after v4; 0.8.11 keeps the 0.7.25 ledger receipts and recovery gates and the 0.8.10 voice surface while fixing Web-console log growth and streaming Markdown pressure. Remaining boundaries are explicit: voice cloning, Qwen3-TTS, Qwen inline voice design, automatic voice for every reply, long-audio splitting, the full persistent MemoryUseManifest, temporary no-memory sessions, external LLM extraction, embeddings/vector retrieval, MMR, proactive delivery scheduling, full multi-domain relationship support, and long-document chunking/time extraction are not wired.
+There is no main-database schema change after v4; 0.8.20 keeps the 0.7.25 ledger receipts, recovery gates and voice surface while adding workspace tools and unifying search providers. Remaining boundaries are explicit: `question` pending answers expire after 15 minutes and do not auto-resume; `todo` is in-memory and restart-scoped; stickers are ordinary images without native sticker APIs; Sogou and Bing Image Search are not used; voice cloning, Qwen3-TTS, Qwen inline voice design, automatic voice for every reply, long-audio splitting, the full persistent MemoryUseManifest, temporary no-memory sessions, external LLM extraction, embeddings/vector retrieval, MMR, proactive delivery scheduling, full multi-domain relationship support, and long-document chunking/time extraction are not wired.
 
 ### Memory that lasts
 
@@ -212,7 +213,7 @@ See [Long-term memory](docs/guides/memory.md) for the data model, deduplication 
 
 ---
 
-## Migrating to 0.8.11
+## Migrating to 0.8.20
 
 0.7 keeps `workspace/memory/memory.db` as the source of truth and upgrades it from schema v3 to v4 in one segment. **0.7.2 and later never migrate on startup**: an existing v3 database opens in fail-closed mode (`schema migration required` on reads/writes) until you run `picoclaw memory migrate` or use `/memory` → “Database migration”. Databases older than v3 are rejected: open them once with a 0.6.x build to reach v3 first. See [Memory schema v4](docs/reference/memory-schema-v4.md) for the full matrix.
 
@@ -258,7 +259,7 @@ See [Long-term memory](docs/guides/memory.md) for the data model, deduplication 
 
 Notes:
 
-- The v0.4.6 tag remains available; install 0.8.11 to get schema v4, the governed memory system, the one-time repair wizard, the Launcher migration page, QQ channel capabilities, channel voice delivery and the multi-provider voice pipeline.
+- The v0.4.6 tag remains available; install 0.8.20 to get schema v4, the governed memory system, the one-time repair wizard, the Launcher migration page, QQ channel capabilities, channel voice delivery and the multi-provider voice pipeline.
 - After restoring a database backup, verify the ledger pair with `picoclaw memory ledger-verify --backup <forget-ledger snapshot>` before replaying forgets. Check `picoclaw memory recovery-status` before enabling long-term memory again.
 - If an upgraded database shows `default_domain_missing`, `entries_without_domain`, or historical `cancelled_cleanup_jobs`, use `/memory` → “Database repair” → “One-time upgrade wizard”. It previews, backs up, repairs the default domain, closes unverifiable legacy cleanup obligations as `legacy_closed`, and rechecks readiness. `legacy_closed` is not a verified deletion.
 - Historical 0.3.x → 0.4.0 guide: [migration/0.4.0.md](docs/migration/0.4.0.md).
@@ -297,7 +298,7 @@ Chat channels include Telegram, Discord, Slack, Feishu/Lark, WeCom, WeChat, QQ, 
 
 ## About this repository
 
-This repository maintains PicoClaw 0.8.11 with the SQLite memory V4 system (permission domains, independent forget ledger and receipt backends, recovery readiness gate, one-time repair wizard, evidence-bound summaries, owner-only governance, evidence-root cleanup across JSONL and Seahorse, full send-point egress, hybrid retrieval and scene capsules), QQ group/C2C capabilities, intent-based multi-provider voice synthesis with per-channel authorization, a stability-fixed Web console, and OpenCode Go session-header support. Release binaries are published from this repository.
+This repository maintains PicoClaw 0.8.20 with the SQLite memory V4 system (permission domains, independent forget ledger and receipt backends, recovery readiness gate, one-time repair wizard, evidence-bound summaries, owner-only governance, evidence-root cleanup across JSONL and Seahorse, full send-point egress, hybrid retrieval and scene capsules), QQ group/C2C capabilities, intent-based multi-provider voice synthesis with per-channel authorization, workspace tools for image search/download and structured questions, unified Tavily/SerpAPI search providers, a stability-fixed Web console, and OpenCode Go session-header support. Release binaries are published from this repository.
 
 ## License
 

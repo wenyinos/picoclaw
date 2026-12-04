@@ -533,10 +533,6 @@ picoclaw agent -m "你好"
   },
   "tools": {
     "web": {
-      "sogou": {
-        "enabled": true,
-        "max_results": 5
-      },
       "tavily": {
         "enabled": false,
         "api_keys": ["YOUR_TAVILY_API_KEY"],
@@ -545,6 +541,11 @@ picoclaw agent -m "你好"
       "deepseek_search": {
         "enabled": false,
         "api_key": "YOUR_DEEPSEEK_API_KEY",
+        "max_results": 10
+      },
+      "serpapi": {
+        "enabled": false,
+        "api_key": "YOUR_SERPAPI_KEY",
         "max_results": 10
       }
     },
@@ -571,8 +572,8 @@ picoclaw agent -m "你好"
 | **火山引擎 CodingPlan** | ¥9.9/首月 | 最适合国内用户，多种 SOTA 模型（豆包、DeepSeek 等） |
 | **智谱 (Zhipu)** | 免费: 200K tokens/月 | 适合中国用户 |
 | **Tavily** | 免费: 1000 次查询/月 | AI Agent 优化搜索 |
-| **搜狗搜索** | 免费（无需 Key） | 默认网络搜索 |
 | **DeepSeek 搜索** | ¥5/1000 次成功请求 | 高质量排序结果 |
+| **SerpAPI** | 免费额度 / 付费 | Google 网页与图片搜索 |
 | **Groq** | 免费额度可用 | 极速推理 (Llama, Mixtral) |
 | **Cerebras** | 免费额度可用 | 极速推理 (Llama, Qwen 等) |
 | **LongCat** | 免费: 最多 5M tokens/天 | 极速推理 |

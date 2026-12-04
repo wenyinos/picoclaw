@@ -9,7 +9,7 @@ slug: /
 
 PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记本、家庭服务器或小板上，接入你常用的聊天应用，执行工具，并维护一个属于你的 workspace。
 
-本站文档对应 **`wenyinos/picoclaw` fork** 的 **0.8.11** 版本。上游项目为 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。
+本站文档对应 **`wenyinos/picoclaw` fork** 的 **0.8.20** 版本。上游项目为 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。
 
 ## 这个分支的重点
 
@@ -25,14 +25,14 @@ PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记
 | 🖥️ **陪伴控制台** | `/memory` 提供总览、搜索、复核、关系/人设编辑、设置、迁移、修复以及 0.7.26 升级向导。 |
 | 📦 **可迁移 workspace** | 相对路径、成对迁移 `memory.db` + `forget-ledger.db`，不写入机器相关绝对路径。 |
 
-## 0.8.11 新特性
+## 0.8.20 新特性
 
-- **日志页限长**：后台只保留最近 2000 行，Gateway run 切换时同样限长，长时间停留不再无限增长 DOM。
-- **后台降载**：日志行 memo，未变化行跳过 ANSI 解析；页面隐藏时轮询从 1 秒降到 2 秒。
-- **流式降载**：思考块改为纯文本渲染；正文 Markdown 使用延迟值，避免每帧阻塞输入框。
-- **workspace 音频缓存**：TTS MP3 保存在 `<workspace>/media`，语音页可手动清理超过一分钟的缓存文件。
-- **微信音频修正**：iLink `voice_item` 只接受 SILK，MP3 `VoiceItem` 不再使用；TTS MP3 改为文件附件，直到接入 SILK 编码。
-- **保留 0.8.10 能力**：按意图语音回复、停止生成、MiMo/Qwen 自定义与自动来源、官方音色列表、QQ 平台 ASR、5 语言 Voice/Memory 页面继续可用。
+- **图片与表情包回复**：`send_image` 识别明确的图片/表情包请求，搜索 Tavily 或 SerpAPI，最多并发下载 5 张候选并发送第一张可用图片；文件缓存在 `<workspace>/media`。
+- **Workspace 工具**：`search_files` 提供不经过 shell 的 glob/grep；`download_file` 安全下载公开 URL，带 SSRF、重定向和大小校验。
+- **结构化对话**：`question` 在所有渠道发送编号纯文本，并把下一条匹配回复映射回选项；`todo` 维护会话级任务清单，支持 `pending`、`in_progress`、`completed`、`cancelled`。
+- **统一搜索 Provider**：`web_search` 与 `send_image` 共用同一份 Tavily、SerpAPI Key；Sogou 因反爬风控从运行时移除，Bing Image Search 不接入。
+- **工具库卡片**：所有新工具都出现在后台「工具」页，可独立启停。
+- **保留语音与记忆**：0.8.10 的按意图语音回复、停止生成、MiMo/Qwen 来源、QQ 平台 ASR、5 语言页面，以及受治理的 V4 记忆基础继续可用。
 
 0.7.26 的一次性数据库修复向导仍然可用。历史版本变更见[更新日志](./changelog.md)。
 

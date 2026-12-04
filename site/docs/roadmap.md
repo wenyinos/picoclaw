@@ -5,11 +5,17 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 0.8.11 from what is explicitly not wired. A
+This page separates what is shipped in 0.8.20 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active.
 
-## Shipped in 0.8.11
+## Shipped in 0.8.20
 
+- `send_image` intent detection and image/sticker sending with Tavily/SerpAPI,
+  concurrent candidate downloads, workspace media cache and scheduled cleanup.
+- `search_files` (glob/grep), `download_file`, numbered-text `question` and
+  session-level `todo`, all exposed as dashboard tool-library cards.
+- Shared Tavily/SerpAPI configuration for `web_search` and `send_image`; Sogou removed
+  from runtime and Bing Image Search not included.
 - Bounded Logs page (2,000 lines), memoized log rendering, hidden-tab polling reduction,
   plain-text streaming reasoning and deferred Markdown. The 0.8.10 voice and memory
   surface remains.
@@ -50,10 +56,18 @@ config field or database table is not proof that a capability is active.
 - A bilingual Docusaurus documentation site at
   [wenyinos.github.io/picoclaw](https://wenyinos.github.io/picoclaw/).
 
+### Boundaries for the new tools
+
+- `question` pending answers expire after 15 minutes and do not resume automatically.
+- `todo` is in-memory and cleared on restart; it is not long-term memory.
+- Stickers are ordinary GIF/PNG/WebP images; no native sticker API is used.
+- Sogou is not used; `tools.web.sogou` remains only for legacy config loading.
+- Bing Image Search is not included.
+
 ## Reserved but not wired
 
 The following exist as configuration fields, tables or APIs, but are not active
-production capabilities in 0.8.11:
+production capabilities in 0.8.20:
 
 - Voice cloning, Qwen3-TTS and Qwen inline voice design.
 - Automatic voice conversion of every assistant reply and automatic long-audio

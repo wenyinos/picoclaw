@@ -54,15 +54,6 @@ Web 工具用于网页搜索和抓取。
 
 在配置 Schema `3` 中，`tavily` 使用 `api_keys`（数组）；单数 `api_key` 属于未知字段，会被严格配置校验拒绝。`deepseek_search` 使用单数 `api_key`。
 
-### 搜狗搜索
-
-搜狗搜索默认启用，无需 API Key。
-
-| 配置项        | 类型 | 默认值 | 描述             |
-|---------------|------|--------|------------------|
-| `enabled`     | bool | true   | 启用搜狗搜索     |
-| `max_results` | int  | 5      | 最大结果数       |
-
 ### DeepSeek 搜索
 
 使用 [DeepSeek 搜索 API](https://api-docs.deepseek.com/zh-cn/guides/search/)，以 Bearer Token 认证；`count` 范围为 1–50。
@@ -97,12 +88,96 @@ Web 工具用于网页搜索和抓取。
 | `base_url`    | string | -      | 自定义 Tavily API 基础 URL        |
 | `max_results` | int    | 5      | 最大结果数                        |
 
+### SerpAPI
+
+SerpAPI 同时支持网页搜索（Google 引擎）和图片搜索（Google Images）。配置 API Key 前默认关闭。
+
+| 配置项 | 类型 | 默认值 | 描述 |
+|--------|------|--------|------|
+| `enabled` | bool | false | 为 `web_search` 和 `send_image` 启用 SerpAPI |
+| `api_key` | string | - | SerpAPI API Key |
+| `base_url` | string | `https://serpapi.com/search.json` | SerpAPI 搜索 Endpoint |
+| `max_results` | int | 10 | 单次最大结果数 |
+
+```json
+{
+  "tools": {
+    "web": {
+      "serpapi": {
+        "enabled": true,
+        "api_key": "YOUR_SERPAPI_KEY",
+        "max_results": 10
+      }
+    }
+  }
+}
+```
+
+生产环境建议把 Key 放到 `.security.yml`：
+
+```yaml
+web:
+  serpapi:
+    api_key: "YOUR_SERPAPI_KEY"
+```
+
 ### 其他 Web 设置
 
 | 配置项                   | 类型     | 默认值 | 描述                                           |
 |--------------------------|----------|--------|-------------------------------------------------|
 | `prefer_native`          | bool     | true   | 优先使用 provider 原生搜索而非配置的搜索引擎    |
 | `private_host_whitelist` | string[] | `[]`   | 允许 Web 抓取的私有/内部主机白名单              |
+
+## 媒体工具
+
+### `send_image`
+
+`send_image` 处理明确的图片请求，例如“发个图片”“来张猫图”“发个表情包”。它在 auto 模式下搜索 Tavily 和/或 SerpAPI 图片结果，把第一张可用位图下载到 `<workspace>/media/`，登记到媒体存储，并作为当前会话的回复发送。两个 Provider 都配置时，每次请求随机决定先试哪个；先试的失败或没有可下载图片时，再回退到另一个。工具默认启用。
+
+| 配置项 | 类型 | 默认值 | 描述 |
+|--------|------|--------|------|
+| `tools.send_image.enabled` | bool | `true` | 启用图片搜索/发送工具 |
+
+- 查询模式与 `web_search` 共用 `tools.web.tavily` 和 `tools.web.serpapi`，不要再配置图片专用 Key；至少启用其中一个 Provider 并填写 API Key。直接传入 `url` 时不需要搜索。
+- `kind="sticker"` 会给查询追加表情包提示；GIF/WebP 候选排在前面，但最终以最先成功下载的图片为准。表情包仍然是普通图片文件；当前没有原生表情消息 API 或内置表情包库。
+- 最多同时下载 5 张候选图片；单张超时 10 秒，整体调用上限仍为 60 秒。
+- 只接受 JPEG、PNG、GIF、WebP、BMP，拒绝 SVG；默认上限为 agent 的 `max_media_size`（20 MB）。
+- 下载文件使用 `send-image-*` 缓存前缀。现有的 `tools.media_cleanup` 定时任务会删除过期注册文件和残留的 `send-image-*` 孤儿文件；默认最大保留 30 分钟，每 5 分钟扫描一次。
+- 当前渠道必须实现媒体发送。例如 LINE 只发送文本占位，不能真正投递图片。
+
+## Workspace 工具
+
+### `search_files`
+
+`search_files` 不经过 shell 搜索 workspace 的路径或文件内容。`mode="glob"` 支持 `**/*.go` 等路径模式；`mode="grep"` 使用 Go/RE2 正则，并可用 `include` 限定文件。它遵守读取限制，跳过二进制文件、符号链接和常见依赖/构建目录。
+
+| 配置项 | 类型 | 默认值 | 描述 |
+|--------|------|--------|------|
+| `tools.search_files.enabled` | bool | `true` | 启用 workspace 文件搜索 |
+
+### `download_file`
+
+`download_file` 把公开 http(s) URL 下载到 workspace。它启用 SSRF 防护、重定向限制和 agent `max_media_size` 上限；目标文件已存在时默认拒绝，只有 `overwrite=true` 才覆盖。
+
+| 配置项 | 类型 | 默认值 | 描述 |
+|--------|------|--------|------|
+| `tools.download_file.enabled` | bool | `true` | 启用 URL 下载到 workspace |
+
+### `question`
+
+`question` 向用户提出多选问题，并等待同一会话的下一条匹配回复。所有渠道都发送编号纯文本，用户回复编号（也接受自由文本）。待回答问题绑定同一 session、channel、chat，15 分钟后过期。
+
+| 配置项 | 类型 | 默认值 | 描述 |
+|--------|------|--------|------|
+| `tools.question.enabled` | bool | `true` | 启用编号多选追问 |
+
+### `todo`
+
+`todo` 创建或替换会话级任务清单，状态为 `pending`、`in_progress`、`completed`、`cancelled`。最多一个 `in_progress`。任务清单对模型可见，但不是长期记忆，重启后清空。
+
+| 配置项 | 类型 | 默认值 | 描述 |
+|--------|------|--------|------|
+| `tools.todo.enabled` | bool | `true` | 启用会话任务清单 |
 
 ## Exec 工具
 

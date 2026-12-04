@@ -5,7 +5,35 @@ title: 更新日志
 
 # 更新日志
 
-## 0.8.11 —— 当前稳定版
+## 0.8.20 —— 当前稳定版
+
+### Agent 工具
+
+- **`send_image`**：识别明确的图片/表情包请求，搜索 Tavily 或 SerpAPI，最多并发下载 5 张候选，并把第一张可用图片作为回复发送；缓存为 `<workspace>/media/send-image-*`。
+- **`search_files`**：不经过 shell 的 glob 路径匹配与 grep 内容搜索，遵守 workspace 限制，跳过二进制文件、符号链接和常见依赖/构建目录。
+- **`download_file`**：把公开 http(s) URL 保存到 workspace，带 SSRF、重定向、大小和覆盖保护。
+- **`question`**：所有渠道发送编号纯文本，下一条匹配回复映射回所选选项；待回答问题 15 分钟后过期。
+- **`todo`**：会话级任务清单，支持四种状态，最多一个 `in_progress`；仅存在于内存，不进入长期记忆。
+
+### 搜索 Provider
+
+- Sogou 从 `web_search` 与 `send_image` 运行时移除，原因是反爬风控会拦截频繁调用；`tools.web.sogou` 仅为旧配置兼容保留，加载后忽略。
+- SerpAPI 同时支持 Google 网页搜索与 Google Images；Tavily、SerpAPI Key 由网页搜索和图片搜索共用，不再有图片专用 Key。
+- 不接入 Bing Image Search。
+- `web_search` 自动顺序为 DeepSeek Search → Tavily → SerpAPI；`send_image` 在 Tavily / SerpAPI 间随机选择并失败回退。
+
+### 工具库
+
+- `search_files`、`download_file`、`question`、`todo`、`send_image` 均有后台工具库卡片和独立开关。
+- 没有可用搜索 Provider 时，`web_search` 不注册，卡片显示 `requires_search_provider`。
+
+### 升级
+
+- 主库 Schema 仍为 v4，配置 Schema 仍为 v3，无数据库迁移。
+- 旧配置文件继续加载；废弃的 Sogou 设置会被忽略。
+- 修改搜索 Provider 后需重启 gateway 或 launcher。
+
+## 0.8.11 —— 上一稳定版
 
 ### Web 控制台稳定性
 
