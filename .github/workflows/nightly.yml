@@ -102,11 +102,15 @@ jobs:
           # Delete existing nightly release and tag
           gh release delete nightly --cleanup-tag -y 2>/dev/null || true
 
+          # A failed release upload can leave a stale nightly tag behind.
+          # Remove it before recreating so the tag always follows the release.
+          git push origin :refs/tags/nightly 2>/dev/null || true
+
           # Force-update nightly tag to current HEAD
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git tag -fa nightly -m "Nightly build ${VERSION}"
-          git push origin nightly
+          git push origin refs/tags/nightly --force
 
           # Collect release artifacts from goreleaser dist/
           ASSETS=()
