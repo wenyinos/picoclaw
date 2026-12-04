@@ -45,6 +45,7 @@ type AgentLoop struct {
 	runtimeEventLogger *runtimeEventLogger
 	runtimeEventLogSub runtimeevents.Subscription
 	hooks              *HookManager
+	hooksBroken        atomic.Bool
 
 	// Runtime state
 	running           atomic.Bool
@@ -459,8 +460,11 @@ func (al *AgentLoop) ReloadProviderAndConfig(
 	al.hookRuntime.reset(al)
 	configureHookManagerFromConfig(al.hooks, cfg)
 	if err := al.ensureHooksInitialized(ctx); err != nil {
-		logger.WarnCF("agent", "Configured hooks failed to reinitialize after reload",
+		al.hooksBroken.Store(true)
+		logger.ErrorCF("agent", "Configured hooks failed to reinitialize after reload; tools are fail-closed",
 			map[string]any{"error": err.Error()})
+	} else {
+		al.hooksBroken.Store(false)
 	}
 	if oldMCPManager != nil {
 		if err := oldMCPManager.Close(); err != nil {

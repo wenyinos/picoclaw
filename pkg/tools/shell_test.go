@@ -387,10 +387,11 @@ func TestShellTool_AllowRemoteBypassesChannelCheck(t *testing.T) {
 		t.Fatalf("NewExecToolWithConfig() error: %v", err)
 	}
 	ctx := WithToolContext(context.Background(), "telegram", "chat-1")
+	ctx = WithToolChatKind(ctx, "private")
 	result := tool.Execute(ctx, map[string]any{"action": "run", "command": "echo hi"})
 
 	if result.IsError {
-		t.Fatalf("expected allowRemote=true to permit remote channel, got: %s", result.ForLLM)
+		t.Fatalf("expected allowRemote=true to permit a private remote chat, got: %s", result.ForLLM)
 	}
 }
 
@@ -735,8 +736,10 @@ func TestShellTool_FileURISandboxing(t *testing.T) {
 
 	for _, cmd := range blockedCommands {
 		result := tool.Execute(context.Background(), map[string]any{"action": "run", "command": cmd})
-		if !result.IsError || !strings.Contains(result.ForLLM, "path outside working dir") {
-			t.Errorf("file:// URI outside workspace should be blocked: %s", cmd)
+		if !result.IsError ||
+			(!strings.Contains(result.ForLLM, "path outside working dir") &&
+				!strings.Contains(result.ForLLM, "path resolution failed")) {
+			t.Errorf("file:// URI outside workspace should be blocked: %s (got %s)", cmd, result.ForLLM)
 		}
 	}
 

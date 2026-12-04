@@ -389,9 +389,23 @@
     },
     "exec": {
       "enabled": true,
+      "allow_remote": true,
+      "allowed_chat_kinds": ["private"],
+      "allow_network": true,
+      "isolation": "preferred",
+      "maintenance_paths": [],
       "enable_deny_patterns": true,
       "custom_deny_patterns": null,
       "custom_allow_patterns": null
+    },
+    "run_program": {
+      "enabled": false,
+      "allow_remote": true,
+      "allowed_chat_kinds": ["private"],
+      "allow_network": true,
+      "isolation": "preferred",
+      "timeout_seconds": 60,
+      "allowed_programs": {}
     },
     "skills": {
       "enabled": true,

@@ -1,6 +1,7 @@
 package isolation
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg"
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
 // MountRule describes a source-to-target mount exposed inside the Linux
@@ -383,6 +385,56 @@ func Start(cmd *exec.Cmd) error {
 		terminateStartedCommand(cmd)
 		return err
 	}
+	return nil
+}
+
+// ExecStartOptions selects the strict isolation profile used by script
+// execution. It is independent from the legacy global isolation.Enabled switch:
+// exec can be isolated even when CLI providers and MCP keep the old profile.
+type ExecStartOptions struct {
+	Workspace    string
+	AllowNetwork bool
+	Mode         string // off, preferred, required
+}
+
+var ErrExecIsolationUnavailable = errors.New("exec isolation backend unavailable")
+
+// StartExec starts an exec-tool child process under the strict isolation
+// profile. In preferred mode a missing backend falls back with a warning; in
+// required mode it fails closed.
+func StartExec(cmd *exec.Cmd, opts ExecStartOptions) error {
+	if cmd == nil {
+		return fmt.Errorf("nil command")
+	}
+	mode := strings.ToLower(strings.TrimSpace(opts.Mode))
+	if mode == "" {
+		mode = "preferred"
+	}
+	switch mode {
+	case "off", "preferred", "required":
+	default:
+		return fmt.Errorf("unknown exec isolation mode: %q", mode)
+	}
+	if mode == "off" {
+		return cmd.Start()
+	}
+
+	err := prepareExecPlatform(cmd, opts)
+	if err != nil {
+		if mode == "preferred" && errors.Is(err, ErrExecIsolationUnavailable) {
+			logger.WarnCF("isolation",
+				"strict exec isolation is unavailable; running without isolation because tools.exec.isolation=preferred",
+				map[string]any{"error": err.Error()})
+			return cmd.Start()
+		}
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		cleanupPendingPlatformResources(cmd)
+		return err
+	}
+	// The strict Linux profile has no post-start resources. Windows/other
+	// backends may return ErrExecIsolationUnavailable above.
 	return nil
 }
 

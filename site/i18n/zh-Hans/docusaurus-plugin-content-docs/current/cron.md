@@ -105,7 +105,7 @@ Agent 端的 cron 工具支持以下操作：
 
 ### `tools.exec` 依赖
 
-定时命令作业依赖 `tools.exec.enabled`（默认：`true`）。
+定时命令作业依赖 `tools.exec.enabled`（默认：`true`）。命令任务会从 `payload.chat_type` 继承目标会话类型：私聊任务使用私聊 exec 策略，群聊/公开命令任务永久拒绝；缺少 `chat_type` 的旧任务按 public 失败关闭，直到重新创建。
 
 如果 `tools.exec.enabled` 为 `false`：
 - 新的命令作业会被 cron 工具拒绝

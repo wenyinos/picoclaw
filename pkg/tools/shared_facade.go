@@ -61,6 +61,14 @@ func ToolChatKind(ctx context.Context) string {
 	return toolshared.ToolChatKind(ctx)
 }
 
+func WithApprovedCWD(ctx context.Context, cwd string) context.Context {
+	return toolshared.WithApprovedCWD(ctx, cwd)
+}
+
+func ToolApprovedCWD(ctx context.Context) string {
+	return toolshared.ToolApprovedCWD(ctx)
+}
+
 func WithToolSessionContext(
 	ctx context.Context,
 	agentID, sessionKey string,

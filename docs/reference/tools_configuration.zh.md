@@ -183,11 +183,16 @@ web:
 
 Exec 工具用于执行 shell 命令。
 
-| 配置项                 | 类型  | 默认值 | 描述                           |
-|------------------------|-------|--------|--------------------------------|
-| `enabled`              | bool  | true   | 启用 exec 工具                 |
-| `enable_deny_patterns` | bool  | true   | 启用默认的危险命令拦截         |
-| `custom_deny_patterns` | array | []     | 自定义拒绝模式（正则表达式）   |
+| 配置项 | 类型 | 默认值 | 描述 |
+|---|---|---|---|
+| `enabled` | bool | true | 启用 exec 工具 |
+| `allow_remote` | bool | true | 是否允许非 internal 渠道（private/group/public）进入工具；仍受 `allowed_chat_kinds` 限制 |
+| `allowed_chat_kinds` | array | `["private"]` | 只接受 `private`；`group`/`public` 永久禁用 |
+| `allow_network` | bool | true | 是否允许隔离后的 exec 进程访问网络；设为 `false` 才启用网络隔离 |
+| `isolation` | string | `preferred` | `preferred`、`required` 或 `off` |
+| `maintenance_paths` | array | [] | 私聊维护脚本可写的绝对路径（例如外部 memory DB 目录） |
+| `enable_deny_patterns` | bool | true | 启用默认危险命令拦截 |
+| `custom_deny_patterns` | array | [] | 自定义拒绝模式（正则表达式） |
 
 ### 禁用 Exec 工具
 
@@ -246,12 +251,36 @@ exec 守卫仅验证发送给 PicoClaw 的顶层命令。它**不会**递归检�
 
 这意味着守卫对于拦截明显危险的直接命令很有用，但它**不是**未审查构建管道的完整沙箱。如果你的威胁模型包括工作区中的不受信任代码，请使用更强的隔离措施，如容器、虚拟机或围绕构建和运行命令的审批流程。
 
+### 私聊脚本策略与隔离
+
+deny list 是尽力而为的误操作保护，**不是沙箱**。引号、变量展开、脚本、构建工具和子进程都可以绕过它。真正的边界是 chat kind 策略和子进程隔离 profile。
+
+- `private` 私聊默认允许：Pico Web、Telegram 私聊、QQ C2C 等直接会话。
+- `group` 与 `public` 永久拒绝；不存在重新开启群聊脚本的配置开关。
+- 外部渠道缺失 chat kind 时按 `public` 处理并拒绝。
+- `tools.exec.isolation=preferred` 在 bwrap 可用时使用严格 profile；bubblewrap 缺失时记录醒目告警并回退，`required` 则失败关闭。
+- Linux 严格 profile 将 `PICOCLAW_HOME` 设为只读，workspace（含 `memory/memory.db`）可写，并默认允许网络；设为 `allow_network=false` 才关闭网络。
+- `maintenance_paths` 仅用于私聊维护脚本必须写的绝对路径；不要添加 `/`、`$HOME` 或整个 `PICOCLAW_HOME`。
+
+默认 `memory.db_path=memory/memory.db` 位于 workspace 内，因此私聊可以直接维护：
+
+```sh
+sqlite3 memory/memory.db "PRAGMA integrity_check;"
+```
+
+如果 `memory.db_path` 指向 workspace 外，需要把其目录加入 `maintenance_paths`，否则 exec 会拒绝。修改前使用 `.backup` 或 `VACUUM INTO`，修改后运行 `picoclaw memory audit`/`recovery-status`。
+
 ### 配置示例
 
 ```json
 {
   "tools": {
     "exec": {
+      "allow_remote": true,
+      "allowed_chat_kinds": ["private"],
+      "allow_network": true,
+      "isolation": "preferred",
+      "maintenance_paths": [],
       "enable_deny_patterns": true,
       "custom_deny_patterns": [
         "\\brm\\s+-r\\b",
@@ -261,6 +290,47 @@ exec 守卫仅验证发送给 PicoClaw 的顶层命令。它**不会**递归检�
   }
 }
 ```
+
+## Run Program 工具
+
+`run_program` 使用结构化 argv 执行 allowlist 中的程序，绝不经过 shell。默认关闭。它适合 `git status`、`sqlite3` 等日常操作，但它仍是同 UID 进程，必须使用严格隔离 profile。
+
+| 配置项 | 类型 | 默认值 | 描述 |
+|---|---|---|---|
+| `enabled` | bool | false | 启用工具 |
+| `allow_remote` | bool | true | 是否允许非 internal 渠道；仍受 `allowed_chat_kinds` 限制 |
+| `allowed_chat_kinds` | array | `["private"]` | 只接受 `private`；group/public 永久禁用 |
+| `allow_network` | bool | true | 是否允许程序访问网络 |
+| `isolation` | string | `preferred` | `preferred`、`required` 或 `off` |
+| `timeout_seconds` | int | 60 | 单次执行超时 |
+| `allowed_programs` | object | {} | 程序名到允许的首个参数的映射；`"*"` 允许任意参数，`[]` 只允许无参数 |
+
+示例：
+
+```json
+{
+  "tools": {
+    "run_program": {
+      "enabled": true,
+      "allow_remote": true,
+      "allowed_chat_kinds": ["private"],
+      "allow_network": true,
+      "isolation": "preferred",
+      "timeout_seconds": 60,
+      "allowed_programs": {
+        "git": ["status", "diff", "log"],
+        "sqlite3": ["*"]
+      }
+    }
+  }
+}
+```
+
+`run_program` 的参数直接传给程序，`|`、`;`、`$()` 只是普通参数，不会被 shell 解释。allowlist 只限制入口，不代表程序本身安全。需要 shell 脚本时使用 `exec`，两者都保持 private-only。
+
+### MCP 与 workspace 边界
+
+MCP 服务器配置后，其工具默认可用；但 `restrict_to_workspace` 不会检查任意 MCP 参数。请把 MCP 服务器视为宿主机代码：尽量让 stdio server 运行在隔离 profile 中，限制 server allowlist，不要把可访问宿主机的 MCP server 暴露给群聊/公开频道。MCP 不能替代文件系统沙箱。`edit_file` 与 `append_file` 是主进程内工具：`isolation` 不会包住它们，它们依赖 `restrict_to_workspace` 与 allow paths。
 
 ## Cron 工具
 

@@ -103,6 +103,31 @@ func inferSkillNamesFromToolCall(ts *turnState, toolName string, toolArgs map[st
 	return names
 }
 
+func resolveApprovalCWD(workspace, toolName string, args map[string]any) string {
+	if toolName != "exec" {
+		return ""
+	}
+	raw, _ := args["cwd"].(string)
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		raw = workspace
+	}
+	if raw == "" {
+		return ""
+	}
+	if !filepath.IsAbs(raw) {
+		raw = filepath.Join(workspace, raw)
+	}
+	abs, err := filepath.Abs(raw)
+	if err != nil {
+		return ""
+	}
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+		return resolved
+	}
+	return filepath.Clean(abs)
+}
+
 // ExecuteTools executes the tool loop, handling BeforeTool/ApproveTool/AfterTool hooks,
 // tool execution with async callbacks, media delivery, and steering injection.
 // Returns ToolControl indicating what the coordinator should do next:
@@ -127,6 +152,21 @@ toolLoop:
 		if ts.hardAbortRequested() {
 			exec.abortedByHardAbort = true
 			return ToolControlBreak
+		}
+
+		if al.hooksBroken.Load() {
+			exec.allResponsesHandled = false
+			deniedMsg := providers.Message{
+				Role:       "tool",
+				Content:    "Tool execution blocked: configured approval hooks are unavailable",
+				ToolCallID: tc.ID,
+			}
+			messages = append(messages, deniedMsg)
+			if !ts.opts.NoHistory {
+				ts.agent.Sessions.AddFullMessage(ts.sessionKey, deniedMsg)
+				ts.recordPersistedMessage(deniedMsg)
+			}
+			continue
 		}
 
 		toolName := tc.Name
@@ -436,12 +476,15 @@ toolLoop:
 			}
 		}
 
+		approvalCWD := ""
 		if al.hooks != nil {
+			approvalCWD = resolveApprovalCWD(ts.agent.Workspace, toolName, toolArgs)
 			approval := al.hooks.ApproveTool(turnCtx, &ToolApprovalRequest{
-				Meta:      ts.eventMeta("runTurn", "turn.tool.approve"),
-				Context:   cloneTurnContext(ts.turnCtx),
-				Tool:      toolName,
-				Arguments: toolArgs,
+				Meta:        ts.eventMeta("runTurn", "turn.tool.approve"),
+				Context:     cloneTurnContext(ts.turnCtx),
+				Tool:        toolName,
+				Arguments:   toolArgs,
+				ResolvedCWD: approvalCWD,
 			})
 			if !approval.Approved {
 				exec.allResponsesHandled = false
@@ -553,6 +596,9 @@ toolLoop:
 			ts.opts.Dispatch.MessageID(),
 			ts.opts.Dispatch.ReplyToMessageID(),
 		)
+		if approvalCWD != "" {
+			execCtx = tools.WithApprovedCWD(execCtx, approvalCWD)
+		}
 		execCtx = tools.WithToolChatKind(execCtx, chatKindFromType(ts.opts.Dispatch.InboundContext))
 		execCtx = tools.WithToolSessionContext(
 			execCtx,

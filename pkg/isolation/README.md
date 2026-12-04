@@ -213,6 +213,18 @@ If you suspect isolation is ineffective, check whether unexpected host paths app
 
 They complement each other and do not replace each other.
 
+## Strict Exec Profile
+
+The `exec` tool has its own strict profile, selected by `tools.exec.isolation`:
+
+- `preferred` (default): use bwrap when available; otherwise log a warning and fall back;
+- `required`: fail closed when bwrap is unavailable;
+- `off`: explicit unsafe fallback.
+
+The strict Linux mount view keeps `PICOCLAW_HOME` read-only, mounts the workspace writable (so `memory/memory.db` can be maintained), makes `sessions/` read-only, redirects user temp/home, and adds `--unshare-pid`, `--cap-drop ALL`, `--new-session`, and `--die-with-parent`. Network is enabled by default; `tools.exec.allow_network=false` adds `--unshare-net` and disables it.
+
+This profile is independent of the legacy `isolation.enabled` switch, which continues to control CLI providers, MCP and hooks. It is not a replacement for a container or VM for untrusted code.
+
 ## Current Limits
 
 - Linux isolation is implemented with `bwrap`, not a custom in-process isolation runtime.

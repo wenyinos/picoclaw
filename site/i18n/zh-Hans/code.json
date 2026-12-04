@@ -1,6 +1,6 @@
 {
   "homepage.badge": {
-    "message": "v0.9.0 · 当前稳定版"
+    "message": "v0.9.5 · 当前稳定版"
   },
   "homepage.title": {
     "message": "PicoClaw"
@@ -30,10 +30,10 @@
     "message": "版本重点"
   },
   "release.title": {
-    "message": "0.9.0 新特性"
+    "message": "0.9.5 新特性"
   },
   "release.subtitle": {
-    "message": "0.9.0 将运行时升级到 Go 1.27.4，认证只保留 API Key，修复 QQ 群路由，并新增定时任务管理页；既有记忆、语音与工具能力继续保留。"
+    "message": "0.9.5 加固脚本执行：私聊默认启用，群聊/公开永久拒绝，并可选严格 bwrap 隔离；网络默认允许，搜索、图片与语音等联网功能不受影响。"
   },
   "release.telegram.title": {
     "message": "Telegram 原生语音"
@@ -213,7 +213,7 @@
     "message": "项目链接"
   },
   "community.body": {
-    "message": "本站文档对应 wenyinos/picoclaw fork 与 0.9.0 版本；上游项目为 sipeed/picoclaw。"
+    "message": "本站文档对应 wenyinos/picoclaw fork 与 0.9.5 版本；上游项目为 sipeed/picoclaw。"
   },
   "community.issues": {
     "message": "问题反馈"
@@ -582,5 +582,29 @@
   },
   "release.auth.body": {
     "message": "移除 OAuth/Token 登录、凭据页、Copilot 与 Matrix 运行时；API Key 是唯一凭据路径，旧 Matrix 配置仍可安全加载。"
+  },
+  "release.scripts.title": {
+    "message": "私聊脚本"
+  },
+  "release.scripts.body": {
+    "message": "脚本默认在 Pico Web、Telegram 私聊、QQ C2C 等私聊中执行；群聊与公开频道永久拒绝，不存在重新开启的配置开关。"
+  },
+  "release.isolation.title": {
+    "message": "严格 exec 隔离"
+  },
+  "release.isolation.body": {
+    "message": "`tools.exec.isolation=preferred` 在 bwrap 可用时使用严格 profile：`PICOCLAW_HOME` 只读、workspace 可写以维护 memory.db，并增加 PID 隔离与 capability 限制。"
+  },
+  "release.network.title": {
+    "message": "联网保持可用"
+  },
+  "release.network.body": {
+    "message": "`allow_network` 默认 `true`，网页搜索、图片搜索、语音等联网工具继续正常工作；网络隔离只作为脚本的显式可选项。"
+  },
+  "release.runprogram.title": {
+    "message": "结构化 run_program"
+  },
+  "release.runprogram.body": {
+    "message": "新增可选的 `run_program` 工具，用 argv 数组执行 allowlist 程序，不经过 shell；`exec` 仍是私聊 shell 维护脚本入口。"
   }
 }

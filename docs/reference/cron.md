@@ -101,6 +101,8 @@ If you disable `tools.cron`, users can no longer create or manage jobs through t
 
 Scheduled command jobs depend on `tools.exec.enabled`. Default: `true`.
 
+Command jobs also inherit the target chat kind from `payload.chat_type`: private jobs run through the private-chat exec policy, while group and public command jobs are permanently rejected. Jobs created before `chat_type` was stored are treated as public/fail-closed until recreated.
+
 If `tools.exec.enabled` is `false`:
 
 - new command jobs are rejected by the cron tool

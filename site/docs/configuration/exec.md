@@ -17,6 +17,27 @@ PicoClaw provides two key settings to control command execution permissions, hel
 | Custom Deny Patterns | `tools.exec.custom_deny_patterns` | `[]` | Additional regex patterns to block |
 | Custom Allow Patterns | `tools.exec.custom_allow_patterns` | `[]` | Regex patterns that exempt commands from deny checks |
 | Execution Timeout | `tools.exec.timeout_seconds` | `60` | Per-command timeout in seconds (0 = use default 60 s) |
+| Allowed Chat Kinds | `tools.exec.allowed_chat_kinds` | `["private"]` | Only private chats may run scripts; group/public are permanently denied |
+| Isolation Mode | `tools.exec.isolation` | `preferred` | `preferred`, `required`, or `off` |
+| Allow Network | `tools.exec.allow_network` | `true` | Allow the isolated exec process to reach the network; set `false` to disable |
+| Maintenance Paths | `tools.exec.maintenance_paths` | `[]` | Absolute paths writable by private-chat maintenance scripts |
+
+## Private-Chat Script Policy and Isolation
+
+The regex deny list is a best-effort guard, **not a sandbox**. Quoting, variable expansion, scripts, build tools, and child processes can bypass it. The actual boundaries are:
+
+- **private chats only**: Pico Web, Telegram DM, QQ C2C and other direct chats are enabled by default;
+- **group/public permanently denied**: there is no setting that re-enables group scripts;
+- **strict subprocess isolation**: `preferred` uses bwrap when available and warns before falling back; `required` fails closed;
+- **network allowed by default**; set `allow_network=false` only for network-isolated scripts. `PICOCLAW_HOME` is read-only in the strict Linux profile; the workspace, including `memory/memory.db`, remains writable.
+
+Direct SQLite maintenance works for the default database because `memory.db_path` is `memory/memory.db` under the workspace:
+
+```sh
+sqlite3 memory/memory.db "PRAGMA integrity_check;"
+```
+
+If `memory.db_path` is outside the workspace, add its directory to `maintenance_paths`; otherwise exec blocks it. Back up with `.backup` or `VACUUM INTO` before changes, then run `picoclaw memory audit` and `recovery-status`.
 
 ## Enable Command Execution
 

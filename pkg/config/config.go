@@ -1213,11 +1213,93 @@ type CronToolsConfig struct {
 
 type ExecConfig struct {
 	ToolConfig          `         envPrefix:"PICOCLAW_TOOLS_EXEC_"`
-	EnableDenyPatterns  bool     `                                 json:"enable_deny_patterns"  env:"PICOCLAW_TOOLS_EXEC_ENABLE_DENY_PATTERNS"`
-	AllowRemote         bool     `                                 json:"allow_remote"          env:"PICOCLAW_TOOLS_EXEC_ALLOW_REMOTE"`
-	CustomDenyPatterns  []string `                                 json:"custom_deny_patterns"  env:"PICOCLAW_TOOLS_EXEC_CUSTOM_DENY_PATTERNS"`
-	CustomAllowPatterns []string `                                 json:"custom_allow_patterns" env:"PICOCLAW_TOOLS_EXEC_CUSTOM_ALLOW_PATTERNS"`
-	TimeoutSeconds      int      `                                 json:"timeout_seconds"       env:"PICOCLAW_TOOLS_EXEC_TIMEOUT_SECONDS"` // 0 means use default (60s)
+	EnableDenyPatterns  bool                `                                 json:"enable_deny_patterns"  env:"PICOCLAW_TOOLS_EXEC_ENABLE_DENY_PATTERNS"`
+	AllowRemote         bool                `                                 json:"allow_remote"          env:"PICOCLAW_TOOLS_EXEC_ALLOW_REMOTE"`
+	AllowedChatKinds    FlexibleStringSlice `                                 json:"allowed_chat_kinds"    env:"PICOCLAW_TOOLS_EXEC_ALLOWED_CHAT_KINDS"`
+	AllowNetwork        bool                `                                 json:"allow_network"         env:"PICOCLAW_TOOLS_EXEC_ALLOW_NETWORK"`
+	Isolation           string              `                                 json:"isolation"             env:"PICOCLAW_TOOLS_EXEC_ISOLATION"`
+	MaintenancePaths    []string            `                                 json:"maintenance_paths"     env:"PICOCLAW_TOOLS_EXEC_MAINTENANCE_PATHS"`
+	CustomDenyPatterns  []string            `                                 json:"custom_deny_patterns"  env:"PICOCLAW_TOOLS_EXEC_CUSTOM_DENY_PATTERNS"`
+	CustomAllowPatterns []string            `                                 json:"custom_allow_patterns" env:"PICOCLAW_TOOLS_EXEC_CUSTOM_ALLOW_PATTERNS"`
+	TimeoutSeconds      int                 `                                 json:"timeout_seconds"       env:"PICOCLAW_TOOLS_EXEC_TIMEOUT_SECONDS"` // 0 means use default (60s)
+}
+
+// ValidateExecSecurity validates the exec policy fields. Group and public
+// chat kinds are permanently denied, so they are not valid allow-list values.
+func (c *Config) ValidateExecSecurity() error {
+	if c == nil {
+		return nil
+	}
+	execCfg := &c.Tools.Exec
+	if execCfg.AllowedChatKinds == nil {
+		execCfg.AllowedChatKinds = FlexibleStringSlice{"private"}
+	}
+	for _, kind := range execCfg.AllowedChatKinds {
+		switch strings.ToLower(strings.TrimSpace(kind)) {
+		case "private":
+		case "group", "public":
+			return fmt.Errorf("tools.exec.allowed_chat_kinds: %q is permanently disabled", kind)
+		default:
+			return fmt.Errorf("tools.exec.allowed_chat_kinds: unknown chat kind %q", kind)
+		}
+	}
+	switch strings.ToLower(strings.TrimSpace(execCfg.Isolation)) {
+	case "":
+		execCfg.Isolation = "preferred"
+	case "off", "preferred", "required":
+	default:
+		return fmt.Errorf("tools.exec.isolation: unknown mode %q", execCfg.Isolation)
+	}
+	runProgram := &c.Tools.RunProgram
+	if runProgram.AllowedChatKinds == nil {
+		runProgram.AllowedChatKinds = FlexibleStringSlice{"private"}
+	}
+	for _, kind := range runProgram.AllowedChatKinds {
+		switch strings.ToLower(strings.TrimSpace(kind)) {
+		case "private":
+		case "group", "public":
+			return fmt.Errorf("tools.run_program.allowed_chat_kinds: %q is permanently disabled", kind)
+		default:
+			return fmt.Errorf("tools.run_program.allowed_chat_kinds: unknown chat kind %q", kind)
+		}
+	}
+	switch strings.ToLower(strings.TrimSpace(runProgram.Isolation)) {
+	case "":
+		runProgram.Isolation = "preferred"
+	case "off", "preferred", "required":
+	default:
+		return fmt.Errorf("tools.run_program.isolation: unknown mode %q", runProgram.Isolation)
+	}
+	if runProgram.TimeoutSeconds <= 0 {
+		runProgram.TimeoutSeconds = 60
+	}
+	for program := range runProgram.AllowedPrograms {
+		if strings.TrimSpace(program) == "" {
+			return fmt.Errorf("tools.run_program.allowed_programs: empty program name")
+		}
+	}
+
+	home := filepath.Clean(GetHome())
+	for _, raw := range execCfg.MaintenancePaths {
+		path := filepath.Clean(strings.TrimSpace(raw))
+		if path == "" || !filepath.IsAbs(path) {
+			return fmt.Errorf("tools.exec.maintenance_paths: %q must be an absolute path", raw)
+		}
+		if path == string(filepath.Separator) || path == home {
+			return fmt.Errorf("tools.exec.maintenance_paths: %q is too broad", raw)
+		}
+	}
+	return nil
+}
+
+type RunProgramConfig struct {
+	ToolConfig       `         envPrefix:"PICOCLAW_TOOLS_RUN_PROGRAM_"`
+	AllowRemote      bool                `                                 json:"allow_remote"      env:"PICOCLAW_TOOLS_RUN_PROGRAM_ALLOW_REMOTE"`
+	AllowedChatKinds FlexibleStringSlice `                                 json:"allowed_chat_kinds" env:"PICOCLAW_TOOLS_RUN_PROGRAM_ALLOWED_CHAT_KINDS"`
+	AllowNetwork     bool                `                                 json:"allow_network"     env:"PICOCLAW_TOOLS_RUN_PROGRAM_ALLOW_NETWORK"`
+	Isolation        string              `                                 json:"isolation"         env:"PICOCLAW_TOOLS_RUN_PROGRAM_ISOLATION"`
+	TimeoutSeconds   int                 `                                 json:"timeout_seconds"   env:"PICOCLAW_TOOLS_RUN_PROGRAM_TIMEOUT_SECONDS"`
+	AllowedPrograms  map[string][]string `                                 json:"allowed_programs"  env:"PICOCLAW_TOOLS_RUN_PROGRAM_ALLOWED_PROGRAMS"`
 }
 
 type SkillsToolsConfig struct {
@@ -1271,6 +1353,7 @@ type ToolsConfig struct {
 	Web             WebToolsConfig     `json:"web"               yaml:"web,omitempty"`
 	Cron            CronToolsConfig    `json:"cron"              yaml:"-"`
 	Exec            ExecConfig         `json:"exec"              yaml:"-"`
+	RunProgram      RunProgramConfig   `json:"run_program"       yaml:"-"`
 	Skills          SkillsToolsConfig  `json:"skills"            yaml:"skills,omitempty"`
 	MediaCleanup    MediaCleanupConfig `json:"media_cleanup"     yaml:"-"`
 	MCP             MCPConfig          `json:"mcp"               yaml:"-"`
@@ -1676,6 +1759,9 @@ func LoadConfig(path string) (*Config, error) {
 	}
 	applySkillsRegistryEnvCompat(cfg)
 
+	if err = cfg.ValidateExecSecurity(); err != nil {
+		return nil, err
+	}
 	if err = InitChannelList(cfg.Channels); err != nil {
 		return nil, err
 	}
@@ -2084,6 +2170,8 @@ func (t *ToolsConfig) IsToolEnabled(name string) bool {
 		return t.Cron.Enabled
 	case "exec":
 		return t.Exec.Enabled
+	case "run_program":
+		return t.RunProgram.Enabled
 	case "skills":
 		return t.Skills.Enabled
 	case "media_cleanup":

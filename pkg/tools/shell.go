@@ -43,8 +43,12 @@ type ExecTool struct {
 	allowPatterns       []*regexp.Regexp
 	customAllowPatterns []*regexp.Regexp
 	allowedPathPatterns []*regexp.Regexp
+	maintenancePaths    []string
+	chatPolicy          chatKindPolicy
 	restrictToWorkspace bool
 	allowRemote         bool
+	allowNetwork        bool
+	isolationMode       string
 	sessionManager      *SessionManager
 }
 
@@ -150,6 +154,10 @@ func NewExecToolWithConfig(
 	customAllowPatterns := make([]*regexp.Regexp, 0)
 	var allowedPathPatterns []*regexp.Regexp
 	allowRemote := true
+	var allowedChatKinds []string
+	allowNetwork := true
+	isolationMode := "off"
+	var maintenancePaths []string
 	if len(allowPaths) > 0 {
 		allowedPathPatterns = allowPaths[0]
 	}
@@ -158,6 +166,10 @@ func NewExecToolWithConfig(
 		execConfig := cfg.Tools.Exec
 		enableDenyPatterns := execConfig.EnableDenyPatterns
 		allowRemote = execConfig.AllowRemote
+		allowedChatKinds = []string(execConfig.AllowedChatKinds)
+		allowNetwork = execConfig.AllowNetwork
+		isolationMode = strings.ToLower(strings.TrimSpace(execConfig.Isolation))
+		maintenancePaths = append([]string(nil), execConfig.MaintenancePaths...)
 		if enableDenyPatterns {
 			denyPatterns = append(denyPatterns, defaultDenyPatterns...)
 			if runtime.GOOS == "windows" {
@@ -198,6 +210,18 @@ func NewExecToolWithConfig(
 		timeout = time.Duration(cfg.Tools.Exec.TimeoutSeconds) * time.Second
 	}
 
+	chatPolicy, err := newChatKindPolicy(allowedChatKinds)
+	if err != nil {
+		return nil, fmt.Errorf("invalid tools.exec.allowed_chat_kinds: %w", err)
+	}
+	switch isolationMode {
+	case "":
+		isolationMode = "preferred"
+	case "off", "preferred", "required":
+	default:
+		return nil, fmt.Errorf("invalid tools.exec.isolation: %q", isolationMode)
+	}
+
 	return &ExecTool{
 		workingDir:          workingDir,
 		timeout:             timeout,
@@ -205,8 +229,12 @@ func NewExecToolWithConfig(
 		allowPatterns:       nil,
 		customAllowPatterns: customAllowPatterns,
 		allowedPathPatterns: allowedPathPatterns,
+		maintenancePaths:    maintenancePaths,
+		chatPolicy:          chatPolicy,
 		restrictToWorkspace: restrict,
 		allowRemote:         allowRemote,
+		allowNetwork:        allowNetwork,
+		isolationMode:       isolationMode,
 		sessionManager:      getSessionManager(),
 	}, nil
 }
@@ -310,6 +338,9 @@ func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolRes
 			return ErrorResult("exec is restricted to internal channels")
 		}
 	}
+	if !t.chatPolicy.allows(ctx) {
+		return ErrorResult("exec is restricted to private chats; group/public scripts are permanently disabled")
+	}
 
 	getBoolArg := func(key string) bool {
 		switch v := args[key].(type) {
@@ -376,6 +407,18 @@ func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolRes
 		}
 	}
 
+	if approvedCWD := ToolApprovedCWD(ctx); approvedCWD != "" {
+		actualCWD := filepath.Clean(cwd)
+		if resolved, err := filepath.EvalSymlinks(actualCWD); err == nil {
+			actualCWD = resolved
+		} else if resolvedAncestor, ancestorErr := resolvePathAgainstExistingAncestor(actualCWD); ancestorErr == nil {
+			actualCWD = resolvedAncestor
+		}
+		if filepath.Clean(actualCWD) != filepath.Clean(approvedCWD) {
+			return ErrorResult("Command blocked by safety guard (working directory changed after approval)")
+		}
+	}
+
 	if isBackground {
 		return t.runBackground(ctx, command, cwd, isPty)
 	}
@@ -412,7 +455,11 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string) *ToolResult
 
 	// Route shell execution through the shared isolation entry point so exec tool
 	// subprocesses receive the same isolation policy as other integrations.
-	if err := isolation.Start(cmd); err != nil {
+	if err := isolation.StartExec(cmd, isolation.ExecStartOptions{
+		Workspace:    t.workingDir,
+		AllowNetwork: t.allowNetwork,
+		Mode:         t.isolationMode,
+	}); err != nil {
 		return ErrorResult(fmt.Sprintf("failed to start command: %v", err))
 	}
 
@@ -567,7 +614,11 @@ func (t *ExecTool) runBackground(ctx context.Context, command, cwd string, ptyEn
 
 	// Background sessions use the same startup path so isolation stays consistent
 	// with synchronous exec runs.
-	if err := isolation.Start(cmd); err != nil {
+	if err := isolation.StartExec(cmd, isolation.ExecStartOptions{
+		Workspace:    t.workingDir,
+		AllowNetwork: t.allowNetwork,
+		Mode:         t.isolationMode,
+	}); err != nil {
 		if session.ptyMaster != nil {
 			_ = session.ptyMaster.Close()
 		}
@@ -1236,7 +1287,9 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 					j--
 				}
 				token := cmd[j+1 : loc[0]]
-				if looksLikeDomain(token) && !localPathExists(cwd, token) {
+				if strings.EqualFold(token, "file:") {
+					// file:// is a local path; do not skip it as a URL.
+				} else if looksLikeDomain(token) && !localPathExists(cwd, token) {
 					continue
 				}
 			}
@@ -1256,16 +1309,26 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 				}
 			}
 
-			// Check symlinks and junctions
+			// Check symlinks and junctions. If the target does not exist yet,
+			// resolve its longest existing ancestor so a new file cannot be
+			// created through a symlinked directory outside the workspace.
 			resolved, err := filepath.EvalSymlinks(p)
 			if err == nil {
 				p = resolved
+			} else if errors.Is(err, os.ErrNotExist) {
+				resolvedAncestor, ancestorErr := resolvePathAgainstExistingAncestor(p)
+				if ancestorErr != nil {
+					return "Command blocked by safety guard (path resolution failed)"
+				}
+				p = resolvedAncestor
+			} else {
+				return "Command blocked by safety guard (path resolution failed)"
 			}
 
 			if safePaths[p] {
 				continue
 			}
-			if isAllowedPath(p, t.allowedPathPatterns) {
+			if isAllowedPath(p, t.allowedPathPatterns) || t.isAllowedMaintenancePath(p) {
 				continue
 			}
 
@@ -1292,6 +1355,19 @@ func commandPathAbs(pathText, cwdPath string) (string, error) {
 
 func commandPathTextFromMatch(cmd string, start, end int) string {
 	raw := cmd[start:end]
+	// file:///abs/path is a local path, not a URL. Strip the scheme so the
+	// workspace check evaluates the absolute filesystem path. The regex can
+	// match the slash after "file:" rather than the scheme itself.
+	before := strings.ToLower(cmd[:start])
+	if strings.HasSuffix(before, "file:") && strings.HasPrefix(raw, "//") {
+		return strings.TrimPrefix(raw, "/")
+	}
+	if strings.HasPrefix(strings.ToLower(raw), "file://") {
+		trimmed := strings.TrimPrefix(raw, "file://")
+		if strings.HasPrefix(trimmed, "/") {
+			return trimmed
+		}
+	}
 	if !strings.HasPrefix(raw, "/") || isUnixAbsolutePathMatchStart(cmd, start) {
 		return raw
 	}
@@ -1424,4 +1500,25 @@ func (t *ExecTool) SetAllowPatterns(patterns []string) error {
 		t.allowPatterns = append(t.allowPatterns, re)
 	}
 	return nil
+}
+
+// isAllowedMaintenancePath reports whether path is inside one of the
+// owner-configured maintenance roots. These roots are only reachable from
+// private chat exec calls because the chat-kind gate runs first.
+func (t *ExecTool) isAllowedMaintenancePath(path string) bool {
+	if len(t.maintenancePaths) == 0 {
+		return false
+	}
+	candidate := filepath.Clean(path)
+	for _, root := range t.maintenancePaths {
+		cleanRoot := filepath.Clean(strings.TrimSpace(root))
+		if cleanRoot == "" || !filepath.IsAbs(cleanRoot) {
+			continue
+		}
+		rel, err := filepath.Rel(cleanRoot, candidate)
+		if err == nil && (rel == "." || filepath.IsLocal(rel)) {
+			return true
+		}
+	}
+	return false
 }

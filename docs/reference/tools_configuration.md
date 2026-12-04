@@ -221,11 +221,16 @@ that provider fails or returns no downloadable image. The tool is enabled by def
 
 The exec tool is used to execute shell commands.
 
-| Config                 | Type  | Default | Description                                |
-|------------------------|-------|---------|--------------------------------------------|
-| `enabled`              | bool  | true    | Enable the exec tool                        |
-| `enable_deny_patterns` | bool  | true    | Enable default dangerous command blocking  |
-| `custom_deny_patterns` | array | []      | Custom deny patterns (regular expressions) |
+| Config | Type | Default | Description |
+|---|---|---|---|
+| `enabled` | bool | true | Enable the exec tool |
+| `allow_remote` | bool | true | Allow non-internal channels (private, group, public) to reach the tool; `allowed_chat_kinds` still applies |
+| `allowed_chat_kinds` | array | `["private"]` | Only `private` is accepted. `group` and `public` are permanently disabled |
+| `allow_network` | bool | true | Allow the isolated exec process to access the network; set `false` to add network isolation |
+| `isolation` | string | `preferred` | `preferred`, `required`, or `off` |
+| `maintenance_paths` | array | [] | Absolute paths writable by private-chat maintenance scripts (for example an external memory DB directory) |
+| `enable_deny_patterns` | bool | true | Enable default dangerous command blocking |
+| `custom_deny_patterns` | array | [] | Custom deny patterns (regular expressions) |
 
 ### Disabling the Exec Tool
 
@@ -287,12 +292,36 @@ This means the guard is useful for blocking obviously dangerous direct commands,
 unreviewed build pipelines. If your threat model includes untrusted code in the workspace, use stronger isolation such
 as containers, VMs, or an approval flow around build-and-run commands.
 
+### Private-chat script policy and isolation
+
+The deny list is a best-effort guard, **not a sandbox**. Quoting, variable expansion, scripts, build tools and child processes can bypass it. The real boundaries are the chat-kind policy and the subprocess isolation profile.
+
+- `private` chats are allowed by default: Pico Web, Telegram DM, QQ C2C and other direct conversations.
+- `group` and `public` chats are permanently denied; there is no configuration switch to re-enable them.
+- A missing chat kind on an external channel is treated as `public` and denied.
+- `tools.exec.isolation=preferred` uses the strict bwrap profile when available. If bubblewrap is missing it logs a prominent warning and falls back; `required` fails closed instead.
+- The strict Linux profile mounts `PICOCLAW_HOME` read-only, keeps the workspace writable (including `memory/memory.db`), and allows network access by default; set `allow_network=false` to disable it.
+- `maintenance_paths` is only for absolute paths that must be writable by a private-chat maintenance script; never add `/`, `$HOME`, or the whole `PICOCLAW_HOME`.
+
+Direct SQLite maintenance works for the default database because `memory.db_path` defaults to `memory/memory.db` under the workspace:
+
+```sh
+sqlite3 memory/memory.db "PRAGMA integrity_check;"
+```
+
+If `memory.db_path` points outside the workspace, add its directory to `maintenance_paths`; otherwise exec blocks it. Use `.backup` or `VACUUM INTO` before changes, and run `picoclaw memory audit`/`recovery-status` afterward.
+
 ### Configuration Example
 
 ```json
 {
   "tools": {
     "exec": {
+      "allow_remote": true,
+      "allowed_chat_kinds": ["private"],
+      "allow_network": true,
+      "isolation": "preferred",
+      "maintenance_paths": [],
       "enable_deny_patterns": true,
       "custom_deny_patterns": [
         "\\brm\\s+-r\\b",
@@ -302,6 +331,47 @@ as containers, VMs, or an approval flow around build-and-run commands.
   }
 }
 ```
+
+## Run Program Tool
+
+`run_program` executes an allowlisted program with a structured argv and never invokes a shell. It is disabled by default. It is useful for routine operations such as `git status` or `sqlite3` without shell parsing, but it is still a same-user process and must use the strict isolation profile.
+
+| Config | Type | Default | Description |
+|---|---|---|---|
+| `enabled` | bool | false | Enable the tool |
+| `allow_remote` | bool | true | Allow non-internal channels; `allowed_chat_kinds` still applies |
+| `allowed_chat_kinds` | array | `["private"]` | Only `private` is accepted; group/public are permanently denied |
+| `allow_network` | bool | true | Allow the program to access the network |
+| `isolation` | string | `preferred` | `preferred`, `required`, or `off` |
+| `timeout_seconds` | int | 60 | Per-program timeout |
+| `allowed_programs` | object | `{}` | Map of program name to allowed first arguments; `"*"` allows any args, `[]` allows no args |
+
+Example:
+
+```json
+{
+  "tools": {
+    "run_program": {
+      "enabled": true,
+      "allow_remote": true,
+      "allowed_chat_kinds": ["private"],
+      "allow_network": true,
+      "isolation": "preferred",
+      "timeout_seconds": 60,
+      "allowed_programs": {
+        "git": ["status", "diff", "log"],
+        "sqlite3": ["*"]
+      }
+    }
+  }
+}
+```
+
+`run_program` arguments are passed directly to the program, so `|`, `;`, `$()` are literal arguments rather than shell syntax. The allowlist only limits the entry point; it does not make the program safe. Use `exec` for shell scripts and keep both tools private-only.
+
+### MCP workspace boundary
+
+MCP tools are available by default when their server is configured, but `restrict_to_workspace` does not inspect arbitrary MCP arguments. Treat an MCP server as host code: run stdio servers under the isolation profile when possible, limit server allowlists, and do not expose host-access MCP servers to group/public chats. MCP is not a substitute for a filesystem sandbox. `edit_file` and `append_file` are in-process tools: `isolation` does not wrap them; they rely on `restrict_to_workspace` and allow paths.
 
 ## Cron Tool
 

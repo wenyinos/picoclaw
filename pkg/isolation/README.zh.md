@@ -213,6 +213,18 @@ Windows 日志名：
 
 两者互补，不互相替代。
 
+## 严格 exec profile
+
+`exec` 工具有独立的严格 profile，由 `tools.exec.isolation` 选择：
+
+- `preferred`（默认）：有 bwrap 时使用，否则记录告警并回退；
+- `required`：bwrap 不可用时失败关闭；
+- `off`：显式的不安全回退。
+
+Linux 严格挂载视图将 `PICOCLAW_HOME` 设为只读，workspace 可写（因此可维护 `memory/memory.db`），`sessions/` 只读，并重定向用户 home/temp；bwrap 参数包含 `--unshare-pid`、`--cap-drop ALL`、`--new-session` 和 `--die-with-parent`。默认允许网络；`tools.exec.allow_network=false` 时才添加 `--unshare-net` 并禁用网络。
+
+该 profile 独立于旧的 `isolation.enabled` 开关，后者继续控制 CLI Provider、MCP 与 hooks。对于不可信代码，它仍不能替代容器或 VM。
+
 ## 当前限制
 
 - Linux 基于 `bwrap` 实现，而不是纯内建 isolation runtime。

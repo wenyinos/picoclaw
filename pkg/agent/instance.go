@@ -170,6 +170,16 @@ func NewAgentInstance(
 		}
 	}
 
+	if cfg.Tools.IsToolEnabled("run_program") {
+		runProgramTool, err := tools.NewRunProgramTool(workspace, restrict, cfg, allowReadPaths)
+		if err != nil {
+			logger.ErrorCF("agent", "Failed to initialize run_program tool; continuing without it",
+				map[string]any{"error": err.Error()})
+		} else {
+			toolsRegistry.Register(runProgramTool)
+		}
+	}
+
 	sessionsDir := filepath.Join(workspace, "sessions")
 	sessions := initSessionStore(sessionsDir)
 
@@ -678,7 +688,7 @@ func (a *AgentInstance) AllowsMCPServer(serverName string) bool {
 func compilePatterns(patterns []string) []*regexp.Regexp {
 	compiled := make([]*regexp.Regexp, 0, len(patterns))
 	for _, p := range patterns {
-		re, err := regexp.Compile(p)
+		re, err := compilePathPattern(p)
 		if err != nil {
 			logger.WarnCF("agent", "invalid path pattern in compilePatterns", map[string]any{
 				"pattern": p,
@@ -689,6 +699,26 @@ func compilePatterns(patterns []string) []*regexp.Regexp {
 		compiled = append(compiled, re)
 	}
 	return compiled
+}
+
+// compilePathPattern treats a configured path as a directory root by default.
+// Arbitrary regular expressions are opt-in with the "re:" prefix so a literal
+// path such as /outside/allowed cannot match its sibling /outside/allowed-other.
+func compilePathPattern(raw string) (*regexp.Regexp, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, fmt.Errorf("empty path pattern")
+	}
+	if strings.HasPrefix(raw, "re:") {
+		expr := strings.TrimSpace(strings.TrimPrefix(raw, "re:"))
+		if expr == "" {
+			return nil, fmt.Errorf("empty re: path pattern")
+		}
+		return regexp.Compile(expr)
+	}
+	clean := filepath.Clean(raw)
+	sep := regexp.QuoteMeta(string(os.PathSeparator))
+	return regexp.Compile("^" + regexp.QuoteMeta(clean) + "(?:" + sep + "|$)")
 }
 
 func buildAllowReadPatterns(cfg *config.Config) []*regexp.Regexp {

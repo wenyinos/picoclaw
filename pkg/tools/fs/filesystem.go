@@ -240,6 +240,12 @@ func resolveExistingAncestor(path string) (string, error) {
 	}
 }
 
+// ResolvePathAgainstExistingAncestor resolves the longest existing ancestor of path
+// and appends the non-existing suffix, shrinking symlink TOCTOU gaps.
+func ResolvePathAgainstExistingAncestor(path string) (string, error) {
+	return resolvePathAgainstExistingAncestor(path)
+}
+
 func resolvePathAgainstExistingAncestor(path string) (string, error) {
 	cleaned := filepath.Clean(path)
 	for current := cleaned; ; current = filepath.Dir(current) {

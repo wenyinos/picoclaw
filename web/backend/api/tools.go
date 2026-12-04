@@ -120,6 +120,12 @@ var toolCatalog = []toolCatalogEntry{
 		ConfigKey:   "exec",
 	},
 	{
+		Name:        "run_program",
+		Description: "Run an allowlisted program with a structured argv and no shell.",
+		Category:    "filesystem",
+		ConfigKey:   "run_program",
+	},
+	{
 		Name:        "cron",
 		Description: "Schedule one-time or recurring reminders, jobs, and shell commands.",
 		Category:    "automation",
@@ -401,6 +407,8 @@ func applyToolState(cfg *config.Config, toolName string, enabled bool) error {
 		cfg.Tools.DownloadFile.Enabled = enabled
 	case "exec":
 		cfg.Tools.Exec.Enabled = enabled
+	case "run_program":
+		cfg.Tools.RunProgram.Enabled = enabled
 	case "cron":
 		cfg.Tools.Cron.Enabled = enabled
 	case "web_search":

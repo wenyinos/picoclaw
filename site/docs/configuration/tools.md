@@ -158,9 +158,27 @@ The exec tool executes shell commands on behalf of the agent.
 | Config | Type | Default | Description |
 |--------|------|---------|-------------|
 | `enabled` | bool | true | Enable the exec tool |
+| `allow_remote` | bool | true | Allow non-internal channels; `allowed_chat_kinds` still applies |
+| `allowed_chat_kinds` | array | `["private"]` | Only private chats; group/public permanently denied |
+| `allow_network` | bool | true | Allow the isolated process to access the network |
+| `isolation` | string | `preferred` | `preferred`, `required`, or `off` |
+| `maintenance_paths` | array | [] | Absolute paths writable by private maintenance scripts |
 | `enable_deny_patterns` | bool | true | Enable default dangerous command blocking |
 | `custom_deny_patterns` | array | [] | Custom deny patterns (regular expressions) |
 | `custom_allow_patterns` | array | [] | Custom allow patterns -- matching commands bypass deny checks |
+
+### Private Chat Scripts and SQLite Maintenance
+
+`exec` is enabled by default only for private chats. Group and public chats are permanently denied. The deny list is a best-effort guard, not a sandbox; use `tools.exec.isolation` to enforce the process boundary.
+
+The default `memory.db_path=memory/memory.db` is inside the workspace, so a private chat can run:
+
+```sh
+sqlite3 memory/memory.db "PRAGMA integrity_check;"
+```
+
+If the database is outside the workspace, add its directory to `maintenance_paths`. Back up with `.backup`/`VACUUM INTO` before changes, and run `picoclaw memory audit` plus `recovery-status` afterward.
+
 
 ### Disabling the Exec Tool
 
@@ -242,6 +260,31 @@ This means the guard is useful for blocking obviously dangerous direct commands,
   }
 }
 ```
+
+## Run Program Tool
+
+`run_program` executes an allowlisted program with an argument array and never invokes a shell. It is disabled by default. It is still a same-user process and should use strict isolation.
+
+```json
+{
+  "tools": {
+    "run_program": {
+      "enabled": true,
+      "allowed_chat_kinds": ["private"],
+      "allow_network": true,
+      "isolation": "preferred",
+      "allowed_programs": {
+        "git": ["status", "diff", "log"],
+        "sqlite3": ["*"]
+      }
+    }
+  }
+}
+```
+
+### MCP Workspace Boundary
+
+MCP tools are available by default when their server is configured, but `restrict_to_workspace` does not inspect arbitrary MCP arguments. Treat MCP servers as host code, use isolation for stdio servers where possible, and do not expose host-access servers to group/public chats.
 
 ## Cron Tool
 

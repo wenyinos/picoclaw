@@ -16,6 +16,27 @@ PicoClaw 提供了两项关键设置来控制命令执行权限，帮助您在�
 | 自定义拒绝模式 | `tools.exec.custom_deny_patterns` | `[]` | 额外追加的拦截规则（正则表达式） |
 | 自定义放行模式 | `tools.exec.custom_allow_patterns` | `[]` | 命中该规则的命令跳过全部拒绝检查 |
 | 执行超时 | `tools.exec.timeout_seconds` | `60` | 单条命令超时秒数（0 表示使用默认值 60 秒）|
+| 允许的会话类型 | `tools.exec.allowed_chat_kinds` | `["private"]` | 只有私聊可以执行脚本；群聊/公开永久禁用 |
+| 隔离模式 | `tools.exec.isolation` | `preferred` | `preferred`、`required` 或 `off` |
+| 允许网络 | `tools.exec.allow_network` | `true` | 是否允许隔离后的 exec 进程访问网络；设为 `false` 才禁用 |
+| 维护路径 | `tools.exec.maintenance_paths` | `[]` | 私聊维护脚本可写的绝对路径 |
+
+## 私聊脚本策略与隔离
+
+正则 deny list 是尽力而为的误操作保护，**不是沙箱**。引号、变量展开、脚本、构建工具和子进程都可以绕过它。真正的边界是：
+
+- **只允许私聊**：Pico Web、Telegram 私聊、QQ C2C 等直接会话默认开启；
+- **群聊/公开永久拒绝**：没有配置可以重新开启群聊脚本；
+- **严格子进程隔离**：`preferred` 有 bwrap 时使用，缺失时告警后回退；`required` 失败关闭；
+- 严格 Linux profile 默认允许网络；只有 `allow_network=false` 时才关闭网络。`PICOCLAW_HOME` 设为只读，workspace（含 `memory/memory.db`）保持可写。
+
+默认 `memory.db_path=memory/memory.db` 位于 workspace 内，因此可以直接维护：
+
+```sh
+sqlite3 memory/memory.db "PRAGMA integrity_check;"
+```
+
+如果 `memory.db_path` 位于 workspace 外，需要把目录加入 `maintenance_paths`，否则 exec 会拒绝。修改前使用 `.backup` 或 `VACUUM INTO`，修改后运行 `picoclaw memory audit` 与 `recovery-status`。
 
 ## 允许命令执行
 

@@ -380,7 +380,12 @@ In practice, this means a generalist agent can choose a peer based on its role d
 
 ### 🔒 Security Sandbox
 
-PicoClaw runs in a sandboxed environment by default. The agent can only access files and execute commands within the configured workspace.
+`restrict_to_workspace` limits the built-in file tools and the `exec` path checks; it is not a kernel sandbox and does not recursively constrain MCP server arguments or child processes started by build tools. Use the subprocess isolation profile for a process-level boundary.
+
+Exec scripts are private-chat-only by default. `tools.exec.allowed_chat_kinds` accepts `private`; group and public chats are permanently denied. `tools.exec.isolation` defaults to `preferred` and uses bwrap when available; `required` fails closed if bwrap is missing. On Linux the strict profile makes `PICOCLAW_HOME` read-only, keeps the workspace writable (including `memory/memory.db`), and allows network access by default; set `tools.exec.allow_network=false` only when a script must be network-isolated.
+
+The default SQLite database is under the workspace, so private-chat maintenance can run `sqlite3 memory/memory.db` directly. For a database outside the workspace, add its directory to `tools.exec.maintenance_paths`. Back up with `.backup`/`VACUUM INTO` and check `memory audit`/`recovery-status` after changes.
+
 
 #### Default Configuration
 
@@ -430,6 +435,10 @@ Even with `restrict_to_workspace: false`, the `exec` tool blocks these dangerous
 |------------|------|---------|-------------|
 | `tools.allow_read_paths` | string[] | `[]` | Additional paths allowed for reading outside workspace |
 | `tools.allow_write_paths` | string[] | `[]` | Additional paths allowed for writing outside workspace |
+| `tools.exec.allowed_chat_kinds` | string[] | `["private"]` | Script execution is private-only; group/public are permanently denied |
+| `tools.exec.maintenance_paths` | string[] | `[]` | Absolute paths writable by private-chat maintenance scripts |
+
+Path entries are treated as directory roots by default; prefix an entry with `re:` only when a regular expression is intentional. `tools.exec.allow_remote` remains `true` by default, but group/public scripts are still blocked by `allowed_chat_kinds`.
 | `tools.message.media_enabled` | bool | `false` | Allows the `message` tool to attach local media files by path. This is separate from `tools.send_file.enabled`; enable it only when unified text/media/caption delivery is intended. |
 
 ### Read File Mode
@@ -496,7 +505,11 @@ Use `mode = lines` when:
 
 | Config Key | Type | Default | Description |
 |------------|------|---------|-------------|
-| `tools.exec.allow_remote` | bool | `false` | Allow exec tool from remote channels (Telegram/Discord etc.) |
+| `tools.exec.allow_remote` | bool | `true` | Master switch for non-internal channels; group/public are still permanently blocked by `allowed_chat_kinds` |
+| `tools.exec.allowed_chat_kinds` | string[] | `["private"]` | Only private chats may execute scripts |
+| `tools.exec.isolation` | string | `preferred` | `preferred`, `required`, or `off` |
+| `tools.exec.allow_network` | bool | `true` | Allow network in the isolated exec process; set `false` to disable |
+| `tools.exec.maintenance_paths` | string[] | `[]` | Absolute paths writable by private maintenance scripts |
 | `tools.exec.enable_deny_patterns` | bool | `true` | Enable dangerous command interception |
 | `tools.exec.custom_deny_patterns` | string[] | `[]` | Custom regex patterns to block |
 | `tools.exec.custom_allow_patterns` | string[] | `[]` | Custom regex patterns to allow |

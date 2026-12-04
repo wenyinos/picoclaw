@@ -5,7 +5,30 @@ title: 更新日志
 
 # 更新日志
 
-## 0.9.0 —— 当前稳定版
+## 0.9.5 —— 当前稳定版
+
+### 执行安全
+
+- 脚本只允许私聊：Pico Web、Telegram 私聊、QQ C2C 等默认启用；群聊和公开频道永久拒绝。
+- cron 命令任务继承 `payload.chat_type`；群聊/公开及缺少 `chat_type` 的旧任务失败关闭。
+- `tools.exec.allow_network` 与 `tools.run_program.allow_network` 默认 `true`；网页搜索、图片搜索与语音不受影响；只有需要 `--unshare-net` 的脚本才设为 `false`。
+- `tools.exec.isolation=preferred|required|off` 提供严格 bwrap profile：`PICOCLAW_HOME` 只读、workspace 可写、`sessions/` 只读，并增加 PID 隔离与 capability 限制。
+- 路径 allowlist 默认按目录根匹配，`re:` 才启用正则；修复 symlink 新文件与 `file://` 检查。
+- 审批 hook 重载失败后 fail-closed；审批后的 cwd 绑定实际执行目录。
+
+### 脚本与 SQLite
+
+- 默认 `memory/memory.db` 可由 private exec 直接维护；workspace 外路径需配置 `tools.exec.maintenance_paths`。
+- 新增可选 `run_program`，使用 argv 数组执行 allowlist 程序，不经过 shell。
+- 沿用现有 `.backup` / `VACUUM INTO` 与 `memory audit` / `recovery-status` 流程。
+
+### 升级
+
+- 主库 Schema 仍为 v4，配置 Schema 仍为 v3，无数据库迁移。
+- 旧配置继续加载；新增字段均为可选。
+- 群聊脚本按设计停止；网络默认保持可用。
+
+## 0.9.0 —— 上一稳定版
 
 ### 运行时与依赖
 

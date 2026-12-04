@@ -105,7 +105,7 @@ If you disable `tools.cron.enabled`, the agent can no longer create or manage jo
 
 ### `tools.exec` dependency
 
-Scheduled command jobs depend on `tools.exec.enabled` (default: `true`).
+Scheduled command jobs depend on `tools.exec.enabled` (default: `true`). Command jobs inherit the target chat kind from `payload.chat_type`: private jobs use the private-chat exec policy, while group/public command jobs are permanently rejected. Legacy jobs without `chat_type` fail closed as public until recreated.
 
 If `tools.exec.enabled` is `false`:
 - New command jobs are rejected by the cron tool

@@ -5,10 +5,24 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 0.9.0 from what is explicitly not wired. A
+This page separates what is shipped in 0.9.5 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active.
 
-## Shipped in 0.9.0
+## Shipped in 0.9.5
+
+- Private-chat-only `exec`: Pico Web, Telegram DM, QQ C2C and other private chats
+  are enabled; group/public are permanently denied, including cron command jobs.
+- `tools.exec.isolation=preferred|required|off` with a strict bwrap profile:
+  read-only `PICOCLAW_HOME`, writable workspace, read-only `sessions/`, PID isolation
+  and capability drops.
+- Network stays enabled by default (`allow_network=true`); web search, image search
+  and voice keep working. `--unshare-net` is opt-in via `allow_network=false`.
+- Direct SQLite maintenance for the default `memory/memory.db`; outside paths require
+  `tools.exec.maintenance_paths`.
+- Optional `run_program` with structured argv and program/subcommand allowlists.
+- Path allowlists use directory-root matching; symlink new-file and `file://` checks fixed.
+- Approval hooks fail closed after reload failures; approved cwd is bound to execution.
+- The 0.9.0 Go 1.27 runtime, API-key authentication, QQ routing and `/cron` dashboard remain available.
 
 - Go 1.27.4 minimum toolchain and refreshed direct dependencies; `stdjson`/`goolm`
   build tags and pure-Go SQLite remain.
@@ -93,7 +107,7 @@ config field or database table is not proof that a capability is active.
 ## Reserved but not wired
 
 The following exist as configuration fields, tables or APIs, but are not active
-production capabilities in 0.9.0:
+production capabilities in 0.9.5:
 
 - Voice cloning, Qwen3-TTS and Qwen inline voice design.
 - Automatic voice conversion of every assistant reply and automatic long-audio

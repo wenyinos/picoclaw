@@ -307,7 +307,11 @@ Routing 通过 `agents.dispatch.rules` 配置。
 
 ### 🔒 安全沙箱 (Security Sandbox)
 
-PicoClaw 默认在沙箱环境中运行。Agent 只能访问配置的工作区内的文件和执行命令。
+`restrict_to_workspace` 限制内置文件工具和 `exec` 的路径检查；它不是内核沙箱，也不会递归约束 MCP 服务器参数或构建工具启动的子进程。需要进程级边界时请使用子进程隔离 profile。
+
+Exec 脚本默认只允许私聊。`tools.exec.allowed_chat_kinds` 只接受 `private`；群聊和公开频道永久拒绝。`tools.exec.isolation` 默认 `preferred`，有 bwrap 时使用隔离；`required` 在 bwrap 缺失时失败关闭。Linux 严格 profile 将 `PICOCLAW_HOME` 设为只读，workspace（含 `memory/memory.db`）可写，并默认允许网络；只有 `tools.exec.allow_network=false` 时才关闭网络。
+
+默认 SQLite 数据库位于 workspace 内，私聊维护可以直接运行 `sqlite3 memory/memory.db`。如果数据库在 workspace 外，需要把目录加入 `tools.exec.maintenance_paths`。修改前用 `.backup`/`VACUUM INTO`，修改后检查 `memory audit`/`recovery-status`。
 
 #### 默认配置
 
@@ -357,12 +361,20 @@ PicoClaw 默认在沙箱环境中运行。Agent 只能访问配置的工作区�
 |--------|------|--------|------|
 | `tools.allow_read_paths` | string[] | `[]` | 允许在工作区外读取的额外路径 |
 | `tools.allow_write_paths` | string[] | `[]` | 允许在工作区外写入的额外路径 |
+| `tools.exec.allowed_chat_kinds` | string[] | `["private"]` | 脚本默认只允许私聊；群聊/公开永久禁用 |
+| `tools.exec.maintenance_paths` | string[] | `[]` | 私聊维护脚本可写的绝对路径 |
+
+路径条目默认按目录根匹配；只有明确需要正则时才使用 `re:` 前缀。`tools.exec.allow_remote` 默认仍为 `true`，但群聊/公开脚本仍会被 `allowed_chat_kinds` 拒绝。
 
 ### Exec 安全配置
 
 | 配置键 | 类型 | 默认值 | 描述 |
 |--------|------|--------|------|
-| `tools.exec.allow_remote` | bool | `false` | 允许从远程渠道（Telegram/Discord 等）执行 exec 工具 |
+| `tools.exec.allow_remote` | bool | `true` | 非 internal 渠道总开关；群聊/公开仍被 `allowed_chat_kinds` 永久拒绝 |
+| `tools.exec.allowed_chat_kinds` | string[] | `["private"]` | 只有私聊可执行脚本 |
+| `tools.exec.isolation` | string | `preferred` | `preferred`、`required` 或 `off` |
+| `tools.exec.allow_network` | bool | `true` | 隔离后的 exec 进程是否可访问网络；设为 `false` 才禁用 |
+| `tools.exec.maintenance_paths` | string[] | `[]` | 私聊维护脚本可写的绝对路径 |
 | `tools.exec.enable_deny_patterns` | bool | `true` | 启用危险命令拦截 |
 | `tools.exec.custom_deny_patterns` | string[] | `[]` | 自定义阻止的正则表达式模式 |
 | `tools.exec.custom_allow_patterns` | string[] | `[]` | 自定义允许的正则表达式模式 |

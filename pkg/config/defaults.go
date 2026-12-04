@@ -386,7 +386,21 @@ func DefaultConfig() *Config {
 				},
 				EnableDenyPatterns: true,
 				AllowRemote:        true,
+				AllowedChatKinds:   FlexibleStringSlice{"private"},
+				AllowNetwork:       true,
+				Isolation:          "preferred",
 				TimeoutSeconds:     60,
+			},
+			RunProgram: RunProgramConfig{
+				ToolConfig: ToolConfig{
+					Enabled: false,
+				},
+				AllowRemote:      true,
+				AllowedChatKinds: FlexibleStringSlice{"private"},
+				AllowNetwork:     true,
+				Isolation:        "preferred",
+				TimeoutSeconds:   60,
+				AllowedPrograms:  map[string][]string{},
 			},
 			Skills: SkillsToolsConfig{
 				ToolConfig: ToolConfig{

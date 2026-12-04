@@ -158,9 +158,27 @@ Exec 工具代替 Agent 在系统上执行 Shell 命令。
 | 配置项 | 类型 | 默认值 | 说明 |
 |--------|------|--------|------|
 | `enabled` | bool | true | 启用 exec 工具 |
+| `allow_remote` | bool | true | 是否允许非 internal 渠道；仍受 `allowed_chat_kinds` 限制 |
+| `allowed_chat_kinds` | array | `["private"]` | 只允许私聊；群聊/公开永久禁用 |
+| `allow_network` | bool | true | 是否允许隔离后的进程访问网络 |
+| `isolation` | string | `preferred` | `preferred`、`required` 或 `off` |
+| `maintenance_paths` | array | [] | 私聊维护脚本可写的绝对路径 |
 | `enable_deny_patterns` | bool | true | 启用默认危险命令拦截 |
 | `custom_deny_patterns` | array | [] | 自定义拦截正则表达式 |
 | `custom_allow_patterns` | array | [] | 自定义允许规则 -- 匹配的命令可绕过拦截检查 |
+
+### 私聊脚本与 SQLite 维护
+
+`exec` 默认只在私聊启用，群聊/公开永久禁用。deny list 只是误操作保护，不是沙箱；进程边界由 `tools.exec.isolation` 提供。
+
+默认 `memory.db_path=memory/memory.db` 位于 workspace 内，私聊可以直接运行：
+
+```sh
+sqlite3 memory/memory.db "PRAGMA integrity_check;"
+```
+
+如果数据库在 workspace 外，需要把目录加入 `maintenance_paths`。修改前用 `.backup`/`VACUUM INTO`，修改后运行 `picoclaw memory audit` 与 `recovery-status`。
+
 
 ### 禁用 Exec 工具
 
@@ -242,6 +260,31 @@ exec 安全检查仅验证发送给 PicoClaw 的顶层命令，**不会**递归�
   }
 }
 ```
+
+## Run Program 工具
+
+`run_program` 使用参数数组执行 allowlist 中的程序，绝不经过 shell。默认关闭；它仍是同 UID 进程，应使用严格隔离。
+
+```json
+{
+  "tools": {
+    "run_program": {
+      "enabled": true,
+      "allowed_chat_kinds": ["private"],
+      "allow_network": true,
+      "isolation": "preferred",
+      "allowed_programs": {
+        "git": ["status", "diff", "log"],
+        "sqlite3": ["*"]
+      }
+    }
+  }
+}
+```
+
+### MCP 与 workspace 边界
+
+MCP 服务器配置后，其工具默认可用；但 `restrict_to_workspace` 不会检查任意 MCP 参数。请把 MCP 服务器视为宿主机代码，尽量对 stdio server 使用隔离，不要把可访问宿主机的 server 暴露给群聊/公开频道。
 
 ## Cron 工具（定时任务）
 

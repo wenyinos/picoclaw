@@ -9,7 +9,7 @@ slug: /
 
 PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记本、家庭服务器或小板上，接入你常用的聊天应用，执行工具，并维护一个属于你的 workspace。
 
-本站文档对应 **`wenyinos/picoclaw` fork** 的 **0.9.0** 版本。上游项目为 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。
+本站文档对应 **`wenyinos/picoclaw` fork** 的 **0.9.5** 版本。上游项目为 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。
 
 ## 这个分支的重点
 
@@ -25,15 +25,14 @@ PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记
 | 🖥️ **陪伴控制台** | `/memory` 提供总览、搜索、复核、关系/人设编辑、设置、迁移、修复以及 0.7.26 升级向导。 |
 | 📦 **可迁移 workspace** | 相对路径、成对迁移 `memory.db` + `forget-ledger.db`，不写入机器相关绝对路径。 |
 
-## 0.9.0 新特性
+## 0.9.5 新特性
 
-- **Go 1.27.4 运行时**：最低工具链与直接依赖同步升级，保留 `stdjson`/`goolm` 构建标签与纯 Go SQLite 路径。
-- **只保留 API Key 认证**：移除 OAuth/Token 登录、凭据页与本地 token 存储；模型、语音和搜索统一使用后台 API Key。
-- **渠道精简**：移除 Copilot 与 Matrix 运行时。旧 `matrix` 配置字段仍可加载，`config.json` 不会因严格字段校验失败，但该通道不再注册。
-- **QQ 群路由**：发送使用裸 `group_openid`，会话作用域前缀会在发送前归一化；定时任务保存 `chat_type`，`message` 工具不能跨会话改投。
-- **QQ `allowed_groups`**：可选的群 OpenID 白名单，覆盖入站消息、互动回调与群内 cron 创建；留空保持允许所有群。
-- **定时任务管理页**：`/cron` 可查看、创建、编辑、启停和删除与 CLI、gateway 共用的 `<workspace>/cron/jobs.json`。
-- **保留能力**：V4 记忆系统、语音/Telegram 投递、workspace 工具、统一 Tavily/SerpAPI 搜索与五语言后台继续可用。
+- **私聊脚本**：`exec` 默认在 Pico Web、Telegram 私聊、QQ C2C 等私聊中启用；群聊与公开频道永久拒绝。
+- **严格 exec 隔离**：`tools.exec.isolation=preferred` 在 bwrap 可用时使用严格 profile；Linux 下 `PICOCLAW_HOME` 只读、workspace 可写以维护 `memory/memory.db`，并增加 PID 隔离与 capability 限制。
+- **联网保持可用**：`allow_network` 默认 `true`，网页搜索、图片搜索、语音等联网工具继续正常工作；只有需要网络隔离的脚本才设为 `false`。
+- **直接 SQLite 维护**：私聊可以运行 `sqlite3 memory/memory.db`；workspace 外数据库需要配置 `tools.exec.maintenance_paths`。
+- **结构化 `run_program`**：可选工具，用 argv 数组执行 allowlist 程序，不经过 shell。
+- **保留能力**：0.9.0 的 Go 1.27.4 运行时、API Key 认证、QQ 路由、`/cron` 页面、V4 记忆、语音/Telegram 投递与统一搜索继续可用。
 
 0.7.26 的一次性数据库修复向导仍然可用。历史版本变更见[更新日志](./changelog.md)。
 

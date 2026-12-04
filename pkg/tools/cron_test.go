@@ -1313,6 +1313,7 @@ func TestCronTool_ExecuteJobRunsCommand(t *testing.T) {
 	job := &cron.CronJob{}
 	job.Payload.Channel = "cli"
 	job.Payload.To = "direct"
+	job.Payload.ChatType = "direct"
 	job.Payload.Command = "echo cron-test-ok"
 
 	if got, err := tool.ExecuteJob(context.Background(), job); err != nil || got != "ok" {
@@ -1330,6 +1331,18 @@ func TestCronTool_ExecuteJobRunsCommand(t *testing.T) {
 	}
 	if !strings.Contains(msg.Content, "cron-test-ok") {
 		t.Fatalf("expected command output containing 'cron-test-ok', got: %s", msg.Content)
+	}
+}
+
+func TestCronTool_ExecuteJobRejectsGroupAndLegacyCommandJobs(t *testing.T) {
+	tool := newTestCronToolWithConfig(t, config.DefaultConfig())
+	for _, job := range []*cron.CronJob{
+		{Payload: cron.CronPayload{Channel: "qq", To: "group-1", ChatType: "group", Command: "echo nope"}},
+		{Payload: cron.CronPayload{Channel: "qq", To: "group-1", Command: "echo nope"}},
+	} {
+		if _, err := tool.ExecuteJob(context.Background(), job); err == nil {
+			t.Fatalf("expected command job %+v to be rejected", job.Payload)
+		}
 	}
 }
 

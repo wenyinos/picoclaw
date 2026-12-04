@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '0.9.0',
+    value: '0.9.5',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -34,31 +34,31 @@ const stats = [
 const releaseHighlights = [
   {
     number: '01',
-    titleId: 'release.go.title',
-    title: 'Go 1.27 runtime',
-    bodyId: 'release.go.body',
-    body: 'The minimum toolchain is Go 1.27.4 and direct dependencies are refreshed. The stdjson and goolm build tags remain, and SQLite still uses a pure-Go driver.',
+    titleId: 'release.scripts.title',
+    title: 'Private-only scripts',
+    bodyId: 'release.scripts.body',
+    body: 'Scripts run by default in Pico Web, Telegram DM, QQ C2C and other private chats. Group and public chats are permanently denied, with no configuration switch to re-enable them.',
   },
   {
     number: '02',
-    titleId: 'release.qq.title',
-    title: 'QQ group routing',
-    bodyId: 'release.qq.body',
-    body: 'QQ sends now use the bare group_openid. Session-scope prefixes are normalized, cron jobs store chat_type, and the message tool cannot redirect a reply to another group.',
+    titleId: 'release.isolation.title',
+    title: 'Strict exec isolation',
+    bodyId: 'release.isolation.body',
+    body: 'tools.exec.isolation=preferred uses bwrap when available. The strict profile keeps PICOCLAW_HOME read-only, leaves the workspace writable for memory.db maintenance, and adds PID isolation and capability drops.',
   },
   {
     number: '03',
-    titleId: 'release.cron.title',
-    title: 'Scheduled tasks',
-    bodyId: 'release.cron.body',
-    body: 'A new /cron dashboard lists, creates, edits, enables, disables and deletes jobs from the same jobs.json used by the CLI and gateway. The gateway reloads changes automatically.',
+    titleId: 'release.network.title',
+    title: 'Network stays on',
+    bodyId: 'release.network.body',
+    body: 'allow_network defaults to true, so web search, image search, voice and other network tools keep working. Network isolation is an explicit opt-in only for scripts that need it.',
   },
   {
     number: '04',
-    titleId: 'release.auth.title',
-    title: 'Focused credentials',
-    bodyId: 'release.auth.body',
-    body: 'OAuth and token-based sign-in, the credentials page, Copilot and the Matrix runtime are removed. API keys are the only credential path; legacy Matrix config still loads safely.',
+    titleId: 'release.runprogram.title',
+    title: 'Structured run_program',
+    bodyId: 'release.runprogram.body',
+    body: 'A new optional run_program tool executes allowlisted programs with an argv array, never a shell. exec remains the shell path for private maintenance scripts.',
   },
 ];
 
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 0.9.0: a self-hosted personal AI assistant in Go with governed long-term memory, Go 1.27, QQ group routing fixes, and a scheduled-task dashboard."
+      description="PicoClaw 0.9.5: private-only script execution, strict bwrap isolation, network-safe defaults, and a structured run_program tool."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v0.9.0 · Current stable</Translate>
+            <Translate id="homepage.badge">v0.9.5 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,14 +251,14 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 0.9.0</Translate>
+                <Translate id="release.title">New in 0.9.5</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  0.9.0 modernizes the runtime to Go 1.27.4, makes API keys the
-                  only credential path, fixes QQ group routing, and adds a
-                  scheduled-task dashboard. Existing memory, voice and tool
-                  surfaces remain available.
+                  0.9.5 hardens execution: scripts are private-only, group and
+                  public chats are permanently denied, and strict bwrap isolation
+                  is available. Network access stays enabled by default for search,
+                  image and voice tools.
                 </Translate>
               </p>
             </div>
@@ -365,7 +365,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 0.9.0 release. The upstream project is sipeed/picoclaw.
+                the 0.9.5 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

@@ -2,6 +2,7 @@ package toolshared
 
 import (
 	"context"
+	"strings"
 
 	"github.com/sipeed/picoclaw/pkg/session"
 )
@@ -51,6 +52,7 @@ var (
 	ctxKeyAgentID          = &toolCtxKey{"agentID"}
 	ctxKeySessionKey       = &toolCtxKey{"sessionKey"}
 	ctxKeySessionScope     = &toolCtxKey{"sessionScope"}
+	ctxKeyApprovedCWD      = &toolCtxKey{"approvedCWD"}
 )
 
 // WithToolContext returns a child context carrying channel and chatID.
@@ -160,6 +162,18 @@ func ToolSessionKey(ctx context.Context) string {
 }
 
 // ToolSessionScope extracts the active turn's structured session scope from ctx.
+// WithApprovedCWD carries the resolved working directory that was shown to
+// the approval hook. Exec uses it to reject a cwd changed after approval.
+func WithApprovedCWD(ctx context.Context, cwd string) context.Context {
+	return context.WithValue(ctx, ctxKeyApprovedCWD, strings.TrimSpace(cwd))
+}
+
+// ToolApprovedCWD returns the approved resolved working directory, or "".
+func ToolApprovedCWD(ctx context.Context) string {
+	v, _ := ctx.Value(ctxKeyApprovedCWD).(string)
+	return v
+}
+
 func ToolSessionScope(ctx context.Context) *session.SessionScope {
 	scope, ok := ctx.Value(ctxKeySessionScope).(*session.SessionScope)
 	if !ok {

@@ -456,6 +456,17 @@ func computeConfigSignature(cfg *config.Config) string {
 	}
 	if cfg.Tools.Exec.Enabled {
 		toolSignatures = append(toolSignatures, "exec")
+		execConfig, err := json.Marshal(canonicalizeSignatureValue(reflect.ValueOf(cfg.Tools.Exec)))
+		if err == nil {
+			parts = append(parts, "execcfg:"+string(execConfig))
+		}
+	}
+	if cfg.Tools.RunProgram.Enabled {
+		toolSignatures = append(toolSignatures, "run_program")
+		runProgramConfig, err := json.Marshal(canonicalizeSignatureValue(reflect.ValueOf(cfg.Tools.RunProgram)))
+		if err == nil {
+			parts = append(parts, "runprogramcfg:"+string(runProgramConfig))
+		}
 	}
 	if cfg.Tools.Cron.Enabled {
 		toolSignatures = append(toolSignatures, "cron")

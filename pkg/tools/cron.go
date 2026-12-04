@@ -123,6 +123,22 @@ func normalizeCronTarget(channel, chatID string) string {
 	return chatID
 }
 
+func cronPolicyChatKind(channel, chatType string) string {
+	switch normalizeCronChatType(chatType) {
+	case "group":
+		return "group"
+	case "direct":
+		return "private"
+	case "channel":
+		return "public"
+	default:
+		if constants.IsInternalChannel(channel) {
+			return "private"
+		}
+		return "public"
+	}
+}
+
 func (t *CronTool) validateCronTarget(channel, chatID, chatType string) *ToolResult {
 	if t == nil || t.config == nil || !strings.EqualFold(channel, "qq") || chatType != "group" {
 		return nil
@@ -743,7 +759,8 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) (string, e
 			"__chat_id": chatID,
 		}
 
-		result := t.execTool.Execute(ctx, args)
+		execCtx := WithToolChatKind(ctx, cronPolicyChatKind(job.Payload.Channel, job.Payload.ChatType))
+		result := t.execTool.Execute(execCtx, args)
 		var output string
 		if result.IsError {
 			output = fmt.Sprintf("Error executing scheduled command: %s", result.ForLLM)

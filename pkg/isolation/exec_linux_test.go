@@ -1,0 +1,141 @@
+//go:build linux
+
+package isolation
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestBuildStrictLinuxMountPlan(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "instance")
+	workspace := filepath.Join(root, "workspace")
+	if err := os.MkdirAll(filepath.Join(workspace, "sessions"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "runtime-user-env"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := BuildStrictLinuxMountPlan(root, workspace)
+	if err != nil {
+		t.Fatalf("BuildStrictLinuxMountPlan() error = %v", err)
+	}
+	var rootRule, workspaceRule, sessionsRule *MountRule
+	for i := range plan {
+		rule := &plan[i]
+		switch rule.Target {
+		case root:
+			rootRule = rule
+		case workspace:
+			workspaceRule = rule
+		case filepath.Join(workspace, "sessions"):
+			sessionsRule = rule
+		}
+	}
+	if rootRule == nil || rootRule.Mode != "ro" {
+		t.Fatalf("root rule = %+v, want ro", rootRule)
+	}
+	if workspaceRule == nil || workspaceRule.Mode != "rw" {
+		t.Fatalf("workspace rule = %+v, want rw", workspaceRule)
+	}
+	if sessionsRule == nil || sessionsRule.Mode != "ro" {
+		t.Fatalf("sessions rule = %+v, want ro", sessionsRule)
+	}
+}
+
+func TestStrictLinuxBwrapArgs(t *testing.T) {
+	root := t.TempDir()
+	workspace := filepath.Join(root, "workspace")
+	if err := os.MkdirAll(workspace, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := BuildStrictLinuxMountPlan(root, workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args, err := buildStrictLinuxBwrapArgs("/bin/sh", "/bin/sh", []string{"sh", "-c", "true"}, workspace, plan, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(args, " ")
+	for _, want := range []string{"--unshare-pid", "--unshare-net", "--cap-drop ALL", "--new-session", "--die-with-parent"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("bwrap args missing %q: %s", want, joined)
+		}
+	}
+	args, err = buildStrictLinuxBwrapArgs("/bin/sh", "/bin/sh", []string{"sh", "-c", "true"}, workspace, plan, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.Join(args, " "), "--unshare-net") {
+		t.Fatalf("network-enabled args still contain --unshare-net: %v", args)
+	}
+}
+
+func TestStrictExecOptionsRejectUnknownMode(t *testing.T) {
+	cmd := execCommandForTest(t)
+	if err := StartExec(cmd, ExecStartOptions{Workspace: t.TempDir(), Mode: "bogus"}); err == nil {
+		t.Fatal("unknown isolation mode was accepted")
+	}
+}
+
+func execCommandForTest(t *testing.T) *exec.Cmd {
+	t.Helper()
+	return exec.Command("sh", "-c", "true")
+}
+
+func TestStartExec_StrictWorkspaceWrite(t *testing.T) {
+	if _, err := exec.LookPath("bwrap"); err != nil {
+		t.Skip("bwrap not installed")
+	}
+	root := filepath.Join(t.TempDir(), "home")
+	t.Setenv("PICOCLAW_HOME", root)
+	workspace := filepath.Join(root, "workspace")
+	if err := os.MkdirAll(workspace, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", "-c", "printf ok > out.txt")
+	cmd.Dir = workspace
+	if err := StartExec(cmd, ExecStartOptions{Workspace: workspace, Mode: "required"}); err != nil {
+		t.Fatalf("StartExec() error = %v", err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("cmd.Wait() error = %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(workspace, "out.txt")); err != nil || string(data) != "ok" {
+		t.Fatalf("out.txt = %q, err=%v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "config.json")); err == nil {
+		t.Fatal("unexpected config")
+	}
+}
+
+func TestStartExec_RootConfigReadOnly(t *testing.T) {
+	if _, err := exec.LookPath("bwrap"); err != nil {
+		t.Skip("bwrap not installed")
+	}
+	root := filepath.Join(t.TempDir(), "home")
+	t.Setenv("PICOCLAW_HOME", root)
+	workspace := filepath.Join(root, "workspace")
+	if err := os.MkdirAll(workspace, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(root, "config.json")
+	if err := os.WriteFile(configPath, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", "-c", "printf modified > ../config.json")
+	cmd.Dir = workspace
+	if err := StartExec(cmd, ExecStartOptions{Workspace: workspace, Mode: "required"}); err != nil {
+		t.Fatalf("StartExec() error = %v", err)
+	}
+	if err := cmd.Wait(); err == nil {
+		t.Fatal("writing root config unexpectedly succeeded")
+	}
+	if data, _ := os.ReadFile(configPath); string(data) != "secret" {
+		t.Fatalf("config was modified: %q", data)
+	}
+}

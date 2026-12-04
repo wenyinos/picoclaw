@@ -5,7 +5,38 @@ title: Changelog
 
 # Changelog
 
-## 0.9.0 — current stable
+## 0.9.5 — current stable
+
+### Execution security
+
+- Scripts are private-chat-only: Pico Web, Telegram DM, QQ C2C and other private
+  chats are enabled; group and public chats are permanently denied.
+- Cron command jobs inherit `payload.chat_type`; group/public and legacy jobs
+  without `chat_type` fail closed.
+- `tools.exec.allow_network` and `tools.run_program.allow_network` default to `true`;
+  web search, image search and voice remain unaffected. Set `false` only for scripts
+  that need `--unshare-net`.
+- `tools.exec.isolation=preferred|required|off` adds a strict bwrap profile with a
+  read-only `PICOCLAW_HOME`, writable workspace, read-only `sessions/`, PID isolation
+  and capability drops.
+- Path allowlists use directory-root matching by default; `re:` enables regex. Symlink
+  new-file and `file://` checks are fixed.
+- Approval hooks fail closed after reload failures; approved cwd is bound to execution.
+
+### Scripts and SQLite
+
+- The default `memory/memory.db` is writable by private exec; outside paths require
+  `tools.exec.maintenance_paths`.
+- New optional `run_program` executes allowlisted programs with an argv array, never a shell.
+- Keep the existing `.backup` / `VACUUM INTO` and `memory audit` / `recovery-status` flow.
+
+### Upgrade
+
+- No main-database schema change (v4) and no config migration (schema v3).
+- Existing configs still load; new fields are optional.
+- Group scripts stop by design; network remains enabled by default.
+
+## 0.9.0 — previous stable
 
 ### Runtime and dependencies
 
