@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '0.8.20',
+    value: '0.8.21',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -34,31 +34,31 @@ const stats = [
 const releaseHighlights = [
   {
     number: '01',
-    titleId: 'release.tools.title',
-    title: 'Workspace tools',
-    bodyId: 'release.tools.body',
-    body: 'search_files adds glob and grep over the workspace without a shell; download_file saves public URLs with SSRF and size checks. Both respect existing read/write restrictions.',
+    titleId: 'release.telegram.title',
+    title: 'Telegram voice notes',
+    bodyId: 'release.telegram.body',
+    body: 'send_tts MP3 output is uploaded through SendVoice and displayed as a native voice note. No audio transcoding is performed; ordinary audio remains an audio attachment.',
   },
   {
     number: '02',
-    titleId: 'release.dialogue.title',
-    title: 'Structured dialogue',
-    bodyId: 'release.dialogue.body',
-    body: 'question sends numbered plain text on every channel and maps the next matching reply back to the original options. todo keeps a session-scoped task list with four states.',
+    titleId: 'release.wecom.title',
+    title: 'WeCom format honesty',
+    bodyId: 'release.wecom.body',
+    body: 'WeCom voice messages accept AMR only. TTS MP3 is delivered as a file attachment instead of a fake voice note, and no implicit transcoding is added.',
   },
   {
     number: '03',
-    titleId: 'release.image.title',
-    title: 'Image replies',
-    bodyId: 'release.image.body',
-    body: 'send_image detects picture and sticker requests, searches Tavily or SerpAPI, downloads up to five candidates concurrently, and stores the winner under workspace/media for the media cleaner.',
+    titleId: 'release.rich.title',
+    title: 'Optional rich messages',
+    bodyId: 'release.rich.body',
+    body: 'A new dashboard switch sends final replies and streamed drafts through Telegram Bot API rich messages when supported, with automatic fallback to standard messages.',
   },
   {
     number: '04',
-    titleId: 'release.search.title',
-    title: 'One search configuration',
-    bodyId: 'release.search.body',
-    body: 'web_search and send_image share the same Tavily and SerpAPI keys. Sogou was removed from runtime because of anti-bot blocking; Bing Image Search is not included.',
+    titleId: 'release.audit.title',
+    title: 'Bot API audit',
+    bodyId: 'release.audit.body',
+    body: 'The adapter was checked against Bot API 10.5. The pinned telego supports 10.1, so rich messages are enabled; newer ephemeral messages, widgets, TON and setMySettings remain out of scope.',
   },
 ];
 
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 0.8.20: a self-hosted personal AI assistant in Go with governed long-term memory, workspace tools, unified Tavily/SerpAPI search, and multi-provider voice delivery."
+      description="PicoClaw 0.8.21: a self-hosted personal AI assistant in Go with governed long-term memory, Telegram native MP3 voice notes, optional rich messages, and multi-provider voice delivery."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v0.8.20 · Current stable</Translate>
+            <Translate id="homepage.badge">v0.8.21 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,14 +251,14 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 0.8.20</Translate>
+                <Translate id="release.title">New in 0.8.21</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  0.8.20 adds workspace tools for image sending, file search and
-                  downloads, structured numbered questions, and a session todo
-                  list. Web and image search now share Tavily and SerpAPI
-                  providers; Sogou was removed and Bing Image Search is not used.
+                  0.8.21 fixes voice delivery by channel capability: Telegram
+                  sends TTS MP3 as native voice notes, WeCom falls back to a file
+                  because it accepts AMR only, and an optional rich-message mode
+                  adds structured replies with automatic standard-message fallback.
                 </Translate>
               </p>
             </div>
@@ -365,7 +365,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 0.8.20 release. The upstream project is sipeed/picoclaw.
+                the 0.8.21 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

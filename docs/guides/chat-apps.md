@@ -47,13 +47,14 @@ Talk to your picoclaw through Telegram, Discord, WhatsApp, Matrix, QQ, DingTalk,
       "type": "telegram",
       "token": "YOUR_BOT_TOKEN",
       "allow_from": ["YOUR_USER_ID"],
-      "use_markdown_v2": false
+      "use_markdown_v2": false,
+      "use_rich_messages": false
     }
   }
 }
 ```
 
-> Get your user ID from `@userinfobot` on Telegram.
+> Get your user ID from `@userinfobot` on Telegram. `use_rich_messages` defaults to false; when enabled, final replies and streamed drafts use Bot API rich messages and fall back to standard messages on failure.
 
 **3. Run**
 

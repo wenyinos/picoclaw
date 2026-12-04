@@ -28,6 +28,11 @@ Telegram Channel 通过 Telegram 机器人 API 使用长轮询实现基于机器
 | allow_from       | array  | 否   | 用户ID白名单，空表示允许所有用户                          |
 | proxy            | string | 否   | 连接 Telegram API 的代理 URL (例如 http://127.0.0.1:7890) |
 | use_markdown_v2 | bool   | 否   | 启用 Telegram MarkdownV2 格式化                           |
+| use_rich_messages | bool | 否 | 最终回复使用 Bot API 富消息，失败自动回退普通消息 |
+
+## 语音与富消息
+
+`send_tts` 生成的 MP3 直接通过 `SendVoice` 发送为原生语音气泡，不做转码；普通音频仍是音频附件。开启 `use_rich_messages` 后，最终回复使用 Bot API 富消息，失败自动回退普通消息；流式输出使用富消息草稿并有相同回退。
 
 ## 设置流程
 

@@ -164,6 +164,18 @@ export function TelegramForm({
               )}
             </SwitchCardField>
           </div>
+
+          <div>
+            <SwitchCardField
+              label={t("channels.field.useRichMessages")}
+              hint={t("channels.form.desc.useRichMessages")}
+              checked={asBool(config.use_rich_messages)}
+              onCheckedChange={(checked) =>
+                onChange("use_rich_messages", checked)
+              }
+              ariaLabel={t("channels.field.useRichMessages")}
+            />
+          </div>
         </CardContent>
       </Card>
     </div>

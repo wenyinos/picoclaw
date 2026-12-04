@@ -5,10 +5,15 @@ title: 路线图与边界
 
 # 路线图与边界
 
-本页区分 0.8.20 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效。
+本页区分 0.8.21 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效。
 
-## 0.8.20 已交付
+## 0.8.21 已交付
 
+- Telegram `send_tts` MP3 通过 `SendVoice` 发送为原生语音气泡，不做转码；普通音频仍是音频附件。
+- MediaStore `tool:send_tts` 来源标记，只有合成语音进入语音消息路径。
+- 企业微信保持 AMR-only 语音限制；TTS MP3 降级为文件附件。
+- 可选 Telegram 富消息（`use_rich_messages`），支持最终回复与流式草稿，失败自动回退普通消息。
+- 已核对 Bot API 10.5；适配器使用当前 telego 支持的 10.1 Rich Messages。Ephemeral Messages、Widgets、TON 与 `setMySettings` 未启用。
 - `send_image` 意图识别与图片/表情包发送；Tavily/SerpAPI 搜索、候选并发下载、workspace 媒体缓存与定时清理。
 - `search_files`（glob/grep）、`download_file`、编号文本 `question` 与会话级 `todo`，全部进入后台工具库卡片。
 - `web_search` 与 `send_image` 共用 Tavily/SerpAPI 配置；Sogou 从运行时移除，Bing Image Search 不接入。
@@ -41,10 +46,13 @@ title: 路线图与边界
 - 表情包是普通 GIF/PNG/WebP 图片，不提供原生 sticker API。
 - Sogou 不再使用；`tools.web.sogou` 仅为旧配置加载保留。
 - 不接入 Bing Image Search。
+- 企业微信原生语音需要 MP3 → AMR 转码，本版本不做。
+- Telegram 富消息被 Bot API 或客户端拒绝时回退普通消息。
+- Bot API 10.2–10.5 的 Ephemeral Messages、Widgets、TON 与 `setMySettings` 未启用；当前 telego 支持到 10.1。
 
 ## 已预留但未接线
 
-以下内容以配置字段、表或 API 形式存在，但在 0.8.20 中不是生产可用能力：
+以下内容以配置字段、表或 API 形式存在，但在 0.8.21 中不是生产可用能力：
 
 - 音色克隆、Qwen3-TTS 与 Qwen 内联音色设计。
 - 每条回复自动转语音，以及超长音频自动拆分。

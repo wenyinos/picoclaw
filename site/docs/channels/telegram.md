@@ -32,7 +32,8 @@ Telegram is the **recommended** channel. It's easy to set up and supports voice 
         "YOUR_USER_ID"
       ],
       "settings": {
-        "token": "YOUR_BOT_TOKEN"
+        "token": "YOUR_BOT_TOKEN",
+        "use_rich_messages": false
       }
     }
   }
@@ -49,6 +50,7 @@ Telegram is the **recommended** channel. It's easy to set up and supports voice 
 | `reasoning_channel_id` | string | Route reasoning output to a separate chat |
 | `group_trigger` | object | Group chat trigger settings (`mention_only`, `prefixes`) |
 | `use_markdown_v2` | bool | Use Telegram MarkdownV2 formatting |
+| `use_rich_messages` | bool | Use Bot API rich messages for final replies when supported (default `false`) |
 | `media_group_delay_ms` | int | Delay before sending an album (default `500`) |
 | `streaming` | object | Stream partial replies (`enabled`) |
 
@@ -83,6 +85,17 @@ Groq API key is available:
 ```
 
 Get a free Groq API key at [console.groq.com](https://console.groq.com).
+
+## Voice and rich messages
+
+`send_tts` MP3 output is uploaded directly through Telegram's `SendVoice` method and
+appears as a native voice note. No audio transcoding is performed. Ordinary audio
+files remain audio attachments.
+
+Enable **Rich Messages** on the channel page to use Telegram Bot API rich messages for
+final replies. The channel sends the model's Markdown directly and falls back to a
+standard `sendMessage` when the API or client rejects it. Streaming uses rich message
+drafts with the same fallback.
 
 ## Troubleshooting
 

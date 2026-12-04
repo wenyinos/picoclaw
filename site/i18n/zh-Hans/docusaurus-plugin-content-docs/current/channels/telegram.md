@@ -32,7 +32,8 @@ Telegram 是**推荐**的通道。设置简单，支持语音转写。
         "YOUR_USER_ID"
       ],
       "settings": {
-        "token": "YOUR_BOT_TOKEN"
+        "token": "YOUR_BOT_TOKEN",
+        "use_rich_messages": false
       }
     }
   }
@@ -49,6 +50,7 @@ Telegram 是**推荐**的通道。设置简单，支持语音转写。
 | `reasoning_channel_id` | string | 将推理过程输出到单独的聊天 |
 | `group_trigger` | object | 群聊触发设置（`mention_only`、`prefixes`） |
 | `use_markdown_v2` | bool | 使用 Telegram MarkdownV2 格式 |
+| `use_rich_messages` | bool | 客户端支持时用 Bot API 富消息发送最终回复（默认 `false`） |
 | `media_group_delay_ms` | int | 发送相册前的延迟（默认 `500`） |
 | `streaming` | object | 流式返回部分回复（`enabled`） |
 
@@ -81,6 +83,12 @@ Telegram 语音消息可通过 Groq 的 Whisper 自动转写：
 ```
 
 在 [console.groq.com](https://console.groq.com) 免费获取 Groq API Key。
+
+## 语音与富消息
+
+`send_tts` 生成的 MP3 直接通过 Telegram `SendVoice` 上传，显示为原生语音气泡，不做音频转码；普通音频文件仍作为音频附件发送。
+
+在渠道页开启「富文本消息」后，最终回复使用 Telegram Bot API 富消息发送。PicoClaw 直接发送模型 Markdown；Bot API 或客户端拒绝时自动回退标准 `sendMessage`。流式输出同样使用富消息草稿并保留回退。
 
 ## 故障排查
 

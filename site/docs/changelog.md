@@ -5,7 +5,33 @@ title: Changelog
 
 # Changelog
 
-## 0.8.20 — current stable
+## 0.8.21 — current stable
+
+### Voice delivery
+
+- **Telegram native voice notes**: `send_tts` MP3 output is uploaded through
+  `SendVoice` and shown as a native voice note. No audio transcoding is performed.
+- **Voice tagging**: outbound media from `tool:send_tts` is marked as `voice`; ordinary
+  music and forwarded audio stay on `SendAudio`.
+- **WeCom fallback**: WeCom voice messages accept AMR only (2 MB, 60 seconds). MP3
+  continues as a file attachment; no implicit transcoding.
+
+### Telegram rich messages
+
+- New `use_rich_messages` channel option and dashboard switch, disabled by default.
+- Final replies use Bot API `sendRichMessage`; streaming uses
+  `sendRichMessageDraft`. Rejections fall back to standard messages.
+- The adapter was audited against Bot API 10.5. The pinned telego supports 10.1, so
+  Rich Messages is included; 10.2–10.5 ephemeral messages, widgets, TON and
+  `setMySettings` are not enabled.
+
+### Upgrade
+
+- No main-database schema change (v4) and no config migration (schema v3).
+- The new field is optional and old configuration files still load.
+- Restart the gateway or launcher after changing channel settings.
+
+## 0.8.20 — previous stable
 
 ### Agent tools
 

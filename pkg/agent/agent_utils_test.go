@@ -2,6 +2,54 @@ package agent
 
 import "testing"
 
+func TestInferOutboundMediaType(t *testing.T) {
+	tests := []struct {
+		name        string
+		filename    string
+		contentType string
+		source      string
+		want        string
+	}{
+		{
+			name:        "tts mp3 becomes voice",
+			filename:    "tts-1.mp3",
+			contentType: "audio/mpeg",
+			source:      "tool:send_tts",
+			want:        "voice",
+		},
+		{
+			name:        "ordinary mp3 stays audio",
+			filename:    "track.mp3",
+			contentType: "audio/mpeg",
+			source:      "tool:send_file",
+			want:        "audio",
+		},
+		{
+			name:        "tts image is not voice",
+			filename:    "cover.png",
+			contentType: "image/png",
+			source:      "tool:send_tts",
+			want:        "image",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := inferOutboundMediaType(tt.filename, tt.contentType, tt.source)
+			if got != tt.want {
+				t.Fatalf(
+					"inferOutboundMediaType(%q, %q, %q) = %q, want %q",
+					tt.filename,
+					tt.contentType,
+					tt.source,
+					got,
+					tt.want,
+				)
+			}
+		})
+	}
+}
+
 func TestInferMediaType(t *testing.T) {
 	tests := []struct {
 		name        string

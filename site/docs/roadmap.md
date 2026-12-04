@@ -5,11 +5,19 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 0.8.20 from what is explicitly not wired. A
+This page separates what is shipped in 0.8.21 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active.
 
-## Shipped in 0.8.20
+## Shipped in 0.8.21
 
+- Telegram `send_tts` MP3 delivery through `SendVoice` as a native voice note, without
+  transcoding; ordinary audio remains an audio attachment.
+- MediaStore `tool:send_tts` tagging so only synthesized voice becomes a voice message.
+- WeCom keeps its AMR-only voice-message limit; TTS MP3 falls back to a file attachment.
+- Optional Telegram rich messages (`use_rich_messages`) for final and streamed replies,
+  with automatic fallback to standard messages.
+- Bot API 10.5 audit; the adapter uses the 10.1 Rich Messages feature supported by the
+  pinned telego. Ephemeral messages, widgets, TON and `setMySettings` are not enabled.
 - `send_image` intent detection and image/sticker sending with Tavily/SerpAPI,
   concurrent candidate downloads, workspace media cache and scheduled cleanup.
 - `search_files` (glob/grep), `download_file`, numbered-text `question` and
@@ -63,11 +71,16 @@ config field or database table is not proof that a capability is active.
 - Stickers are ordinary GIF/PNG/WebP images; no native sticker API is used.
 - Sogou is not used; `tools.web.sogou` remains only for legacy config loading.
 - Bing Image Search is not included.
+- WeCom native voice needs MP3 → AMR transcoding; this patch does not transcode.
+- Telegram rich messages fall back to standard messages when the Bot API or client
+  rejects them.
+- Bot API 10.2–10.5 features (ephemeral messages, widgets, TON, `setMySettings`) are not
+  enabled; the pinned telego supports Bot API 10.1.
 
 ## Reserved but not wired
 
 The following exist as configuration fields, tables or APIs, but are not active
-production capabilities in 0.8.20:
+production capabilities in 0.8.21:
 
 - Voice cloning, Qwen3-TTS and Qwen inline voice design.
 - Automatic voice conversion of every assistant reply and automatic long-audio

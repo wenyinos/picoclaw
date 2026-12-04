@@ -1,6 +1,6 @@
 {
   "homepage.badge": {
-    "message": "v0.8.20 · 当前稳定版"
+    "message": "v0.8.21 · 当前稳定版"
   },
   "homepage.title": {
     "message": "PicoClaw"
@@ -30,10 +30,34 @@
     "message": "版本重点"
   },
   "release.title": {
-    "message": "0.8.20 新特性"
+    "message": "0.8.21 新特性"
   },
   "release.subtitle": {
-    "message": "0.8.20 新增图片搜索发送、workspace 文件搜索/下载、编号文本追问与会话任务清单；网页与图片搜索共用 Tavily、SerpAPI Provider，Sogou 已移除，Bing Image Search 不接入。"
+    "message": "0.8.21 按渠道能力修正语音投递：Telegram 将 TTS MP3 发送为原生语音气泡，企业微信因只接受 AMR 而降级为文件，并新增可选富消息与普通消息回退。"
+  },
+  "release.telegram.title": {
+    "message": "Telegram 原生语音"
+  },
+  "release.telegram.body": {
+    "message": "`send_tts` 的 MP3 通过 `SendVoice` 上传为原生语音气泡，不做音频转码；普通音频仍是音频附件。"
+  },
+  "release.wecom.title": {
+    "message": "企业微信格式边界"
+  },
+  "release.wecom.body": {
+    "message": "企业微信语音消息只接受 AMR；TTS MP3 作为文件附件发送，不伪装成语音条，也不做隐式转码。"
+  },
+  "release.rich.title": {
+    "message": "可选富消息"
+  },
+  "release.rich.body": {
+    "message": "后台新增开关，最终回复与流式草稿在支持时使用 Telegram Bot API 富消息，失败自动回退普通消息。"
+  },
+  "release.audit.title": {
+    "message": "Bot API 核对"
+  },
+  "release.audit.body": {
+    "message": "已对照 Bot API 10.5；当前 telego 支持 10.1，因此接入富消息；Ephemeral、Widgets、TON 与 setMySettings 暂不启用。"
   },
   "release.logs.title": {
     "message": "日志页限长"
@@ -189,7 +213,7 @@
     "message": "项目链接"
   },
   "community.body": {
-    "message": "本站文档对应 wenyinos/picoclaw fork 与 0.8.20 版本；上游项目为 sipeed/picoclaw。"
+    "message": "本站文档对应 wenyinos/picoclaw fork 与 0.8.21 版本；上游项目为 sipeed/picoclaw。"
   },
   "community.issues": {
     "message": "问题反馈"

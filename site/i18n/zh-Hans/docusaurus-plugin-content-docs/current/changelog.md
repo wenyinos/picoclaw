@@ -5,7 +5,27 @@ title: 更新日志
 
 # 更新日志
 
-## 0.8.20 —— 当前稳定版
+## 0.8.21 —— 当前稳定版
+
+### 语音投递
+
+- **Telegram 原生语音气泡**：`send_tts` 的 MP3 通过 `SendVoice` 上传，显示为原生语音气泡；不做音频转码。
+- **语音来源标记**：`tool:send_tts` 的出站媒体标记为 `voice`；普通音乐和转发音频仍走 `SendAudio`。
+- **企业微信降级**：企业微信语音消息只接受 AMR（2 MB、60 秒）；MP3 继续作为文件附件，不做隐式转码。
+
+### Telegram 富消息
+
+- 新增 `use_rich_messages` 渠道配置和后台开关，默认关闭。
+- 最终回复使用 Bot API `sendRichMessage`，流式使用 `sendRichMessageDraft`；失败自动回退普通消息。
+- 已核对 Bot API 10.5；当前 telego 支持到 10.1，因此接入 Rich Messages；10.2–10.5 的 Ephemeral Messages、Widgets、TON 与 `setMySettings` 未启用。
+
+### 升级
+
+- 主库 Schema 仍为 v4，配置 Schema 仍为 v3，无数据库迁移。
+- 新字段可选，旧配置文件继续加载。
+- 修改渠道设置后重启 gateway 或 launcher。
+
+## 0.8.20 —— 上一稳定版
 
 ### Agent 工具
 

@@ -215,6 +215,174 @@ func TestSendMedia_ImageFallbacksToDocumentOnInvalidDimensions(t *testing.T) {
 	assert.Equal(t, "caption", constructor.calls[1].Parameters["caption"])
 }
 
+func TestSendMedia_AudioPartsUseVoiceOrAudioEndpoint(t *testing.T) {
+	tests := []struct {
+		name        string
+		partType    string
+		filename    string
+		contentType string
+		wantAPI     string
+		wantField   string
+	}{
+		{
+			name:        "tts mp3 uses sendVoice",
+			partType:    "voice",
+			filename:    "tts-1.mp3",
+			contentType: "audio/mpeg",
+			wantAPI:     "sendVoice",
+			wantField:   "voice",
+		},
+		{
+			name:        "ordinary mp3 uses sendAudio",
+			partType:    "audio",
+			filename:    "track.mp3",
+			contentType: "audio/mpeg",
+			wantAPI:     "sendAudio",
+			wantField:   "audio",
+		},
+		{
+			name:        "legacy ogg voice keeps sendVoice",
+			partType:    "audio",
+			filename:    "voice-note.ogg",
+			contentType: "audio/ogg",
+			wantAPI:     "sendVoice",
+			wantField:   "voice",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			constructor := &multipartRecordingConstructor{}
+			caller := &stubCaller{
+				callFn: func(ctx context.Context, url string, data *ta.RequestData) (*ta.Response, error) {
+					if !strings.Contains(url, tt.wantAPI) {
+						return nil, errors.New("unexpected API endpoint: " + url)
+					}
+					return successResponse(t), nil
+				},
+			}
+			ch := newTestChannelWithConstructor(t, caller, constructor)
+
+			store := media.NewFileMediaStore()
+			ch.SetMediaStore(store)
+
+			tmpDir := t.TempDir()
+			localPath := filepath.Join(tmpDir, tt.filename)
+			content := []byte("fake-audio-content")
+			require.NoError(t, os.WriteFile(localPath, content, 0o644))
+
+			ref, err := store.Store(
+				localPath,
+				media.MediaMeta{Filename: tt.filename, ContentType: tt.contentType},
+				"scope-audio",
+			)
+			require.NoError(t, err)
+
+			_, err = ch.SendMedia(context.Background(), bus.OutboundMediaMessage{
+				ChatID: "12345",
+				Parts: []bus.MediaPart{{
+					Type:        tt.partType,
+					Ref:         ref,
+					Filename:    tt.filename,
+					ContentType: tt.contentType,
+				}},
+			})
+			require.NoError(t, err)
+			require.Len(t, caller.calls, 1)
+			assert.Contains(t, caller.calls[0].URL, tt.wantAPI)
+			require.Len(t, constructor.calls, 1)
+			assert.Equal(t, len(content), constructor.calls[0].FileSizes[tt.wantField])
+		})
+	}
+}
+
+func TestSend_RichMessagesUseSendRichMessage(t *testing.T) {
+	caller := &stubCaller{
+		callFn: func(ctx context.Context, url string, data *ta.RequestData) (*ta.Response, error) {
+			if !strings.Contains(url, "sendRichMessage") {
+				return nil, errors.New("unexpected API endpoint: " + url)
+			}
+			return successResponse(t), nil
+		},
+	}
+	ch := newTestChannel(t, caller)
+	ch.tgCfg.UseRichMessages = true
+
+	ids, err := ch.Send(context.Background(), bus.OutboundMessage{
+		ChatID:  "12345",
+		Content: "**bold** reply",
+	})
+	require.NoError(t, err)
+	require.Len(t, ids, 1)
+	require.Len(t, caller.calls, 1)
+	assert.Contains(t, caller.calls[0].URL, "sendRichMessage")
+
+	var params struct {
+		ChatID int64 `json:"chat_id"`
+		Rich   struct {
+			Markdown string `json:"markdown"`
+		} `json:"rich_message"`
+	}
+	require.NoError(t, json.Unmarshal(caller.calls[0].Data.BodyRaw, &params))
+	assert.Equal(t, int64(12345), params.ChatID)
+	assert.Equal(t, "**bold** reply", params.Rich.Markdown)
+}
+
+func TestSend_RichMessagesFallBackToSendMessage(t *testing.T) {
+	callCount := 0
+	caller := &stubCaller{
+		callFn: func(ctx context.Context, url string, data *ta.RequestData) (*ta.Response, error) {
+			callCount++
+			if strings.Contains(url, "sendRichMessage") {
+				return nil, errors.New("rich messages unsupported")
+			}
+			if strings.Contains(url, "sendMessage") {
+				return successResponse(t), nil
+			}
+			return nil, errors.New("unexpected API endpoint: " + url)
+		},
+	}
+	ch := newTestChannel(t, caller)
+	ch.tgCfg.UseRichMessages = true
+
+	ids, err := ch.Send(context.Background(), bus.OutboundMessage{
+		ChatID:  "12345",
+		Content: "plain reply",
+	})
+	require.NoError(t, err)
+	require.Len(t, ids, 1)
+	require.Equal(t, 2, callCount)
+	assert.Contains(t, caller.calls[0].URL, "sendRichMessage")
+	assert.Contains(t, caller.calls[1].URL, "sendMessage")
+}
+
+func TestBeginStream_RichMessagesUseRichDraftAndFinal(t *testing.T) {
+	caller := &stubCaller{
+		callFn: func(ctx context.Context, url string, data *ta.RequestData) (*ta.Response, error) {
+			if strings.Contains(url, "sendRichMessageDraft") {
+				return &ta.Response{Ok: true, Result: []byte("true")}, nil
+			}
+			if strings.Contains(url, "sendRichMessage") {
+				return successResponse(t), nil
+			}
+			return nil, errors.New("unexpected API endpoint: " + url)
+		},
+	}
+	ch := newTestChannel(t, caller)
+	ch.tgCfg.Streaming = config.StreamingConfig{Enabled: true}
+	ch.tgCfg.UseRichMessages = true
+
+	streamer, err := ch.BeginStream(context.Background(), "12345")
+	require.NoError(t, err)
+	require.NoError(t, streamer.Update(context.Background(), "**partial**"))
+	require.NoError(t, streamer.Finalize(context.Background(), "**final**"))
+
+	require.Len(t, caller.calls, 3)
+	assert.Contains(t, caller.calls[0].URL, "sendRichMessageDraft")
+	assert.Contains(t, caller.calls[1].URL, "sendRichMessage")
+	assert.Contains(t, caller.calls[2].URL, "sendRichMessageDraft")
+}
+
 func TestDownloadFileWithInfo_AllowsLocalConfiguredBaseURL(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if got, want := r.URL.Path, "/file/bot"+testToken+"/photos/image"; got != want {

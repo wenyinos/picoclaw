@@ -109,6 +109,8 @@ All fields can be overridden via environment variables with the prefix `PICOCLAW
 - Chat route associations expire after **30 minutes** of inactivity.
 - Incoming media is downloaded into the local media store before being passed to the agent.
 - Outbound media is uploaded to WeCom as a temporary file and then sent as a media message.
+- WeCom voice messages accept AMR only (2 MB, 60 seconds). TTS MP3 output is sent as a file attachment; no transcoding is performed.
+- Native images accept JPEG, PNG and GIF. Other image formats or files above the size limit fall back to a file.
 - Duplicate messages are detected and suppressed (ring buffer of last 1000 message IDs).
 
 ---

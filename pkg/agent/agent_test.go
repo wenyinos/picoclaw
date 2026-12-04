@@ -1904,6 +1904,55 @@ func TestProcessMessage_MediaToolHandledSkipsFollowUpLLMAndFinalText(t *testing.
 	}
 }
 
+func TestProcessMessage_TTSMediaPartTaggedAsVoice(t *testing.T) {
+	tmpDir := t.TempDir()
+	cfg := config.DefaultConfig()
+	cfg.Agents.Defaults.Workspace = tmpDir
+	cfg.Agents.Defaults.ModelName = "test-model"
+	cfg.Agents.Defaults.MaxTokens = 4096
+	cfg.Agents.Defaults.MaxToolIterations = 10
+
+	msgBus := bus.NewMessageBus()
+	provider := &handledMediaProvider{}
+	al := NewAgentLoop(cfg, msgBus, provider)
+
+	store := media.NewFileMediaStore()
+	al.SetMediaStore(store)
+	telegramChannel := &fakeMediaChannel{fakeChannel: fakeChannel{id: "rid-telegram"}}
+	al.SetChannelManager(newStartedTestChannelManager(t, msgBus, store, "telegram", telegramChannel))
+
+	audioPath := filepath.Join(tmpDir, "tts-1.mp3")
+	if err := os.WriteFile(audioPath, []byte("fake-mp3-content"), 0o600); err != nil {
+		t.Fatalf("WriteFile(audioPath) error = %v", err)
+	}
+
+	al.RegisterTool(&handledMediaTool{
+		store:       store,
+		path:        audioPath,
+		contentType: "audio/mpeg",
+		source:      "tool:send_tts",
+	})
+
+	_, err := al.processMessage(context.Background(), testInboundMessage(bus.InboundMessage{
+		Channel:  "telegram",
+		ChatID:   "chat1",
+		SenderID: "user1",
+		Content:  "send this voice reply",
+	}))
+	if err != nil {
+		t.Fatalf("processMessage() error = %v", err)
+	}
+	if len(telegramChannel.sentMedia) != 1 {
+		t.Fatalf("expected exactly 1 sent media message, got %d", len(telegramChannel.sentMedia))
+	}
+	if len(telegramChannel.sentMedia[0].Parts) != 1 {
+		t.Fatalf("expected exactly 1 sent media part, got %d", len(telegramChannel.sentMedia[0].Parts))
+	}
+	if got := telegramChannel.sentMedia[0].Parts[0].Type; got != "voice" {
+		t.Fatalf("TTS media part type = %q, want voice", got)
+	}
+}
+
 func TestProcessMessage_HandledToolProcessesQueuedSteeringBeforeReturning(t *testing.T) {
 	tmpDir := t.TempDir()
 	cfg := &config.Config{
@@ -2971,8 +3020,10 @@ func (m *mockCustomTool) Execute(ctx context.Context, args map[string]any) *tool
 }
 
 type handledMediaTool struct {
-	store media.MediaStore
-	path  string
+	store       media.MediaStore
+	path        string
+	contentType string
+	source      string
 }
 
 func (m *handledMediaTool) Name() string { return "handled_media_tool" }
@@ -2988,10 +3039,18 @@ func (m *handledMediaTool) Parameters() map[string]any {
 }
 
 func (m *handledMediaTool) Execute(ctx context.Context, args map[string]any) *tools.ToolResult {
+	contentType := m.contentType
+	if contentType == "" {
+		contentType = "image/png"
+	}
+	source := m.source
+	if source == "" {
+		source = "test:handled_media_tool"
+	}
 	ref, err := m.store.Store(m.path, media.MediaMeta{
 		Filename:    filepath.Base(m.path),
-		ContentType: "image/png",
-		Source:      "test:handled_media_tool",
+		ContentType: contentType,
+		Source:      source,
 	}, "test:handled_media")
 	if err != nil {
 		return tools.ErrorResult(err.Error()).WithError(err)

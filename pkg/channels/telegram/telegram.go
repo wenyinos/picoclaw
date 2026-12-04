@@ -292,6 +292,7 @@ func (c *TelegramChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]
 					replyToID:     replyToID,
 					mdFallback:    chunk,
 					useMarkdownV2: useMarkdownV2,
+					allowRich:     !isToolFeedback,
 				})
 				if err != nil {
 					return nil, err
@@ -332,6 +333,7 @@ func (c *TelegramChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]
 			replyToID:     replyToID,
 			mdFallback:    chunk,
 			useMarkdownV2: useMarkdownV2,
+			allowRich:     !isToolFeedback,
 		})
 		if err != nil {
 			return nil, err
@@ -357,6 +359,7 @@ type sendChunkParams struct {
 	replyToID     string
 	mdFallback    string
 	useMarkdownV2 bool
+	allowRich     bool
 }
 
 // sendChunk sends a single HTML/MarkdownV2 message, falling back to the original
@@ -365,6 +368,10 @@ func (c *TelegramChannel) sendChunk(
 	ctx context.Context,
 	params sendChunkParams,
 ) (string, error) {
+	if msgID, ok := c.trySendRichChunk(ctx, params); ok {
+		return msgID, nil
+	}
+
 	tgMsg := tu.Message(tu.ID(params.chatID), params.content)
 	tgMsg.MessageThreadID = params.threadID
 	if params.useMarkdownV2 {
@@ -394,6 +401,37 @@ func (c *TelegramChannel) sendChunk(
 	}
 
 	return strconv.Itoa(pMsg.MessageID), nil
+}
+
+// trySendRichChunk uses Telegram Bot API rich messages for final text replies.
+// The configured Markdown is sent as-is; any rejection falls back to the normal
+// SendMessage path so a local/older Bot API server cannot break replies.
+func (c *TelegramChannel) trySendRichChunk(ctx context.Context, params sendChunkParams) (string, bool) {
+	if !c.tgCfg.UseRichMessages || !params.allowRich {
+		return "", false
+	}
+	richMsg := &telego.SendRichMessageParams{
+		ChatID:          tu.ID(params.chatID),
+		MessageThreadID: params.threadID,
+		RichMessage: telego.InputRichMessage{
+			Markdown: params.mdFallback,
+		},
+	}
+	if params.replyToID != "" {
+		if mid, err := strconv.Atoi(params.replyToID); err == nil {
+			richMsg.ReplyParameters = &telego.ReplyParameters{MessageID: mid}
+		}
+	}
+
+	pMsg, err := c.bot.SendRichMessage(ctx, richMsg)
+	if err != nil {
+		logger.WarnCF("telegram", "sendRichMessage failed, falling back to SendMessage", map[string]any{
+			"chat_id": params.chatID,
+			"error":   err.Error(),
+		})
+		return "", false
+	}
+	return strconv.Itoa(pMsg.MessageID), true
 }
 
 // maxTypingDuration limits how long the typing indicator can run.
@@ -713,11 +751,15 @@ func (c *TelegramChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMe
 				}
 				tgResult, err = c.bot.SendDocument(ctx, docParams)
 			}
-		case "audio":
-			// Send OGG files with "voice" in the filename as Telegram voice
-			// bubbles (SendVoice) instead of audio attachments (SendAudio).
+		case "voice", "audio":
+			// TTS output is marked as "voice" upstream. Telegram accepts MP3,
+			// OGG/OPUS and M4A voice notes when the file is uploaded, so no
+			// transcoding is needed. Keep the filename heuristic for older
+			// audio parts that were not tagged by the agent.
 			fn := strings.ToLower(part.Filename)
-			if strings.Contains(fn, "voice") && (strings.HasSuffix(fn, ".ogg") || strings.HasSuffix(fn, ".oga")) {
+			sendAsVoice := part.Type == "voice" ||
+				(strings.Contains(fn, "voice") && (strings.HasSuffix(fn, ".ogg") || strings.HasSuffix(fn, ".oga")))
+			if sendAsVoice {
 				vparams := &telego.SendVoiceParams{
 					ChatID:          tu.ID(chatID),
 					MessageThreadID: threadID,
@@ -1665,6 +1707,7 @@ func (c *TelegramChannel) BeginStream(ctx context.Context, chatID string) (chann
 		draftID:          cryptoRandInt(),
 		throttleInterval: time.Duration(streamCfg.ThrottleSeconds) * time.Second,
 		minGrowth:        streamCfg.MinGrowthChars,
+		rich:             c.tgCfg.UseRichMessages,
 	}, nil
 }
 
@@ -1681,6 +1724,7 @@ type telegramStreamer struct {
 	lastLen          int
 	lastAt           time.Time
 	failed           bool
+	rich             bool
 	draftTouched     bool
 	mu               sync.Mutex
 }
@@ -1700,16 +1744,34 @@ func (s *telegramStreamer) Update(ctx context.Context, content string) error {
 		return nil
 	}
 
-	htmlContent := markdownToTelegramHTML(content)
 	s.draftTouched = true
 
-	err := s.bot.SendMessageDraft(ctx, &telego.SendMessageDraftParams{
-		ChatID:          s.chatID,
-		MessageThreadID: s.threadID,
-		DraftID:         s.draftID,
-		Text:            htmlContent,
-		ParseMode:       telego.ModeHTML,
-	})
+	var err error
+	if s.rich {
+		err = s.bot.SendRichMessageDraft(ctx, &telego.SendRichMessageDraftParams{
+			ChatID:          s.chatID,
+			MessageThreadID: s.threadID,
+			DraftID:         s.draftID,
+			RichMessage: telego.InputRichMessage{
+				Markdown: content,
+			},
+		})
+		if err != nil {
+			logger.WarnCF("telegram", "sendRichMessageDraft failed, retrying standard draft", map[string]any{
+				"error": err.Error(),
+			})
+			s.rich = false
+		}
+	}
+	if !s.rich {
+		err = s.bot.SendMessageDraft(ctx, &telego.SendMessageDraftParams{
+			ChatID:          s.chatID,
+			MessageThreadID: s.threadID,
+			DraftID:         s.draftID,
+			Text:            markdownToTelegramHTML(content),
+			ParseMode:       telego.ModeHTML,
+		})
+	}
 	if err != nil {
 		logger.WarnCF("telegram", "sendMessageDraft failed, disabling streaming", map[string]any{
 			"error": err.Error(),
@@ -1724,6 +1786,26 @@ func (s *telegramStreamer) Update(ctx context.Context, content string) error {
 }
 
 func (s *telegramStreamer) Finalize(ctx context.Context, content string) error {
+	if s.rich {
+		richMsg := &telego.SendRichMessageParams{
+			ChatID:          tu.ID(s.chatID),
+			MessageThreadID: s.threadID,
+			RichMessage: telego.InputRichMessage{
+				Markdown: content,
+			},
+		}
+		if _, err := s.bot.SendRichMessage(ctx, richMsg); err == nil {
+			s.Cancel(ctx)
+			return nil
+		} else {
+			logger.WarnCF("telegram", "sendRichMessage final failed, falling back to SendMessage", map[string]any{
+				"chat_id": s.chatID,
+				"error":   err.Error(),
+			})
+			s.rich = false
+		}
+	}
+
 	htmlContent := markdownToTelegramHTML(content)
 	tgMsg := tu.Message(tu.ID(s.chatID), htmlContent)
 	tgMsg.MessageThreadID = s.threadID
@@ -1755,12 +1837,25 @@ func (s *telegramStreamer) clearDraft(ctx context.Context) {
 	if !s.draftTouched {
 		return
 	}
-	if err := s.bot.SendMessageDraft(ctx, &telego.SendMessageDraftParams{
-		ChatID:          s.chatID,
-		MessageThreadID: s.threadID,
-		DraftID:         s.draftID,
-		Text:            " ",
-	}); err != nil {
+	var err error
+	if s.rich {
+		err = s.bot.SendRichMessageDraft(ctx, &telego.SendRichMessageDraftParams{
+			ChatID:          s.chatID,
+			MessageThreadID: s.threadID,
+			DraftID:         s.draftID,
+			RichMessage: telego.InputRichMessage{
+				Markdown: " ",
+			},
+		})
+	} else {
+		err = s.bot.SendMessageDraft(ctx, &telego.SendMessageDraftParams{
+			ChatID:          s.chatID,
+			MessageThreadID: s.threadID,
+			DraftID:         s.draftID,
+			Text:            " ",
+		})
+	}
+	if err != nil {
 		logger.DebugCF("telegram", "failed to clear streaming draft", map[string]any{
 			"chat_id": s.chatID,
 			"error":   err.Error(),

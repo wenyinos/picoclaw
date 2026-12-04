@@ -29,7 +29,12 @@ The Telegram channel uses long polling via the Telegram Bot API for bot-based co
 | allow_from       | array  | No       | Allowlist of user IDs; empty means all users are allowed           |
 | proxy            | string | No       | Proxy URL for connecting to the Telegram API (e.g. http://127.0.0.1:7890) |
 | use_markdown_v2 | bool   | No       | Enable Telegram MarkdownV2 formatting                              |
+| use_rich_messages | bool | No | Use Bot API rich messages for final replies; falls back to standard messages |
 | media_group_delay_ms | int | No       | Idle delay before processing Telegram media groups/albums. Defaults to 500 ms |
+
+## Voice and rich messages
+
+`send_tts` MP3 output is uploaded through `SendVoice` as a native voice note without transcoding; ordinary audio remains an audio attachment. With `use_rich_messages` enabled, final replies use Bot API rich messages and fall back to standard messages on failure; streaming uses rich message drafts with the same fallback.
 
 ## Setup
 

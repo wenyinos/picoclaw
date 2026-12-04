@@ -243,7 +243,7 @@ toolLoop:
 								if _, meta, err := al.mediaStore.ResolveWithMeta(ref); err == nil {
 									part.Filename = meta.Filename
 									part.ContentType = meta.ContentType
-									part.Type = inferMediaType(meta.Filename, meta.ContentType)
+									part.Type = inferOutboundMediaType(meta.Filename, meta.ContentType, meta.Source)
 								}
 							}
 							parts = append(parts, part)
@@ -620,7 +620,7 @@ toolLoop:
 					if _, meta, err := al.mediaStore.ResolveWithMeta(ref); err == nil {
 						part.Filename = meta.Filename
 						part.ContentType = meta.ContentType
-						part.Type = inferMediaType(meta.Filename, meta.ContentType)
+						part.Type = inferOutboundMediaType(meta.Filename, meta.ContentType, meta.Source)
 					}
 				}
 				parts = append(parts, part)

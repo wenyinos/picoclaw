@@ -163,6 +163,18 @@ func TestStoreRemoteMedia_PreservesSuffixFromContentDisposition(t *testing.T) {
 	}
 }
 
+func TestOutboundWeComMediaKind_TTSMP3FallsBackToFile(t *testing.T) {
+	t.Parallel()
+
+	size := int64(1 << 20)
+	if got := outboundWeComMediaKind("voice", "tts-1.mp3", "audio/mpeg", size); got != "file" {
+		t.Fatalf("MP3 voice kind = %q, want file fallback", got)
+	}
+	if got := outboundWeComMediaKind("voice", "voice-note.amr", "audio/amr", size); got != "voice" {
+		t.Fatalf("AMR voice kind = %q, want voice", got)
+	}
+}
+
 func decodeTestBase64(t *testing.T, value string) []byte {
 	t.Helper()
 

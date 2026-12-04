@@ -50,13 +50,14 @@ PicoClaw 支持多种聊天平台，使您的 Agent 能够连接到任何地方�
       "enabled": true,
       "type": "telegram",
       "token": "YOUR_BOT_TOKEN",
-      "allow_from": ["YOUR_USER_ID"]
+      "allow_from": ["YOUR_USER_ID"],
+      "use_rich_messages": false
     }
   }
 }
 ```
 
-> 通过 Telegram 上的 `@userinfobot` 获取你的 User ID。
+> 通过 Telegram 上的 `@userinfobot` 获取你的 User ID。`use_rich_messages` 默认关闭；开启后最终回复和流式草稿使用 Bot API 富消息，失败自动回退普通消息。
 
 **3. 运行**
 

@@ -332,6 +332,17 @@ func appendEventContextFields(fields map[string]any, turnCtx *TurnContext) {
 	}
 }
 
+// inferOutboundMediaType distinguishes synthesized voice from ordinary audio.
+// Only send_tts output becomes a voice message; music and forwarded audio stay
+// audio attachments even when the channel supports voice replies.
+func inferOutboundMediaType(filename, contentType, source string) string {
+	mediaType := inferMediaType(filename, contentType)
+	if mediaType == "audio" && source == "tool:send_tts" {
+		return "voice"
+	}
+	return mediaType
+}
+
 func inferMediaType(filename, contentType string) string {
 	ct := strings.ToLower(contentType)
 	fn := strings.ToLower(filename)

@@ -1,6 +1,6 @@
 # Voice synthesis
 
-PicoClaw 0.8.20 adds a global voice-synthesis page and per-channel voice authorization, plus explicit voice-intent replies, stop generation, custom/auto MiMo design and Qwen style sources, and five-language dashboard pages. Voice remains explicit: enabling a channel does not convert every assistant reply into audio; the model invokes `send_tts`.
+PicoClaw 0.8.21 keeps the 0.8.20 global voice-synthesis page and per-channel voice authorization, and corrects Telegram delivery: MP3 output from `send_tts` is sent as a native voice note without transcoding. Voice remains explicit: enabling a channel does not convert every assistant reply into audio; the model invokes `send_tts`.
 
 ## Configure a provider
 
@@ -69,6 +69,17 @@ Every channel is disabled for voice by default, including QQ.
 4. Enable **Allow voice replies**.
 
 Channels that cannot deliver audio keep the switch visible but disabled. The dashboard capability hint is not a security boundary: every `send_tts` call rechecks the global switch, the channel's `voice_enabled` flag, and the live channel's media-sender capability before contacting a provider.
+
+### Channel delivery formats
+
+| Channel | TTS MP3 delivery |
+|---|---|
+| Telegram | Native voice note via `SendVoice`; MP3, OGG/OPUS and M4A are accepted without transcoding |
+| WeCom | Native voice messages require AMR; MP3 falls back to a file attachment |
+| QQ | MP3 up to 60 seconds is sent as a voice message; longer or unparseable audio falls back to a file |
+| WeChat (personal) | iLink `voice_item` accepts SILK only; MP3 is sent as a file attachment |
+
+Only audio produced by `send_tts` is marked as voice. Ordinary music or forwarded audio remains an audio attachment.
 
 ### Voice reply triggers
 
@@ -144,6 +155,8 @@ The legacy `voice.tts_model_name` and `model_list` path remains supported when n
 ## Output and cleanup
 
 - Both providers use non-streaming MP3.
+- Telegram uploads the MP3 directly through `SendVoice`; no audio transcoding is performed.
+- WeCom treats only AMR as voice; MP3 and other formats fall back to a file.
 - The QQ adapter parses MP3 duration for CBR and VBR files.
 - QQ sends audio up to 60 seconds as a voice message. Longer or unparseable audio falls back to a file attachment.
 - Generated audio uses the shared media cleanup policy. Expired, unregistered `tts-*.mp3` files are also removed without deleting other media.
@@ -152,4 +165,4 @@ The legacy `voice.tts_model_name` and `model_list` path remains supported when n
 
 ## Boundaries
 
-Version 0.8.20 does not support voice cloning, Qwen3-TTS, Qwen inline voice design, automatic voice for every reply, or automatic splitting of long audio into multiple voice messages. Explicit voice requests such as "讲个笑话" or "唱个歌" trigger `send_tts`, but that is not the same as converting every reply to voice.
+Version 0.8.21 does not support voice cloning, Qwen3-TTS, Qwen inline voice design, automatic voice for every reply, or automatic splitting of long audio into multiple voice messages. Telegram sends MP3 voice notes directly; MP3 → AMR transcoding for native WeCom voice messages is out of scope. Explicit voice requests such as "讲个笑话" or "唱个歌" trigger `send_tts`, but that is not the same as converting every reply to voice.

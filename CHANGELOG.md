@@ -1,5 +1,24 @@
 # 变更日志
 
+## v0.8.21
+
+### 语音投递
+
+- Telegram 将 `send_tts` 的 MP3 通过 `SendVoice` 发送为原生语音气泡，不新增音频转码。
+- Agent 出站媒体按 MediaStore `Source=tool:send_tts` 标记为 `voice`；普通音乐和转发音频仍走 `SendAudio`。
+- 企业微信保持平台限制：语音消息只接受 AMR（≤2 MB、≤60 秒），MP3 作为文件附件发送。
+
+### Telegram 富消息
+
+- 新增 `use_rich_messages` 渠道配置和后台「富文本消息」开关，默认关闭。
+- 最终回复使用 Bot API `sendRichMessage`，流式使用 `sendRichMessageDraft`；失败自动回退普通消息。
+- 已核对 Telegram Bot API 10.5；当前 telego 支持到 10.1，本次接入 Rich Messages，10.2–10.5 的 Ephemeral Messages、Widgets、TON 和 `setMySettings` 未启用。
+
+### 兼容与升级
+
+- 主库 Schema 仍为 v4，配置 Schema 仍为 v3，无数据库迁移。
+- 新增配置字段可选，旧 `config.json` 继续加载；修改后重启 gateway 或 launcher。
+
 ## v0.8.20
 
 ### Agent 工具
