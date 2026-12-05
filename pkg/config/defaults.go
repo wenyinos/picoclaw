@@ -372,6 +372,11 @@ func DefaultConfig() *Config {
 					BaseURL:    "https://api.deepseek.com/v1/tools/search",
 					MaxResults: 10,
 				},
+				ZhihuSearch: ZhihuSearchConfig{
+					Enabled:    false,
+					BaseURL:    "https://developer.zhihu.com/api/v1/content/global_search",
+					MaxResults: 10,
+				},
 			},
 			Cron: CronToolsConfig{
 				ToolConfig: ToolConfig{

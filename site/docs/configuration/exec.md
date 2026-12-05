@@ -31,6 +31,10 @@ The regex deny list is a best-effort guard, **not a sandbox**. Quoting, variable
 - **strict subprocess isolation**: `preferred` uses bwrap when available and warns before falling back; `required` fails closed;
 - **network allowed by default**; set `allow_network=false` only for network-isolated scripts. `PICOCLAW_HOME` is read-only in the strict Linux profile; the workspace, including `memory/memory.db`, remains writable.
 
+Inside the workspace, normal file management is allowed: `rm -rf`, `chmod`, and similar commands are not globally denied. The guard still refuses to leave the workspace (`/`, `..`, `~`, `$HOME`, `$PWD`, `cd`, and `git -C`/`make -C`/`tar -C`/`env -C` are validated) and still blocks system-level commands such as disk formatting, `dd if=`, `shutdown`, `sudo`, process killing, package installation, `docker run/exec`, `git push`, and `ssh user@host`.
+
+`<workspace>/memory` (and the directory containing a custom `memory.db_path`) is protected: scripts may update data with `sqlite3`, but direct deletion or replacement of its files through `rm`, `rmdir`, `unlink`, `shred`, `truncate`, `mv`, overwrite copies, redirection, `sed -i`, `find -delete`, `rsync` into the directory, or embedded `sh -c`/Python `rmtree` is rejected. Parent directories, including the workspace root, are treated as protected too, so `rm -rf .` is refused.
+
 Direct SQLite maintenance works for the default database because `memory.db_path` is `memory/memory.db` under the workspace:
 
 ```sh
@@ -130,15 +134,14 @@ The full list of blocked patterns includes:
 
 | Category | Examples |
 |----------|----------|
-| Bulk deletion | `rm -rf`, `del /f/q`, `rmdir /s` |
+| Root deletion | `rm -rf /`, `rm -rf /*` |
 | Disk operations | `format`, `mkfs`, `diskpart`, `dd if=`, writes to block devices (`/dev/sd*`, `/dev/hd*`, `/dev/vd*`, `/dev/xvd*`, `/dev/nvme*`, `/dev/mmcblk*`, `/dev/loop*`, `/dev/dm-*`, `/dev/md*`, `/dev/sr*`, `/dev/nbd*`) |
 | System control | `shutdown`, `reboot`, `poweroff` |
 | Fork bomb | `:(){ :\|:& };:` |
 | **Shell substitution** | **`$(...)`, `${...}`, backticks**, `$(cat ...)`, `$(curl ...)`, `$(wget ...)`, `$(which ...)` |
-| Chained deletion | `; rm -rf`, `&& rm -rf`, `\|\| rm -rf` |
 | Pipe to shell | `\| sh`, `\| bash` |
 | Heredoc | `<< EOF` |
-| Privilege escalation | `sudo`, `chmod NNN` (numeric mode), `chown` |
+| Privilege escalation | `sudo`, `chown` |
 | Process control | `pkill`, `killall`, `kill` |
 | Remote code execution | `curl \| sh`, `wget \| sh`, `ssh user@host` |
 | Package managers | `apt install/remove/purge`, `yum install/remove`, `dnf install/remove`, `npm install -g`, `pip install --user` |
@@ -165,7 +168,7 @@ See [Allowing Specific Patterns](#allowing-specific-patterns) below for solution
 ### Disabling Pattern Blocking Entirely
 
 :::warning
-Disabling `enable_deny_patterns` removes **all** 41 built-in safety rules, including `rm -rf` and `sudo`. Only do this in fully controlled, trusted environments.
+Disabling `enable_deny_patterns` removes **all** 38 built-in safety rules (Windows adds platform-specific PowerShell rules), including `sudo` and disk operations. Only do this in fully controlled, trusted environments.
 :::
 
 ```json

@@ -373,10 +373,23 @@ func (m *Manager) preSend(ctx context.Context, name string, msg bus.OutboundMess
 	key := name + ":" + chatID
 	streamKey := streamSuppressionKey(name, chatID, msg.SessionKey)
 
-	// 1. Stop typing
-	if v, loaded := m.typingStops.LoadAndDelete(key); loaded {
-		if entry, ok := v.(typingEntry); ok {
-			entry.stop() // idempotent, safe
+	isToolFeedback := outboundMessageIsToolFeedback(msg)
+	isToolCalls := outboundMessageIsToolCalls(msg)
+	isAuxiliaryMessage := outboundMessageHasAuxiliaryKind(msg)
+	isFinalMessage := outboundMessageIsFinal(msg)
+	separateToolFeedbackMessages := m.toolFeedbackSeparateMessagesEnabled()
+
+	// 1. Stop typing only when this outbound is a real (non-auxiliary) message.
+	// Thought, tool_calls and tool_feedback messages mean the turn is still
+	// running; keeping the typing indicator (and the web stop button) active
+	// matters because the first visible message can arrive long before the
+	// agent finishes. Completion without a final message is covered by
+	// AgentLoop's deferred InvokeTypingStop.
+	if !isAuxiliaryMessage || isFinalMessage {
+		if v, loaded := m.typingStops.LoadAndDelete(key); loaded {
+			if entry, ok := v.(typingEntry); ok {
+				entry.stop() // idempotent, safe
+			}
 		}
 	}
 
@@ -386,12 +399,6 @@ func (m *Manager) preSend(ctx context.Context, name string, msg bus.OutboundMess
 			entry.undo() // idempotent, safe
 		}
 	}
-
-	isToolFeedback := outboundMessageIsToolFeedback(msg)
-	isToolCalls := outboundMessageIsToolCalls(msg)
-	isAuxiliaryMessage := outboundMessageHasAuxiliaryKind(msg)
-	isFinalMessage := outboundMessageIsFinal(msg)
-	separateToolFeedbackMessages := m.toolFeedbackSeparateMessagesEnabled()
 
 	// 3. If a stream already finalized this chat, stale auxiliary messages must
 	// be dropped without consuming the final-response marker. Streaming

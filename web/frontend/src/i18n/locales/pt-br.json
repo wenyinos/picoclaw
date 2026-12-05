@@ -679,6 +679,8 @@
           "base_url_placeholder": "Sobrescrita opcional do endpoint",
           "api_key": "API Key / Token",
           "api_key_placeholder": "Digite a API Key, deixe em branco para manter a chave original",
+          "access_secret": "Access Secret",
+          "access_secret_placeholder": "Digite o Access Secret, deixe em branco para manter o original",
           "none": "Indisponível"
         },
         "status": {
@@ -703,7 +705,7 @@
           "requires_subagent": "Habilite `tools.subagent` antes que a ferramenta de spawn possa delegar trabalho.",
           "requires_mcp_discovery": "Habilite `tools.mcp.discovery` antes que as ferramentas de descoberta MCP fiquem disponíveis.",
           "requires_web_search_provider": "Configure ao menos um provedor externo de pesquisa web pronto para uso.",
-          "requires_search_provider": "Configure e ative Tavily, SerpAPI ou DeepSeek Search antes de usar web_search."
+          "requires_search_provider": "Configure e ative Tavily, SerpAPI, DeepSeek Search ou Zhihu Search antes de usar web_search."
         }
       }
     },

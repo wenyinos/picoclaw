@@ -30,6 +30,10 @@ PicoClaw 提供了两项关键设置来控制命令执行权限，帮助您在�
 - **严格子进程隔离**：`preferred` 有 bwrap 时使用，缺失时告警后回退；`required` 失败关闭；
 - 严格 Linux profile 默认允许网络；只有 `allow_network=false` 时才关闭网络。`PICOCLAW_HOME` 设为只读，workspace（含 `memory/memory.db`）保持可写。
 
+workspace 内部允许常规文件管理：`rm -rf`、`chmod` 等命令不再被全局拦截。守卫仍会拒绝离开 workspace（`/`、`..`、`~`、`$HOME`、`$PWD`、`cd` 以及 `git -C`/`make -C`/`tar -C`/`env -C` 都会校验），并继续拦截磁盘格式化、`dd if=`、`shutdown`、`sudo`、杀进程、安装包管理、`docker run/exec`、`git push`、`ssh user@host` 等系统级命令。
+
+`<workspace>/memory`（以及自定义 `memory.db_path` 所在目录）受保护：脚本可以用 `sqlite3` 更新数据，但通过 `rm`、`rmdir`、`unlink`、`shred`、`truncate`、`mv`、覆盖复制、重定向、`sed -i`、`find -delete`、`rsync` 写入该目录、内嵌 `sh -c` 或 Python `rmtree` 直接删除/替换文件会被拒绝。父目录（包括 workspace 根）同样视为受保护，因此 `rm -rf .` 也会被拒绝。
+
 默认 `memory.db_path=memory/memory.db` 位于 workspace 内，因此可以直接维护：
 
 ```sh
@@ -130,15 +134,14 @@ export PICOCLAW_TOOLS_EXEC_ALLOW_REMOTE=false
 
 | 分类 | 示例 |
 |------|------|
-| 批量删除 | `rm -rf`、`del /f/q`、`rmdir /s` |
+| 根目录删除 | `rm -rf /`、`rm -rf /*` |
 | 磁盘操作 | `format`、`mkfs`、`diskpart`、`dd if=`、写入块设备（`/dev/sd*`、`/dev/hd*`、`/dev/vd*`、`/dev/xvd*`、`/dev/nvme*`、`/dev/mmcblk*`、`/dev/loop*`、`/dev/dm-*`、`/dev/md*`、`/dev/sr*`、`/dev/nbd*`）|
 | 系统控制 | `shutdown`、`reboot`、`poweroff` |
 | Fork 炸弹 | `:(){ :\|:& };:` |
 | **Shell 替换** | **`$(...)`、`${...}`、反引号**、`$(cat ...)`、`$(curl ...)`、`$(wget ...)`、`$(which ...)` |
-| 链式删除 | `; rm -rf`、`&& rm -rf`、`\|\| rm -rf` |
 | 管道到 Shell | `\| sh`、`\| bash` |
 | Heredoc | `<< EOF` |
-| 提权操作 | `sudo`、`chmod NNN`（数字权限模式）、`chown` |
+| 提权操作 | `sudo`、`chown` |
 | 进程控制 | `pkill`、`killall`、`kill` |
 | 远程执行 | `curl \| sh`、`wget \| sh`、`ssh user@host` |
 | 包管理器 | `apt install/remove/purge`、`yum install/remove`、`dnf install/remove`、`npm install -g`、`pip install --user` |
@@ -165,7 +168,7 @@ echo "HOST=${AIEXCEL_API_HOST:-未设置}"
 ### 完全关闭命令拦截
 
 :::warning
-关闭 `enable_deny_patterns` 会移除**全部** 41 条内置安全规则，包括 `rm -rf` 和 `sudo`。仅在完全受控的可信环境中使用。
+关闭 `enable_deny_patterns` 会移除**全部** 38 条内置安全规则（Windows 还会追加 PowerShell 专用规则），包括 `sudo` 和磁盘操作。仅在完全受控的可信环境中使用。
 :::
 
 ```json

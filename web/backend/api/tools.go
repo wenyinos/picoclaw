@@ -534,6 +534,14 @@ func (h *Handler) handleUpdateWebSearchConfig(w http.ResponseWriter, r *http.Req
 			cfg.Tools.Web.DeepSeekSearch.APIKey = *config.NewSecureString(key)
 		}
 	}
+	if settings, ok := req.Settings["zhihu_search"]; ok {
+		cfg.Tools.Web.ZhihuSearch.Enabled = settings.Enabled
+		cfg.Tools.Web.ZhihuSearch.MaxResults = settings.MaxResults
+		cfg.Tools.Web.ZhihuSearch.BaseURL = strings.TrimSpace(settings.BaseURL)
+		if secret := strings.TrimSpace(settings.APIKey); secret != "" {
+			cfg.Tools.Web.ZhihuSearch.AccessSecret = *config.NewSecureString(secret)
+		}
+	}
 
 	if err := config.SaveConfig(h.configPath, cfg); err != nil {
 		http.Error(w, fmt.Sprintf("Failed to save config: %v", err), http.StatusInternalServerError)
@@ -550,7 +558,7 @@ func normalizeWebSearchProvider(provider string) string {
 	switch strings.ToLower(strings.TrimSpace(provider)) {
 	case "", "auto":
 		return "auto"
-	case "tavily", "serpapi", "deepseek_search":
+	case "tavily", "serpapi", "deepseek_search", "zhihu_search":
 		return strings.ToLower(strings.TrimSpace(provider))
 	default:
 		return ""
@@ -604,6 +612,12 @@ func buildWebSearchConfigResponse(cfg *config.Config) webSearchConfigResponse {
 			BaseURL:    cfg.Tools.Web.DeepSeekSearch.BaseURL,
 			APIKeySet:  cfg.Tools.Web.DeepSeekSearch.APIKey.String() != "",
 		},
+		"zhihu_search": {
+			Enabled:    cfg.Tools.Web.ZhihuSearch.Enabled,
+			MaxResults: cfg.Tools.Web.ZhihuSearch.MaxResults,
+			BaseURL:    cfg.Tools.Web.ZhihuSearch.BaseURL,
+			APIKeySet:  cfg.Tools.Web.ZhihuSearch.AccessSecret.String() != "",
+		},
 	}
 
 	providers := []webSearchProviderOption{
@@ -633,6 +647,13 @@ func buildWebSearchConfigResponse(cfg *config.Config) webSearchConfigResponse {
 			Label:        "DeepSeek Search",
 			Configured:   picotools.WebSearchProviderReady(opts, "deepseek_search"),
 			Current:      current == "deepseek_search",
+			RequiresAuth: true,
+		},
+		{
+			ID:           "zhihu_search",
+			Label:        "Zhihu Search",
+			Configured:   picotools.WebSearchProviderReady(opts, "zhihu_search"),
+			Current:      current == "zhihu_search",
 			RequiresAuth: true,
 		},
 	}

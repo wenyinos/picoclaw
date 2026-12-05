@@ -762,6 +762,8 @@
           "base_url_placeholder": "Optional endpoint override",
           "api_key": "API Key / Token",
           "api_key_placeholder": "Enter API key, leave it blank to keep the original key",
+          "access_secret": "Access Secret",
+          "access_secret_placeholder": "Enter Access Secret, leave it blank to keep the original",
           "none": "Unavailable"
         },
         "status": {
@@ -787,7 +789,7 @@
           "requires_mcp_discovery": "Enable `tools.mcp.discovery` before MCP discovery tools become available.",
           "requires_web_search_provider": "Configure at least one ready external web-search provider.",
           "requires_tts_provider": "Configure and enable a MiMo or Qwen-Audio-TTS provider on the Voice page before using send_tts.",
-          "requires_search_provider": "Configure and enable Tavily, SerpAPI, or DeepSeek Search before using web_search."
+          "requires_search_provider": "Configure and enable Tavily, SerpAPI, DeepSeek Search, or Zhihu Search before using web_search."
         }
       }
     },

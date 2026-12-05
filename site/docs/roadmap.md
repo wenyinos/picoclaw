@@ -5,11 +5,20 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 0.9.5 from what is explicitly not wired. A
+This page separates what is shipped in 0.9.6 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active.
 
-## Shipped in 0.9.5
+## Shipped in 0.9.6
 
+- Zhihu global search provider `tools.web.zhihu_search`: Access Secret authentication,
+  `publish_time` range filters, text-only results, dashboard card and five-language UI.
+- Workspace-wide file management: `rm -rf` and `chmod` are allowed inside the workspace;
+  the guard rejects `/`, `..`, `~`, `$HOME`, `$PWD`, `cd` escapes and `-C` directory
+  options, and resolves symlinks before the boundary check.
+- `workspace/memory` and a custom `memory.db_path` directory are protected from direct
+  deletion or replacement. `sqlite3` updates remain available.
+- The web chat stop-generation button stays visible through thinking, tool calls and
+  tool feedback; typing ends only on a normal/final outbound message.
 - Private-chat-only `exec`: Pico Web, Telegram DM, QQ C2C and other private chats
   are enabled; group/public are permanently denied, including cron command jobs.
 - `tools.exec.isolation=preferred|required|off` with a strict bwrap profile:
@@ -107,7 +116,7 @@ config field or database table is not proof that a capability is active.
 ## Reserved but not wired
 
 The following exist as configuration fields, tables or APIs, but are not active
-production capabilities in 0.9.5:
+production capabilities in 0.9.6:
 
 - Voice cloning, Qwen3-TTS and Qwen inline voice design.
 - Automatic voice conversion of every assistant reply and automatic long-audio

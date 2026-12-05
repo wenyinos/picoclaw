@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/sipeed/picoclaw/pkg/config"
@@ -131,5 +132,131 @@ func TestExecPolicy_ApprovedCWDMatchesExecution(t *testing.T) {
 	changed := WithApprovedCWD(base, filepath.Join(workspace, "other"))
 	if result := tool.Execute(changed, map[string]any{"action": "run", "command": "printf ok"}); !result.IsError {
 		t.Fatal("changed cwd after approval was allowed")
+	}
+}
+
+func TestExecPolicy_WorkspaceDeleteAllowedAndMemoryProtected(t *testing.T) {
+	workspace := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(workspace, "memory"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, "memory", "memory.db"), []byte("db"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(workspace, "build"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(workspace, "memory"), filepath.Join(workspace, "build", "link")); err != nil {
+		t.Fatal(err)
+	}
+	tool := newExecPolicyTestTool(t, workspace, nil)
+
+	for _, command := range []string{
+		"rm -rf build",
+		"rm -f build/out.bin",
+		"chmod 755 build/run.sh",
+		`sqlite3 memory/memory.db "DELETE FROM memories WHERE id = 1"`,
+		`sqlite3 memory/memory.db "UPDATE memories SET content = 'rm -rf memory' WHERE id = 1"`,
+		"rm -rf memory.bak",
+		"cp memory/memory.db build/memory.db.bak",
+		"git commit -m 'rm -rf memory'",
+	} {
+		if guard := tool.guardCommand(command, workspace); guard != "" {
+			t.Errorf("workspace command %q was blocked: %s", command, guard)
+		}
+	}
+
+	blocked := []struct {
+		command string
+		want    string
+	}{
+		{"rm -rf memory", "protected"},
+		{"rm -rf memory/memory.db", "protected"},
+		{"rm -rf ./memory/*", "protected"},
+		{"rm -rf memory*", "protected"},
+		{"rm -rf build/link/*", "protected"},
+		{"rm -rf *", "protected"},
+		{"rm -rf ./*", "protected"},
+		{"rm -rf .", "protected"},
+		{"rm -rf ..", "blocked"},
+		{"mv memory/memory.db /tmp/out.db", "protected"},
+		{"mv build/memory.db memory/memory.db", "protected"},
+		{"cp build/empty memory/memory.db", "protected"},
+		{"sed -i 's/x/y/' memory/memory.db", "protected"},
+		{"ln -sf /tmp/other.db memory/memory.db", "protected"},
+		{"truncate -s 0 memory/memory.db", "protected"},
+		{"echo x > memory/memory.db", "protected"},
+		{"find memory -delete", "protected"},
+		{"find . -name '*.db' -delete", "protected"},
+		{"rsync -a --delete empty/ memory/", "protected"},
+		{"rsync -a build/ memory/", "protected"},
+		{"sh -c 'rm -rf memory'", "protected"},
+		{"bash -lc 'rm -rf memory'", "protected"},
+		{"env -u FOO rm -rf memory", "protected"},
+		{"nice -n 10 rm -rf memory", "protected"},
+		{"command rm -rf memory", "protected"},
+		{"python3 -c \"import shutil; shutil.rmtree('memory')\"", "protected"},
+		{"cd memory && rm -rf *", "protected"},
+		{"rm -rf ../outside", "path traversal"},
+		{"rm -rf /tmp/outside", "path outside working dir"},
+		{"rm -rf ~", "path outside working dir"},
+		{"rm -rf $HOME", "path outside working dir"},
+		{"cd /tmp && ls", "workspace"},
+		{"cd ~ && ls", "workspace"},
+		{"cd && ls", "workspace"},
+		{"cd - && ls", "workspace"},
+		{"popd", "workspace"},
+		{"git -C /tmp status", "workspace"},
+	}
+	for _, tc := range blocked {
+		guard := tool.guardCommand(tc.command, workspace)
+		if guard == "" {
+			t.Errorf("command %q was not blocked", tc.command)
+			continue
+		}
+		if !strings.Contains(guard, tc.want) {
+			t.Errorf("command %q blocked with %q, want substring %q", tc.command, guard, tc.want)
+		}
+	}
+
+	unrestricted, err := NewExecTool(workspace, false)
+	if err != nil {
+		t.Fatalf("NewExecTool() error = %v", err)
+	}
+	if guard := unrestricted.guardCommand("rm -rf memory", workspace); !strings.Contains(guard, "protected") {
+		t.Fatalf("memory protection must apply even without workspace restriction, got %q", guard)
+	}
+}
+
+func TestExecPolicy_WorkspaceRmExecutesButMemoryDoesNot(t *testing.T) {
+	workspace := t.TempDir()
+	buildDir := filepath.Join(workspace, "build")
+	if err := os.MkdirAll(filepath.Join(buildDir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	memoryDir := filepath.Join(workspace, "memory")
+	if err := os.MkdirAll(memoryDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dbPath := filepath.Join(memoryDir, "memory.db")
+	if err := os.WriteFile(dbPath, []byte("db"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	tool := newExecPolicyTestTool(t, workspace, nil)
+	ctx := WithToolChatKind(WithToolContext(context.Background(), "pico", "session-1"), "private")
+
+	if result := tool.Execute(ctx, map[string]any{"action": "run", "command": "rm -rf build"}); result.IsError {
+		t.Fatalf("workspace rm was blocked: %s", result.ForLLM)
+	}
+	if _, err := os.Stat(buildDir); !os.IsNotExist(err) {
+		t.Fatalf("build directory was not removed: %v", err)
+	}
+
+	if result := tool.Execute(ctx, map[string]any{"action": "run", "command": "rm -rf memory"}); !result.IsError {
+		t.Fatal("memory deletion was allowed")
+	}
+	if _, err := os.Stat(dbPath); err != nil {
+		t.Fatalf("memory.db was removed: %v", err)
 	}
 }

@@ -677,6 +677,8 @@
           "base_url_placeholder": "Volitelné přepsání endpointu",
           "api_key": "API Key / Token",
           "api_key_placeholder": "Zadejte API klíč, ponechte prázdné pro zachování stávajícího",
+          "access_secret": "Access Secret",
+          "access_secret_placeholder": "Zadejte Access Secret, ponechte prázdné pro zachování stávajícího",
           "none": "Nedostupné"
         },
         "status": {
@@ -701,7 +703,7 @@
           "requires_subagent": "Nejprve aktivujte `tools.subagent`, aby nástroj spawn mohl delegovat práci.",
           "requires_mcp_discovery": "Nejprve aktivujte `tools.mcp.discovery`, aby byly nástroje MCP discovery dostupné.",
           "requires_web_search_provider": "Nakonfigurujte alespoň jednoho připraveného externího providera webového vyhledávání.",
-          "requires_search_provider": "Před použitím web_search nakonfigurujte a povolte Tavily, SerpAPI nebo DeepSeek Search."
+          "requires_search_provider": "Před použitím web_search nakonfigurujte a povolte Tavily, SerpAPI, DeepSeek Search nebo Zhihu Search."
         }
       }
     },

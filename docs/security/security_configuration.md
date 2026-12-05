@@ -101,6 +101,8 @@ web:
       - "tvly-your-tavily-api-key"  # Single key in array format
   deepseek_search:
     api_key: "your-deepseek-search-api-key"  # DeepSeek uses single key format (not array)
+  zhihu_search:
+    access_secret: "your-zhihu-access-secret"  # Zhihu uses an Access Secret, not an API key
 
 # Skills Registry Tokens
 skills:
@@ -255,6 +257,14 @@ web:
 ```
 - Use `api_key` (singular) single string format
 
+**Zhihu Search:**
+```yaml
+web:
+  zhihu_search:
+    access_secret: "zhihu-access-secret-here"
+```
+- Use `access_secret` (singular) single string format
+
 ### Skills
 
 **In .security.yml:**
@@ -321,6 +331,14 @@ web:
 web:
   deepseek_search:
     api_key: "your-deepseek-key"  # Single string (NOT array)
+```
+
+### Web Tool (Zhihu Search) - Access Secret only
+
+```yaml
+web:
+  zhihu_search:
+    access_secret: "your-zhihu-access-secret"  # Single string (NOT array)
 ```
 
 ## Model Name Matching

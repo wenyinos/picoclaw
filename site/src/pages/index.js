@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '0.9.5',
+    value: '0.9.6',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -34,31 +34,31 @@ const stats = [
 const releaseHighlights = [
   {
     number: '01',
-    titleId: 'release.scripts.title',
-    title: 'Private-only scripts',
-    bodyId: 'release.scripts.body',
-    body: 'Scripts run by default in Pico Web, Telegram DM, QQ C2C and other private chats. Group and public chats are permanently denied, with no configuration switch to re-enable them.',
+    titleId: 'release.zhihu.title',
+    title: 'Zhihu global search',
+    bodyId: 'release.zhihu.body',
+    body: 'web_search gains a Zhihu global search provider with Access Secret authentication, timestamp headers and publish_time range filters. It is text-only, off by default and shares the search dashboard.',
   },
   {
     number: '02',
-    titleId: 'release.isolation.title',
-    title: 'Strict exec isolation',
-    bodyId: 'release.isolation.body',
-    body: 'tools.exec.isolation=preferred uses bwrap when available. The strict profile keeps PICOCLAW_HOME read-only, leaves the workspace writable for memory.db maintenance, and adds PID isolation and capability drops.',
+    titleId: 'release.workspace.title',
+    title: 'Workspace permissions',
+    bodyId: 'release.workspace.body',
+    body: 'rm -rf and chmod work inside the workspace again. The guard still rejects /, .., ~, $HOME, $PWD, cd escapes and -C directory options, and resolves symlinks before deciding.',
   },
   {
     number: '03',
-    titleId: 'release.network.title',
-    title: 'Network stays on',
-    bodyId: 'release.network.body',
-    body: 'allow_network defaults to true, so web search, image search, voice and other network tools keep working. Network isolation is an explicit opt-in only for scripts that need it.',
+    titleId: 'release.memoryguard.title',
+    title: 'Memory deletion guard',
+    bodyId: 'release.memoryguard.body',
+    body: 'workspace/memory and a custom memory.db_path directory stay writable through sqlite3, but direct deletion or replacement via rm, mv, truncate, overwrite copies, find -delete, rsync or embedded scripts is rejected.',
   },
   {
     number: '04',
-    titleId: 'release.runprogram.title',
-    title: 'Structured run_program',
-    bodyId: 'release.runprogram.body',
-    body: 'A new optional run_program tool executes allowlisted programs with an argv array, never a shell. exec remains the shell path for private maintenance scripts.',
+    titleId: 'release.stop.title',
+    title: 'Persistent stop button',
+    bodyId: 'release.stop.body',
+    body: 'The web chat stop-generation button now stays visible through thinking, tool calls and tool feedback. Typing ends only when a normal or final outbound message completes the turn.',
   },
 ];
 
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 0.9.5: private-only script execution, strict bwrap isolation, network-safe defaults, and a structured run_program tool."
+      description="PicoClaw 0.9.6: Zhihu global search, workspace-wide file management with memory deletion protection, and a persistent web stop button."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v0.9.5 · Current stable</Translate>
+            <Translate id="homepage.badge">v0.9.6 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,14 +251,14 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 0.9.5</Translate>
+                <Translate id="release.title">New in 0.9.6</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  0.9.5 hardens execution: scripts are private-only, group and
-                  public chats are permanently denied, and strict bwrap isolation
-                  is available. Network access stays enabled by default for search,
-                  image and voice tools.
+                  0.9.6 adds Zhihu global search, restores full file management
+                  inside the workspace while protecting the memory directory, and
+                  keeps the stop-generation button visible through thinking and
+                  tool execution.
                 </Translate>
               </p>
             </div>
@@ -365,7 +365,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 0.9.5 release. The upstream project is sipeed/picoclaw.
+                the 0.9.6 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

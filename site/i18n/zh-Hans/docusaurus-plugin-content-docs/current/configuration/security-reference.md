@@ -138,6 +138,7 @@ model_list:
 | --- | --- |
 | `web.tavily.api_keys` | `string[]` |
 | `web.deepseek_search.api_key` | `string` |
+| `web.zhihu_search.access_secret` | `string` |
 
 ### skills（映射到 `tools.skills`）
 

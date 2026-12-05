@@ -71,6 +71,31 @@ DeepSeek 搜索使用 [DeepSeek 搜索 API](https://api-docs.deepseek.com/zh-cn/
 }
 ```
 
+### 知乎全网搜索
+
+知乎全网搜索调用[知乎全网搜索 API](https://developer.zhihu.com/docs?key=global_search)，使用 Access Secret 作为 Bearer Token，并携带 `X-Request-Timestamp` 请求头。`range` 参数会转换为 `publish_time` 过滤条件；上游接口单次最多返回 20 条，`web_search` 工具统一限制为 10 条。
+
+| 配置项 | 类型 | 默认值 | 说明 |
+|--------|------|--------|------|
+| `enabled` | bool | false | 启用知乎全网搜索 |
+| `access_secret` | string | -- | 知乎开放平台生成的 Access Secret |
+| `base_url` | string | `https://developer.zhihu.com/api/v1/content/global_search` | 知乎全网搜索 API 地址 |
+| `max_results` | int | 10 | 最大结果数 |
+
+```json
+{
+  "tools": {
+    "web": {
+      "zhihu_search": {
+        "enabled": true,
+        "access_secret": "YOUR_ZHIHU_ACCESS_SECRET",
+        "max_results": 10
+      }
+    }
+  }
+}
+```
+
 ### Tavily
 
 | 配置项 | 类型 | 默认值 | 说明 |

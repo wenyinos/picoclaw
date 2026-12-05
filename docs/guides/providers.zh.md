@@ -527,6 +527,11 @@ picoclaw agent -m "你好"
         "api_key": "YOUR_DEEPSEEK_API_KEY",
         "max_results": 10
       },
+      "zhihu_search": {
+        "enabled": false,
+        "access_secret": "YOUR_ZHIHU_ACCESS_SECRET",
+        "max_results": 10
+      },
       "serpapi": {
         "enabled": false,
         "api_key": "YOUR_SERPAPI_KEY",
@@ -557,6 +562,7 @@ picoclaw agent -m "你好"
 | **智谱 (Zhipu)** | 免费: 200K tokens/月 | 适合中国用户 |
 | **Tavily** | 免费: 1000 次查询/月 | AI Agent 优化搜索 |
 | **DeepSeek 搜索** | ¥5/1000 次成功请求 | 高质量排序结果 |
+| **知乎全网搜索** | 知乎开放平台按量计费 | 中文问答与文章搜索 |
 | **SerpAPI** | 免费额度 / 付费 | Google 网页与图片搜索 |
 | **Groq** | 免费额度可用 | 极速推理 (Llama, Mixtral) |
 | **Cerebras** | 免费额度可用 | 极速推理 (Llama, Qwen 等) |

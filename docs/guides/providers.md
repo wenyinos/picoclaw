@@ -649,6 +649,11 @@ picoclaw agent -m "Hello"
         "api_key": "YOUR_DEEPSEEK_API_KEY",
         "max_results": 10
       },
+      "zhihu_search": {
+        "enabled": false,
+        "access_secret": "YOUR_ZHIHU_ACCESS_SECRET",
+        "max_results": 10
+      },
       "serpapi": {
         "enabled": false,
         "api_key": "YOUR_SERPAPI_KEY",
@@ -681,6 +686,7 @@ picoclaw agent -m "Hello"
 | **Zhipu**        | Free: 200K tokens/month  | Suitable for Chinese users                |
 | **Tavily**       | Free: 1000 queries/month | AI Agent optimized search             |
 | **DeepSeek Search** | ¥5/1000 successful requests | High-quality ranked results      |
+| **Zhihu Search** | Per-query billing on the Zhihu developer platform | Chinese Q&A and article search |
 | **SerpAPI** | Free tier / paid | Google web and image search |
 | **Groq**         | Free tier available      | Fast inference (Llama, Mixtral)       |
 | **Cerebras**     | Free tier available      | Fast inference (Llama, Qwen, etc.)    |

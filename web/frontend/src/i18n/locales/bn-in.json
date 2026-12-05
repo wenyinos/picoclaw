@@ -678,6 +678,8 @@
           "base_url_placeholder": "ঐচ্ছিক এন্ডপয়েন্ট ওভাররাইড",
           "api_key": "API কী / টোকেন",
           "api_key_placeholder": "API কী লিখুন, আসল কী রাখতে এটি খালি রাখুন",
+          "access_secret": "Access Secret",
+          "access_secret_placeholder": "Access Secret লিখুন, আসলটি রাখতে এটি খালি রাখুন",
           "none": "অনুপলব্ধ"
         },
         "status": {
@@ -702,7 +704,7 @@
           "requires_subagent": "স্প্যান টুল কাজ অর্পণ করার আগে `tools.subagent` সক্ষম করুন।",
           "requires_mcp_discovery": "MCP আবিষ্কার টুল উপলব্ধ হওয়ার আগে `tools.mcp.discovery` সক্ষম করুন।",
           "requires_web_search_provider": "কমপক্ষে একটি প্রস্তুত বাহ্যিক ওয়েব-অনুসন্ধান প্রোভাইডার কনফিগার করুন।",
-          "requires_search_provider": "web_search ব্যবহারের আগে Tavily, SerpAPI বা DeepSeek Search কনফিগার ও সক্রিয় করুন।"
+          "requires_search_provider": "web_search ব্যবহারের আগে Tavily, SerpAPI, DeepSeek Search বা Zhihu Search কনফিগার ও সক্রিয় করুন।"
         }
       }
     },

@@ -2649,6 +2649,33 @@ func TestPreSend_TypingStopCalled(t *testing.T) {
 	}
 }
 
+func TestPreSend_KeepsTypingForAuxiliaryMessage(t *testing.T) {
+	m := newTestManager()
+	var stopCalled bool
+
+	ch := &mockChannel{
+		sendFn: func(_ context.Context, _ bus.OutboundMessage) error {
+			return nil
+		},
+	}
+
+	m.RecordTypingStop("test", "123", func() {
+		stopCalled = true
+	})
+
+	msg := testOutboundMessage(bus.OutboundMessage{
+		Channel: "test",
+		ChatID:  "123",
+		Content: "thinking...",
+	})
+	msg.Context.Raw = map[string]string{"message_kind": "thought"}
+	m.preSend(context.Background(), "test", msg, ch)
+
+	if stopCalled {
+		t.Fatal("typing must stay active while auxiliary messages are delivered")
+	}
+}
+
 func TestPreSend_NoRegisteredState(t *testing.T) {
 	m := newTestManager()
 

@@ -581,6 +581,74 @@ func TestHandleUpdateWebSearchConfig(t *testing.T) {
 	}
 }
 
+func TestHandleUpdateWebSearchConfig_Zhihu(t *testing.T) {
+	configPath, cleanup := setupOAuthTestEnv(t)
+	defer cleanup()
+
+	h := NewHandler(configPath)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(
+		http.MethodPut,
+		"/api/tools/web-search-config",
+		bytes.NewBufferString(`{
+			"provider":"zhihu_search",
+			"prefer_native":false,
+			"proxy":"",
+			"settings":{
+				"zhihu_search":{
+					"enabled":true,
+					"max_results":6,
+					"base_url":"https://example.com/zhihu",
+					"api_key":"zhihu-secret"
+				}
+			}
+		}`),
+	)
+	req.Header.Set("Content-Type", "application/json")
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d, body=%s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+
+	updated, err := config.LoadConfig(configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig() error = %v", err)
+	}
+	if !updated.Tools.Web.ZhihuSearch.Enabled || updated.Tools.Web.ZhihuSearch.MaxResults != 6 {
+		t.Fatalf("zhihu config not updated: %#v", updated.Tools.Web.ZhihuSearch)
+	}
+	if updated.Tools.Web.ZhihuSearch.BaseURL != "https://example.com/zhihu" {
+		t.Fatalf("zhihu base_url = %q", updated.Tools.Web.ZhihuSearch.BaseURL)
+	}
+	if updated.Tools.Web.ZhihuSearch.AccessSecret.String() != "zhihu-secret" {
+		t.Fatal("zhihu access secret not updated")
+	}
+
+	var resp webSearchConfigResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("Unmarshal() error = %v", err)
+	}
+	if resp.Provider != "zhihu_search" {
+		t.Fatalf("provider = %q, want zhihu_search", resp.Provider)
+	}
+	if !resp.Settings["zhihu_search"].APIKeySet {
+		t.Fatalf("zhihu api_key_set should be true: %#v", resp.Settings["zhihu_search"])
+	}
+	found := false
+	for _, provider := range resp.Providers {
+		if provider.ID == "zhihu_search" && provider.Configured && provider.Current {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("zhihu_search provider not marked configured/current: %#v", resp.Providers)
+	}
+}
+
 func TestHandleUpdateWebSearchConfig_PreservesAndReplacesMultiKeys(t *testing.T) {
 	configPath, cleanup := setupOAuthTestEnv(t)
 	defer cleanup()

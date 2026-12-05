@@ -52,7 +52,7 @@ Web 工具用于网页搜索和抓取。
 | `fetch_limit_bytes` | int    | 10485760      | 抓取网页负载的最大大小，单位为字节（默认 10MB）。                                      |
 | `format`            | string | "plaintext"   | 抓取内容的输出格式。选项：`plaintext` 或 `markdown`（推荐）。                          |
 
-在配置 Schema `3` 中，`tavily` 使用 `api_keys`（数组）；单数 `api_key` 属于未知字段，会被严格配置校验拒绝。`deepseek_search` 使用单数 `api_key`。
+在配置 Schema `3` 中，`tavily` 使用 `api_keys`（数组）；单数 `api_key` 属于未知字段，会被严格配置校验拒绝。`deepseek_search` 使用单数 `api_key`；`zhihu_search` 使用 `access_secret`。
 
 ### DeepSeek 搜索
 
@@ -72,6 +72,31 @@ Web 工具用于网页搜索和抓取。
       "deepseek_search": {
         "enabled": true,
         "api_key": "YOUR_DEEPSEEK_API_KEY",
+        "max_results": 10
+      }
+    }
+  }
+}
+```
+
+### 知乎全网搜索
+
+知乎全网搜索调用[知乎全网搜索 API](https://developer.zhihu.com/docs?key=global_search)，使用 Access Secret 作为 Bearer Token，并携带 `X-Request-Timestamp` 请求头。`range` 参数会转换为 `publish_time` 过滤条件；上游接口单次最多返回 20 条，`web_search` 工具统一限制为 10 条。
+
+| 配置项          | 类型   | 默认值                                                     | 描述                         |
+|-----------------|--------|------------------------------------------------------------|------------------------------|
+| `enabled`       | bool   | false                                                      | 启用知乎全网搜索             |
+| `access_secret` | string | -                                                          | 知乎开放平台生成的 Access Secret |
+| `base_url`      | string | `https://developer.zhihu.com/api/v1/content/global_search`  | 知乎全网搜索 API 地址        |
+| `max_results`   | int    | 10                                                         | 最大结果数                   |
+
+```json
+{
+  "tools": {
+    "web": {
+      "zhihu_search": {
+        "enabled": true,
+        "access_secret": "YOUR_ZHIHU_ACCESS_SECRET",
         "max_results": 10
       }
     }
@@ -225,18 +250,25 @@ PICOCLAW_TOOLS_EXEC_ENABLED=false
 
 默认情况下，PicoClaw 会拦截以下危险命令：
 
-- 删除命令：`rm -rf`、`del /f/q`、`rmdir /s`
+- 根目录删除：`rm -rf /`、`rm -rf /*`（workspace 内的递归删除允许）
+- Windows 删除：`del /f/q`、`rmdir /s`
 - 磁盘操作：`format`、`mkfs`、`diskpart`、`dd if=`、写入 `/dev/sd*`
 - 系统操作：`shutdown`、`reboot`、`poweroff`
 - 命令替换：`$()`、`${}`、反引号
 - 管道到 shell：`| sh`、`| bash`
-- 权限提升：`sudo`、`chmod`、`chown`
+- 权限提升：`sudo`、`chown`
 - 进程控制：`pkill`、`killall`、`kill -9`
 - 远程操作：`curl | sh`、`wget | sh`、`ssh`
 - 包管理：`apt`、`yum`、`dnf`、`npm install -g`、`pip install --user`
 - 容器：`docker run`、`docker exec`
 - Git：`git push`、`git force`
 - 其他：`eval`、`source *.sh`
+
+### workspace 权限与 memory 保护
+
+workspace 内部允许常规文件管理：`rm -rf`、`chmod` 以及链式删除不再被全局拒绝。守卫仍会拒绝离开 workspace：先展开 `~`、`$HOME`、`$PWD`，拒绝裸 `/` 与裸 `..`，并校验 `cd`/`pushd`/`popd` 以及 `git -C`、`make -C`、`tar -C`、`env -C` 等目录参数。符号链接会先解析再做边界判断。
+
+`<workspace>/memory`（以及自定义 `memory.db_path` 所在目录）受保护。脚本可以用 `sqlite3` 修改数据，但通过 `rm`/`rmdir`/`unlink`/`shred`/`truncate`、`mv`、覆盖写（`cp`、`install`、`tee`、重定向、`sed -i`）、`find -delete`、`rsync` 写入该目录、内嵌 `sh -c` 或 Python `rmtree` 直接删除或替换文件会被拒绝。父目录（包括 workspace 根）同样视为受保护，因此 workspace 根下的 `rm -rf .` 与 `rm -rf *` 都会被拒绝。这是命令级防护，不是内核沙箱。
 
 ### 已知架构限制
 

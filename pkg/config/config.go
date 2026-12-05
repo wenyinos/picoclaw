@@ -1174,6 +1174,16 @@ type DeepSeekSearchConfig struct {
 	MaxResults int          `json:"max_results"      yaml:"-"                 env:"PICOCLAW_TOOLS_WEB_DEEPSEEK_MAX_RESULTS"`
 }
 
+// ZhihuSearchConfig configures Zhihu's global search API
+// (https://developer.zhihu.com/docs?key=global_search). Authentication uses an
+// Access Secret sent as a Bearer token, not an API key.
+type ZhihuSearchConfig struct {
+	Enabled      bool         `json:"enabled"                yaml:"-"                        env:"PICOCLAW_TOOLS_WEB_ZHIHU_ENABLED"`
+	AccessSecret SecureString `json:"access_secret,omitzero" yaml:"access_secret,omitempty" env:"PICOCLAW_TOOLS_WEB_ZHIHU_ACCESS_SECRET"`
+	BaseURL      string       `json:"base_url"               yaml:"-"                        env:"PICOCLAW_TOOLS_WEB_ZHIHU_BASE_URL"`
+	MaxResults   int          `json:"max_results"            yaml:"-"                        env:"PICOCLAW_TOOLS_WEB_ZHIHU_MAX_RESULTS"`
+}
+
 type WebToolsConfig struct {
 	ToolConfig     `                   yaml:"-"                      envPrefix:"PICOCLAW_TOOLS_WEB_"`
 	Brave          BraveConfig          `yaml:"brave,omitempty"                                        json:"brave"`
@@ -1188,6 +1198,7 @@ type WebToolsConfig struct {
 	GLMSearch      GLMSearchConfig      `yaml:"glm_search,omitempty"                                   json:"glm_search"`
 	BaiduSearch    BaiduSearchConfig    `yaml:"baidu_search,omitempty"                                    json:"baidu_search"`
 	DeepSeekSearch DeepSeekSearchConfig `yaml:"deepseek_search,omitempty"                                json:"deepseek_search"`
+	ZhihuSearch    ZhihuSearchConfig    `yaml:"zhihu_search,omitempty"                                   json:"zhihu_search"`
 	Provider       string               `yaml:"-"                                                      json:"provider,omitempty" env:"PICOCLAW_TOOLS_WEB_PROVIDER"`
 	// PreferNative controls whether to use provider-native web search when
 	// the active LLM supports it (e.g. OpenAI web_search_preview). When true,

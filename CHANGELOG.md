@@ -1,5 +1,28 @@
 # 变更日志
 
+## v0.9.6
+
+### 搜索
+
+- 新增知乎全网搜索 Provider `tools.web.zhihu_search`：`GET https://developer.zhihu.com/api/v1/content/global_search`，使用 Access Secret + `X-Request-Timestamp`；`range` 映射 `publish_time` 过滤；只参与 `web_search`，不参与 `send_image`，默认关闭。
+- 后台「网页搜索」新增 Zhihu Search 卡片与五语言文案；`auto` 顺序为 DeepSeek → Tavily → SerpAPI → 知乎。
+
+### 执行安全与 workspace
+
+- workspace 内恢复完整文件管理：移除 `rm -r/-f`、链式 `rm -rf` 与 `chmod NNN` 的默认 deny 规则；root wipe、磁盘操作、提权、进程控制、包管理、容器、外发与命令替换仍被拦截。
+- 加强 workspace 边界：展开 `~`/`$HOME`/`$PWD`，拒绝裸 `/` 与裸 `..`，校验 `cd`/`pushd`/`popd` 与 `-C` 目录参数，符号链接解析后再判断。
+- 保护 `workspace/memory` 与自定义 `memory.db_path` 目录：允许 `sqlite3` 修改，拒绝 rm/mv/truncate/覆盖写/`find -delete`/`rsync`/内嵌 `sh -c`/Python `rmtree` 等直接删除；父目录与 workspace 根同样受保护。
+
+### Web 对话
+
+- 修复停止生成按钮在思考、工具调用和工具反馈阶段消失：typing 只在普通/最终出站消息上结束，前端不再因中途普通消息清除 `isTyping`。
+
+### 兼容与升级
+
+- 主库 Schema 仍为 v4，配置 Schema 仍为 v3，无数据库迁移。
+- 旧 `config.json` 继续加载；新增知乎 Provider 字段为可选且默认关闭。
+- 0.9.5 的 private-only 脚本、严格隔离、`allow_network=true`、直接 SQLite 维护与 `run_program` 保持不变。
+
 ## v0.9.5
 
 ### 执行安全

@@ -133,9 +133,11 @@ export function handlePicoMessage(
             timestamp,
           },
         ],
+        // A normal message can be an intermediate tool-feedback message, not
+        // the end of the turn. Keep the stop button visible until the server
+        // sends typing.stop at turn completion.
         isTyping:
-          !isPlaceholder &&
-          (kind === "normal" || message.type === "media.create")
+          !isPlaceholder && message.type === "media.create"
             ? false
             : prev.isTyping,
         ...(contextUsage ? { contextUsage } : {}),

@@ -19,9 +19,19 @@ interface WebSearchProviderSettingsProps {
   onUpdateDraft: WebSearchDraftUpdater
 }
 
-const baseUrlProviders = new Set(["tavily", "serpapi", "deepseek_search"])
+const baseUrlProviders = new Set([
+  "tavily",
+  "serpapi",
+  "deepseek_search",
+  "zhihu_search",
+])
 
-const apiKeyProviders = new Set(["tavily", "serpapi", "deepseek_search"])
+const apiKeyProviders = new Set([
+  "tavily",
+  "serpapi",
+  "deepseek_search",
+  "zhihu_search",
+])
 
 export function WebSearchProviderSettings({
   providerLabelMap,
@@ -71,9 +81,18 @@ function ProviderCard({
   onUpdateDraft: WebSearchDraftUpdater
 }) {
   const { t } = useTranslation()
+  const usesAccessSecret = providerId === "zhihu_search"
+  const credentialLabel = usesAccessSecret
+    ? t("pages.agent.tools.web_search.access_secret", "Access Secret")
+    : t("pages.agent.tools.web_search.api_key", "API Key / Token")
   const apiKeyPlaceholder = maskedSecretPlaceholder(
     settings.api_key_set ? `${providerId}-configured` : "",
-    t("pages.agent.tools.web_search.api_key_placeholder", "Enter API key..."),
+    usesAccessSecret
+      ? t(
+          "pages.agent.tools.web_search.access_secret_placeholder",
+          "Enter Access Secret...",
+        )
+      : t("pages.agent.tools.web_search.api_key_placeholder", "Enter API key..."),
   )
 
   const updateSettings = (
@@ -195,13 +214,7 @@ function ProviderCard({
             )}
 
             {apiKeyProviders.has(providerId) && (
-              <ProviderField
-                label={t(
-                  "pages.agent.tools.web_search.api_key",
-                  "API Key / Token",
-                )}
-                className="pt-1"
-              >
+              <ProviderField label={credentialLabel} className="pt-1">
                 <KeyInput
                   value={settings.api_key ?? ""}
                   onChange={(value) =>

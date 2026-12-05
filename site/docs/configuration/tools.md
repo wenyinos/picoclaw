@@ -71,6 +71,31 @@ DeepSeek Search uses the [DeepSeek Search API](https://api-docs.deepseek.com/zh-
 }
 ```
 
+### Zhihu Search
+
+Zhihu Search uses the [Zhihu global search API](https://developer.zhihu.com/docs?key=global_search). Requests authenticate with an Access Secret sent as a Bearer token plus the `X-Request-Timestamp` header. The `range` argument maps to a `publish_time` filter; the `web_search` tool caps results at 10 even though the upstream API accepts up to 20.
+
+| Config | Type | Default | Description |
+|--------|------|---------|-------------|
+| `enabled` | bool | false | Enable Zhihu Search |
+| `access_secret` | string | -- | Access Secret from the Zhihu developer console |
+| `base_url` | string | `https://developer.zhihu.com/api/v1/content/global_search` | Zhihu global search API URL |
+| `max_results` | int | 10 | Maximum number of results |
+
+```json
+{
+  "tools": {
+    "web": {
+      "zhihu_search": {
+        "enabled": true,
+        "access_secret": "YOUR_ZHIHU_ACCESS_SECRET",
+        "max_results": 10
+      }
+    }
+  }
+}
+```
+
 ### Tavily
 
 | Config | Type | Default | Description |

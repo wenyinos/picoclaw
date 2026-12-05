@@ -25,23 +25,24 @@
 
 PicoClaw is a small, self-hosted AI assistant that runs on a laptop, a home server, or a $10 board. It connects to the chat apps and model providers you already use, executes tools, and keeps a workspace you own.
 
-**0.9.5 is the current stable release.** It hardens script execution: private chats are enabled by default, group/public chats are permanently denied, strict bwrap isolation is available, and `run_program` adds a structured argv path. Network access remains enabled by default so web search, image search and voice keep working. The 0.9.0 Go 1.27.4 runtime, API-key-only authentication, QQ group routing and `/cron` dashboard remain available.
+**0.9.6 is the current stable release.** It adds Zhihu global search to `web_search`, restores full file management inside the workspace while protecting `workspace/memory` from direct deletion, and keeps the stop-generation button visible through thinking and tool execution. The 0.9.5 private-chat execution policy, strict bwrap isolation, 0.9.0 Go 1.27.4 runtime, API-key authentication, QQ group routing and `/cron` dashboard remain available.
 
 ### Release progress
 
 | Version | Status | Main work |
 |---|---|---|
-| 0.9.5 | current stable | Private-chat-only scripts with permanent group/public denial, strict bwrap exec profile, network enabled by default, direct SQLite maintenance, structured `run_program` |
+| 0.9.6 | current stable | Zhihu global search provider, workspace-wide `rm`/`chmod` with workspace-only path guards, protected `workspace/memory`, persistent web stop button |
+| 0.9.5 | released | Private-chat-only scripts with permanent group/public denial, strict bwrap exec profile, network enabled by default, direct SQLite maintenance, structured `run_program` |
 | 0.9.0 | released | Go 1.27.4 and refreshed dependencies, API-key-only authentication, Copilot/Matrix runtime removal, QQ bare `group_openid` routing and `allowed_groups`, scheduled-task dashboard |
 | 0.8.21 | released | Telegram MP3 native voice notes without transcoding, MediaStore voice tagging, WeCom AMR/file fallback, optional Telegram rich messages with standard-message fallback |
 | 0.8.20 | released | `send_image` with intent detection and workspace cache, `search_files`, `download_file`, numbered-text `question`, session `todo`, unified Tavily/SerpAPI providers, Sogou runtime removal, tool-library cards |
-| 0.8.11 | released | Logs page 2,000-line cap, hidden-tab polling, memoized log lines, plain-text streaming reasoning, deferred Markdown, workspace TTS cache with manual cleanup, WeChat MP3 file fallback |
 
 <details>
-<summary>Earlier releases (0.7.0–0.8.10)</summary>
+<summary>Earlier releases (0.7.0–0.8.11)</summary>
 
 | Version | Status | Main work |
 |---|---|---|
+| 0.8.11 | released | Logs page 2,000-line cap, hidden-tab polling, memoized log lines, plain-text streaming reasoning, deferred Markdown, workspace TTS cache with manual cleanup, WeChat MP3 file fallback |
 | 0.8.10 | released | Intent-based voice replies without duplicate text, stop generation, MiMo/Qwen custom-auto sources, official voice lists, QQ platform ASR, 5-language Voice/Memory pages; WeChat MP3 voice claim corrected in 0.8.11 |
 | 0.8.0 | released | Global Voice page, MiMo preset/style/design, independent Qwen-Audio-TTS, per-channel opt-in, QQ MP3 voice messages up to 60 seconds, TTS cache cleanup, DeepSeek web search |
 | 0.7.30 | released | QQ group full messages, buttons/interactions, recall and structured send, lifecycle notifications, optional webhook mode; bilingual Docusaurus documentation site and Launcher docs links |
@@ -57,7 +58,7 @@ PicoClaw is a small, self-hosted AI assistant that runs on a laptop, a home serv
 
 </details>
 
-There is no main-database schema change after v4; 0.9.5 adds execution-security defaults on top of the 0.9.0 runtime, voice/Telegram surface, QQ scheduling and governed memory. Remaining boundaries are explicit: scripts are private-chat-only and group/public are permanently denied; `preferred` isolation falls back without bwrap; MCP arguments are not covered by `restrict_to_workspace`; `edit_file`/`append_file` are in-process tools; OAuth credentials are not migrated and Copilot/Matrix channels are no longer registered; the `/cron` page lists persisted jobs but not per-turn execution history; an old cron target whose OpenID was already lowercased cannot recover its case; WeCom native voice messages need MP3 → AMR transcoding and are not converted; Telegram rich messages fall back to standard messages when unsupported; Bot API 10.2–10.5 features such as ephemeral messages, widgets, TON, and `setMySettings` are not enabled; `question` pending answers expire after 15 minutes and do not auto-resume; `todo` is in-memory and restart-scoped; stickers are ordinary images without native sticker APIs; Sogou and Bing Image Search are not used; voice cloning, Qwen3-TTS, Qwen inline voice design, automatic voice for every reply, long-audio splitting, the full persistent MemoryUseManifest, temporary no-memory sessions, external LLM extraction, embeddings/vector retrieval, MMR, proactive delivery scheduling, full multi-domain relationship support, and long-document chunking/time extraction are not wired.
+There is no main-database schema change after v4; 0.9.6 adds Zhihu search and the workspace/memory permission policy on top of the 0.9.5 execution-security defaults, 0.9.0 runtime, voice/Telegram surface, QQ scheduling and governed memory. Remaining boundaries are explicit: scripts are private-chat-only and group/public are permanently denied; `preferred` isolation falls back without bwrap; MCP arguments are not covered by `restrict_to_workspace`; `edit_file`/`append_file` are in-process tools; OAuth credentials are not migrated and Copilot/Matrix channels are no longer registered; the `/cron` page lists persisted jobs but not per-turn execution history; an old cron target whose OpenID was already lowercased cannot recover its case; WeCom native voice messages need MP3 → AMR transcoding and are not converted; Telegram rich messages fall back to standard messages when unsupported; Bot API 10.2–10.5 features such as ephemeral messages, widgets, TON, and `setMySettings` are not enabled; `question` pending answers expire after 15 minutes and do not auto-resume; `todo` is in-memory and restart-scoped; stickers are ordinary images without native sticker APIs; Sogou and Bing Image Search are not used; voice cloning, Qwen3-TTS, Qwen inline voice design, automatic voice for every reply, long-audio splitting, the full persistent MemoryUseManifest, temporary no-memory sessions, external LLM extraction, embeddings/vector retrieval, MMR, proactive delivery scheduling, full multi-domain relationship support, and long-document chunking/time extraction are not wired.
 
 ### Memory that lasts
 
@@ -216,7 +217,7 @@ See [Long-term memory](docs/guides/memory.md) for the data model, deduplication 
 
 ---
 
-## Migrating to 0.9.5
+## Migrating to 0.9.6
 
 0.7 keeps `workspace/memory/memory.db` as the source of truth and upgrades it from schema v3 to v4 in one segment. **0.7.2 and later never migrate on startup**: an existing v3 database opens in fail-closed mode (`schema migration required` on reads/writes) until you run `picoclaw memory migrate` or use `/memory` → “Database migration”. Databases older than v3 are rejected: open them once with a 0.6.x build to reach v3 first. See [Memory schema v4](docs/reference/memory-schema-v4.md) for the full matrix.
 
@@ -232,7 +233,7 @@ See [Long-term memory](docs/guides/memory.md) for the data model, deduplication 
    cp -a ~/.picoclaw/workspace ~/.picoclaw/workspace.backup-$(date +%F)
    ```
 
-3. **Start 0.9.5 and open the migration page**
+3. **Start 0.9.6 and open the migration page**
 
    Memory reads and writes stay disabled until the explicit migration runs. Open `http://localhost:18800/memory` → “Database migration” and run it.
 
@@ -262,7 +263,7 @@ See [Long-term memory](docs/guides/memory.md) for the data model, deduplication 
 
 Notes:
 
-- The v0.4.6 tag remains available; install 0.9.5 to get schema v4, the governed memory system, the one-time repair wizard, the Launcher migration page, private-only script execution with permanent group/public denial, strict exec isolation, direct SQLite maintenance, `run_program`, QQ group routing fixes, the scheduled-task dashboard, Telegram native MP3 voice notes, WeCom media fallback, optional rich messages, and the multi-provider voice pipeline.
+- The v0.4.6 tag remains available; install 0.9.6 to get schema v4, the governed memory system, the one-time repair wizard, the Launcher migration page, private-only script execution with permanent group/public denial, strict exec isolation, workspace-wide file management with `workspace/memory` protection, direct SQLite maintenance, `run_program`, Zhihu global search, QQ group routing fixes, the scheduled-task dashboard, Telegram native MP3 voice notes, WeCom media fallback, optional rich messages, the persistent web stop button, and the multi-provider voice pipeline.
 - After restoring a database backup, verify the ledger pair with `picoclaw memory ledger-verify --backup <forget-ledger snapshot>` before replaying forgets. Check `picoclaw memory recovery-status` before enabling long-term memory again.
 - If an upgraded database shows `default_domain_missing`, `entries_without_domain`, or historical `cancelled_cleanup_jobs`, use `/memory` → “Database repair” → “One-time upgrade wizard”. It previews, backs up, repairs the default domain, closes unverifiable legacy cleanup obligations as `legacy_closed`, and rechecks readiness. `legacy_closed` is not a verified deletion.
 - Historical 0.3.x → 0.4.0 guide: [migration/0.4.0.md](docs/migration/0.4.0.md).
@@ -301,7 +302,7 @@ Chat channels include Telegram, Discord, Slack, Feishu/Lark, WeCom, WeChat, QQ, 
 
 ## About this repository
 
-This repository maintains PicoClaw 0.9.5 with the SQLite memory V4 system (permission domains, independent forget ledger and receipt backends, recovery readiness gate, one-time repair wizard, evidence-bound summaries, owner-only governance, evidence-root cleanup across JSONL and Seahorse, full send-point egress, hybrid retrieval and scene capsules), QQ group/C2C capabilities with bare `group_openid` routing and `allowed_groups`, private-chat-only exec with strict isolation and structured `run_program`, a `/cron` scheduled-task dashboard, intent-based multi-provider voice synthesis with per-channel authorization, Telegram native MP3 voice notes, optional Telegram rich messages, workspace tools for image search/download and structured questions, unified Tavily/SerpAPI search providers, a stability-fixed Web console, and OpenCode Go session-header support. Release binaries are published from this repository.
+This repository maintains PicoClaw 0.9.6 with the SQLite memory V4 system (permission domains, independent forget ledger and receipt backends, recovery readiness gate, one-time repair wizard, evidence-bound summaries, owner-only governance, evidence-root cleanup across JSONL and Seahorse, full send-point egress, hybrid retrieval and scene capsules), QQ group/C2C capabilities with bare `group_openid` routing and `allowed_groups`, private-chat-only exec with strict isolation, workspace-wide file management and `workspace/memory` deletion protection, structured `run_program`, a `/cron` scheduled-task dashboard, intent-based multi-provider voice synthesis with per-channel authorization, Telegram native MP3 voice notes, optional Telegram rich messages, workspace tools for image search/download and structured questions, unified Tavily/SerpAPI/Zhihu search providers, a stability-fixed Web console with a persistent stop-generation button, and OpenCode Go session-header support. Release binaries are published from this repository.
 
 ## License
 

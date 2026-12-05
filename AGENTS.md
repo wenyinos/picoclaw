@@ -2,7 +2,7 @@
 
 本文件是 PicoClaw 仓库的工程规范，供人和 AI 代理共同遵守。与全局 `~/.zcode/AGENTS.md` 同时生效；冲突时以更具体、更严格的本文件为准。
 
-**本次核查基线：0.9.5，代码以本地 0.9.5 提交为准，主分支 `main`；主库 Schema v4，0.7.26 引入的「数据库修复」一次性升级向导仍保留且不改变主库版本。** 该基线用于说明实现状态，不是后续任务可以跳过源码核对的依据。
+**本次核查基线：0.9.6，代码以本地 0.9.6 提交为准，主分支 `main`；主库 Schema v4，0.7.26 引入的「数据库修复」一次性升级向导仍保留且不改变主库版本。** 该基线用于说明实现状态，不是后续任务可以跳过源码核对的依据。
 
 ## 0. 开始工作前
 
@@ -247,6 +247,15 @@ pnpm run format
 - `web_search` 与 `send_image` 共用 `tools.web` 下的 Tavily、SerpAPI 配置和 API Key；不得为图片搜索再建独立 Provider 或独立 Key 字段。
 - Sogou 已从运行时移除（包括文本搜索和图片搜索）。`tools.web.sogou` 字段仅为历史 `config.json` 严格字段校验兼容而保留，必须忽略，不得重新接线。
 - SerpAPI 同时用于 Google 文本搜索和 Google Images；Bing Image Search 不接入。
+- 知乎全网搜索是独立的文本搜索 Provider（`tools.web.zhihu_search`）：`GET https://developer.zhihu.com/api/v1/content/global_search`，使用 `Authorization: Bearer <access_secret>` 与 `X-Request-Timestamp`，`range` 映射为 `publish_time` 过滤；只参与 `web_search`，不参与 `send_image`，默认关闭。
+
+### 4.10 执行权限与 workspace/memory
+
+- workspace 内部是完整管理区：`rm -rf`、`chmod` 等常规文件操作不再被 deny 正则全局拦截；边界由 workspace 路径校验和 bwrap 隔离保证。
+- deny list 只保留系统级、提权和对外操作：`mkfs`/`format`、`dd if=`、写块设备、`shutdown`/`reboot`、fork bomb、`sudo`、`chown`、`kill`/`pkill`/`killall`、包管理器安装卸载、`docker run/exec`、`git push`、`ssh user@host`、`eval`、`| sh`/`| bash`、命令替换等。
+- 越界路径必须拒绝：`/`、`..`、`~`、`$HOME`、`$PWD`、`cd`/`pushd`/`popd`、`git -C`/`make -C`/`tar -C`/`env -C` 都要按 workspace（或显式 `maintenance_paths`）校验；`cd` 目标缺失或解析失败时不得猜测放行。
+- `workspace/memory` 以及 `memory.db_path` 所在目录受保护：可以通过 `sqlite3` 修改数据，但直接的 `rm`/`rmdir`/`unlink`/`shred`/`truncate`、`mv`、覆盖写（`cp`/`install`/`tee`/重定向/`sed -i`）、`find -delete`、`rsync` 覆盖、脚本 `rmtree` 等删除或替换文件的操作必须拒绝。父目录（含 workspace 根）同样视为受保护，避免 `rm -rf .` 间接清空。
+- 该保护是命令级防护，不是内核沙箱；脚本内部自行调用删除 API 仍可能绕过，真正的边界依赖 private-only、workspace 路径校验和 bwrap strict profile。
 
 ---
 

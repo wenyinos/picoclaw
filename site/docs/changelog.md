@@ -5,7 +5,43 @@ title: Changelog
 
 # Changelog
 
-## 0.9.5 — current stable
+## 0.9.6 — current stable
+
+### Search
+
+- New Zhihu global search provider `tools.web.zhihu_search`:
+  `GET https://developer.zhihu.com/api/v1/content/global_search` with an Access Secret
+  and `X-Request-Timestamp`. `range` maps to a `publish_time` filter; it joins
+  `web_search` only, not `send_image`, and is disabled by default.
+- The Web Search dashboard gains a Zhihu Search card and five-language UI text; `auto`
+  order is DeepSeek → Tavily → SerpAPI → Zhihu.
+
+### Execution security and workspace
+
+- Workspace file management is restored: `rm -r/-f`, chained `rm -rf` and `chmod NNN`
+  are no longer globally denied. Root wipe, disk, privilege, process, package,
+  container, egress and command-substitution patterns remain blocked.
+- Boundary checks expand `~`/`$HOME`/`$PWD`, reject bare `/` and `..`, validate
+  `cd`/`pushd`/`popd` and `-C` directory options, and resolve symlinks first.
+- `workspace/memory` and a custom `memory.db_path` directory are protected: `sqlite3`
+  updates remain allowed, while rm/mv/truncate/overwrite/`find -delete`/`rsync`/embedded
+  `sh -c`/Python `rmtree` deletion or replacement is rejected. Parent directories and
+  the workspace root are protected too.
+
+### Web chat
+
+- The stop-generation button stays visible through thinking, tool calls and tool
+  feedback. Typing ends only on a normal/final outbound message; the frontend no longer
+  clears `isTyping` on intermediate messages.
+
+### Compatibility
+
+- Main schema remains v4, config schema remains v3; no migration.
+- Old `config.json` files still load; the Zhihu provider is optional and off by default.
+- The 0.9.5 private-only scripts, strict isolation, `allow_network=true`, direct SQLite
+  maintenance and `run_program` are unchanged.
+
+## 0.9.5 — released
 
 ### Execution security
 

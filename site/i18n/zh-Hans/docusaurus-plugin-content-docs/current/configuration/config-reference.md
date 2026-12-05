@@ -90,6 +90,11 @@ title: 完整配置参考
         "api_key": "YOUR_DEEPSEEK_API_KEY",
         "max_results": 10
       },
+      "zhihu_search": {
+        "enabled": false,
+        "access_secret": "YOUR_ZHIHU_ACCESS_SECRET",
+        "max_results": 10
+      },
       "serpapi": {
         "enabled": false,
         "api_key": "YOUR_SERPAPI_KEY",

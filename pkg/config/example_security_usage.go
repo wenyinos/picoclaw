@@ -261,7 +261,7 @@ web:
 ```
 Use `api_keys` (plural) array format.
 
-**GLMSearch, BaiduSearch, DeepSeekSearch:**
+**GLMSearch, BaiduSearch, DeepSeekSearch, ZhihuSearch:**
 ```yaml
 web:
 
@@ -271,6 +271,8 @@ web:
 	  api_key: "your-baidu-key"
 	deepseek_search:
 	  api_key: "your-deepseek-key"
+	zhihu_search:
+	  access_secret: "your-zhihu-access-secret"
 
 ```
 Use `api_key` (singular) single string format.
@@ -459,7 +461,7 @@ model_list:
 
 ```
 
-**GLMSearch, BaiduSearch, DeepSeekSearch:**
+**GLMSearch, BaiduSearch, DeepSeekSearch, ZhihuSearch:**
 ```yaml
 web:
 
@@ -467,6 +469,8 @@ web:
 	  api_key: "your-glm-key"  # Single key (not array)
 	deepseek_search:
 	  api_key: "your-deepseek-key"  # Single key (not array)
+	zhihu_search:
+	  access_secret: "your-zhihu-access-secret"  # Access Secret (not array)
 
 ```
 

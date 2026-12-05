@@ -9,7 +9,7 @@ slug: /
 
 PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记本、家庭服务器或小板上，接入你常用的聊天应用，执行工具，并维护一个属于你的 workspace。
 
-本站文档对应 **`wenyinos/picoclaw` fork** 的 **0.9.5** 版本。上游项目为 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。
+本站文档对应 **`wenyinos/picoclaw` fork** 的 **0.9.6** 版本。上游项目为 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。
 
 ## 这个分支的重点
 
@@ -25,14 +25,13 @@ PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记
 | 🖥️ **陪伴控制台** | `/memory` 提供总览、搜索、复核、关系/人设编辑、设置、迁移、修复以及 0.7.26 升级向导。 |
 | 📦 **可迁移 workspace** | 相对路径、成对迁移 `memory.db` + `forget-ledger.db`，不写入机器相关绝对路径。 |
 
-## 0.9.5 新特性
+## 0.9.6 新特性
 
-- **私聊脚本**：`exec` 默认在 Pico Web、Telegram 私聊、QQ C2C 等私聊中启用；群聊与公开频道永久拒绝。
-- **严格 exec 隔离**：`tools.exec.isolation=preferred` 在 bwrap 可用时使用严格 profile；Linux 下 `PICOCLAW_HOME` 只读、workspace 可写以维护 `memory/memory.db`，并增加 PID 隔离与 capability 限制。
-- **联网保持可用**：`allow_network` 默认 `true`，网页搜索、图片搜索、语音等联网工具继续正常工作；只有需要网络隔离的脚本才设为 `false`。
-- **直接 SQLite 维护**：私聊可以运行 `sqlite3 memory/memory.db`；workspace 外数据库需要配置 `tools.exec.maintenance_paths`。
-- **结构化 `run_program`**：可选工具，用 argv 数组执行 allowlist 程序，不经过 shell。
-- **保留能力**：0.9.0 的 Go 1.27.4 运行时、API Key 认证、QQ 路由、`/cron` 页面、V4 记忆、语音/Telegram 投递与统一搜索继续可用。
+- **知乎全网搜索**：`web_search` 新增 `tools.web.zhihu_search` Provider，使用 Access Secret、时间戳请求头与 `publish_time` 时间过滤；只做文本搜索，默认关闭，与其他搜索 Provider 共用后台页面。
+- **workspace 文件管理**：workspace 内重新允许 `rm -rf` 与 `chmod`。守卫仍拒绝 `/`、`..`、`~`、`$HOME`、`$PWD`、`cd` 逃逸与 `-C` 目录参数，并在判断前解析符号链接。
+- **memory 删除保护**：`<workspace>/memory` 与自定义 `memory.db_path` 目录可以用 `sqlite3` 修改，但通过 `rm`、`mv`、`truncate`、覆盖复制、重定向、`find -delete`、`rsync`、内嵌 `sh -c` 或 Python `rmtree` 直接删除/替换文件会被拒绝。
+- **常驻停止按钮**：Web 对话的停止生成按钮在思考、工具调用与工具反馈期间保持可见，不再在第一条消息后消失。
+- **保留能力**：0.9.5 的私聊执行策略与严格 bwrap 隔离、0.9.0 的 Go 1.27.4 运行时、API Key 认证、QQ 路由、`/cron` 页面、V4 记忆、语音/Telegram 投递与统一搜索继续可用。
 
 0.7.26 的一次性数据库修复向导仍然可用。历史版本变更见[更新日志](./changelog.md)。
 

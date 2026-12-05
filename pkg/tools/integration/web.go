@@ -28,7 +28,7 @@ const (
 	userAgentHonest = "picoclaw/%s (+https://github.com/sipeed/picoclaw; AI assistant bot)"
 
 	// HTTP client timeouts for web tool providers.
-	searchTimeout         = 10 * time.Second // Tavily, SerpAPI
+	searchTimeout         = 10 * time.Second // Tavily, SerpAPI, Zhihu Search
 	deepSeekSearchTimeout = 30 * time.Second // DeepSeek Search
 	fetchTimeout          = 60 * time.Second // WebFetchTool
 
@@ -495,6 +495,179 @@ func (p *DeepSeekSearchProvider) Search(
 	return strings.Join(lines, "\n"), nil
 }
 
+func mapZhihuTimeRange(rangeCode string) string {
+	now := time.Now().Unix()
+	var cutoff int64
+	switch rangeCode {
+	case "d":
+		cutoff = now - 24*60*60
+	case "w":
+		cutoff = now - 7*24*60*60
+	case "m":
+		cutoff = now - 30*24*60*60
+	case "y":
+		cutoff = now - 365*24*60*60
+	default:
+		return ""
+	}
+	return fmt.Sprintf("publish_time>=%d", cutoff)
+}
+
+func truncateSearchSnippet(content string, maxRunes int) string {
+	if maxRunes <= 0 {
+		return content
+	}
+	runes := []rune(content)
+	if len(runes) <= maxRunes {
+		return content
+	}
+	return strings.TrimSpace(string(runes[:maxRunes])) + "…"
+}
+
+const zhihuSnippetMaxRunes = 400
+
+// ZhihuSearchProvider calls Zhihu's global search API. Zhihu authenticates
+// with an Access Secret (Bearer token) plus a signed timestamp header.
+type ZhihuSearchProvider struct {
+	accessSecret string
+	baseURL      string
+	proxy        string
+	client       *http.Client
+}
+
+func (p *ZhihuSearchProvider) Search(
+	ctx context.Context,
+	query string,
+	count int,
+	rangeCode string,
+) (string, error) {
+	if strings.TrimSpace(p.accessSecret) == "" {
+		return "", errors.New("no access secret provided")
+	}
+	if count < 1 {
+		count = 10
+	}
+	if count > 20 {
+		count = 20
+	}
+	endpoint := strings.TrimSpace(p.baseURL)
+	if endpoint == "" {
+		endpoint = "https://developer.zhihu.com/api/v1/content/global_search"
+	}
+	params := url.Values{}
+	params.Set("Query", query)
+	params.Set("Count", strconv.Itoa(count))
+	params.Set("SearchDB", "all")
+	if filter := mapZhihuTimeRange(rangeCode); filter != "" {
+		params.Set("Filter", filter)
+	}
+	separator := "?"
+	if strings.Contains(endpoint, "?") {
+		separator = "&"
+	}
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodGet,
+		endpoint+separator+params.Encode(),
+		nil,
+	)
+	if err != nil {
+		return "", fmt.Errorf("create Zhihu search request: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+p.accessSecret)
+	req.Header.Set("X-Request-Timestamp", strconv.FormatInt(time.Now().Unix(), 10))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", userAgent)
+
+	resp, err := p.client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("Zhihu search request failed: %w", err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return "", fmt.Errorf("read Zhihu search response: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("Zhihu search error (status %d): %s", resp.StatusCode, string(body))
+	}
+
+	var result struct {
+		Code    int    `json:"Code"`
+		Message string `json:"Message"`
+		Data    struct {
+			HasMore bool `json:"HasMore"`
+			Items   []struct {
+				Title          string `json:"Title"`
+				ContentType    string `json:"ContentType"`
+				ContentID      string `json:"ContentID"`
+				ContentText    string `json:"ContentText"`
+				URL            string `json:"Url"`
+				CommentCount   int    `json:"CommentCount"`
+				VoteUpCount    int    `json:"VoteUpCount"`
+				AuthorName     string `json:"AuthorName"`
+				EditTime       int64  `json:"EditTime"`
+				AuthorityLevel string `json:"AuthorityLevel"`
+			} `json:"Items"`
+		} `json:"Data"`
+	}
+	if err := json.Unmarshal(body, &result); err != nil {
+		return "", fmt.Errorf("parse Zhihu search response: %w", err)
+	}
+	if result.Code != 0 {
+		return "", fmt.Errorf("Zhihu search error (code %d): %s", result.Code, result.Message)
+	}
+
+	items := result.Data.Items
+	if len(items) == 0 {
+		return fmt.Sprintf("No results for: %s", query), nil
+	}
+
+	lines := []string{fmt.Sprintf("Results for: %s (via Zhihu Search)", query)}
+	for i, item := range items {
+		if i >= count {
+			break
+		}
+		title := cleanSearchText(item.Title)
+		if title == "" {
+			title = item.URL
+		}
+		lines = append(lines, fmt.Sprintf("%d. %s\n   %s", i+1, title, item.URL))
+
+		meta := make([]string, 0, 5)
+		if item.ContentType != "" {
+			meta = append(meta, "Type: "+item.ContentType)
+		}
+		if item.AuthorName != "" {
+			meta = append(meta, "Author: "+item.AuthorName)
+		}
+		if item.VoteUpCount > 0 {
+			meta = append(meta, fmt.Sprintf("Votes: %d", item.VoteUpCount))
+		}
+		if item.CommentCount > 0 {
+			meta = append(meta, fmt.Sprintf("Comments: %d", item.CommentCount))
+		}
+		if item.AuthorityLevel != "" {
+			meta = append(meta, "Authority: "+item.AuthorityLevel)
+		}
+		if len(meta) > 0 {
+			lines = append(lines, "   "+strings.Join(meta, " · "))
+		}
+		if item.EditTime > 0 {
+			lines = append(
+				lines,
+				"   Published: "+time.Unix(item.EditTime, 0).UTC().Format("2006-01-02"),
+			)
+		}
+		if snippet := cleanSearchText(item.ContentText); snippet != "" {
+			lines = append(lines, "   "+truncateSearchSnippet(snippet, zhihuSnippetMaxRunes))
+		}
+	}
+
+	return strings.Join(lines, "\n"), nil
+}
+
 type WebSearchTool struct {
 	provider         SearchProvider
 	maxResults       int
@@ -515,6 +688,10 @@ type WebSearchToolOptions struct {
 	DeepSeekSearchBaseURL    string
 	DeepSeekSearchMaxResults int
 	DeepSeekSearchEnabled    bool
+	ZhihuSearchAccessSecret  string
+	ZhihuSearchBaseURL       string
+	ZhihuSearchMaxResults    int
+	ZhihuSearchEnabled       bool
 	Proxy                    string
 }
 
@@ -533,6 +710,10 @@ func WebSearchToolOptionsFromConfig(cfg *config.Config) WebSearchToolOptions {
 		DeepSeekSearchBaseURL:    cfg.Tools.Web.DeepSeekSearch.BaseURL,
 		DeepSeekSearchMaxResults: cfg.Tools.Web.DeepSeekSearch.MaxResults,
 		DeepSeekSearchEnabled:    cfg.Tools.Web.DeepSeekSearch.Enabled,
+		ZhihuSearchAccessSecret:  cfg.Tools.Web.ZhihuSearch.AccessSecret.String(),
+		ZhihuSearchBaseURL:       cfg.Tools.Web.ZhihuSearch.BaseURL,
+		ZhihuSearchMaxResults:    cfg.Tools.Web.ZhihuSearch.MaxResults,
+		ZhihuSearchEnabled:       cfg.Tools.Web.ZhihuSearch.Enabled,
 		Proxy:                    cfg.Tools.Web.Proxy,
 	}
 }
@@ -550,8 +731,9 @@ var (
 		"tavily",
 		"serpapi",
 		"deepseek_search",
+		"zhihu_search",
 	}
-	autoWebSearchProviders = []string{"deepseek_search", "tavily", "serpapi"}
+	autoWebSearchProviders = []string{"deepseek_search", "tavily", "serpapi", "zhihu_search"}
 )
 
 func isKnownWebSearchProvider(name string) bool {
@@ -572,6 +754,8 @@ func (opts WebSearchToolOptions) providerReady(name string) bool {
 		return opts.SerpAPIEnabled && strings.TrimSpace(opts.SerpAPIAPIKey) != ""
 	case "deepseek_search":
 		return opts.DeepSeekSearchEnabled && strings.TrimSpace(opts.DeepSeekSearchAPIKey) != ""
+	case "zhihu_search":
+		return opts.ZhihuSearchEnabled && strings.TrimSpace(opts.ZhihuSearchAccessSecret) != ""
 	default:
 		return false
 	}
@@ -660,6 +844,24 @@ func (opts WebSearchToolOptions) providerByName(name string) (SearchProvider, in
 			baseURL: opts.DeepSeekSearchBaseURL,
 			proxy:   opts.Proxy,
 			client:  client,
+		}, maxResults, nil
+	case "zhihu_search":
+		if !opts.providerReady("zhihu_search") {
+			return nil, 0, nil
+		}
+		client, err := utils.CreateHTTPClient(opts.Proxy, searchTimeout)
+		if err != nil {
+			return nil, 0, fmt.Errorf("failed to create HTTP client for Zhihu Search: %w", err)
+		}
+		maxResults := 10
+		if opts.ZhihuSearchMaxResults > 0 {
+			maxResults = min(opts.ZhihuSearchMaxResults, 10)
+		}
+		return &ZhihuSearchProvider{
+			accessSecret: opts.ZhihuSearchAccessSecret,
+			baseURL:      opts.ZhihuSearchBaseURL,
+			proxy:        opts.Proxy,
+			client:       client,
 		}, maxResults, nil
 	default:
 		return nil, 0, fmt.Errorf("unknown web search provider %q", name)

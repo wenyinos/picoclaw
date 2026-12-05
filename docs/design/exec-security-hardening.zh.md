@@ -1,7 +1,7 @@
 # PicoClaw 执行安全增强计划（P0–P2）
 
-> 状态：P0/P1/P2 主体已实现（本地工作区，未提交）；P1 的审批 cwd 绑定与 MCP 参数级沙箱列为后续观察
-> 基线：0.9.5，`main` 提交 `58eb83be`，2026-12-04
+> 状态：P0/P1/P2 主体已随 0.9.5 发布；2026-12-05 按用户要求调整 workspace 删除权限并增加 memory 保护（见 §12.1）；P1 的审批 cwd 绑定与 MCP 参数级沙箱列为后续观察
+> 基线：0.9.6，`main` 分支，2026-12-06
 > 范围：`exec`、`run_program`、cron 命令、脚本维护 SQLite、隔离与审批
 > 目标：在不牺牲私聊可用性的前提下，把“正则拦截”升级为可验证的权限边界
 
@@ -423,3 +423,12 @@ sqlite3 memory/memory.db "PRAGMA integrity_check;"
 - MCP 参数级文件隔离仍不存在；按用户决策 MCP 默认可用，只能通过 server allowlist、隔离和文档披露降低风险。
 - `edit_file`/`append_file` 仍是主进程内工具，`isolation` 不覆盖它们；它们继续依赖 `restrict_to_workspace`/allow paths。
 - `preferred` 模式在 bwrap 缺失时会回退为未隔离执行，必须关注启动告警；后续应评估切换 `required`。
+
+### 12.1 2026-12-05 策略调整：workspace 内放开删除
+
+用户要求 workspace 内部具备完整管理权限，同时限制 agent 进入其他目录，并保护 `workspace/memory`：
+
+- 从默认 deny list 移除 `rm -r/-f` 与 `chmod` 规则；`rm -rf` 不再全局拦截。仅保留 `rm -rf /` 和 `rm -rf /*` 的系统级拦截，以及原有的磁盘、提权、进程、包管理、外发类规则。
+- 强化 workspace 边界：展开 `~`、`$HOME`、`$PWD` 后再校验；拦截裸 `/`、裸 `..`；校验 `cd`/`pushd`/`popd` 目标；校验 `git/make/tar/env/hg/svn/ninja -C`。
+- 新增 `workspace/memory`（以及自定义 `memory.db_path` 所在目录）删除保护：允许 `sqlite3` 修改，拒绝直接 `rm`/`rmdir`/`unlink`/`shred`/`truncate`、`mv`、覆盖写、`find -delete`、`rsync` 覆盖、`sh -c` 内嵌命令和 Python `rmtree` 等；父目录同样受保护。
+- 该保护仍是命令级启发式，不是进程沙箱；脚本内部自行调用删除 API 仍可能绕过，不能替代 private-only、workspace 路径校验和 bwrap strict profile。

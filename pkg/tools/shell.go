@@ -44,6 +44,7 @@ type ExecTool struct {
 	customAllowPatterns []*regexp.Regexp
 	allowedPathPatterns []*regexp.Regexp
 	maintenancePaths    []string
+	protectedDirs       []string
 	chatPolicy          chatKindPolicy
 	restrictToWorkspace bool
 	allowRemote         bool
@@ -54,7 +55,13 @@ type ExecTool struct {
 
 var (
 	defaultDenyPatterns = []*regexp.Regexp{
-		regexp.MustCompile(`\brm\s+-[rf]{1,2}\b`),
+		// Recursive delete is intentionally not denied globally: the workspace is
+		// meant to be fully manageable. Workspace containment is enforced by the
+		// path guard below, and workspace/memory has its own deletion guard.
+		// Wiping the filesystem root stays blocked even when workspace
+		// restriction is disabled.
+		regexp.MustCompile(`(?i)\brm\s+(?:-{1,2}[a-z][a-z-]*\s+)*\/(?:\s|$|[;&|)])`),
+		regexp.MustCompile(`(?i)\brm\s+(?:-{1,2}[a-z][a-z-]*\s+)*\/\*(?:\s|$|[;&|)])`),
 		regexp.MustCompile(`\bdel\s+/[fq]\b`),
 		regexp.MustCompile(`\brmdir\s+/s\b`),
 		// Match disk wiping commands (must be followed by space/args)
@@ -73,16 +80,12 @@ var (
 		regexp.MustCompile("`[^`]+`"),
 		regexp.MustCompile(`\|\s*sh\b`),
 		regexp.MustCompile(`\|\s*bash\b`),
-		regexp.MustCompile(`;\s*rm\s+-[rf]`),
-		regexp.MustCompile(`&&\s*rm\s+-[rf]`),
-		regexp.MustCompile(`\|\|\s*rm\s+-[rf]`),
 		regexp.MustCompile(`<<\s*EOF`),
 		regexp.MustCompile(`\$\(\s*cat\s+`),
 		regexp.MustCompile(`\$\(\s*curl\s+`),
 		regexp.MustCompile(`\$\(\s*wget\s+`),
 		regexp.MustCompile(`\$\(\s*which\s+`),
 		regexp.MustCompile(`\bsudo\b`),
-		regexp.MustCompile(`\bchmod\s+[0-7]{3,4}\b`),
 		regexp.MustCompile(`\bchown\b`),
 		regexp.MustCompile(`\bpkill\b`),
 		regexp.MustCompile(`\bkillall\b`),
@@ -222,6 +225,8 @@ func NewExecToolWithConfig(
 		return nil, fmt.Errorf("invalid tools.exec.isolation: %q", isolationMode)
 	}
 
+	protectedDirs := collectProtectedDirs(workingDir, cfg)
+
 	return &ExecTool{
 		workingDir:          workingDir,
 		timeout:             timeout,
@@ -229,6 +234,7 @@ func NewExecToolWithConfig(
 		allowPatterns:       nil,
 		customAllowPatterns: customAllowPatterns,
 		allowedPathPatterns: allowedPathPatterns,
+		protectedDirs:       protectedDirs,
 		maintenancePaths:    maintenancePaths,
 		chatPolicy:          chatPolicy,
 		restrictToWorkspace: restrict,
@@ -1202,6 +1208,11 @@ func (t *ExecTool) commandMatchesAllowPattern(lower string) bool {
 
 func (t *ExecTool) guardCommand(command, cwd string) string {
 	cmd := strings.TrimSpace(command)
+	if runtime.GOOS != "windows" {
+		// The shell expands these before running; expand them here too so the
+		// workspace boundary checks see the real target path.
+		cmd = expandGuardPathVars(cmd, cwd)
+	}
 	lower := strings.ToLower(cmd)
 
 	// Deny patterns always apply, even when a command matches a custom allow rule.
@@ -1219,7 +1230,24 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 		}
 	}
 
+	// workspace/memory holds the long-term memory database and ledger. Scripts
+	// may update data through sqlite3, but direct file deletion is refused.
+	if guardError := t.guardProtectedDeletion(cmd, cwd); guardError != "" {
+		return guardError
+	}
+
 	if t.restrictToWorkspace {
+		// Bare "/" and ".." do not match the absolute-path scanner reliably;
+		// block them before resolving individual path arguments.
+		if bareParentPathPattern.MatchString(cmd) {
+			return "Command blocked by safety guard (path traversal detected)"
+		}
+		if bareRootPathPattern.MatchString(cmd) {
+			return "Command blocked by safety guard (path outside working dir)"
+		}
+		if guardError := t.guardDirectoryOptions(cmd); guardError != "" {
+			return guardError
+		}
 		// Block path traversal patterns including .../.../ variants
 		if regexp.MustCompile(`\.\.(?:[\\/]\.\.)*[\\/]`).MatchString(cmd) {
 			return "Command blocked by safety guard (path traversal detected)"
@@ -1343,6 +1371,531 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 		}
 	}
 
+	return ""
+}
+
+const protectedMemoryGuardMessage = "Command blocked by safety guard (workspace/memory is protected: use sqlite3 or scripts to modify data; direct deletion is not allowed)"
+
+var (
+	homePathVarPattern     = regexp.MustCompile(`(?i)\$\{HOME\}|\$HOME\b`)
+	pwdPathVarPattern      = regexp.MustCompile(`(?i)\$\{PWD\}|\$PWD\b`)
+	tildePathPattern       = regexp.MustCompile(`(^|[\s=:'"()])~([\s/'"]|$)`)
+	bareRootPathPattern    = regexp.MustCompile(`(?:^|[\s'"=])/(?:$|[\s'"])`)
+	bareParentPathPattern  = regexp.MustCompile(`(?:^|[\s/'"=])\.\.(?:$|[\s/'"])`)
+	shellAssignmentPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
+)
+
+// expandGuardPathVars expands ~, $HOME and $PWD the way the shell would, so
+// the workspace checks below cannot be bypassed by referencing the home or
+// current directory indirectly.
+func expandGuardPathVars(command, cwd string) string {
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		command = homePathVarPattern.ReplaceAllLiteralString(command, home)
+		command = tildePathPattern.ReplaceAllStringFunc(command, func(match string) string {
+			parts := tildePathPattern.FindStringSubmatch(match)
+			if len(parts) != 3 {
+				return match
+			}
+			return parts[1] + home + parts[2]
+		})
+	}
+	if cwd != "" {
+		command = pwdPathVarPattern.ReplaceAllLiteralString(command, cwd)
+	}
+	return command
+}
+
+// collectProtectedDirs returns the directories that may be modified through
+// scripts but must not be removed by shell commands.
+func collectProtectedDirs(workspace string, cfg *config.Config) []string {
+	if strings.TrimSpace(workspace) == "" {
+		return nil
+	}
+	workspaceAbs, err := filepath.Abs(workspace)
+	if err != nil {
+		return nil
+	}
+	candidates := []string{filepath.Join(workspaceAbs, "memory")}
+	if cfg != nil {
+		if dbPath := strings.TrimSpace(cfg.Memory.DBPath); dbPath != "" {
+			if !filepath.IsAbs(dbPath) {
+				dbPath = filepath.Join(workspaceAbs, dbPath)
+			}
+			candidates = append(candidates, filepath.Dir(filepath.Clean(dbPath)))
+		}
+	}
+
+	seen := make(map[string]struct{}, len(candidates))
+	dirs := make([]string, 0, len(candidates))
+	for _, candidate := range candidates {
+		candidate = filepath.Clean(candidate)
+		if _, ok := seen[candidate]; ok {
+			continue
+		}
+		seen[candidate] = struct{}{}
+		dirs = append(dirs, candidate)
+	}
+	return dirs
+}
+
+// splitShellWords splits a command into words and shell operator tokens while
+// honoring single/double quotes and backslash escapes. It is deliberately
+// small: it only needs to be good enough to identify command names, arguments
+// and redirection targets for the guards below.
+func splitShellWords(command string) []string {
+	words := make([]string, 0, 16)
+	var current strings.Builder
+
+	flush := func() {
+		if current.Len() == 0 {
+			return
+		}
+		words = append(words, current.String())
+		current.Reset()
+	}
+
+	var quote byte
+	for i := 0; i < len(command); i++ {
+		c := command[i]
+		if quote != 0 {
+			if c == quote {
+				quote = 0
+				continue
+			}
+			if c == '\\' && quote == '"' && i+1 < len(command) {
+				i++
+				current.WriteByte(command[i])
+				continue
+			}
+			current.WriteByte(c)
+			continue
+		}
+
+		switch c {
+		case '\'', '"':
+			quote = c
+		case '\\':
+			if i+1 < len(command) {
+				i++
+				current.WriteByte(command[i])
+			}
+		case ' ', '\t', '\r':
+			flush()
+		case '\n', ';', '|', '&', '(', ')':
+			flush()
+			words = append(words, string(c))
+			if i+1 < len(command) && command[i+1] == c {
+				i++
+			}
+		case '>':
+			flush()
+			op := string(c)
+			if i+1 < len(command) && (command[i+1] == '>' || command[i+1] == '|' || command[i+1] == '&') {
+				i++
+				op += string(command[i])
+			}
+			words = append(words, op)
+		case '<':
+			flush()
+			words = append(words, string(c))
+			if i+1 < len(command) && command[i+1] == c {
+				i++
+			}
+		default:
+			current.WriteByte(c)
+		}
+	}
+	flush()
+	return words
+}
+
+func isShellSeparator(word string) bool {
+	switch word {
+	case ";", "&", "|", "&&", "||", "(", ")":
+		return true
+	default:
+		return false
+	}
+}
+
+func splitShellSegments(command string) [][]string {
+	words := splitShellWords(command)
+	segments := make([][]string, 0, 4)
+	start := 0
+	for i, word := range words {
+		if !isShellSeparator(word) {
+			continue
+		}
+		if i > start {
+			segments = append(segments, words[start:i])
+		}
+		start = i + 1
+	}
+	if start < len(words) {
+		segments = append(segments, words[start:])
+	}
+	return segments
+}
+
+func isShellAssignment(word string) bool {
+	return shellAssignmentPattern.MatchString(word)
+}
+
+func isShellFlag(word string) bool {
+	return strings.HasPrefix(word, "-") && word != ""
+}
+
+func shellSegmentProgram(words []string) (string, []string) {
+	i := 0
+	for i < len(words) {
+		word := words[i]
+		if word == "" || isShellAssignment(word) {
+			i++
+			continue
+		}
+		prog := strings.ToLower(filepath.Base(word))
+		switch prog {
+		case "env":
+			// Skip env options and assignments, including options that take a
+			// separate value (-u NAME, -C DIR).
+			i++
+			for i < len(words) {
+				switch words[i] {
+				case "-u", "--unset", "-C", "--chdir", "-S", "--split-string":
+					i += 2
+					continue
+				}
+				if isShellFlag(words[i]) || isShellAssignment(words[i]) {
+					i++
+					continue
+				}
+				break
+			}
+		case "nice":
+			i++
+			if i < len(words) && (words[i] == "-n" || words[i] == "--adjustment") {
+				i += 2
+			} else {
+				for i < len(words) && isShellFlag(words[i]) {
+					i++
+				}
+			}
+		case "command", "nohup", "time", "stdbuf", "exec":
+			// Skip the wrapper and its flags; the wrapped command is the
+			// program that matters for the guards.
+			i++
+			for i < len(words) && (isShellFlag(words[i]) || isShellAssignment(words[i])) {
+				i++
+			}
+		default:
+			return prog, words[i+1:]
+		}
+	}
+	return "", nil
+}
+
+func nonFlagShellArgs(args []string) []string {
+	out := make([]string, 0, len(args))
+	for _, arg := range args {
+		if isShellFlag(arg) {
+			continue
+		}
+		out = append(out, arg)
+	}
+	return out
+}
+
+func shellArgsContain(args []string, target string) bool {
+	for _, arg := range args {
+		if arg == target {
+			return true
+		}
+	}
+	return false
+}
+
+func findStartPaths(args []string) []string {
+	paths := make([]string, 0, 2)
+	for _, arg := range args {
+		switch arg {
+		case "-L", "-H", "-P":
+			continue
+		}
+		if isShellFlag(arg) || arg == "!" || arg == "(" || arg == ")" {
+			break
+		}
+		paths = append(paths, arg)
+	}
+	return paths
+}
+
+func pathTouchesProtected(candidate, protected string) bool {
+	candidate = filepath.Clean(candidate)
+	protected = filepath.Clean(protected)
+	if rel, err := filepath.Rel(candidate, protected); err == nil {
+		if rel == "." || filepath.IsLocal(rel) {
+			return true
+		}
+	}
+	if rel, err := filepath.Rel(protected, candidate); err == nil {
+		if rel == "." || filepath.IsLocal(rel) {
+			return true
+		}
+	}
+	return false
+}
+
+func (t *ExecTool) matchesProtectedPath(raw, cwd string) bool {
+	raw = strings.TrimSpace(raw)
+	raw = strings.Trim(raw, `"'`)
+	if raw == "" {
+		return false
+	}
+	raw = strings.TrimPrefix(raw, "file://")
+	// A bare glob at a directory that contains a protected directory would
+	// expand to include it. We cannot expand the glob here, so treat the
+	// parent directory as the target.
+	if raw == "*" || raw == "./*" || raw == "**" || raw == "./**" {
+		for _, protected := range t.protectedDirs {
+			if pathTouchesProtected(cwd, protected) {
+				return true
+			}
+		}
+	}
+	if !filepath.IsAbs(raw) {
+		raw = filepath.Join(cwd, raw)
+	}
+	raw = filepath.Clean(raw)
+	candidates := []string{raw}
+	if resolved, err := resolvePathAgainstExistingAncestor(raw); err == nil && resolved != raw {
+		candidates = append(candidates, resolved)
+	}
+	for _, protected := range t.protectedDirs {
+		for _, candidate := range candidates {
+			if pathTouchesProtected(candidate, protected) {
+				return true
+			}
+			// Catch globs such as "memory*" without expanding them.
+			if trimmed := strings.TrimRight(candidate, "*?"); trimmed != candidate && pathTouchesProtected(trimmed, protected) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (t *ExecTool) textMentionsProtected(text string) bool {
+	lower := strings.ToLower(text)
+	for _, protected := range t.protectedDirs {
+		if strings.Contains(lower, strings.ToLower(protected)) {
+			return true
+		}
+		if strings.Contains(lower, strings.ToLower(filepath.Base(protected))) {
+			return true
+		}
+	}
+	return false
+}
+
+func (t *ExecTool) checkProtectedSegment(words []string, cwd string) string {
+	for i, word := range words {
+		switch word {
+		case ">", ">>", ">|", "&>":
+			if i+1 < len(words) && t.matchesProtectedPath(words[i+1], cwd) {
+				return protectedMemoryGuardMessage
+			}
+		}
+	}
+
+	prog, args := shellSegmentProgram(words)
+	if prog == "" {
+		return ""
+	}
+
+	switch prog {
+	case "rm", "rmdir", "unlink", "shred", "truncate", "srm", "wipe":
+		for _, arg := range args {
+			if isShellFlag(arg) {
+				continue
+			}
+			if t.matchesProtectedPath(arg, cwd) {
+				return protectedMemoryGuardMessage
+			}
+		}
+	case "mv":
+		// Any path touched by mv is relevant: sources are removed and the
+		// destination may be overwritten.
+		for _, arg := range nonFlagShellArgs(args) {
+			if t.matchesProtectedPath(arg, cwd) {
+				return protectedMemoryGuardMessage
+			}
+		}
+	case "cp", "install":
+		// Copying over a database file replaces it. Only check the destination;
+		// copying a protected file out as a backup stays allowed.
+		paths := nonFlagShellArgs(args)
+		if len(paths) > 0 && t.matchesProtectedPath(paths[len(paths)-1], cwd) {
+			return protectedMemoryGuardMessage
+		}
+	case "ln":
+		paths := nonFlagShellArgs(args)
+		if len(paths) > 0 && t.matchesProtectedPath(paths[len(paths)-1], cwd) {
+			return protectedMemoryGuardMessage
+		}
+	case "tee":
+		for _, arg := range nonFlagShellArgs(args) {
+			if t.matchesProtectedPath(arg, cwd) {
+				return protectedMemoryGuardMessage
+			}
+		}
+	case "sed", "perl", "ruby", "gawk", "awk":
+		inPlace := false
+		for _, arg := range args {
+			if arg == "--in-place" || strings.HasPrefix(arg, "-i") || strings.HasPrefix(arg, "-pi") || strings.HasPrefix(arg, "-ni") {
+				inPlace = true
+				break
+			}
+		}
+		if inPlace {
+			for _, arg := range nonFlagShellArgs(args) {
+				if t.matchesProtectedPath(arg, cwd) {
+					return protectedMemoryGuardMessage
+				}
+			}
+		}
+	case "find":
+		deletes := shellArgsContain(args, "-delete")
+		if !deletes {
+			for i, arg := range args {
+				if arg != "-exec" && arg != "-execdir" || i+1 >= len(args) {
+					continue
+				}
+				switch strings.ToLower(filepath.Base(args[i+1])) {
+				case "rm", "unlink", "shred", "rmdir":
+					deletes = true
+				}
+			}
+		}
+		if deletes {
+			for _, startPath := range findStartPaths(args) {
+				if t.matchesProtectedPath(startPath, cwd) {
+					return protectedMemoryGuardMessage
+				}
+			}
+		}
+	case "rsync":
+		paths := nonFlagShellArgs(args)
+		if len(paths) > 0 && t.matchesProtectedPath(paths[len(paths)-1], cwd) {
+			return protectedMemoryGuardMessage
+		}
+	case "sh", "bash", "dash", "zsh", "ksh", "fish":
+		for i, arg := range args {
+			if i+1 >= len(args) {
+				break
+			}
+			// Match -c and combined forms such as -lc or -ec.
+			isCommandFlag := arg == "-c" ||
+				(strings.HasPrefix(arg, "-") &&
+					!strings.HasPrefix(arg, "--") &&
+					strings.Contains(arg, "c"))
+			if !isCommandFlag {
+				continue
+			}
+			if guardError := t.guardProtectedDeletion(args[i+1], cwd); guardError != "" {
+				return guardError
+			}
+		}
+	case "python", "python3", "node":
+		joined := strings.Join(args, " ")
+		lower := strings.ToLower(joined)
+		deletes := strings.Contains(lower, "rmtree") ||
+			strings.Contains(lower, "os.remove") ||
+			strings.Contains(lower, "os.unlink") ||
+			strings.Contains(lower, "fs.rm") ||
+			strings.Contains(lower, "fs.unlink") ||
+			strings.Contains(lower, "unlink(")
+		if deletes && t.textMentionsProtected(joined) {
+			return protectedMemoryGuardMessage
+		}
+	}
+	return ""
+}
+
+// guardProtectedDeletion blocks direct file deletion under the protected
+// memory directories. SQL updates through sqlite3 remain allowed.
+func (t *ExecTool) guardProtectedDeletion(command, cwd string) string {
+	if len(t.protectedDirs) == 0 {
+		return ""
+	}
+
+	currentCwd := cwd
+	for _, segment := range splitShellSegments(command) {
+		if len(segment) == 0 {
+			continue
+		}
+		prog, args := shellSegmentProgram(segment)
+		switch prog {
+		case "cd", "pushd":
+			if len(args) == 0 || args[0] == "-" {
+				if t.restrictToWorkspace {
+					return "Command blocked by safety guard (working directory outside workspace)"
+				}
+				break
+			}
+			if t.restrictToWorkspace && t.workingDir != "" {
+				resolved, err := validatePathWithAllowPaths(args[0], t.workingDir, true, t.allowedPathPatterns)
+				if err != nil {
+					maintenancePath, absErr := commandPathAbs(args[0], t.workingDir)
+					if absErr != nil || !t.isAllowedMaintenancePath(maintenancePath) {
+						return "Command blocked by safety guard (" + err.Error() + ")"
+					}
+					resolved = maintenancePath
+				}
+				currentCwd = resolved
+			} else {
+				nextCwd := args[0]
+				if !filepath.IsAbs(nextCwd) {
+					nextCwd = filepath.Join(currentCwd, nextCwd)
+				}
+				currentCwd = filepath.Clean(nextCwd)
+			}
+		case "popd":
+			if t.restrictToWorkspace {
+				return "Command blocked by safety guard (working directory change outside workspace)"
+			}
+		}
+		if guardError := t.checkProtectedSegment(segment, currentCwd); guardError != "" {
+			return guardError
+		}
+	}
+	return ""
+}
+
+// guardDirectoryOptions validates directory-changing options such as
+// "git -C DIR" or "make -C DIR" against the workspace boundary.
+func (t *ExecTool) guardDirectoryOptions(command string) string {
+	if !t.restrictToWorkspace || t.workingDir == "" {
+		return ""
+	}
+	for _, segment := range splitShellSegments(command) {
+		prog, args := shellSegmentProgram(segment)
+		switch prog {
+		case "git", "make", "tar", "env", "hg", "svn", "ninja":
+		default:
+			continue
+		}
+		for i, arg := range args {
+			if arg != "-C" && arg != "--directory" && arg != "--cwd" {
+				continue
+			}
+			if i+1 >= len(args) || args[i+1] == "-" {
+				continue
+			}
+			if _, err := validatePathWithAllowPaths(args[i+1], t.workingDir, true, t.allowedPathPatterns); err != nil {
+				return "Command blocked by safety guard (working directory outside workspace)"
+			}
+		}
+	}
 	return ""
 }
 

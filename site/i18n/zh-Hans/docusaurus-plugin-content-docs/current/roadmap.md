@@ -5,10 +5,14 @@ title: 路线图与边界
 
 # 路线图与边界
 
-本页区分 0.9.5 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效。
+本页区分 0.9.6 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效。
 
-## 0.9.5 已交付
+## 0.9.6 已交付
 
+- 知乎全网搜索 Provider `tools.web.zhihu_search`：Access Secret 认证、`publish_time` 时间过滤、纯文本结果、后台卡片与五语言界面。
+- workspace 内完整文件管理：允许 `rm -rf` 与 `chmod`；守卫拒绝 `/`、`..`、`~`、`$HOME`、`$PWD`、`cd` 逃逸与 `-C` 目录参数，并在边界判断前解析符号链接。
+- `workspace/memory` 与自定义 `memory.db_path` 目录禁止直接删除或替换文件；仍可用 `sqlite3` 修改数据。
+- Web 对话停止生成按钮在思考、工具调用与工具反馈期间保持可见；只有普通/最终出站消息才结束 typing。
 - `exec` 只允许私聊：Pico Web、Telegram 私聊、QQ C2C 等默认启用；群聊/公开永久拒绝，cron 命令任务同样受限。
 - `tools.exec.isolation=preferred|required|off` 提供严格 bwrap profile：`PICOCLAW_HOME` 只读、workspace 可写、`sessions/` 只读，并增加 PID 隔离与 capability 限制。
 - 网络默认允许（`allow_network=true`），网页搜索、图片搜索和语音继续正常工作；只有 `allow_network=false` 才启用 `--unshare-net`。
@@ -68,7 +72,7 @@ title: 路线图与边界
 
 ## 已预留但未接线
 
-以下内容以配置字段、表或 API 形式存在，但在 0.9.5 中不是生产可用能力：
+以下内容以配置字段、表或 API 形式存在，但在 0.9.6 中不是生产可用能力：
 
 - 音色克隆、Qwen3-TTS 与 Qwen 内联音色设计。
 - 每条回复自动转语音，以及超长音频自动拆分。

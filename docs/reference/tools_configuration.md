@@ -50,7 +50,7 @@ General settings for fetching and processing webpage content.
 | `fetch_limit_bytes` | int    | 10485760      | Maximum size of the webpage payload to fetch, in bytes (default is 10MB).                     |
 | `format`            | string | "plaintext"   | Output format of the fetched content. Options: `plaintext` or `markdown` (recommended).       |
 
-In config schema `3`, `tavily` uses `api_keys` (an array). A singular `api_key` is an unknown field and fails strict config validation. `deepseek_search` uses a singular `api_key`.
+In config schema `3`, `tavily` uses `api_keys` (an array). A singular `api_key` is an unknown field and fails strict config validation. `deepseek_search` uses a singular `api_key`; `zhihu_search` uses `access_secret`.
 
 ### DeepSeek Search
 
@@ -70,6 +70,31 @@ DeepSeek Search uses the [DeepSeek Search API](https://api-docs.deepseek.com/zh-
       "deepseek_search": {
         "enabled": true,
         "api_key": "YOUR_DEEPSEEK_API_KEY",
+        "max_results": 10
+      }
+    }
+  }
+}
+```
+
+### Zhihu Search
+
+Zhihu Search uses the [Zhihu global search API](https://developer.zhihu.com/docs?key=global_search). Requests authenticate with an Access Secret sent as a Bearer token plus the `X-Request-Timestamp` header. The `range` argument maps to a `publish_time` filter; the `web_search` tool caps results at 10 even though the upstream API accepts up to 20.
+
+| Config           | Type   | Default                                                   | Description                          |
+|------------------|--------|-----------------------------------------------------------|--------------------------------------|
+| `enabled`        | bool   | false                                                     | Enable Zhihu Search                  |
+| `access_secret`  | string | -                                                         | Access Secret from the Zhihu developer console |
+| `base_url`       | string | `https://developer.zhihu.com/api/v1/content/global_search` | Zhihu global search API URL          |
+| `max_results`    | int    | 10                                                        | Maximum number of results            |
+
+```json
+{
+  "tools": {
+    "web": {
+      "zhihu_search": {
+        "enabled": true,
+        "access_secret": "YOUR_ZHIHU_ACCESS_SECRET",
         "max_results": 10
       }
     }
@@ -263,18 +288,25 @@ PICOCLAW_TOOLS_EXEC_ENABLED=false
 
 By default, PicoClaw blocks the following dangerous commands:
 
-- Delete commands: `rm -rf`, `del /f/q`, `rmdir /s`
+- Root deletion: `rm -rf /`, `rm -rf /*` (recursive deletion inside the workspace is allowed)
+- Windows deletion: `del /f/q`, `rmdir /s`
 - Disk operations: `format`, `mkfs`, `diskpart`, `dd if=`, writing to `/dev/sd*`
 - System operations: `shutdown`, `reboot`, `poweroff`
 - Command substitution: `$()`, `${}`, backticks
 - Pipe to shell: `| sh`, `| bash`
-- Privilege escalation: `sudo`, `chmod`, `chown`
+- Privilege escalation: `sudo`, `chown`
 - Process control: `pkill`, `killall`, `kill -9`
 - Remote operations: `curl | sh`, `wget | sh`, `ssh`
 - Package management: `apt`, `yum`, `dnf`, `npm install -g`, `pip install --user`
 - Containers: `docker run`, `docker exec`
 - Git: `git push`, `git force`
 - Other: `eval`, `source *.sh`
+
+### Workspace permissions and memory protection
+
+Inside the workspace, normal file management is allowed: `rm -rf`, `chmod`, and chained deletes are not denied globally. The guard still refuses to leave the workspace: it expands `~`, `$HOME` and `$PWD`, rejects bare `/` and `..`, and validates `cd`/`pushd`/`popd` plus directory options such as `git -C`, `make -C`, `tar -C` and `env -C`. Symbolic links are resolved before the boundary check.
+
+`<workspace>/memory` (and the directory containing a custom `memory.db_path`) is protected. Scripts may modify data with `sqlite3`, but direct deletion or replacement through `rm`/`rmdir`/`unlink`/`shred`/`truncate`, `mv`, overwrite copies (`cp`, `install`, `tee`, redirection, `sed -i`), `find -delete`, `rsync` into the directory, embedded `sh -c`, or Python `rmtree` is rejected. Parent directories, including the workspace root, are treated as protected, so `rm -rf .` and `rm -rf *` at the workspace root are refused. This is a command-level guard, not a kernel sandbox.
 
 ### Known Architectural Limitation
 

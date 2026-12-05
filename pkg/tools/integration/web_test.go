@@ -1607,3 +1607,94 @@ func TestWebTool_WebSearch_MissingQuery(t *testing.T) {
 		t.Fatal("expected missing query error")
 	}
 }
+
+func TestWebTool_ZhihuSearch_Success(t *testing.T) {
+	var sawTimestamp bool
+	provider := &ZhihuSearchProvider{
+		accessSecret: "zhihu-secret",
+		client: &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				query := req.URL.Query()
+				if got := query.Get("Query"); got != "测试查询" {
+					t.Errorf("Query = %q", got)
+				}
+				if got := query.Get("Count"); got != "2" {
+					t.Errorf("Count = %q", got)
+				}
+				if got := query.Get("SearchDB"); got != "all" {
+					t.Errorf("SearchDB = %q", got)
+				}
+				if !strings.HasPrefix(query.Get("Filter"), "publish_time>=") {
+					t.Errorf("Filter = %q", query.Get("Filter"))
+				}
+				if got := req.Header.Get("Authorization"); got != "Bearer zhihu-secret" {
+					t.Errorf("Authorization = %q", got)
+				}
+				sawTimestamp = req.Header.Get("X-Request-Timestamp") != ""
+				rec := httptest.NewRecorder()
+				fmt.Fprint(rec, `{"Code":0,"Message":"success","Data":{"HasMore":false,"Items":[
+					{"Title":"知乎回答","ContentType":"Answer","ContentID":"1",
+					 "ContentText":"正文<em>高亮</em>内容","Url":"https://www.zhihu.com/answer/1",
+					 "CommentCount":3,"VoteUpCount":12,"AuthorName":"作者",
+					 "EditTime":1753954052,"AuthorityLevel":"3"}
+				]}}`)
+				return rec.Result(), nil
+			}),
+		},
+	}
+
+	out, err := provider.Search(context.Background(), "测试查询", 2, "w")
+	if err != nil {
+		t.Fatalf("Search() error: %v", err)
+	}
+	if !sawTimestamp {
+		t.Error("missing X-Request-Timestamp header")
+	}
+	if !strings.Contains(out, "via Zhihu Search") ||
+		!strings.Contains(out, "知乎回答") ||
+		!strings.Contains(out, "https://www.zhihu.com/answer/1") ||
+		!strings.Contains(out, "正文高亮内容") ||
+		!strings.Contains(out, "Author: 作者") ||
+		!strings.Contains(out, "Authority: 3") {
+		t.Fatalf("unexpected output: %s", out)
+	}
+	if strings.Contains(out, "<em>") {
+		t.Fatalf("highlight tags were not stripped: %s", out)
+	}
+}
+
+func TestWebTool_ZhihuSearch_ErrorCode(t *testing.T) {
+	provider := &ZhihuSearchProvider{
+		accessSecret: "zhihu-secret",
+		client: &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				rec := httptest.NewRecorder()
+				fmt.Fprint(rec, `{"Code":40101,"Message":"invalid access secret","Data":{"Items":[]}}`)
+				return rec.Result(), nil
+			}),
+		},
+	}
+	if _, err := provider.Search(context.Background(), "q", 5, ""); err == nil {
+		t.Fatal("expected error for non-zero Code")
+	}
+}
+
+func TestWebTool_ZhihuSearch_RequiresAccessSecret(t *testing.T) {
+	if _, err := (&ZhihuSearchProvider{}).Search(context.Background(), "q", 5, ""); err == nil {
+		t.Fatal("expected error without access secret")
+	}
+}
+
+func TestResolveWebSearchProviderName_ZhihuOnly(t *testing.T) {
+	got, err := ResolveWebSearchProviderName(WebSearchToolOptions{
+		ZhihuSearchEnabled:      true,
+		ZhihuSearchAccessSecret: "zhihu-secret",
+		ZhihuSearchMaxResults:   5,
+	}, "")
+	if err != nil {
+		t.Fatalf("ResolveWebSearchProviderName() error: %v", err)
+	}
+	if got != "zhihu_search" {
+		t.Fatalf("ResolveWebSearchProviderName() = %q, want zhihu_search", got)
+	}
+}

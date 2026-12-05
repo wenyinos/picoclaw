@@ -319,6 +319,12 @@
         "base_url": "https://api.deepseek.com/v1/tools/search",
         "max_results": 10
       },
+      "zhihu_search": {
+        "enabled": false,
+        "access_secret": "",
+        "base_url": "https://developer.zhihu.com/api/v1/content/global_search",
+        "max_results": 10
+      },
       "fetch_limit_bytes": 10485760,
       "private_host_whitelist": []
     },
