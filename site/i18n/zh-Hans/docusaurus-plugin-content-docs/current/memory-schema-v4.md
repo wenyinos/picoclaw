@@ -20,7 +20,10 @@ PicoClaw 主库 Schema 为 **v4**。0.7.0 引入唯一的 `v3 → v4` 迁移段�
 | 派生视图 | `memory_summary_evidence`、`memory_dependencies`、cluster/summary 的 `generation` 与 domain 列 |
 | 持久任务 | `memory_jobs`、`memory_change_plans` |
 | 陪伴 | `memory_commitments`、`memory_recalls`、`memory_recall_feedback` |
+| 语义检索（可选增量） | `entry_embeddings`（`entry_id, model` 主键，`dim`、`vector` BLOB、`content_hash`）；删除触发器随条目清理向量 |
 | 遗忘安全 | 独立 `memory/forget-ledger.db`，保存 HMAC 选择器与可恢复目标清单 |
+
+`entry_embeddings` 为可选表：旧 v4 库正常打开、语义通道自动禁用，显式 `picoclaw memory migrate` 幂等建表（先备份）。只有与条目当前 `content_hash` 匹配的向量参与检索；其他模型的向量按 `model` 列隔离。
 
 ## 0.7.25 账本增量
 

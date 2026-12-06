@@ -61,10 +61,18 @@ workspace/
 | `episodic_retention_days` | `365` | episodic 条目的保留天数。`0` 表示保留。 |
 | `ledger_path` | `memory/forget-ledger.db` | 独立遗忘账本路径。 |
 | `allowed_chat_recipients` | `[]` | 非空时，每次真实 Provider 调用都必须匹配 `provider` 或 `provider/model`。空列表是兼容模式，不是严格默认拒绝。 |
+| `llm_extraction_enabled` | `false` | 用模型做抽取，失败自动降级规则。模型输出按非可信数据处理：层白名单、仍需审核。 |
+| `extract_model` | `""` | `model_list` 中的抽取模型名；留空回退轻量模型再回退主模型。 |
+| `proactive_recall_enabled` | `false` | 主动联系总开关（承诺到期、计划候选、语气问候、静默问候）。依赖 heartbeat 服务。 |
+| `proactive_silence_hours` | `72` | 静默问候阈值（小时）。 |
+| `proactive_daily_limit` | `3` | 所有主动触发器共享的每日上限（本地自然日）。 |
+| `proactive_topic_cooldown_days` | `3` | 同话题冷却天数。 |
+| `semantic_retrieval_enabled` | `false` | 开启可选语义通道；还需配置 `embedding_model`。 |
+| `embedding_model` | `""` | `model_list` 中支持 `/embeddings` 的 OpenAI 兼容模型名。向量存本地；文本发送给该 Provider。 |
 
 已废弃的 `private_channels` 仍会被接受以保证旧配置可加载，但值会被忽略。请使用 `private_channel_exclusions`。
 
-若干 V4 策略开关存在于配置结构，但 0.9.6 运行时大多不读取：`summary_enabled`、`llm_extraction_enabled`、`semantic_retrieval_enabled`、`proactive_recall_enabled`、`proactive_daily_limit`（默认 `1`）、`proactive_topic_cooldown_days`（默认 `7`）与 `allow_tool_forwarding`。`sensitivity_capture` 默认 `explicit_only`。缺失字段保持安全默认值；旧配置不会静默开启外发。自动抽取与摘要使用本地规则；`extract_model` 不参与规则抽取。外部 LLM 抽取、Embedding 与向量检索在 0.9.6 未接线。上述开关中只有 `allowed_chat_recipients` 会被生产代码强制执行。
+若干策略开关为 opt-in，默认关闭：`sensitivity_capture`、`summary_enabled`、`llm_extraction_enabled`、`semantic_retrieval_enabled`、`proactive_recall_enabled`、`allow_tool_forwarding`。缺失字段保持安全默认值；旧配置不会静默开启外发。规则抽取与本地摘要仍是默认路径；模型抽取、Embedding 与主动联系已实现但必须显式开启。
 
 ## 记忆模型
 
@@ -120,8 +128,22 @@ Prompt 注入使用更窄的检索路径：active 的 relationship、episodic、
 3. **LIKE** —— 一两个汉字查询，以及 FTS 命中不足时的回退。
 4. **Temporal** —— 相对时间短语转为与 `event_at` 或 `valid_from` / `valid_to` 重叠的区间。
 5. **1-Hop** —— 从顶层种子扩展 related、caused、fulfilled、next-scene 边；目标重新检查状态、realm、scope 与受众。
+6. **语义通道**（可选）—— 查询与条目用 `embedding_model` 计算向量并按余弦相似度召回 top-20，再并入同一去重集合与层配额。权限过滤与向量查询在 SQL 中联动；只使用与条目当前 `content_hash` 匹配的向量，其他模型的向量按 `model` 隔离。查询向量带 LRU 缓存（128 条、10 分钟），失败退回词面通道；条目向量每 5 分钟分批回填（16 条/批）。`memory` 工具搜索仍只走词面/时间通道。
+
+语义通道依赖可选表 `entry_embeddings`：新库自动创建；旧 v4 库需显式 `picoclaw memory migrate`（幂等、先备份），在此之前开关无效且其余通道不受影响。忘记录入通过删除触发器与条目同事务清除向量。
 
 固定块（基础内容 + boundary）正常获得总预算的 50%，基础内容最多占固定块的 70%。Boundary 参与固定块预算，但首条核心规则即使自身超限也会保留；此时固定块可能超出分配，检索预算变为 0。裁剪与溢出通过 `FixedUsage.BoundaryCut`、`OverflowTokens`、`CoreOverflow` 暴露。
+
+## 主动联系
+
+主动联系默认关闭，需同时开启 `proactive_recall_enabled` 与 heartbeat 服务。每轮 heartbeat 按优先级评估并最多注入一条候选：
+
+1. confirmed 且 `due_at` 已过的承诺；
+2. `scheduled_at` 到期的计划候选；
+3. LLM 抽取标记的语气候选（`mood_concern=low/high`）；
+4. 静默问候（`proactive_silence_hours`）。
+
+所有触发器共享每日上限与同话题冷却；群聊/公开渠道整体跳过。决策写入 `memory_recalls`（candidate → prepared → sent / cancelled / delivery_unknown / failed），重启不会重复发送，超时不会被当作成功。承诺到期只生成提醒候选，不判违约。
 
 ## 复核与治理
 
@@ -172,6 +194,6 @@ picoclaw memory render
 
 ## 明确边界
 
-0.9.6 未接线完整持久化 `MemoryUseManifest`、临时无记忆会话、外部 LLM 抽取、Embedding/向量检索、MMR、主动投递调度、完整多域 relationship，以及长文档分块与时间抽取。部分未来 V4 能力已有配置字段，但字段存在不代表能力已接通。
+仍未接线：完整持久化 `MemoryUseManifest`、临时无记忆会话、MMR、完整多域 relationship（请求级域路由），以及长文档分块与时间抽取。外部 LLM 抽取、Embedding/向量检索与主动联系已在当前开发分支实现，但均为 opt-in、默认关闭；字段存在不代表能力已启用。
 
 长期记忆本身不是安全边界：同 UID 且可访问文件系统的进程可以绕过应用层。宿主隔离与可信批准必须独立于 prompt 层控制。

@@ -24,7 +24,10 @@ v3, before this build accepts it.
 | Derived views | `memory_summary_evidence`, `memory_dependencies`, cluster and summary `generation` and domain columns |
 | Durable work | `memory_jobs`, `memory_change_plans` |
 | Companion | `memory_commitments`, `memory_recalls`, `memory_recall_feedback` |
+| Semantic retrieval (optional add-on) | `entry_embeddings` (`entry_id, model` key, `dim`, `vector` BLOB, `content_hash`); a delete trigger removes vectors with the entry |
 | Forget safety | independent `memory/forget-ledger.db` with HMAC selectors and a recoverable target manifest |
+
+`entry_embeddings` is optional: older v4 databases open normally with the semantic channel disabled, and an explicit `picoclaw memory migrate` creates it idempotently (backup first). Only vectors matching the entry's current `content_hash` participate; vectors for other models stay isolated by the `model` column.
 
 ## 0.7.25 ledger additions
 

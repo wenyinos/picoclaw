@@ -5,6 +5,20 @@ title: 更新日志
 
 # 更新日志
 
+## Unreleased
+
+### 记忆：模型抽取（可选开启）
+
+- `memory.llm_extraction_enabled` + `memory.extract_model`：由模型生成结构化记忆候选，失败自动降级规则抽取。候选沿用同一套治理（去重、证据、来源事件、审核）；层白名单与数值裁剪不变。
+
+### 记忆：主动联系（可选开启）
+
+- `memory.proactive_recall_enabled`：承诺到期、计划候选、语气问候（来自抽取）与静默问候（`proactive_silence_hours`，默认 72）四类触发器。每轮 heartbeat 最多注入一条，共享每日上限（默认 3）与话题冷却（默认 3 天）；群聊/公开渠道跳过；投递状态 fail-closed。
+
+### 记忆：语义检索（可选开启）
+
+- `memory.semantic_retrieval_enabled` + `memory.embedding_model`：新增第六检索通道，对本地向量（`entry_embeddings`）做余弦召回；SQL 权限过滤、内容哈希新鲜度、模型隔离、查询向量 LRU 缓存与词面自动降级。旧 v4 库需显式 `picoclaw memory migrate` 创建可选表。
+
 ## 0.9.6 —— 当前稳定版
 
 ### 搜索

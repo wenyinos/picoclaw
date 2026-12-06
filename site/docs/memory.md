@@ -68,17 +68,24 @@ defaults.
 | `episodic_retention_days` | `365` | Retention for episodic entries. `0` keeps them. |
 | `ledger_path` | `memory/forget-ledger.db` | Independent forget ledger path. |
 | `allowed_chat_recipients` | `[]` | When non-empty, every actual provider call must match a listed `provider` or `provider/model`. An empty list is compatibility mode, not strict default-deny. |
+| `llm_extraction_enabled` | `false` | Uses the model for extraction with automatic fallback to rules. Model output stays untrusted: layers are whitelisted and review still applies. |
+| `extract_model` | `""` | `model_list` name for extraction; empty falls back to the light model and then the primary model. |
+| `proactive_recall_enabled` | `false` | Master switch for proactive outreach (due commitments, scheduled candidates, mood checks, silence greetings). Requires the heartbeat service. |
+| `proactive_silence_hours` | `72` | Silence threshold for the quiet-outreach greeting. |
+| `proactive_daily_limit` | `3` | Per-local-day cap shared by all proactive triggers. |
+| `proactive_topic_cooldown_days` | `3` | Per-topic cooldown for proactive outreach. |
+| `semantic_retrieval_enabled` | `false` | Enables the optional semantic channel; also needs `embedding_model`. |
+| `embedding_model` | `""` | `model_list` name of an OpenAI-compatible model exposing `/embeddings`. Vectors stay local; text is sent to that provider. |
 
 The deprecated `private_channels` field is still accepted so old config files load, but
 its value is ignored. Use `private_channel_exclusions` instead.
 
 Several V4 policy switches are opt-in and default to off: `sensitivity_capture`,
 `summary_enabled`, `llm_extraction_enabled`, `semantic_retrieval_enabled`,
-`proactive_recall_enabled`, `proactive_daily_limit`,
-`proactive_topic_cooldown_days` and `allow_tool_forwarding`. A missing field keeps the
-safe default; an old config never silently enables external processing. Automatic
-extraction and summarization are local rules by default; external LLM extraction,
-embeddings and vector retrieval are not wired in 0.9.6.
+`proactive_recall_enabled`, `allow_tool_forwarding`. A missing field keeps the safe
+default; an old config never silently enables external processing. Rule extraction and
+local summarization remain the defaults; model-based extraction, embeddings and
+proactive outreach are implemented but opt-in and disabled unless explicitly enabled.
 
 ## Memory model
 
@@ -166,6 +173,20 @@ Hybrid retrieval shares one candidate set:
    or `valid_from` / `valid_to`.
 5. **1-Hop** — related, caused, fulfilled and next-scene edges from the top seeds;
    targets are re-checked for status, realm, scope and audience.
+6. **Semantic** (optional) — query and entries are embedded with `embedding_model`
+   and recalled by cosine similarity (top-20), then merged into the same dedupe set
+   and layer quotas. Permission filters run in SQL together with the vector query;
+   only vectors matching the entry's current `content_hash` participate, and vectors
+   for other models stay isolated. Query vectors use an LRU cache (128 entries,
+   10-minute TTL); any failure falls back to the lexical channels. Entry vectors are
+   backfilled every 5 minutes in batches of 16. The `memory` tool search still uses
+   the lexical/temporal channels only.
+
+The semantic channel needs the optional `entry_embeddings` table. Fresh databases
+create it automatically; older v4 databases need an explicit `picoclaw memory
+migrate` (idempotent, backup first). Until then the switch has no effect and the other
+channels are unchanged. Forget removes vectors in the same transaction through a
+delete trigger.
 
 The fixed block (base content plus boundary) normally receives 50% of the total
 budget, and base content is capped at 70% of that fixed block. Boundaries participate
@@ -173,6 +194,23 @@ in the fixed-block budget, but the first core rule is always kept even if it alo
 overflows; in that case the fixed block can exceed its allocation and retrieval gets
 zero budget. Cuts and overflow are exposed through `FixedUsage.BoundaryCut`,
 `OverflowTokens` and `CoreOverflow`.
+
+## Proactive outreach
+
+Proactive outreach is off by default and requires both `proactive_recall_enabled` and
+the heartbeat service. Each heartbeat evaluates triggers in priority order and injects
+at most one candidate per round:
+
+1. a confirmed commitment whose due date passed;
+2. a scheduled recall candidate (`scheduled_at` due);
+3. a mood check noted by LLM extraction (`mood_concern=low/high`);
+4. the silence greeting (`proactive_silence_hours`).
+
+All triggers share the per-day cap and per-topic cooldown. Group and public chats are
+skipped entirely. Decisions are recorded in `memory_recalls` (candidate → prepared →
+sent / cancelled / delivery_unknown / failed), so restarts cannot double-send and
+timeouts never look like success. A due commitment only produces a reminder
+candidate; it is never framed as a broken promise.
 
 ## Review and governance
 

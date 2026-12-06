@@ -5,6 +5,30 @@ title: Changelog
 
 # Changelog
 
+## Unreleased
+
+### Memory: model-based extraction (opt-in)
+
+- `memory.llm_extraction_enabled` + `memory.extract_model`: the model proposes
+  structured memories and falls back to rule extraction on failure. Candidates keep
+  the same governance (dedup, evidence, origin events, review); layers are
+  whitelisted and numbers clamped.
+
+### Memory: proactive outreach (opt-in)
+
+- `memory.proactive_recall_enabled` with due commitments, scheduled candidates, mood
+  checks (from extraction) and a silence greeting (`proactive_silence_hours`, default
+  72). One candidate per heartbeat, shared daily cap (default 3) and topic cooldown
+  (default 3 days), group/public chats skipped, fail-closed delivery states.
+
+### Memory: semantic retrieval (opt-in)
+
+- `memory.semantic_retrieval_enabled` + `memory.embedding_model` add a sixth retrieval
+  channel using cosine similarity over local vectors (`entry_embeddings`), with SQL
+  permission filters, content-hash freshness, model isolation, a query-vector LRU
+  cache and automatic lexical fallback. Older v4 databases need an explicit
+  `picoclaw memory migrate` to create the optional table.
+
 ## 0.9.6 — current stable
 
 ### Search
