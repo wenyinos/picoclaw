@@ -427,7 +427,10 @@ func (s *Store) migrateSchemaLocked(ctx context.Context) (int, string, error) {
 
 	plan := s.planV4(ctx)
 	fts := s.detectFTS(ctx)
-	if plan.complete() && previous >= CurrentSchemaVersion && s.ftsCompleteLocked(ctx, fts) {
+	// entry_embeddings is an optional add-on: its absence must not make an
+	// older v4 database fail closed, but an explicit migrate should create it.
+	if plan.complete() && previous >= CurrentSchemaVersion && s.ftsCompleteLocked(ctx, fts) &&
+		s.tableExistsLocked(ctx, "entry_embeddings") {
 		return previous, "", nil
 	}
 
@@ -928,6 +931,23 @@ func v4Statements() []string {
 			feedback TEXT NOT NULL,
 			created_at INTEGER NOT NULL,
 			FOREIGN KEY (recall_id) REFERENCES memory_recalls(id) ON DELETE CASCADE)`,
+		// entry_embeddings is an optional v4 add-on: older v4 databases may
+		// lack it, and the semantic retrieval channel simply stays disabled
+		// until an explicit `picoclaw memory migrate` creates it. Vectors are
+		// memory-text derivatives, so a delete trigger keeps them in the same
+		// transaction as every entry deletion path (forget, reconcile, replay).
+		`CREATE TABLE IF NOT EXISTS entry_embeddings (
+			entry_id     TEXT NOT NULL,
+			model        TEXT NOT NULL,
+			dim          INTEGER NOT NULL,
+			vector       BLOB NOT NULL,
+			content_hash TEXT NOT NULL,
+			created_at   INTEGER NOT NULL,
+			PRIMARY KEY (entry_id, model))`,
+		`CREATE INDEX IF NOT EXISTS ix_entry_embeddings_model ON entry_embeddings(model)`,
+		`CREATE TRIGGER IF NOT EXISTS entry_embeddings_ad AFTER DELETE ON entries BEGIN
+			DELETE FROM entry_embeddings WHERE entry_id = old.id;
+		END`,
 	}
 }
 

@@ -121,6 +121,7 @@ func (s *Store) retrieveCandidates(ctx context.Context, opts SearchOptions, admi
 	}
 	base := strings.Join(where, " AND ")
 
+	semanticScores := map[string]float64{}
 	byID := map[string]Entry{}
 	addEntry := func(e Entry) { byID[e.ID] = e }
 	temporalIDs := map[string]bool{}
@@ -207,6 +208,22 @@ func (s *Store) retrieveCandidates(ctx context.Context, opts SearchOptions, admi
 				}
 			}
 		}
+		// Channel 5: semantic similarity. Optional: only when the caller
+		// supplied a query vector and model. Permission filters run in SQL via
+		// the shared base predicate, and stale vectors never participate.
+		if len(opts.QueryVector) > 0 && strings.TrimSpace(opts.EmbeddingModel) != "" {
+			scores, err := s.searchSemantic(ctx, opts.QueryVector, opts.EmbeddingModel, 20, base, args)
+			if err == nil && len(scores) > 0 {
+				for id := range scores {
+					if _, ok := byID[id]; !ok {
+						if e, err := s.loadOne(ctx, id, base, args); err == nil {
+							addEntry(*e)
+						}
+					}
+				}
+				semanticScores = scores
+			}
+		}
 	}
 
 	now := time.Now().UnixMilli()
@@ -225,14 +242,15 @@ func (s *Store) retrieveCandidates(ctx context.Context, opts SearchOptions, admi
 			if facetSim := queryRelevance(queryNorm, Normalize(e.Predicate+" "+e.Facet)); facetSim > sim {
 				sim = facetSim
 			}
-			if sim <= 0 && anchor <= 0 && !temporalIDs[e.ID] {
+			semanticSim := semanticScores[e.ID]
+			if sim <= 0 && anchor <= 0 && !temporalIDs[e.ID] && semanticSim <= 0 {
 				continue
 			}
 			timeBoost := 0.0
 			if temporalIDs[e.ID] {
 				timeBoost = 0.25
 			}
-			score = sim*0.50 + anchor*0.15 + timeBoost + e.Importance*0.20 +
+			score = sim*0.50 + anchor*0.15 + timeBoost + semanticSim*0.35 + e.Importance*0.20 +
 				recencyScore(entryTime(e), now)*0.10 + e.EmotionalWeight*0.05
 		}
 		scored = append(scored, scoredEntry{entry: e, score: score, anchor: anchor, pinned: pinned})
@@ -526,6 +544,22 @@ func (s *Store) BuildRetrievalContextFor(
 	injectFictional bool,
 	privateChannels []string,
 ) string {
+	return s.BuildRetrievalContextForWithEmbedding(ctx, query, channel, chatKind, budget,
+		injectFictional, privateChannels, nil, "")
+}
+
+// BuildRetrievalContextForWithEmbedding is BuildRetrievalContextFor plus an
+// optional semantic channel. The query vector is computed by the agent layer;
+// passing an empty vector or model keeps lexical/temporal behaviour unchanged.
+func (s *Store) BuildRetrievalContextForWithEmbedding(
+	ctx context.Context,
+	query, channel, chatKind string,
+	budget int,
+	injectFictional bool,
+	privateChannels []string,
+	queryVector []float32,
+	embeddingModel string,
+) string {
 	if s == nil || strings.TrimSpace(query) == "" || budget <= 0 {
 		return ""
 	}
@@ -535,6 +569,8 @@ func (s *Store) BuildRetrievalContextFor(
 		ChatKindHint:             chatKind,
 		DomainID:                 DomainLegacyUnassigned,
 		ExcludeExpired:           true,
+		QueryVector:              queryVector,
+		EmbeddingModel:           embeddingModel,
 	}
 	entries, err := s.Search(ctx, opts)
 	if err != nil {

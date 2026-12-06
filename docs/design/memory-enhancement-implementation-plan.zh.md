@@ -184,6 +184,8 @@ worker 拿到 sourceText（已从 session 重载并校验 keyed digest）
 
 ## 4. 方案 C：语义检索
 
+> **实施状态（2026-12-06）：已实施**。`entry_embeddings` 可选表（v4 内增量、显式 migrate 建表、删除触发器同事务清理）；openai_compat 新增 `/embeddings` 与 `EmbeddingProvider`；查询向量 LRU 缓存与四通道降级；后台 worker 每 5 分钟批量回填（16/批）；检索第六通道含 SQL 权限过滤与模型隔离；/memory 后台配置区与五语言文案；CLI 无需显式回填命令。配置落为平铺字段 `semantic_retrieval_enabled` + `embedding_model`（沿用 `extract_model` 先例，不新增子结构）。
+
 ### 4.1 关键约束
 
 1. modernc.org/sqlite 纯 Go 无 CGO，**不能加载 sqlite-vec 扩展**。生产库 135 条 active、个人助手千级规模，Go 内存暴力余弦扫描 <1ms——不需要向量索引。
@@ -195,7 +197,7 @@ worker 拿到 sourceText（已从 session 重载并校验 keyed digest）
 - **新表 `entry_embeddings`**（`entry_id` PK、`model`、`dim`、`vector BLOB`、`content_hash`、`created_at`）。独立表不动 entries 的 41 列；`model` 必须存——换 embedding 模型时全量重算需识别旧向量。
 - **写入链**：entry 写入/激活 → `EnqueueJob(kind="embedding")`（复用 durable 队列，优先级 9 已注册）→ worker 调 OpenAI 兼容 `/v1/embeddings`（`pkg/providers/openai_compat` 新增端点）→ 写向量（输入 = `entry.text` 全文）。**失败降级：无向量 entry 自动退回四通道，检索永不因 embedding 失败而失败。** 换 embedding 模型后旧向量按 `model` 列隔离（检索 SQL 加 `WHERE model=?`），不删除，回填 job 逐批替换。
 - **检索链**：`retrieveCandidates` 加 Channel 5：query embedding → `SELECT ... FROM entry_embeddings JOIN entries WHERE <权限过滤>`（权限必须在 SQL 的 LIMIT 之前，§4.5）→ 余弦 top-K 进现有 `dedupeScored` 合并，共享去重集合与层配额（其他 ≤6），不新增预算类别。**query 向量加 LRU 缓存（128 条、TTL 10 分钟，已拍板 2026-12-06）**：同 query 短期复用，未命中才调 API，失败降级四通道——避免每轮主聊天路径多付 100–300ms。
-- **配置**：新增 `memory.embedding` 子结构（provider/model/base_url/api_key 走 `.security.yml`/批量大小/每日成本上限）；`semantic_retrieval_enabled`（已有字段，§1.3）变成真开关，**默认 false**。**已拍板（2026-12-06）：走外部 API，作为可选功能，默认不开启**；`PurposeEmbedding` grant + 每日成本上限 + 失败降级回四通道为硬要求。后台 UI（§9）：开关 + 模型/base_url/成本上限输入 + api_key 密钥脱敏（复用 `secret-placeholder.tsx` 与 voice 页 `.security.yml` 模式）。
+- **配置**（实施落定）：复用 `semantic_retrieval_enabled`（已有开关，默认 false）+ 新增平铺字段 `embedding_model`（`model_list` 中的 OpenAI 兼容模型名，沿用 `extract_model` 先例；模型自带 base_url/api_key，不新增密钥字段、不引入 `.security.yml` 分支）。**已拍板（2026-12-06）：走外部 API，作为可选功能，默认不开启**；失败降级回四通道、后台 worker 批量限速（16/批、5 分钟周期）为硬要求；`PurposeEmbedding` grant 字段保留为未来用途级授权扩展点。后台 UI（§9）：开关 + 模型下拉。
 - **Schema 处理已拍板（2026-12-06）：v4 内加表，不升 v5**。旧二进制开新库不报错、新二进制开旧库自动禁用语义通道；经生产库核查，7 张零行表全部有活跃代码消费方（其中 recalls/commitments/processing_grants 正是方案 B/C 的载体），零填充列也均在检索/去重 SQL 中消费——v5 无可精简对象。走显式 `picoclaw memory migrate`（VACUUM INTO 备份 + 单事务 + 幂等 + `schema_version` 最后写），存量 135 条回填走 job 队列限速。
 
 ### 4.3 改动清单与验证
@@ -262,7 +264,7 @@ D.  多域路由                        ← 依赖专项核对，建议最后/�
 | B1 | 每日上限 | `proactive_daily_limit`（已有） | 数字输入 | B1 可配，B2 消费 |
 | B1 | 主题冷却 | `proactive_topic_cooldown_days`（已有） | 数字输入 | B1 可配，B2 消费 |
 | C | 语义检索开关 | `semantic_retrieval_enabled`（已有） | checkbox | 默认关 |
-| C | embedding 配置 | `memory.embedding.*`（**新增**子结构） | 模型/base_url/批量/成本上限输入 + api_key 密钥脱敏 | api_key 只写 `.security.yml`，GET/日志不回显（§4.7 密钥约束同源） |
+| C | Embedding 模型 | `embedding_model`（**新增**） | 下拉，数据源 model_list | 空则语义通道不启用；模型 Provider 自带密钥 |
 
 实现约束：
 

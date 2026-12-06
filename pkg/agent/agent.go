@@ -64,6 +64,7 @@ type AgentLoop struct {
 	pendingStops      sync.Map
 	cleanupOnce       sync.Once
 	extractionRunning atomic.Bool
+	embeddingRunning  atomic.Bool
 	mu                sync.RWMutex
 
 	// workerSem limits concurrent turn processing workers.

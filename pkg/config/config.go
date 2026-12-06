@@ -85,6 +85,7 @@ type MemoryConfig struct {
 	ProactiveDailyLimit        int      `json:"proactive_daily_limit,omitempty"`
 	ProactiveTopicCooldownDays int      `json:"proactive_topic_cooldown_days,omitempty"`
 	ProactiveSilenceHours      int      `json:"proactive_silence_hours,omitempty"`
+	EmbeddingModel             string   `json:"embedding_model,omitempty"`
 	AllowedChatRecipients      []string `json:"allowed_chat_recipients,omitempty"`
 	AllowToolForwarding        bool     `json:"allow_tool_forwarding,omitempty"`
 }

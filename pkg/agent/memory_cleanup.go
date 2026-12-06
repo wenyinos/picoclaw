@@ -176,6 +176,7 @@ func (al *AgentLoop) runForgetCleanup(ctx context.Context) {
 			})
 		}
 		al.runExtractionJobs(runCtx)
+		al.runEmbeddingJobs(runCtx)
 	}
 
 	run()

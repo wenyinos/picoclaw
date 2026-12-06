@@ -28,6 +28,10 @@ type ContextBuilder struct {
 	skillsLoader   *skills.SkillsLoader
 	longTerm       *memstore.Store
 	longTermCfg    config.MemoryConfig
+	// embeddingCfg/embeddingCache drive the optional semantic retrieval
+	// channel; both stay nil/empty unless semantic_retrieval_enabled is set.
+	embeddingCfg   *config.Config
+	embeddingCache *queryEmbeddingCache
 	splitOnMarker  bool
 	agentDiscovery func(agentID string) []AgentDescriptor
 	promptRegistry *PromptRegistry
@@ -84,6 +88,14 @@ func (cb *ContextBuilder) WithLongTermMemory(store *memstore.Store, cfg config.M
 	cb.longTerm = store
 	cb.longTermCfg = cfg
 	cb.InvalidateCache()
+	return cb
+}
+
+// WithQueryEmbedding enables the optional semantic query vector. The cache is
+// per context builder so follow-up turns do not repeat provider calls.
+func (cb *ContextBuilder) WithQueryEmbedding(cfg *config.Config) *ContextBuilder {
+	cb.embeddingCfg = cfg
+	cb.embeddingCache = newQueryEmbeddingCache()
 	return cb
 }
 
@@ -1028,9 +1040,17 @@ func (cb *ContextBuilder) BuildMessagesFromPrompt(req PromptBuildRequest) []prov
 			if budget < 0 {
 				budget = 0
 			}
-			if retrieval := cb.longTerm.BuildRetrievalContextFor(
+			var queryVec []float32
+			var embeddingModel string
+			if cb.embeddingCfg != nil {
+				if v, m, ok := queryEmbeddingVector(context.Background(), cb.embeddingCfg, cb.embeddingCache, req.CurrentMessage); ok {
+					queryVec, embeddingModel = v, m
+				}
+			}
+			if retrieval := cb.longTerm.BuildRetrievalContextForWithEmbedding(
 				context.Background(), req.CurrentMessage, req.Channel, req.ChatKind, budget,
 				cb.longTermCfg.InjectFictional, cb.longTermCfg.PrivateChannelExclusions,
+				queryVec, embeddingModel,
 			); retrieval != "" {
 				retrievalPart := PromptPart{
 					ID:      "context.memory.retrieval",

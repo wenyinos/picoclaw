@@ -38,7 +38,9 @@ workspace/
   "proactive_recall_enabled": false,
   "proactive_silence_hours": 72,
   "proactive_daily_limit": 3,
-  "proactive_topic_cooldown_days": 3
+  "proactive_topic_cooldown_days": 3,
+  "semantic_retrieval_enabled": false,
+  "embedding_model": ""
 }
 ```
 
@@ -53,6 +55,7 @@ workspace/
 - `proactive_recall_enabled`：主动联系总开关，**默认 `false`**。需要同时开启 heartbeat（`heartbeat.enabled`）；关闭时不读取静默时间、不创建候选。
 - `proactive_silence_hours`：静默阈值，默认 72 小时。最近一条真实用户消息距今超过该阈值才会生成一次静默问候候选；内部渠道与 CLI 不计入活动时间。
 - `proactive_daily_limit` / `proactive_topic_cooldown_days`：每日主动消息上限（默认 3）与同话题冷却（默认 3 天）；静默问候天然每渠道每日最多一次，这两个上限在后续触发器（承诺到期、语气问候）中生效。
+- `semantic_retrieval_enabled`（默认关闭）：开启语义检索通道。需要同时配置 `embedding_model`（`model_list` 中的 OpenAI 兼容模型名，须支持 `/embeddings` 端点）。查询向量走 LRU 缓存（128 条、TTL 10 分钟），失败自动退回四通道词面/时间检索；条目向量由后台 worker 每 5 分钟批量回填（每批 16 条）。文本会发送到该模型配置的 Provider（外部 API 即外发记忆正文），向量只存本地主库。
 
 ## 记忆分类
 
@@ -137,6 +140,9 @@ FTS/LIKE 的 status/domain/realm/audience 过滤进入 SQL 后再应用候选上
 3. **LIKE**：一到两个汉字的短查询，以及 FTS 命中少于 5 条时的召回兜底。
 4. **时间通道**：相对时间短语转成区间，与 `event_at` 或 `valid_from/valid_to` 求重叠。
 5. **1-Hop**：从 Top 种子沿 related/caused/fulfilled/next_scene 扩展，目标节点重新做 status / realm / scope / audience 校验。
+6. **语义通道**（可选，`semantic_retrieval_enabled`）：查询与条目分别用 `embedding_model` 计算向量后按余弦相似度召回 top-20，再并入同一去重集合与层配额（relationship ≤2、其他 ≤6）。权限过滤（status/realm/audience/domain/layer）在 SQL 中与向量查询联动，先过滤后打分；只使用与条目当前正文 `content_hash` 匹配的向量，换模型后旧模型的向量按 `model` 列隔离、不参与检索，由回填 worker 逐批补齐新模型向量。当前只有提示词检索装配了查询向量；`memory` 工具的 search 仍走四通道词面/时间检索。
+
+语义通道依赖可选表 `entry_embeddings`：全新数据库自动创建；旧 v4 库需要显式运行 `picoclaw memory migrate` 才会建表（幂等、先备份），在此之前语义开关自动无效（其余检索不受影响）。忘记录入会通过删除触发器与条目同事务清除向量。
 
 固定块（基础内容 + boundary）最多使用总预算的 50%，其中基础内容再限制为固定块的 70%；`budget_tokens` 的剩余额度给检索。boundary 参与固定块预算，但第一条核心规则始终保留，即使它单独超限；裁剪与溢出通过 `FixedUsage.BoundaryCut/OverflowTokens/CoreOverflow` 暴露且为真实赋值。固定块耗尽预算时检索为 0，不再强制注入最低 200 token。过期条目在 Search、FTS/LIKE、时间、1-hop 和 capsule 中都在 SQL 过滤阶段排除。
 

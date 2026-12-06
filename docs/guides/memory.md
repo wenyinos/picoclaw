@@ -38,7 +38,9 @@ workspace/
   "proactive_recall_enabled": false,
   "proactive_silence_hours": 72,
   "proactive_daily_limit": 3,
-  "proactive_topic_cooldown_days": 3
+  "proactive_topic_cooldown_days": 3,
+  "semantic_retrieval_enabled": false,
+  "embedding_model": ""
 }
 ```
 
@@ -53,6 +55,7 @@ workspace/
 - `proactive_recall_enabled`: master switch for proactive outreach, **off by default**. Requires the heartbeat service to be enabled; when off, silence time is not read and no candidates are created.
 - `proactive_silence_hours`: silence threshold in hours, default 72. One silence greeting candidate is produced only when the last real user message is older than this; internal channels and the CLI do not count as activity.
 - `proactive_daily_limit` / `proactive_topic_cooldown_days`: per-day proactive message cap (default 3) and per-topic cooldown (default 3 days). A silence greeting is naturally limited to one per channel per day; these limits apply to later triggers (commitment due, mood check).
+- `semantic_retrieval_enabled` (off by default): enables the semantic channel. It also needs `embedding_model` — a `model_list` name of an OpenAI-compatible model that exposes `/embeddings`. Query vectors use an LRU cache (128 entries, 10-minute TTL); failures fall back to the four lexical/temporal channels. Entry vectors are backfilled by a background worker every 5 minutes in batches of 16. Text is sent to that model's provider (an external API means memory text egress); vectors stay in the local main database.
 
 ## Memory model
 
@@ -135,6 +138,9 @@ Both paths share the hybrid candidate set:
 3. **LIKE** — one- and two-character Chinese queries, and a recall fallback when FTS returns fewer than five hits.
 4. **Temporal** — relative-time phrases become an interval that overlaps `event_at` or `valid_from/valid_to`.
 5. **1-Hop** — related/caused/fulfilled/next-scene edges from the top seeds; targets are re-checked for status, realm, scope and audience.
+6. **Semantic** (optional, `semantic_retrieval_enabled`) — query and entries are embedded with `embedding_model` and recalled by cosine similarity (top-20), then merged into the same dedupe set and layer quotas (relationship ≤2, others ≤6). Permission filters (status/realm/audience/domain/layer) run in SQL together with the vector query, before scoring; only vectors matching the entry's current `content_hash` participate, and vectors from other models stay isolated by `model` until the backfill worker catches up. Only prompt retrieval supplies a query vector today; the `memory` tool search still uses the four lexical/temporal channels.
+
+The semantic channel depends on the optional `entry_embeddings` table: fresh databases create it automatically, while older v4 databases need an explicit `picoclaw memory migrate` (idempotent, backup first). Until then the semantic switch has no effect and the other channels are unchanged. Forget removes vectors in the same transaction as the entry through a delete trigger.
 
 The fixed block (base content + boundary) uses at most 50% of the total budget, and base content is capped at 70% of that fixed block; the rest of `budget_tokens` goes to retrieval. Boundaries participate in the fixed-block budget, but the first core rule is always kept even if it alone overflows; cuts and overflow are exposed with real values through `FixedUsage.BoundaryCut/OverflowTokens/CoreOverflow`. When fixed content consumes the target, retrieval is zero instead of forcing a 200-token minimum. Expired entries are filtered in SQL across Search, FTS/LIKE, temporal, 1-hop and capsule paths.
 

@@ -214,6 +214,7 @@ func NewAgentInstance(
 				map[string]any{"workspace": workspace, "schema": memstore.CurrentSchemaVersion})
 		} else {
 			contextBuilder = contextBuilder.WithLongTermMemory(memStore, cfg.Memory)
+			contextBuilder = contextBuilder.WithQueryEmbedding(cfg)
 		}
 	}
 

@@ -2042,6 +2042,37 @@ function SettingsTab({
         </label>
       </div>
       <div className="rounded-lg border p-3 text-sm">
+        <div className="mb-1 font-medium">{mt("settings.semanticTitle")}</div>
+        <p className="text-muted-foreground mb-2 text-xs">
+          {mt("settings.semanticHint")}
+        </p>
+        <label className="flex items-center justify-between">
+          <span>{mt("settings.semanticRetrieval")}</span>
+          <input
+            type="checkbox"
+            checked={settings.semantic_retrieval_enabled ?? false}
+            onChange={(e) =>
+              update("semantic_retrieval_enabled", e.target.checked)
+            }
+          />
+        </label>
+        <label className="mt-2 block">
+          {mt("settings.embeddingModel")}
+          <select
+            className="border-input bg-background mt-1 h-9 w-full rounded-md border px-3 text-sm"
+            value={settings.embedding_model ?? ""}
+            onChange={(e) => update("embedding_model", e.target.value)}
+          >
+            <option value="">{mt("settings.embeddingModelNone")}</option>
+            {modelNames.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="rounded-lg border p-3 text-sm">
         <div className="mb-1 font-medium">{mt("settings.proactiveTitle")}</div>
         <p className="text-muted-foreground mb-2 text-xs">
           {mt("settings.proactiveHint")}

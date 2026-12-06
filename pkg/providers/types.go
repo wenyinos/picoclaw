@@ -34,6 +34,13 @@ type LLMProvider interface {
 	GetDefaultModel() string
 }
 
+// EmbeddingProvider is an optional capability for providers whose endpoint
+// also exposes an OpenAI-compatible /embeddings API. Callers must type-assert
+// before using the semantic retrieval channel.
+type EmbeddingProvider interface {
+	Embed(ctx context.Context, texts []string, model string) ([][]float32, error)
+}
+
 type StatefulProvider interface {
 	LLMProvider
 	Close()

@@ -8,6 +8,7 @@ package httpapi
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/providers/openai_compat"
@@ -83,6 +84,15 @@ func (p *HTTPProvider) ChatStreamEvents(
 
 func (p *HTTPProvider) GetDefaultModel() string {
 	return ""
+}
+
+// Embed delegates the OpenAI-compatible /embeddings call to the inner
+// provider, so HTTPProvider also satisfies providers.EmbeddingProvider.
+func (p *HTTPProvider) Embed(ctx context.Context, texts []string, model string) ([][]float32, error) {
+	if p == nil || p.delegate == nil {
+		return nil, fmt.Errorf("provider not configured")
+	}
+	return p.delegate.Embed(ctx, texts, model)
 }
 
 func (p *HTTPProvider) SupportsNativeSearch() bool {
