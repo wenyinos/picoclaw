@@ -34,7 +34,11 @@ workspace/
   "private_channel_exclusions": [],
   "inject_fictional": false,
   "review_required": true,
-  "episodic_retention_days": 365
+  "episodic_retention_days": 365,
+  "proactive_recall_enabled": false,
+  "proactive_silence_hours": 72,
+  "proactive_daily_limit": 3,
+  "proactive_topic_cooldown_days": 3
 }
 ```
 
@@ -45,6 +49,9 @@ workspace/
 - `private_channel_exclusions`（0.7.3）：默认所有渠道都能读取 `audience=private` 的记忆；把不想读取的渠道加进排除列表即可，设置页提供默认全选的复选框。旧字段 `private_channels` 已废弃且不再读取。群聊/公开会话无论配置如何始终不可见（0.7.10 起提示词与工具路径同样强制执行）。
 - `inject_fictional`：是否把角色扮演/虚构记忆注入真实对话，默认关闭。
 - `allowed_chat_recipients`：非空时，每次实际 Provider 调用（主调用、fallback、重试、流式）都检查 `provider` 或 `provider/model`；未列入返回不可重试的 `memory egress denied`。空列表是兼容放行，不是严格默认拒绝。
+- `proactive_recall_enabled`：主动联系总开关，**默认 `false`**。需要同时开启 heartbeat（`heartbeat.enabled`）；关闭时不读取静默时间、不创建候选。
+- `proactive_silence_hours`：静默阈值，默认 72 小时。最近一条真实用户消息距今超过该阈值才会生成一次静默问候候选；内部渠道与 CLI 不计入活动时间。
+- `proactive_daily_limit` / `proactive_topic_cooldown_days`：每日主动消息上限（默认 3）与同话题冷却（默认 3 天）；静默问候天然每渠道每日最多一次，这两个上限在后续触发器（承诺到期、语气问候）中生效。
 
 ## 记忆分类
 
@@ -80,6 +87,15 @@ schema v3 新增：
 - 情绪短句（`今天好累`、`抱抱`、`想你了`）只更新带 24 小时 TTL 的 `current_mood`，不落条目。
 
 `auto_extract` 开启时，turn 结束会写入 `memory_jobs` 的 `extraction` 任务；payload 只含 session、origin event 和来源正文的 keyed digest，不保存聊天正文。worker 从已持久化会话中重新读取消息并校验 digest；成功（包括 0 条候选）写入不含正文的治理回执，载荷无效等永久失败进入 blocked，暂时失败按退避重试。进程退出后未完成任务仍可由后续 worker 处理。
+
+## 主动联系（静默问候）
+
+主动联系**默认关闭**，开启条件：`memory.proactive_recall_enabled=true` 且 heartbeat 服务已启用。当前实现的是静默问候：最近一条真实入站消息（`state.json` 的 `last_channel`/`timestamp`，内部渠道与 CLI 不计）距今超过 `proactive_silence_hours`（默认 72 小时）时，heartbeat 回合会获得一段可选的问候提示，由模型决定发一条简短、低压力的问候，或回复 `HEARTBEAT_OK` 保持沉默。
+
+- **渠道防护**：最近活跃会话是群聊/公开渠道（`group`/`channel`/`room`/`public` 等）时直接跳过，私密主动内容不会降级投递到共享会话。
+- **防重**：每次决策写入 `memory_recalls`（`trigger_kind=silence`，`dedup_key=渠道+自然日`），同日重复评估不会再次问候；状态机为 candidate → prepared → sent / cancelled / delivery_unknown / failed，超时或异步投递不会被当作成功。
+- **投递**：走 heartbeat 现有消息总线与 `allowed_chat_recipients` 检查；`send_tts`/`send_image` 等显式工具不自动触发。
+- **不判违约**：静默只生成问候候选，不会生成指责性文案；承诺到期（见 `memory_commitments`）也不会因到期自动判“失约”。
 
 ## 来源事件与撤回
 

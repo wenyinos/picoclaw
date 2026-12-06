@@ -2001,6 +2001,55 @@ function SettingsTab({
           className="mt-1"
         />
       </label>
+      <div className="rounded-lg border p-3 text-sm">
+        <div className="mb-1 font-medium">{mt("settings.proactiveTitle")}</div>
+        <p className="text-muted-foreground mb-2 text-xs">
+          {mt("settings.proactiveHint")}
+        </p>
+        <label className="flex items-center justify-between">
+          <span>{mt("settings.proactiveRecall")}</span>
+          <input
+            type="checkbox"
+            checked={settings.proactive_recall_enabled ?? false}
+            onChange={(e) =>
+              update("proactive_recall_enabled", e.target.checked)
+            }
+          />
+        </label>
+        <label className="mt-2 block">
+          {mt("settings.proactiveSilenceHours")}
+          <Input
+            type="number"
+            value={settings.proactive_silence_hours ?? 72}
+            onChange={(e) =>
+              update("proactive_silence_hours", Number(e.target.value))
+            }
+            className="mt-1"
+          />
+        </label>
+        <label className="mt-2 block">
+          {mt("settings.proactiveDailyLimit")}
+          <Input
+            type="number"
+            value={settings.proactive_daily_limit ?? 3}
+            onChange={(e) =>
+              update("proactive_daily_limit", Number(e.target.value))
+            }
+            className="mt-1"
+          />
+        </label>
+        <label className="mt-2 block">
+          {mt("settings.proactiveCooldown")}
+          <Input
+            type="number"
+            value={settings.proactive_topic_cooldown_days ?? 3}
+            onChange={(e) =>
+              update("proactive_topic_cooldown_days", Number(e.target.value))
+            }
+            className="mt-1"
+          />
+        </label>
+      </div>
       <Button
         onClick={() =>
           memoryApi

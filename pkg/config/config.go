@@ -84,8 +84,18 @@ type MemoryConfig struct {
 	ProactiveRecallEnabled     bool     `json:"proactive_recall_enabled,omitempty"`
 	ProactiveDailyLimit        int      `json:"proactive_daily_limit,omitempty"`
 	ProactiveTopicCooldownDays int      `json:"proactive_topic_cooldown_days,omitempty"`
+	ProactiveSilenceHours      int      `json:"proactive_silence_hours,omitempty"`
 	AllowedChatRecipients      []string `json:"allowed_chat_recipients,omitempty"`
 	AllowToolForwarding        bool     `json:"allow_tool_forwarding,omitempty"`
+}
+
+// EffectiveProactiveSilenceHours returns the configured silence threshold for
+// proactive greetings, defaulting to 72 hours when unset.
+func (c MemoryConfig) EffectiveProactiveSilenceHours() int {
+	if c.ProactiveSilenceHours <= 0 {
+		return 72
+	}
+	return c.ProactiveSilenceHours
 }
 
 type EvolutionConfig struct {

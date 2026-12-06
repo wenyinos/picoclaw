@@ -34,7 +34,11 @@ workspace/
   "private_channel_exclusions": [],
   "inject_fictional": false,
   "review_required": true,
-  "episodic_retention_days": 365
+  "episodic_retention_days": 365,
+  "proactive_recall_enabled": false,
+  "proactive_silence_hours": 72,
+  "proactive_daily_limit": 3,
+  "proactive_topic_cooldown_days": 3
 }
 ```
 
@@ -45,6 +49,9 @@ workspace/
 - `private_channel_exclusions` (0.7.3): every channel reads `audience=private` memories by default; add the channels you want to opt out. The settings page renders this as checkboxes, checked by default. The old `private_channels` field is no longer read. Group/public chats stay invisible regardless of this setting; since 0.7.10 the prompt and tool paths enforce this as well.
 - `inject_fictional`: whether role-play memories may enter real conversations (off by default).
 - `allowed_chat_recipients`: when non-empty, every actual provider call (primary, fallback, retry, streaming) must match a listed `provider` or `provider/model`; otherwise it returns the non-retryable `memory egress denied`. An empty list is compatibility mode, not strict default-deny.
+- `proactive_recall_enabled`: master switch for proactive outreach, **off by default**. Requires the heartbeat service to be enabled; when off, silence time is not read and no candidates are created.
+- `proactive_silence_hours`: silence threshold in hours, default 72. One silence greeting candidate is produced only when the last real user message is older than this; internal channels and the CLI do not count as activity.
+- `proactive_daily_limit` / `proactive_topic_cooldown_days`: per-day proactive message cap (default 3) and per-topic cooldown (default 3 days). A silence greeting is naturally limited to one per channel per day; these limits apply to later triggers (commitment due, mood check).
 
 ## Memory model
 
@@ -80,6 +87,15 @@ The write firewall runs before those branches:
 - Emotional one-liners (`今天好累`, `抱抱`, `想你了`) only update `current_mood` with a 24-hour TTL; they do not create entries.
 
 With `auto_extract` enabled, the turn end enqueues a durable `extraction` job in `memory_jobs`. Its payload stores only the session, origin event and a keyed digest of the source text, never the chat body. A worker reloads the persisted session, verifies the digest, and writes a text-free governance receipt on success (including zero candidates). Invalid permanent input becomes blocked; transient failures retry with backoff. Jobs left by a process exit remain available to a later worker.
+
+## Proactive outreach (silence greeting)
+
+Proactive outreach is **off by default**. It requires both `memory.proactive_recall_enabled=true` and the heartbeat service enabled. The current implementation covers the silence greeting: when the last real inbound message (`state.json` `last_channel`/`timestamp`; internal channels and the CLI do not count) is older than `proactive_silence_hours` (default 72), the heartbeat turn receives an optional greeting section and the model decides whether to send one short, low-pressure greeting or answer `HEARTBEAT_OK` to stay silent.
+
+- **Channel guard**: when the last active conversation is a group/public chat (`group`/`channel`/`room`/`public`, etc.), the candidate is skipped entirely; private proactive content is never downgraded into a shared conversation.
+- **Deduplication**: every decision is recorded in `memory_recalls` (`trigger_kind=silence`, `dedup_key=channel+local date`), so a same-day re-evaluation never greets twice. The state machine is candidate → prepared → sent / cancelled / delivery_unknown / failed; timeouts and async deliveries are never counted as success.
+- **Delivery**: uses the existing heartbeat message bus and `allowed_chat_recipients` checks; explicit tools such as `send_tts`/`send_image` are not triggered automatically.
+- **No breach verdicts**: silence only produces a greeting candidate and never an accusatory message; due commitments (`memory_commitments`) are not treated as "broken promises" automatically.
 
 ## Origin events and retraction
 

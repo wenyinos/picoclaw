@@ -558,6 +558,18 @@ func (al *AgentLoop) runAgentLoop(
 				map[string]any{"error": recordErr.Error()},
 			)
 		}
+		// Chat type lets proactive delivery skip group/public chats.
+		if opts.Dispatch.InboundContext != nil {
+			if chatType := strings.TrimSpace(opts.Dispatch.InboundContext.ChatType); chatType != "" {
+				if recordErr := al.RecordLastChatType(chatType); recordErr != nil {
+					logger.WarnCF(
+						"agent",
+						"Failed to record last chat type",
+						map[string]any{"error": recordErr.Error()},
+					)
+				}
+			}
+		}
 	}
 
 	ensureSessionMetadata(

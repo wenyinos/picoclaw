@@ -34,12 +34,33 @@ const (
 // channel and chatID are derived from the last active user channel.
 type HeartbeatHandler func(prompt, channel, chatID string) *tools.ToolResult
 
+// ProactiveOutcome describes how a proactive prompt section was resolved.
+type ProactiveOutcome int
+
+const (
+	// ProactiveSilent means the model decided nothing needed to be said.
+	ProactiveSilent ProactiveOutcome = iota
+	// ProactiveSent means the response was handed to the message bus.
+	ProactiveSent
+	// ProactiveUnknown means an async task was started; delivery is not proven.
+	ProactiveUnknown
+	// ProactiveFailed means the handler failed or delivery was impossible.
+	ProactiveFailed
+)
+
+// ProactiveProvider builds the proactive prompt section for one heartbeat and
+// returns a settle callback that records the delivery outcome. An empty section
+// means no candidate is due. Providers must not block longer than the supplied
+// context allows.
+type ProactiveProvider func(ctx context.Context) (section string, settle func(ProactiveOutcome))
+
 // HeartbeatService manages periodic heartbeat checks
 type HeartbeatService struct {
 	workspace string
 	bus       *bus.MessageBus
 	state     *state.Manager
 	handler   HeartbeatHandler
+	proactive ProactiveProvider
 	interval  time.Duration
 	enabled   bool
 	mu        sync.RWMutex
@@ -77,6 +98,13 @@ func (hs *HeartbeatService) SetHandler(handler HeartbeatHandler) {
 	hs.mu.Lock()
 	defer hs.mu.Unlock()
 	hs.handler = handler
+}
+
+// SetProactiveProvider sets the optional proactive candidate provider.
+func (hs *HeartbeatService) SetProactiveProvider(provider ProactiveProvider) {
+	hs.mu.Lock()
+	defer hs.mu.Unlock()
+	hs.proactive = provider
 }
 
 // Start begins the heartbeat service
@@ -150,6 +178,7 @@ func (hs *HeartbeatService) executeHeartbeat() {
 	hs.mu.RLock()
 	enabled := hs.enabled
 	handler := hs.handler
+	proactive := hs.proactive
 	if !hs.enabled || hs.stopChan == nil {
 		hs.mu.RUnlock()
 		return
@@ -162,14 +191,30 @@ func (hs *HeartbeatService) executeHeartbeat() {
 
 	logger.DebugC("heartbeat", "Executing heartbeat")
 
+	// Proactive candidates are evaluated before the HEARTBEAT.md check: a
+	// proactive greeting must work even when the user has no heartbeat tasks.
+	var section string
+	var settle func(ProactiveOutcome)
+	if proactive != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		section, settle = proactive(ctx)
+		cancel()
+	}
+
 	prompt := hs.buildPrompt()
-	if prompt == "" {
+	if prompt == "" && section == "" {
 		logger.InfoC("heartbeat", "No heartbeat prompt (HEARTBEAT.md empty or missing)")
 		return
+	}
+	if section != "" {
+		prompt = combineHeartbeatPrompt(prompt, section)
 	}
 
 	if handler == nil {
 		hs.logErrorf("Heartbeat handler not configured")
+		if settle != nil {
+			settle(ProactiveFailed)
+		}
 		return
 	}
 
@@ -184,12 +229,18 @@ func (hs *HeartbeatService) executeHeartbeat() {
 
 	if result == nil {
 		hs.logInfof("Heartbeat handler returned nil result")
+		if settle != nil {
+			settle(ProactiveFailed)
+		}
 		return
 	}
 
 	// Handle different result types
 	if result.IsError {
 		hs.logErrorf("Heartbeat error: %s", result.ForLLM)
+		if settle != nil {
+			settle(ProactiveFailed)
+		}
 		return
 	}
 
@@ -199,23 +250,50 @@ func (hs *HeartbeatService) executeHeartbeat() {
 			map[string]any{
 				"message": result.ForLLM,
 			})
+		if settle != nil {
+			settle(ProactiveUnknown)
+		}
 		return
 	}
 
 	// Check if silent
 	if result.Silent {
 		hs.logInfof("Heartbeat OK - silent")
+		if settle != nil {
+			settle(ProactiveSilent)
+		}
 		return
 	}
 
 	// Send result to user
+	delivered := false
 	if result.ForUser != "" {
-		hs.sendResponse(result.ForUser)
+		delivered = hs.sendResponse(result.ForUser)
 	} else if result.ForLLM != "" {
-		hs.sendResponse(result.ForLLM)
+		delivered = hs.sendResponse(result.ForLLM)
+	}
+	if settle != nil {
+		if delivered {
+			settle(ProactiveSent)
+		} else {
+			settle(ProactiveFailed)
+		}
 	}
 
 	hs.logInfof("Heartbeat completed: %s", result.ForLLM)
+}
+
+// combineHeartbeatPrompt merges the regular heartbeat prompt with a proactive
+// section. Empty parts are omitted.
+func combineHeartbeatPrompt(regular, proactive string) string {
+	switch {
+	case regular == "":
+		return proactive
+	case proactive == "":
+		return regular
+	default:
+		return regular + "\n\n" + proactive
+	}
 }
 
 // buildPrompt builds the heartbeat prompt from HEARTBEAT.md
@@ -311,29 +389,30 @@ func heartbeatHasUserTasks(content string) bool {
 	return false
 }
 
-// sendResponse sends the heartbeat response to the last channel
-func (hs *HeartbeatService) sendResponse(response string) {
+// sendResponse sends the heartbeat response to the last channel. It reports
+// whether the message was handed to the message bus.
+func (hs *HeartbeatService) sendResponse(response string) bool {
 	hs.mu.RLock()
 	msgBus := hs.bus
 	hs.mu.RUnlock()
 
 	if msgBus == nil {
 		hs.logInfof("No message bus configured, heartbeat result not sent")
-		return
+		return false
 	}
 
 	// Get last channel from state
 	lastChannel := hs.state.GetLastChannel()
 	if lastChannel == "" {
 		hs.logInfof("No last channel recorded, heartbeat result not sent")
-		return
+		return false
 	}
 
 	platform, userID := hs.parseLastChannel(lastChannel)
 
 	// Skip internal channels that can't receive messages
 	if platform == "" || userID == "" {
-		return
+		return false
 	}
 
 	pubCtx, pubCancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -344,6 +423,7 @@ func (hs *HeartbeatService) sendResponse(response string) {
 	})
 
 	hs.logInfof("Heartbeat result sent to %s", platform)
+	return true
 }
 
 // parseLastChannel parses the last channel string into platform and userID.

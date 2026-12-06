@@ -3374,3 +3374,30 @@ func TestLoadConfig_PartialAndNullMemoryKeepSafeDefaults(t *testing.T) {
 		})
 	}
 }
+
+func TestMemoryConfig_EffectiveProactiveSilenceHours(t *testing.T) {
+	if got := (MemoryConfig{}).EffectiveProactiveSilenceHours(); got != 72 {
+		t.Fatalf("default silence hours: got %d want 72", got)
+	}
+	if got := (MemoryConfig{ProactiveSilenceHours: 12}).EffectiveProactiveSilenceHours(); got != 12 {
+		t.Fatalf("configured silence hours: got %d want 12", got)
+	}
+	if got := (MemoryConfig{ProactiveSilenceHours: -5}).EffectiveProactiveSilenceHours(); got != 72 {
+		t.Fatalf("negative silence hours: got %d want 72", got)
+	}
+}
+
+func TestLoadConfig_LegacyConfigWithoutProactiveSilenceHours(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.json")
+	raw := `{"version":3,"memory":{"enabled":true,"proactive_recall_enabled":true}}`
+	if err := os.WriteFile(configPath, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfig(configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	assert.True(t, cfg.Memory.ProactiveRecallEnabled)
+	assert.Equal(t, 72, cfg.Memory.EffectiveProactiveSilenceHours())
+}

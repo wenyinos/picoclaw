@@ -21,6 +21,10 @@ type State struct {
 	// LastChatID is the last chat ID used for communication
 	LastChatID string `json:"last_chat_id,omitempty"`
 
+	// LastChatType is the chat type of the last active conversation
+	// (direct/group/channel). Proactive delivery must skip shared chats.
+	LastChatType string `json:"last_chat_type,omitempty"`
+
 	// Timestamp is the last time this state was updated
 	Timestamp time.Time `json:"timestamp"`
 }
@@ -118,6 +122,23 @@ func (sm *Manager) SetLastChatID(chatID string) error {
 	return nil
 }
 
+// SetLastChatType atomically updates the last chat type and saves the state.
+func (sm *Manager) SetLastChatType(chatType string) error {
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+
+	// Update state
+	sm.state.LastChatType = chatType
+	sm.state.Timestamp = time.Now()
+
+	// Atomic save using temp file + rename
+	if err := sm.saveAtomic(); err != nil {
+		return fmt.Errorf("failed to save state atomically: %w", err)
+	}
+
+	return nil
+}
+
 // GetLastChannel returns the last channel from the state.
 func (sm *Manager) GetLastChannel() string {
 	sm.mu.RLock()
@@ -137,6 +158,13 @@ func (sm *Manager) GetTimestamp() time.Time {
 	sm.mu.RLock()
 	defer sm.mu.RUnlock()
 	return sm.state.Timestamp
+}
+
+// GetLastChatType returns the last chat type from the state.
+func (sm *Manager) GetLastChatType() string {
+	sm.mu.RLock()
+	defer sm.mu.RUnlock()
+	return sm.state.LastChatType
 }
 
 // saveAtomic performs an atomic save using temp file + rename.

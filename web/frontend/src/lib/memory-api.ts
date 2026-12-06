@@ -341,6 +341,7 @@ export interface MemorySettings {
   proactive_recall_enabled?: boolean
   proactive_daily_limit?: number
   proactive_topic_cooldown_days?: number
+  proactive_silence_hours?: number
   allowed_chat_recipients?: string[]
   allow_tool_forwarding?: boolean
 }

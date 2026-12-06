@@ -3,6 +3,8 @@
 package agent
 
 import (
+	"time"
+
 	"github.com/sipeed/picoclaw/pkg/audio/asr"
 	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/config"
@@ -72,6 +74,33 @@ func (al *AgentLoop) RecordLastChatID(chatID string) error {
 		return nil
 	}
 	return al.state.SetLastChatID(chatID)
+}
+
+// RecordLastChatType records the chat type of the last active conversation so
+// proactive delivery can skip shared (group/channel) chats.
+func (al *AgentLoop) RecordLastChatType(chatType string) error {
+	if al.state == nil || chatType == "" {
+		return nil
+	}
+	return al.state.SetLastChatType(chatType)
+}
+
+// LastSeenAt returns the time of the last real inbound message. Zero means no
+// activity has been recorded yet; callers must not treat it as "idle since the
+// epoch".
+func (al *AgentLoop) LastSeenAt() time.Time {
+	if al.state == nil {
+		return time.Time{}
+	}
+	return al.state.GetTimestamp()
+}
+
+// LastChatType returns the chat type of the last active conversation.
+func (al *AgentLoop) LastChatType() string {
+	if al.state == nil {
+		return ""
+	}
+	return al.state.GetLastChatType()
 }
 
 func (al *AgentLoop) GetStartupInfo() map[string]any {
