@@ -280,6 +280,11 @@ func (s *Store) newExtractionAdder(
 		if in.SourceType == "" {
 			in.SourceType = defaultSourceType
 		}
+		// The host-routed domain rides on the source; rule and LLM candidates
+		// both inherit it instead of silently falling back to legacy.
+		if in.DomainID == "" {
+			in.DomainID = source.DomainID
+		}
 		in.SessionKey = source.SessionKey
 		in.OriginEventID = source.EventID
 		in.OriginRevision = source.OriginRevision

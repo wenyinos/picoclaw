@@ -102,10 +102,14 @@ func (p *Pipeline) Finalize(
 		originID := memstore.BuildOriginEventID(
 			ts.channel, ts.chatID, ts.sessionKey, nativeMessageID, "user")
 		turnAt := time.Now()
+		domainID := ts.opts.DomainID
+		if domainID == "" {
+			domainID = memstore.DomainLegacyUnassigned
+		}
 		p.al.extractMemoryAsync(ts.agent.Workspace, p.Cfg.Memory, memstore.ExtractSource{
 			EventID: originID, OriginRevision: 1, Backend: "jsonl",
 			Locator: ts.sessionKey, SessionKey: ts.sessionKey, MessageID: nativeMessageID,
-			Role: "user", EventAt: turnAt.UnixMilli(), DomainID: memstore.DomainLegacyUnassigned,
+			Role: "user", EventAt: turnAt.UnixMilli(), DomainID: domainID,
 		}, ts.userMessage)
 	}
 

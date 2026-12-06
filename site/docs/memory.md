@@ -76,6 +76,7 @@ defaults.
 | `proactive_topic_cooldown_days` | `3` | Per-topic cooldown for proactive outreach. |
 | `semantic_retrieval_enabled` | `false` | Enables the optional semantic channel; also needs `embedding_model`. |
 | `embedding_model` | `""` | `model_list` name of an OpenAI-compatible model exposing `/embeddings`. Vectors stay local; text is sent to that provider. |
+| `domain_routes` | `[]` | Maps `channel` (and optionally one `chat_id`) to a memory domain. Exact matches win; unrouted requests stay in `legacy_unassigned`. Domains are created by the owner via `POST /api/memory/domains`; the model cannot choose a domain. |
 
 The deprecated `private_channels` field is still accepted so old config files load, but
 its value is ignored. Use `private_channel_exclusions` instead.
@@ -211,6 +212,14 @@ skipped entirely. Decisions are recorded in `memory_recalls` (candidate → prep
 sent / cancelled / delivery_unknown / failed), so restarts cannot double-send and
 timeouts never look like success. A due commitment only produces a reminder
 candidate; it is never framed as a broken promise.
+
+## Memory domains
+
+Entries and relationship state are isolated by `domain_id`. `domain_routes` resolves one domain per inbound request from its channel/chat, and the same domain is used for auto-extraction, the `memory` tool, fixed and query-relevant retrieval, relationship reads and proactive outreach. Without routes everything stays in the isolated `legacy_unassigned` partition, so old configs behave exactly as before.
+
+- Domain creation is an owner action (`POST /api/memory/domains` or the dashboard); the model can never supply or choose a domain.
+- Persona remains chat-bound (`personas` has no domain column), so multi-persona does not switch with the domain.
+- Group/public extraction skips and audience rules are unchanged by routing.
 
 ## Review and governance
 

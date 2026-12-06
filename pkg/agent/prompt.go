@@ -115,6 +115,7 @@ type PromptBuildRequest struct {
 	Channel           string
 	ChatID            string
 	ChatKind          string // trusted chat kind: private/group/public
+	DomainID          string // resolved memory domain for this request
 	SenderID          string
 	SenderDisplayName string
 

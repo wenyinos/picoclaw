@@ -3,6 +3,7 @@ package memstore
 import (
 	"context"
 	"testing"
+	"time"
 )
 
 func TestEntryEmbeddings_SchemaSemanticSearchAndForget(t *testing.T) {
@@ -168,5 +169,38 @@ func TestApplyMigration_CreatesEmbeddingTableIdempotently(t *testing.T) {
 	}
 	if !s.HasEmbeddingTable(ctx) {
 		t.Fatal("entry_embeddings missing after migration")
+	}
+}
+func TestDomainRoutedWritesStayIsolated(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	eventID := BuildOriginEventID("telegram", "domain-session", "m1", "user")
+	if _, err := s.ExtractTurnWithSource(ctx, ExtractSource{
+		EventID: eventID, SessionKey: "domain-session", MessageID: "m1",
+		DomainID: "dom_lover",
+	}, "以后叫我小满", "", time.Now(), false); err != nil {
+		t.Fatalf("extract: %v", err)
+	}
+	// The routed domain sees the fact.
+	inDomain, err := s.Search(ctx, SearchOptions{
+		Query: "小满", Channel: "telegram", DomainID: "dom_lover", AllLayers: true, Limit: 10,
+	})
+	if err != nil {
+		t.Fatalf("search routed: %v", err)
+	}
+	if len(inDomain) == 0 {
+		t.Fatal("routed domain must see its own memory")
+	}
+	// The legacy partition must not see it.
+	inLegacy, err := s.Search(ctx, SearchOptions{
+		Query: "小满", Channel: "telegram", DomainID: DomainLegacyUnassigned, AllLayers: true, Limit: 10,
+	})
+	if err != nil {
+		t.Fatalf("search legacy: %v", err)
+	}
+	for _, e := range inLegacy {
+		if e.DomainID == "dom_lover" {
+			t.Fatal("legacy search leaked a routed-domain entry")
+		}
 	}
 }

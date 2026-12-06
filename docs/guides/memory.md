@@ -40,7 +40,11 @@ workspace/
   "proactive_daily_limit": 3,
   "proactive_topic_cooldown_days": 3,
   "semantic_retrieval_enabled": false,
-  "embedding_model": ""
+  "embedding_model": "",
+  "domain_routes": [
+    { "channel": "telegram", "chat_id": "42", "domain_id": "dom_lover" },
+    { "channel": "qq", "domain_id": "dom_friends" }
+  ]
 }
 ```
 
@@ -55,6 +59,7 @@ workspace/
 - `proactive_recall_enabled`: master switch for proactive outreach, **off by default**. Requires the heartbeat service to be enabled; when off, silence time is not read and no candidates are created.
 - `proactive_silence_hours`: silence threshold in hours, default 72. One silence greeting candidate is produced only when the last real user message is older than this; internal channels and the CLI do not count as activity.
 - `proactive_daily_limit` / `proactive_topic_cooldown_days`: per-day proactive message cap (default 3) and per-topic cooldown (default 3 days). A silence greeting is naturally limited to one per channel per day; these limits apply to later triggers (commitment due, mood check).
+- `domain_routes`: maps a channel (or one specific `channel` + `chat_id`) to a memory domain. An exact channel+chat_id route wins over a channel-wide route; unmatched requests stay in the isolated `legacy_unassigned` domain. Domains must be created first via the dashboard or `POST /api/memory/domains` (owner action); the model can never supply or choose a domain.
 - `semantic_retrieval_enabled` (off by default): enables the semantic channel. It also needs `embedding_model` — a `model_list` name of an OpenAI-compatible model that exposes `/embeddings`. Query vectors use an LRU cache (128 entries, 10-minute TTL); failures fall back to the four lexical/temporal channels. Entry vectors are backfilled by a background worker every 5 minutes in batches of 16. Text is sent to that model's provider (an external API means memory text egress); vectors stay in the local main database.
 
 ## Memory model
@@ -108,6 +113,14 @@ Proactive outreach is **off by default**. It requires both `memory.proactive_rec
 - **Deduplication and state machine**: commitments deduplicate by commitment ID, mood checks by source event. The state machine is candidate → prepared → sent / cancelled / delivery_unknown / failed; timeouts and async deliveries are never counted as success.
 - **Delivery**: uses the existing heartbeat message bus and `allowed_chat_recipients` checks; explicit tools such as `send_tts`/`send_image` are not triggered automatically.
 - **No breach verdicts**: a due date only produces a reminder candidate and never an accusatory message; commitments are not treated as "broken promises" automatically.
+
+## Multi-domain routing
+
+The store has always isolated entries and relationship state by `domain_id`; `domain_routes` adds the request-level route: every inbound message resolves one domain from its channel/chat, and writes (auto-extraction, the `memory` tool), retrieval (fixed and query-relevant blocks), relationship state reads and proactive outreach all use that same domain. Without routes, behaviour is unchanged (`legacy_unassigned`).
+
+- **Domain creation is an owner action**: `POST /api/memory/domains` (or the dashboard "Memory domains" block). If a routed domain does not exist, memory stays isolated under that domain (never a whole-database fallback) and the owner can repair it from the dashboard.
+- **Boundaries**: persona stays chat-bound (`personas` has no domain column), so multi-persona does not switch with the domain; group/public extraction skips and audience rules are unchanged by routing.
+- **Compatibility**: old `config.json` files need no change; a missing `domain_routes` keeps everyone on legacy, identical to 0.9.6 behaviour.
 
 ## Origin events and retraction
 

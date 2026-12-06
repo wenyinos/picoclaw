@@ -54,8 +54,14 @@ func (al *AgentLoop) ProactiveRecallProvider() heartbeat.ProactiveProvider {
 			})
 			return "", nil
 		}
+		// Proactive recall follows the same owner-configured domain routing as
+		// chat memory: the last active channel decides the domain.
+		domainID := memstore.DomainLegacyUnassigned
+		if channel, chatID, ok := strings.Cut(lastChannel, ":"); ok {
+			domainID = resolveDomainRoute(cfg.Memory.DomainRoutes, channel, chatID)
+		}
 		now := time.Now()
-		recalls, err := store.ListRecalls(ctx, memstore.DomainLegacyUnassigned, 200)
+		recalls, err := store.ListRecalls(ctx, domainID, 200)
 		if err != nil {
 			return "", nil
 		}
@@ -68,7 +74,7 @@ func (al *AgentLoop) ProactiveRecallProvider() heartbeat.ProactiveProvider {
 		}
 
 		// 1. Due commitments (confirmed, due, not yet recalled).
-		if section, settle := dueCommitmentProactive(ctx, store, recalls, now, cooldown); section != "" {
+		if section, settle := dueCommitmentProactive(ctx, store, domainID, recalls, now, cooldown); section != "" {
 			return section, settle
 		}
 		// 2. Scheduled recall candidates.
@@ -80,7 +86,7 @@ func (al *AgentLoop) ProactiveRecallProvider() heartbeat.ProactiveProvider {
 			return section, settle
 		}
 		// 4. Silence greeting (lowest priority).
-		return al.silenceProactive(ctx, store, cfg, lastChannel, now, recalls, cooldown)
+		return al.silenceProactive(ctx, store, cfg, lastChannel, domainID, now, recalls, cooldown)
 	}
 }
 
@@ -90,11 +96,12 @@ func (al *AgentLoop) ProactiveRecallProvider() heartbeat.ProactiveProvider {
 func dueCommitmentProactive(
 	ctx context.Context,
 	store *memstore.Store,
+	domainID string,
 	recalls []memstore.Recall,
 	now time.Time,
 	cooldownDays int,
 ) (string, func(heartbeat.ProactiveOutcome)) {
-	commitments, err := store.ListCommitments(ctx, memstore.DomainLegacyUnassigned, false)
+	commitments, err := store.ListCommitments(ctx, domainID, false)
 	if err != nil {
 		return "", nil
 	}
@@ -107,7 +114,7 @@ func dueCommitmentProactive(
 			continue
 		}
 		recall, err := store.CreateRecall(ctx, memstore.Recall{
-			DomainID:    memstore.DomainLegacyUnassigned,
+			DomainID:    domainID,
 			Topic:       topic,
 			DedupKey:    "commitment:" + c.ID,
 			TriggerKind: "commitment",
@@ -198,7 +205,7 @@ func (al *AgentLoop) silenceProactive(
 	ctx context.Context,
 	store *memstore.Store,
 	cfg *config.Config,
-	lastChannel string,
+	lastChannel, domainID string,
 	now time.Time,
 	recalls []memstore.Recall,
 	cooldownDays int,
@@ -217,7 +224,7 @@ func (al *AgentLoop) silenceProactive(
 	}
 	dedupKey := fmt.Sprintf("silence:%s:%s", lastChannel, now.Format("2006-01-02"))
 	recall, err := store.CreateRecall(ctx, memstore.Recall{
-		DomainID:    memstore.DomainLegacyUnassigned,
+		DomainID:    domainID,
 		Topic:       "silence_greeting",
 		DedupKey:    dedupKey,
 		TriggerKind: "silence",

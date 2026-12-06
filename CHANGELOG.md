@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### 记忆多域路由（可选，默认关闭）
+
+- 新增 `memory.domain_routes`：按渠道（可指定单个 `channel+chat_id`）把会话映射到记忆域；精确匹配优先于渠道级，未匹配留在隔离的 `legacy_unassigned`，模型不能选择域。
+- 路由贯通自动抽取、`memory` 工具写入、固定块与查询相关检索、关系状态读取与主动联系；修复抽取写入未继承来源域的问题。
+- 新增 owner 操作 `POST /api/memory/domains`（创建/更新域），Dashboard /memory 设置页新增「记忆域」区块（创建域 + 路由增删），五语言文案。
+- 边界：persona 仍按聊天绑定（`personas` 无域列）；域不存在时记忆保持该域隔离，不回退全库视图。
+- 兼容：配置 Schema 仍为 v3、主库 Schema 仍为 v4；缺少 `domain_routes` 时行为与 0.9.6 一致。
+
 ### 记忆语义检索（可选，默认关闭）
 
 - 新增第六检索通道：`memory.semantic_retrieval_enabled`（默认关闭）+ `memory.embedding_model`（`model_list` 中支持 `/embeddings` 的 OpenAI 兼容模型）。查询向量走 LRU 缓存（128 条、TTL 10 分钟），失败自动退回四通道词面/时间检索。

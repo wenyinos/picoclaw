@@ -150,8 +150,12 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 	// Every model tool call goes through the governed service with the trusted
 	// request context. The model cannot self-approve, widen the domain or write
 	// personal memory from a group chat.
+	domainID := toolshared.ToolDomainID(ctx)
+	if strings.TrimSpace(domainID) == "" {
+		domainID = memstore.DomainLegacyUnassigned
+	}
 	mc := memstore.MemoryContext{
-		DomainID:   memstore.DomainLegacyUnassigned,
+		DomainID:   domainID,
 		ChatKind:   toolshared.ToolChatKind(ctx),
 		Channel:    toolshared.ToolChannel(ctx),
 		SessionKey: toolshared.ToolSessionKey(ctx),
@@ -211,9 +215,9 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 			Audience: "private", SourceType: memstore.SourceInferred, EvidenceText: text,
 			SessionKey: mc.SessionKey, EvidenceRootType: "jsonl.tool_text",
 			OriginEventID: originID, OriginRevision: 1,
-			// Model-driven writes stay in the isolated legacy partition and
+			// Model-driven writes follow the host-routed domain for this turn;
 			// the classifier can only raise protection, never lower it.
-			DomainID:    memstore.DomainLegacyUnassigned,
+			DomainID:    mc.DomainID,
 			Sensitivity: memstore.SensitivityForText(text),
 		})
 		if err != nil {

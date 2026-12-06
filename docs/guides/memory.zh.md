@@ -40,7 +40,11 @@ workspace/
   "proactive_daily_limit": 3,
   "proactive_topic_cooldown_days": 3,
   "semantic_retrieval_enabled": false,
-  "embedding_model": ""
+  "embedding_model": "",
+  "domain_routes": [
+    { "channel": "telegram", "chat_id": "42", "domain_id": "dom_lover" },
+    { "channel": "qq", "domain_id": "dom_friends" }
+  ]
 }
 ```
 
@@ -55,6 +59,7 @@ workspace/
 - `proactive_recall_enabled`：主动联系总开关，**默认 `false`**。需要同时开启 heartbeat（`heartbeat.enabled`）；关闭时不读取静默时间、不创建候选。
 - `proactive_silence_hours`：静默阈值，默认 72 小时。最近一条真实用户消息距今超过该阈值才会生成一次静默问候候选；内部渠道与 CLI 不计入活动时间。
 - `proactive_daily_limit` / `proactive_topic_cooldown_days`：每日主动消息上限（默认 3）与同话题冷却（默认 3 天）；静默问候天然每渠道每日最多一次，这两个上限在后续触发器（承诺到期、语气问候）中生效。
+- `domain_routes`：把渠道（`channel`）或单个会话（`channel` + `chat_id`）映射到记忆域。精确 `channel+chat_id` 优先于渠道级；未匹配的请求留在隔离的 `legacy_unassigned` 域。域必须先用 Dashboard 或 `POST /api/memory/domains` 创建（owner 操作）；模型不能提供或选择域。
 - `semantic_retrieval_enabled`（默认关闭）：开启语义检索通道。需要同时配置 `embedding_model`（`model_list` 中的 OpenAI 兼容模型名，须支持 `/embeddings` 端点）。查询向量走 LRU 缓存（128 条、TTL 10 分钟），失败自动退回四通道词面/时间检索；条目向量由后台 worker 每 5 分钟批量回填（每批 16 条）。文本会发送到该模型配置的 Provider（外部 API 即外发记忆正文），向量只存本地主库。
 
 ## 记忆分类
@@ -108,6 +113,14 @@ schema v3 新增：
 - **防重与状态机**：承诺按承诺 ID 去重，语气按来源事件去重；状态机为 candidate → prepared → sent / cancelled / delivery_unknown / failed，超时或异步投递不会被当作成功。
 - **投递**：走 heartbeat 现有消息总线与 `allowed_chat_recipients` 检查；`send_tts`/`send_image` 等显式工具不自动触发。
 - **不判违约**：到期只生成提醒候选，不生成指责性文案；承诺不会因到期自动判"失约"。
+
+## 多域路由
+
+store 层早已按 `domain_id` 隔离条目与关系状态；`domain_routes` 补上请求级路由：每条入站消息按渠道/会话解析一次域，写入（自动抽取、`memory` 工具）、检索（固定块 + 查询相关块）、关系状态读取与主动联系都使用同一个域。未配置路由时行为与之前完全一致（`legacy_unassigned`）。
+
+- **域创建是 owner 操作**：`POST /api/memory/domains`（或 Dashboard「记忆域」区块）。路由引用的域不存在时仍按该域隔离（不会回退到全库视图），owner 可在 Dashboard 修复。
+- **边界**：persona 仍按聊天绑定（`personas` 表没有域列），多 persona 不随域切换；群聊/公开会话的抽取跳过与 audience 规则不因域路由改变。
+- **兼容**：旧 `config.json` 无需改动；`domain_routes` 缺失即全员 legacy，与 0.9.6 行为一致。
 
 ## 来源事件与撤回
 

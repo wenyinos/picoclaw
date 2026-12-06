@@ -7,6 +7,10 @@ title: 更新日志
 
 ## Unreleased
 
+### 记忆：多域路由（可选开启）
+
+- `memory.domain_routes` 将渠道（可指定单个会话）映射到记忆域；路由贯通抽取、`memory` 工具、检索、关系状态与主动联系。域由 owner 通过 `POST /api/memory/domains` 创建。persona 仍按聊天绑定；未映射会话留在隔离的 legacy 域。
+
 ### 记忆：模型抽取（可选开启）
 
 - `memory.llm_extraction_enabled` + `memory.extract_model`：由模型生成结构化记忆候选，失败自动降级规则抽取。候选沿用同一套治理（去重、证据、来源事件、审核）；层白名单与数值裁剪不变。

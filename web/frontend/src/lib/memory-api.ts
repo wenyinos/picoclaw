@@ -158,6 +158,12 @@ export interface MemoryDomain {
   updated_at: number
 }
 
+export interface MemoryDomainRoute {
+  channel?: string
+  chat_id?: string
+  domain_id: string
+}
+
 export interface MemorySummaryClaim {
   claim_id: string
   text: string
@@ -343,6 +349,7 @@ export interface MemorySettings {
   proactive_topic_cooldown_days?: number
   proactive_silence_hours?: number
   embedding_model?: string
+  domain_routes?: MemoryDomainRoute[]
   allowed_chat_recipients?: string[]
   allow_tool_forwarding?: boolean
 }
@@ -481,6 +488,11 @@ export const memoryApi = {
       }),
     }),
   domains: () => request<{ domains: MemoryDomain[] }>("/api/memory/domains"),
+  createDomain: (body: { domain_id: string; scope_key?: string }) =>
+    request<MemoryDomain>("/api/memory/domains", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   ledgerHealth: () => request<MemoryLedgerHealth>("/api/memory/ledger/health"),
   replayForgetPreview: () =>
     request<MemoryReplayPreview>("/api/memory/ledger/replay", {

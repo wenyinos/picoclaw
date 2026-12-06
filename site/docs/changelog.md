@@ -7,6 +7,13 @@ title: Changelog
 
 ## Unreleased
 
+### Memory: multi-domain routing (opt-in)
+
+- `memory.domain_routes` maps a channel (optionally one chat) to a memory domain;
+  routing covers extraction, the `memory` tool, retrieval, relationship state and
+  proactive outreach. Domains are created by the owner via `POST /api/memory/domains`.
+  Persona stays chat-bound; unrouted chats keep the isolated legacy domain.
+
 ### Memory: model-based extraction (opt-in)
 
 - `memory.llm_extraction_enabled` + `memory.extract_model`: the model proposes

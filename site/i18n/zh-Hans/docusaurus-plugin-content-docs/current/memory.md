@@ -69,6 +69,7 @@ workspace/
 | `proactive_topic_cooldown_days` | `3` | 同话题冷却天数。 |
 | `semantic_retrieval_enabled` | `false` | 开启可选语义通道；还需配置 `embedding_model`。 |
 | `embedding_model` | `""` | `model_list` 中支持 `/embeddings` 的 OpenAI 兼容模型名。向量存本地；文本发送给该 Provider。 |
+| `domain_routes` | `[]` | 把 `channel`（可指定单个 `chat_id`）映射到记忆域。精确匹配优先；未映射请求留在 `legacy_unassigned`。域由 owner 通过 `POST /api/memory/domains` 创建；模型不能选择域。 |
 
 已废弃的 `private_channels` 仍会被接受以保证旧配置可加载，但值会被忽略。请使用 `private_channel_exclusions`。
 
@@ -144,6 +145,14 @@ Prompt 注入使用更窄的检索路径：active 的 relationship、episodic、
 4. 静默问候（`proactive_silence_hours`）。
 
 所有触发器共享每日上限与同话题冷却；群聊/公开渠道整体跳过。决策写入 `memory_recalls`（candidate → prepared → sent / cancelled / delivery_unknown / failed），重启不会重复发送，超时不会被当作成功。承诺到期只生成提醒候选，不判违约。
+
+## 记忆域
+
+条目与关系状态按 `domain_id` 隔离。`domain_routes` 为每条入站请求按渠道/会话解析一个域；自动抽取、`memory` 工具、固定块与查询相关检索、关系状态读取与主动联系都使用同一个域。没有配置路由时全部留在隔离的 `legacy_unassigned`，旧配置行为与之前完全一致。
+
+- 域创建是 owner 操作（`POST /api/memory/domains` 或 Dashboard）；模型不能提供或选择域。
+- persona 仍按聊天绑定（`personas` 没有域列），多 persona 不随域切换。
+- 群聊/公开抽取跳过与 audience 规则不因路由改变。
 
 ## 复核与治理
 

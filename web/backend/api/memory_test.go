@@ -353,3 +353,50 @@ func TestMemoryAPI_RepairReclassify(t *testing.T) {
 		t.Fatalf("empty filter status = %d, want 400", rec.Code)
 	}
 }
+
+func TestMemoryAPI_CreateDomain(t *testing.T) {
+	h, _ := newMemoryTestHandler(t)
+	mux := http.NewServeMux()
+	h.registerMemoryRoutes(mux)
+
+	rec := doJSON(t, mux, http.MethodPost, "/api/memory/domains", map[string]any{
+		"domain_id": "dom_lover", "scope_key": "lover",
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create domain status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var created struct {
+		DomainID string `json:"domain_id"`
+		Status   string `json:"status"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+	if created.DomainID != "dom_lover" || created.Status == "" {
+		t.Fatalf("unexpected domain: %s", rec.Body.String())
+	}
+
+	rec = doJSON(t, mux, http.MethodGet, "/api/memory/domains", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list domains status = %d", rec.Code)
+	}
+	var list struct {
+		Domains []struct {
+			DomainID string `json:"domain_id"`
+		} `json:"domains"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &list)
+	found := false
+	for _, d := range list.Domains {
+		if d.DomainID == "dom_lover" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("created domain missing from list: %s", rec.Body.String())
+	}
+
+	// Empty domain id is rejected.
+	rec = doJSON(t, mux, http.MethodPost, "/api/memory/domains", map[string]any{})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("empty domain status = %d, want 400", rec.Code)
+	}
+}

@@ -208,6 +208,8 @@ worker 拿到 sourceText（已从 session 重载并校验 keyed digest）
 
 ## 5. 方案 D：多域关系路由
 
+> **实施状态（2026-12-06）：已实施（记忆条目 + 关系状态范围）**。`memory.domain_routes` 路由解析（精确 channel+chat_id > 渠道级 > legacy）、`processOptions.DomainID` 贯通自动抽取/`memory` 工具/固定块与检索/关系状态/主动联系；修复抽取闭包未继承来源域；新增 `POST /api/memory/domains` 与 /memory「记忆域」编辑区（五语言）。persona 仍按聊天绑定（`personas` 无域列），完整多 persona 随域切换未实施。
+
 现状修正：**存储层已支持域隔离**（`relationship_state.domain_id` + 域过滤查询 + persona 按 chat 绑定），生产库 `dom_main` 建了没用。真正缺的是**路由层**：请求上下文 → domain_id 的映射。
 
 要补：`pkg/tools/shared` 请求上下文扩展 domain 字段 + "渠道 X 的 chat 属于域 Y"的配置入口（如 `memory.domain_routes`）+ 前端管理页。横跨 shared/tools/memstore/config/前端，涉及请求级权限语义（§4.5：普通域感知查询/写入的无域兼容默认是 `legacy_unassigned`，敏感操作缺可信身份时拒绝），是四项中改动面最大的一项，建议前三项落地后单独立项，实施前先做一次 domain 路由现状专项核对。

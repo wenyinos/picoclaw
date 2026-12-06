@@ -600,6 +600,7 @@ toolLoop:
 			execCtx = tools.WithApprovedCWD(execCtx, approvalCWD)
 		}
 		execCtx = tools.WithToolChatKind(execCtx, chatKindFromType(ts.opts.Dispatch.InboundContext))
+		execCtx = tools.WithToolDomainContext(execCtx, ts.opts.DomainID)
 		execCtx = tools.WithToolSessionContext(
 			execCtx,
 			ts.agent.ID,

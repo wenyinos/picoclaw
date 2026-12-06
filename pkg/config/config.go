@@ -86,6 +86,7 @@ type MemoryConfig struct {
 	ProactiveTopicCooldownDays int      `json:"proactive_topic_cooldown_days,omitempty"`
 	ProactiveSilenceHours      int      `json:"proactive_silence_hours,omitempty"`
 	EmbeddingModel             string   `json:"embedding_model,omitempty"`
+	DomainRoutes               []DomainRoute `json:"domain_routes,omitempty"`
 	AllowedChatRecipients      []string `json:"allowed_chat_recipients,omitempty"`
 	AllowToolForwarding        bool     `json:"allow_tool_forwarding,omitempty"`
 }
@@ -97,6 +98,16 @@ func (c MemoryConfig) EffectiveProactiveSilenceHours() int {
 		return 72
 	}
 	return c.ProactiveSilenceHours
+}
+
+// DomainRoute maps one channel (optionally one chat) to a memory domain.
+// Routes are owner configuration: the model cannot select a domain, and an
+// unrouted request keeps the isolated legacy_unassigned partition. An exact
+// channel+chat_id route wins over a channel-wide route.
+type DomainRoute struct {
+	Channel  string `json:"channel,omitempty"`
+	ChatID   string `json:"chat_id,omitempty"`
+	DomainID string `json:"domain_id"`
 }
 
 type EvolutionConfig struct {

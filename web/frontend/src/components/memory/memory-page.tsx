@@ -10,6 +10,7 @@ import {
   type MemoryCluster,
   type MemoryCommitment,
   type MemoryDomain,
+  type MemoryDomainRoute,
   type MemoryEntry,
   type MemoryJob,
   type MemoryLedgerHealth,
@@ -1894,6 +1895,14 @@ function SettingsTab({
   const mt = useMemoryT()
   const [settings, setSettings] = useState<MemorySettings | null>(null)
   const [modelNames, setModelNames] = useState<string[]>([])
+  const [domains, setDomains] = useState<MemoryDomain[]>([])
+  const [newDomain, setNewDomain] = useState("")
+
+  const reloadDomains = () =>
+    memoryApi
+      .domains()
+      .then((res) => setDomains(res.domains))
+      .catch(() => setDomains([]))
 
   useEffect(() => {
     memoryApi
@@ -1905,6 +1914,7 @@ function SettingsTab({
         setModelNames(res.models.map((m) => m.model_name).filter(Boolean)),
       )
       .catch(() => setModelNames([]))
+    reloadDomains()
   }, [])
 
   if (!settings)
@@ -1918,6 +1928,32 @@ function SettingsTab({
     key: K,
     value: MemorySettings[K],
   ) => setSettings({ ...settings, [key]: value })
+
+  const updateRoutes = (routes: MemoryDomainRoute[]) =>
+    update("domain_routes", routes)
+
+  const patchRoute = (
+    index: number,
+    field: keyof MemoryDomainRoute,
+    value: string,
+  ) => {
+    const routes = [...(settings.domain_routes ?? [])]
+    routes[index] = { ...routes[index], [field]: value }
+    updateRoutes(routes)
+  }
+
+  const createDomain = () => {
+    const domainID = newDomain.trim()
+    if (!domainID) return
+    memoryApi
+      .createDomain({ domain_id: domainID })
+      .then(() => {
+        setNewDomain("")
+        reloadDomains()
+        onNotice(mt("settings.domainCreated"))
+      })
+      .catch((e: Error) => onError(e.message))
+  }
 
   return (
     <div className="flex max-w-2xl flex-col gap-4">
@@ -2040,6 +2076,80 @@ function SettingsTab({
             ))}
           </select>
         </label>
+      </div>
+      <div className="rounded-lg border p-3 text-sm">
+        <div className="mb-1 font-medium">
+          {mt("settings.domainRoutesTitle")}
+        </div>
+        <p className="text-muted-foreground mb-2 text-xs">
+          {mt("settings.domainRoutesHint")}
+        </p>
+        <div className="mb-2 flex items-center gap-2">
+          <Input
+            value={newDomain}
+            placeholder={mt("settings.domainIdPlaceholder")}
+            onChange={(e) => setNewDomain(e.target.value)}
+          />
+          <Button onClick={createDomain}>
+            {mt("settings.domainCreate")}
+          </Button>
+        </div>
+        <p className="text-muted-foreground mb-2 text-xs">
+          {mt("settings.domainList")}:{" "}
+          {domains.map((d) => d.domain_id).join(", ") || "-"}
+        </p>
+        {(settings.domain_routes ?? []).map((route, index) => (
+          <div
+            key={index}
+            className="mb-2 grid grid-cols-[1fr_1fr_1fr_auto] items-center gap-1"
+          >
+            <Input
+              value={route.channel ?? ""}
+              placeholder="channel"
+              onChange={(e) => patchRoute(index, "channel", e.target.value)}
+            />
+            <Input
+              value={route.chat_id ?? ""}
+              placeholder="chat_id"
+              onChange={(e) => patchRoute(index, "chat_id", e.target.value)}
+            />
+            <select
+              className="border-input bg-background h-9 rounded-md border px-2 text-sm"
+              value={route.domain_id}
+              onChange={(e) =>
+                patchRoute(index, "domain_id", e.target.value)
+              }
+            >
+              <option value="">{mt("settings.domainIdPlaceholder")}</option>
+              {domains.map((d) => (
+                <option key={d.domain_id} value={d.domain_id}>
+                  {d.domain_id}
+                </option>
+              ))}
+            </select>
+            <Button
+              onClick={() =>
+                updateRoutes(
+                  (settings.domain_routes ?? []).filter(
+                    (_route, i) => i !== index,
+                  ),
+                )
+              }
+            >
+              {mt("settings.domainRemove")}
+            </Button>
+          </div>
+        ))}
+        <Button
+          onClick={() =>
+            updateRoutes([
+              ...(settings.domain_routes ?? []),
+              { channel: "", chat_id: "", domain_id: "" },
+            ])
+          }
+        >
+          {mt("settings.domainAddRoute")}
+        </Button>
       </div>
       <div className="rounded-lg border p-3 text-sm">
         <div className="mb-1 font-medium">{mt("settings.semanticTitle")}</div>

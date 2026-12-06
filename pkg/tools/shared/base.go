@@ -47,6 +47,7 @@ var (
 	ctxKeyChannel          = &toolCtxKey{"channel"}
 	ctxKeyChatID           = &toolCtxKey{"chatID"}
 	ctxKeyChatKind         = &toolCtxKey{"chatKind"}
+	ctxKeyDomainID         = &toolCtxKey{"domainID"}
 	ctxKeyMessageID        = &toolCtxKey{"messageID"}
 	ctxKeyReplyToMessageID = &toolCtxKey{"replyToMessageID"}
 	ctxKeyAgentID          = &toolCtxKey{"agentID"}
@@ -67,6 +68,21 @@ func WithToolContext(ctx context.Context, channel, chatID string) context.Contex
 // callers keep their defaults.
 func WithToolChatKind(ctx context.Context, chatKind string) context.Context {
 	return context.WithValue(ctx, ctxKeyChatKind, chatKind)
+}
+
+// WithToolDomainContext returns a child context carrying the host-routed
+// memory domain for this turn. The model cannot set or override it.
+func WithToolDomainContext(ctx context.Context, domainID string) context.Context {
+	return context.WithValue(ctx, ctxKeyDomainID, domainID)
+}
+
+// ToolDomainID extracts the host-routed memory domain from ctx, or "" if unset.
+func ToolDomainID(ctx context.Context) string {
+	v, ok := ctx.Value(ctxKeyDomainID).(string)
+	if !ok {
+		return ""
+	}
+	return v
 }
 
 // ToolChatKind extracts the trusted chat kind from ctx, or "" if unset.

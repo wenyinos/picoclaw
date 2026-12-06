@@ -25,6 +25,7 @@ func (h *Handler) registerMemoryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/memory/entries/{id}/archive", h.handleMemoryArchiveEntry)
 	mux.HandleFunc("POST /api/memory/entries/{id}/restore", h.handleMemoryRestoreEntry)
 	mux.HandleFunc("GET /api/memory/domains", h.handleMemoryDomains)
+	mux.HandleFunc("POST /api/memory/domains", h.handleMemoryCreateDomain)
 	mux.HandleFunc("GET /api/memory/ledger/health", h.handleMemoryLedgerHealth)
 	mux.HandleFunc("POST /api/memory/ledger/replay", h.handleMemoryLedgerReplay)
 	mux.HandleFunc("GET /api/memory/clusters", h.handleMemoryClusters)
@@ -387,6 +388,32 @@ func (h *Handler) handleMemoryDomains(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"domains": domains})
+}
+
+// handleMemoryCreateDomain registers a memory domain. Domain creation is an
+// owner action: the model and ordinary chat requests cannot create domains,
+// and domain_routes can only reference domains registered here.
+func (h *Handler) handleMemoryCreateDomain(w http.ResponseWriter, r *http.Request) {
+	store, _, err := h.memoryStore()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	in, err := decodeBody[memstore.Domain](r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := store.EnsureDomain(r.Context(), in); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	d, err := store.GetDomain(r.Context(), in.DomainID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, d)
 }
 
 func (h *Handler) handleMemoryLedgerHealth(w http.ResponseWriter, r *http.Request) {

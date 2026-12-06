@@ -1013,9 +1013,10 @@ func (cb *ContextBuilder) BuildMessagesFromPrompt(req PromptBuildRequest) []prov
 			if fixedBudget <= 0 {
 				fixedBudget = 600
 			}
-			fixed, usage := cb.longTerm.BuildFixedContextFor(
+			fixed, usage := cb.longTerm.BuildFixedContextForDomain(
 				context.Background(), fixedBudget, cb.longTermCfg.InjectFictional,
 				req.Channel, req.ChatKind, cb.longTermCfg.PrivateChannelExclusions,
+				req.DomainID,
 			)
 			fixedUsage = usage
 			if fixed != "" {
@@ -1050,7 +1051,7 @@ func (cb *ContextBuilder) BuildMessagesFromPrompt(req PromptBuildRequest) []prov
 			if retrieval := cb.longTerm.BuildRetrievalContextForWithEmbedding(
 				context.Background(), req.CurrentMessage, req.Channel, req.ChatKind, budget,
 				cb.longTermCfg.InjectFictional, cb.longTermCfg.PrivateChannelExclusions,
-				queryVec, embeddingModel,
+				queryVec, embeddingModel, req.DomainID,
 			); retrieval != "" {
 				retrievalPart := PromptPart{
 					ID:      "context.memory.retrieval",

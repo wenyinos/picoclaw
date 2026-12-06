@@ -401,9 +401,27 @@ func (s *Store) BuildFixedContextFor(
 	channel, chatKind string,
 	privateChannels []string,
 ) (string, FixedUsage) {
+	return s.BuildFixedContextForDomain(ctx, budget, injectFictional, channel, chatKind, privateChannels, "")
+}
+
+// BuildFixedContextForDomain is BuildFixedContextFor scoped to one memory
+// domain. Persona stays chat-bound (personas carry no domain column); profile,
+// relationship state and boundaries are read from domainID. An empty domain
+// falls back to the isolated legacy partition, never to a whole-database view.
+func (s *Store) BuildFixedContextForDomain(
+	ctx context.Context,
+	budget int,
+	injectFictional bool,
+	channel, chatKind string,
+	privateChannels []string,
+	domainID string,
+) (string, FixedUsage) {
 	var usage FixedUsage
 	if s == nil {
 		return "", usage
+	}
+	if strings.TrimSpace(domainID) == "" {
+		domainID = DomainLegacyUnassigned
 	}
 	if budget <= 0 {
 		budget = 600
@@ -415,7 +433,7 @@ func (s *Store) BuildFixedContextFor(
 	includeRelationship := chatKindAllowsPrivate(chatKind) &&
 		(channel == "" || channelIsPrivate(channel, privateChannels))
 	if includeRelationship {
-		if rel, err := s.GetRelationship(ctx); err == nil && len(rel) > 0 {
+		if rel, err := s.GetRelationshipForContext(ctx, MemoryContext{DomainID: domainID}); err == nil && len(rel) > 0 {
 			var b strings.Builder
 			b.WriteString("## 关系状态")
 			for _, r := range rel {
@@ -431,7 +449,7 @@ func (s *Store) BuildFixedContextFor(
 	}
 	profile, _ := s.List(ctx, SearchOptions{
 		Status: StatusActive, Layer: LayerProfile, Limit: 40,
-		DomainID: DomainLegacyUnassigned, Channel: channel, ChatKindHint: chatKind,
+		DomainID: domainID, Channel: channel, ChatKindHint: chatKind,
 		PrivateChannelExclusions: privateChannels, ExcludeExpired: true,
 	})
 	now := s.now()
@@ -470,7 +488,7 @@ func (s *Store) BuildFixedContextFor(
 	usage.BoundaryBudget = boundaryBudget
 	boundaries, _ := s.List(ctx, SearchOptions{
 		Status: StatusActive, Layer: LayerBoundary, Limit: 30,
-		DomainID: DomainLegacyUnassigned, Channel: channel, ChatKindHint: chatKind,
+		DomainID: domainID, Channel: channel, ChatKindHint: chatKind,
 		PrivateChannelExclusions: privateChannels, ExcludeExpired: true,
 	})
 	sort.SliceStable(boundaries, func(i, j int) bool {
@@ -545,7 +563,7 @@ func (s *Store) BuildRetrievalContextFor(
 	privateChannels []string,
 ) string {
 	return s.BuildRetrievalContextForWithEmbedding(ctx, query, channel, chatKind, budget,
-		injectFictional, privateChannels, nil, "")
+		injectFictional, privateChannels, nil, "", "")
 }
 
 // BuildRetrievalContextForWithEmbedding is BuildRetrievalContextFor plus an
@@ -559,15 +577,19 @@ func (s *Store) BuildRetrievalContextForWithEmbedding(
 	privateChannels []string,
 	queryVector []float32,
 	embeddingModel string,
+	domainID string,
 ) string {
 	if s == nil || strings.TrimSpace(query) == "" || budget <= 0 {
 		return ""
+	}
+	if strings.TrimSpace(domainID) == "" {
+		domainID = DomainLegacyUnassigned
 	}
 	opts := SearchOptions{
 		Query: query, Channel: channel, Limit: 200, IncludeFic: injectFictional,
 		PrivateChannelExclusions: privateChannels,
 		ChatKindHint:             chatKind,
-		DomainID:                 DomainLegacyUnassigned,
+		DomainID:                 domainID,
 		ExcludeExpired:           true,
 		QueryVector:              queryVector,
 		EmbeddingModel:           embeddingModel,
