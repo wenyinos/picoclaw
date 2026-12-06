@@ -18,6 +18,7 @@ v3, before this build accepts them.
 | Durable work | `memory_jobs`, `memory_change_plans` |
 | Companion | `memory_commitments`, `memory_recalls`, `memory_recall_feedback` |
 | Semantic retrieval (optional add-on) | `entry_embeddings` (composite key `entry_id, model`; `dim`, `vector` BLOB, `content_hash`); a delete trigger removes vectors in the same transaction as the entry |
+| Persona domains (0.9.16) | `personas.domain_id` + `ix_personas_domain`: per-domain personas. A required repair column — older databases fail closed until an explicit migrate adds it (existing rows default to `legacy_unassigned`) |
 | Forget safety | independent `memory/forget-ledger.db` with HMAC selectors and a recoverable target manifest |
 
 ## 0.7.25 ledger additions (main schema stays v4)

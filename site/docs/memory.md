@@ -12,7 +12,7 @@ PicoClaw keeps long-term facts in a local SQLite database instead of a free-form
 regenerable export produced by `picoclaw memory render`; PicoClaw never reads it at
 runtime, including when `memory.enabled` is `false`.
 
-The current schema is **v4**. Schema v4 is unchanged from 0.7.25 through 0.9.15; those
+The current schema is **v4**. Schema v4 is unchanged from 0.7.25 through 0.9.16; those
 releases only add tables to the independent forget ledger.
 
 ## Directory layout
@@ -180,8 +180,9 @@ Hybrid retrieval shares one candidate set:
    only vectors matching the entry's current `content_hash` participate, and vectors
    for other models stay isolated. Query vectors use an LRU cache (128 entries,
    10-minute TTL); any failure falls back to the lexical channels. Entry vectors are
-   backfilled every 5 minutes in batches of 16. The `memory` tool search still uses
-   the lexical/temporal channels only.
+   backfilled every 5 minutes in batches of 16. Both prompt retrieval and the
+   `memory` tool search supply the query vector and share one LRU cache; any tool-path
+   failure falls back to the lexical/temporal channels.
 
 The semantic channel needs the optional `entry_embeddings` table. Fresh databases
 create it automatically; older v4 databases need an explicit `picoclaw memory
@@ -221,7 +222,8 @@ candidate; it is never framed as a broken promise.
 Entries and relationship state are isolated by `domain_id`. `domain_routes` resolves one domain per inbound request from its channel/chat, and the same domain is used for auto-extraction, the `memory` tool, fixed and query-relevant retrieval, relationship reads and proactive outreach. Without routes everything stays in the isolated `legacy_unassigned` partition, so old configs behave exactly as before.
 
 - Domain creation is an owner action (`POST /api/memory/domains` or the dashboard); the model can never supply or choose a domain.
-- Persona remains chat-bound (`personas` has no domain column), so multi-persona does not switch with the domain.
+- Personas are per-domain (`personas.domain_id`, 0.9.16): the fixed block prefers the
+  domain's active persona and falls back to the `legacy_unassigned` global default.
 - Group/public extraction skips and audience rules are unchanged by routing.
 
 ## Review and governance
@@ -286,13 +288,13 @@ See [Schema v4 and migration](./memory-schema-v4.md) and
 
 ## Explicit boundaries
 
-The 0.9.15 build does not wire the full persistent `MemoryUseManifest`, temporary
-no-memory sessions, MMR, multi-persona per memory domain (`personas` has no domain
-column, so persona stays chat-bound while entries and relationship state follow
-`domain_routes`), or long-document chunking and time extraction. Model-based extraction,
-embeddings/vector retrieval, proactive outreach and domain routing are implemented but
-opt-in and off by default; presence of a field is not proof that the capability is
-enabled.
+The 0.9.16 build does not wire the full persistent `MemoryUseManifest`, temporary
+no-memory sessions, MMR, or long-document chunking and time extraction. Model-based
+extraction, embeddings/vector retrieval, proactive outreach and domain routing
+(including per-domain personas) are implemented but opt-in and off by default;
+presence of a field is not proof that the capability is enabled. Semantic retrieval
+is a full vector scan once enabled: negligible at ten-thousand scale, but evaluate
+host memory at hundred-thousand scale.
 
 Long-term memory is not a security boundary by itself: a process with the same UID and
 filesystem access can bypass the application layer. Use host isolation and trusted

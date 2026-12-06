@@ -1,5 +1,23 @@
 # 变更日志
 
+## v0.9.16
+
+### 记忆工具语义检索
+
+- `memory` 工具的 `search` 装配查询向量：复用 `queryEmbeddingVector` 与共享 LRU 缓存（128 条、TTL 10 分钟），提示词检索与工具检索对同一 query 只嵌入一次。
+- 无模型、provider 不支持、超时（5 秒）与维度错误自动退回四通道词面/时间检索；域/渠道/受众权限仍由 `MemoryService` 覆盖。
+
+### persona 按域隔离
+
+- `personas` 新增 `domain_id`（v4 required 修复列）与 `ix_personas_domain`：旧 v4 库缺列时故障关闭，显式 `picoclaw memory migrate` 建列（自动备份、幂等），旧行回填 `legacy_unassigned`。
+- 固定块优先取当前域 active persona，域无 active 时回退 legacy 全局默认；激活只取消同 `scope+domain` 的 persona，不影响其他域。
+- `PUT /api/memory/persona` 接受 `domain_id`；后台 persona 编辑新增「记忆域」下拉，五语言文案。
+
+### 文档与升级
+
+- guides/site 补充：工具检索语义、persona 按域、语义检索规模说明（默认关闭；开启后万级无感、十万级需评估内存）。
+- 升级：主库 Schema 仍 v4、配置 Schema 仍 v3；旧库需一次显式 `picoclaw memory migrate` 添加 `personas.domain_id`（可选表 `entry_embeddings` 同一次迁移创建）。
+
 ## v0.9.15
 
 ### 记忆多域路由（可选，默认关闭）

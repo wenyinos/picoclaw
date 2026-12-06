@@ -11,7 +11,7 @@ PicoClaw is a self-hosted personal AI assistant written in Go. It runs on a lapt
 home server or a small board, connects to the chat apps you already use, executes
 tools, and keeps a workspace you own.
 
-This documentation follows the **`wenyinos/picoclaw` fork** at release **0.9.15**. The
+This documentation follows the **`wenyinos/picoclaw` fork** at release **0.9.16**. The
 upstream project is [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw).
 
 ## Why this fork
@@ -28,7 +28,17 @@ The 0.7 line turns the memory V4 foundation into a governed, fail-closed memory 
 | 🖥️ **Companion dashboard** | `/memory` provides overview, search, review, relationship/persona editing, settings, migration, repair and the 0.7.26 upgrade wizard. |
 | 📦 **Portable workspace** | Relative paths, `memory.db` + `forget-ledger.db` as a pair, no machine-specific absolute paths. |
 
-## What's new in 0.9.15
+## What's new in 0.9.16
+
+- **Semantic search through the `memory` tool** — the tool's `search` action now
+  supplies a query vector and shares the prompt-retrieval LRU cache; any failure
+  (no model, timeout, dimension mismatch) falls back to the lexical/temporal channels.
+- **Per-domain personas** — `personas.domain_id` (a required repair column with an
+  explicit migrate) lets each memory domain keep its own active persona; the fixed
+  block picks the domain persona first and falls back to the `legacy_unassigned`
+  global default. Activating one domain never deactivates another.
+
+## Retained from 0.9.15
 
 - **Model-based memory extraction (opt-in)** — `llm_extraction_enabled` plus
   `extract_model` let the model propose structured memories with automatic fallback to

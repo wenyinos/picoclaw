@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '0.9.15',
+    value: '0.9.16',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 0.9.15: opt-in semantic retrieval, proactive outreach, model-based memory extraction and per-channel memory domains, on top of the 0.9.6 search and execution-security surface."
+      description="PicoClaw 0.9.16: semantic search through the memory tool, per-domain personas, and the 0.9.15 opt-in extraction/outreach/semantic/domain-routing surface."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v0.9.15 · Current stable</Translate>
+            <Translate id="homepage.badge">v0.9.16 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,14 +251,14 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 0.9.15</Translate>
+                <Translate id="release.title">New in 0.9.16</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-0.9.15 adds four opt-in memory capabilities: model-based extraction with automatic
-                  rule fallback, proactive outreach (due commitments, scheduled memories, mood
-                  check-ins and a silence greeting), a semantic retrieval channel over local
-                  vectors, and per-channel memory-domain routing — all off by default.
+0.9.16 closes the two gaps left by 0.9.15: the memory tool's search action now
+                  supplies a query vector and shares the prompt-retrieval LRU cache (with lexical
+                  fallback), and personas are per memory domain via personas.domain_id (required
+                  migration, domain-first with a legacy fallback).
                 </Translate>
               </p>
             </div>
@@ -365,7 +365,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 0.9.15 release. The upstream project is sipeed/picoclaw.
+                the 0.9.16 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

@@ -5,7 +5,18 @@ title: Changelog
 
 # Changelog
 
-## 0.9.15 — current stable
+## 0.9.16 — current stable
+
+### Memory
+
+- The `memory` tool's `search` action now supplies a query vector and shares the
+  prompt-retrieval LRU cache; failures fall back to the lexical/temporal channels.
+- Personas are per memory domain (`personas.domain_id`, a required repair column with
+  an explicit migrate; domain-first selection with a `legacy_unassigned` fallback).
+- Documentation now states the semantic-retrieval scale boundary (off by default;
+  full vector scan once enabled).
+
+## 0.9.15 — previous stable
 
 ### Memory: multi-domain routing (opt-in)
 

@@ -119,7 +119,7 @@ schema v3 新增：
 store 层早已按 `domain_id` 隔离条目与关系状态；`domain_routes` 补上请求级路由：每条入站消息按渠道/会话解析一次域，写入（自动抽取、`memory` 工具）、检索（固定块 + 查询相关块）、关系状态读取与主动联系都使用同一个域。未配置路由时行为与之前完全一致（`legacy_unassigned`）。
 
 - **域创建是 owner 操作**：`POST /api/memory/domains`（或 Dashboard「记忆域」区块）。路由引用的域不存在时仍按该域隔离（不会回退到全库视图），owner 可在 Dashboard 修复。
-- **边界**：persona 仍按聊天绑定（`personas` 表没有域列），多 persona 不随域切换；群聊/公开会话的抽取跳过与 audience 规则不因域路由改变。
+- **persona 按域隔离（0.9.16）**：`personas` 表新增 `domain_id`；固定块优先取当前域的 active persona，该域没有时回退 `legacy_unassigned` 的全局默认 persona。不同域各自维护 active persona，激活一个域不会取消另一个域。群聊/公开会话的抽取跳过与 audience 规则不因域路由改变。
 - **兼容**：旧 `config.json` 无需改动；`domain_routes` 缺失即全员 legacy，与 0.9.6 行为一致。
 
 ## 来源事件与撤回
@@ -153,9 +153,9 @@ FTS/LIKE 的 status/domain/realm/audience 过滤进入 SQL 后再应用候选上
 3. **LIKE**：一到两个汉字的短查询，以及 FTS 命中少于 5 条时的召回兜底。
 4. **时间通道**：相对时间短语转成区间，与 `event_at` 或 `valid_from/valid_to` 求重叠。
 5. **1-Hop**：从 Top 种子沿 related/caused/fulfilled/next_scene 扩展，目标节点重新做 status / realm / scope / audience 校验。
-6. **语义通道**（可选，`semantic_retrieval_enabled`）：查询与条目分别用 `embedding_model` 计算向量后按余弦相似度召回 top-20，再并入同一去重集合与层配额（relationship ≤2、其他 ≤6）。权限过滤（status/realm/audience/domain/layer）在 SQL 中与向量查询联动，先过滤后打分；只使用与条目当前正文 `content_hash` 匹配的向量，换模型后旧模型的向量按 `model` 列隔离、不参与检索，由回填 worker 逐批补齐新模型向量。当前只有提示词检索装配了查询向量；`memory` 工具的 search 仍走四通道词面/时间检索。
+6. **语义通道**（可选，`semantic_retrieval_enabled`）：查询与条目分别用 `embedding_model` 计算向量后按余弦相似度召回 top-20，再并入同一去重集合与层配额（relationship ≤2、其他 ≤6）。权限过滤（status/realm/audience/domain/layer）在 SQL 中与向量查询联动，先过滤后打分；只使用与条目当前正文 `content_hash` 匹配的向量，换模型后旧模型的向量按 `model` 列隔离、不参与检索，由回填 worker 逐批补齐新模型向量。提示词检索与 `memory` 工具的 search 都装配查询向量，并共享同一份 LRU 缓存（128 条、TTL 10 分钟）；工具路径的任何失败（无模型、超时、维度错误）自动退回四通道词面/时间检索。
 
-语义通道依赖可选表 `entry_embeddings`：全新数据库自动创建；旧 v4 库需要显式运行 `picoclaw memory migrate` 才会建表（幂等、先备份），在此之前语义开关自动无效（其余检索不受影响）。忘记录入会通过删除触发器与条目同事务清除向量。仪表盘迁移页的 `optional_migrations` 会列出待创建的可选对象（当前为 `entry_embeddings`）；可选迁移不阻塞启动，也不计入 `needs_schema_migration`。/memory 设置页的「语义检索」区块在缺表时直接显示提示与「执行迁移」按钮，无需切换页面。
+语义通道依赖可选表 `entry_embeddings`：全新数据库自动创建；旧 v4 库需要显式运行 `picoclaw memory migrate` 才会建表（幂等、先备份），在此之前语义开关自动无效（其余检索不受影响）。语义检索**默认关闭**，未开启时不生成向量、不扫描；开启后检索为全向量扫描 + 余弦计算，万级条目内无感，十万级需评估主机内存（当前不做量化或近似索引）。忘记录入会通过删除触发器与条目同事务清除向量。仪表盘迁移页的 `optional_migrations` 会列出待创建的可选对象（当前为 `entry_embeddings`）；可选迁移不阻塞启动，也不计入 `needs_schema_migration`。/memory 设置页的「语义检索」区块在缺表时直接显示提示与「执行迁移」按钮，无需切换页面。
 
 固定块（基础内容 + boundary）最多使用总预算的 50%，其中基础内容再限制为固定块的 70%；`budget_tokens` 的剩余额度给检索。boundary 参与固定块预算，但第一条核心规则始终保留，即使它单独超限；裁剪与溢出通过 `FixedUsage.BoundaryCut/OverflowTokens/CoreOverflow` 暴露且为真实赋值。固定块耗尽预算时检索为 0，不再强制注入最低 200 token。过期条目在 Search、FTS/LIKE、时间、1-hop 和 capsule 中都在 SQL 过滤阶段排除。
 

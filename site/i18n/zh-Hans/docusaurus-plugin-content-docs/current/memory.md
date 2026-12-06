@@ -9,7 +9,7 @@ slug: /memory
 
 PicoClaw 把长期事实保存在本地 SQLite 数据库，而不是自由格式的 `MEMORY.md`。数据库是唯一运行时来源。`MEMORY.md` 只是 `picoclaw memory render` 生成的可选导出，PicoClaw 运行时从不读取它，包括 `memory.enabled` 为 `false` 时。
 
-当前 Schema 为 **v4**。从 0.7.25 到 0.9.15 都不改变主库 Schema，只给独立遗忘账本增加表。
+当前 Schema 为 **v4**。从 0.7.25 到 0.9.16 都不改变主库 Schema，只给独立遗忘账本增加表。
 
 ## 目录结构
 
@@ -129,7 +129,7 @@ Prompt 注入使用更窄的检索路径：active 的 relationship、episodic、
 3. **LIKE** —— 一两个汉字查询，以及 FTS 命中不足时的回退。
 4. **Temporal** —— 相对时间短语转为与 `event_at` 或 `valid_from` / `valid_to` 重叠的区间。
 5. **1-Hop** —— 从顶层种子扩展 related、caused、fulfilled、next-scene 边；目标重新检查状态、realm、scope 与受众。
-6. **语义通道**（可选）—— 查询与条目用 `embedding_model` 计算向量并按余弦相似度召回 top-20，再并入同一去重集合与层配额。权限过滤与向量查询在 SQL 中联动；只使用与条目当前 `content_hash` 匹配的向量，其他模型的向量按 `model` 隔离。查询向量带 LRU 缓存（128 条、10 分钟），失败退回词面通道；条目向量每 5 分钟分批回填（16 条/批）。`memory` 工具搜索仍只走词面/时间通道。
+6. **语义通道**（可选）—— 查询与条目用 `embedding_model` 计算向量并按余弦相似度召回 top-20，再并入同一去重集合与层配额。权限过滤与向量查询在 SQL 中联动；只使用与条目当前 `content_hash` 匹配的向量，其他模型的向量按 `model` 隔离。查询向量带 LRU 缓存（128 条、10 分钟），失败退回词面通道；条目向量每 5 分钟分批回填（16 条/批）。提示词检索与 `memory` 工具的 search 都装配查询向量并共享同一份缓存，工具路径失败自动退回词面/时间通道。
 
 语义通道依赖可选表 `entry_embeddings`：新库自动创建；旧 v4 库需显式 `picoclaw memory migrate`（幂等、先备份），在此之前开关无效且其余通道不受影响。忘记录入通过删除触发器与条目同事务清除向量。仪表盘迁移页通过 `optional_migrations` 提示待创建的可选对象，不阻塞启动；设置页「语义检索」区块缺表时直接显示「执行迁移」按钮。
 
@@ -151,7 +151,7 @@ Prompt 注入使用更窄的检索路径：active 的 relationship、episodic、
 条目与关系状态按 `domain_id` 隔离。`domain_routes` 为每条入站请求按渠道/会话解析一个域；自动抽取、`memory` 工具、固定块与查询相关检索、关系状态读取与主动联系都使用同一个域。没有配置路由时全部留在隔离的 `legacy_unassigned`，旧配置行为与之前完全一致。
 
 - 域创建是 owner 操作（`POST /api/memory/domains` 或 Dashboard）；模型不能提供或选择域。
-- persona 仍按聊天绑定（`personas` 没有域列），多 persona 不随域切换。
+- persona 按记忆域隔离（`personas.domain_id`，0.9.16）：固定块优先取当前域 active persona，域无 active 时回退 `legacy_unassigned` 全局默认。
 - 群聊/公开抽取跳过与 audience 规则不因路由改变。
 
 ## 复核与治理
@@ -203,6 +203,6 @@ picoclaw memory render
 
 ## 明确边界
 
-仍未接线：完整持久化 `MemoryUseManifest`、临时无记忆会话、MMR、按记忆域切换的多 persona（persona 仍按聊天绑定，条目与关系状态已跟随 `domain_routes`），以及长文档分块与时间抽取。模型抽取、Embedding/向量检索、主动联系与域路由已实现，但均为 opt-in、默认关闭；字段存在不代表能力已启用。
+仍未接线：完整持久化 `MemoryUseManifest`、临时无记忆会话、MMR、长文档分块与时间抽取。模型抽取、Embedding/向量检索、主动联系与域路由（含按域 persona）已实现，但均为 opt-in、默认关闭；字段存在不代表能力已启用。语义检索开启后为全向量扫描：万级条目无感，十万级需评估主机内存。
 
 长期记忆本身不是安全边界：同 UID 且可访问文件系统的进程可以绕过应用层。宿主隔离与可信批准必须独立于 prompt 层控制。

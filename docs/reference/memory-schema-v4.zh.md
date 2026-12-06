@@ -16,6 +16,7 @@ v1/v2 数据库必须先用 0.6.x 打开一次升级到 v3，才能被当前版�
 | 持久任务 | `memory_jobs`、`memory_change_plans` |
 | 伴侣能力 | `memory_commitments`、`memory_recalls`、`memory_recall_feedback` |
 | 语义检索（可选增量） | `entry_embeddings`（`entry_id, model` 复合主键；`dim`、`vector` BLOB、`content_hash`）；删除触发器随条目同事务清理向量 |
+| 人格（0.9.16） | `personas.domain_id` + `ix_personas_domain`：按记忆域隔离的人格；required 修复列，旧库缺列时 fail-closed，显式 migrate 建列（旧行回填 `legacy_unassigned`） |
 | 遗忘安全 | 独立 `memory/forget-ledger.db`（HMAC 选择器 + 可恢复目标清单） |
 
 `entry_embeddings` 是 v4 的可选增量表，不在启动缺对象检测的必选清单内：旧 v4 库缺失时 Open 正常、语义通道自动禁用，显式 `picoclaw memory migrate` 会创建（幂等，先备份）。只对与条目当前 `content_hash` 匹配的向量参与检索；换 embedding 模型后旧模型行按 `model` 隔离保留，由回填 worker 补齐新模型向量。

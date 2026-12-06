@@ -5,10 +5,12 @@ title: 路线图与边界
 
 # 路线图与边界
 
-本页区分 0.9.15 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 的四项记忆能力全部为 opt-in、默认关闭。
+本页区分 0.9.16 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 起的记忆能力全部为 opt-in、默认关闭。
 
-## 0.9.15 已交付
+## 0.9.16 已交付
 
+- `memory` 工具的语义检索：`search` 装配查询向量并与提示词检索共享 LRU 缓存，失败退回词面通道。
+- persona 按记忆域隔离：`personas.domain_id`（required 修复列，显式 migrate；域优先，回退 `legacy_unassigned` 全局默认）。
 - 模型记忆抽取（可选，`llm_extraction_enabled` + `extract_model`）：结构化候选，失败自动降级规则；层白名单、分数裁剪、审核队列与 `extraction_model`/`prompt_version` 溯源。
 - 主动联系（可选，`proactive_recall_enabled`）：承诺到期、计划记忆、抽取标记的语气问候与静默问候；每轮 heartbeat 最多一条，共享每日上限与话题冷却，群聊/公开跳过，投递状态 fail-closed。
 - 语义检索（可选，`semantic_retrieval_enabled` + `embedding_model`）：第六检索通道，对本地向量做余弦召回；SQL 权限过滤、内容哈希新鲜度、模型隔离、查询向量 LRU 缓存与词面降级。
@@ -77,14 +79,13 @@ title: 路线图与边界
 
 ## 已预留但未接线
 
-以下内容以配置字段、表或 API 形式存在，但在 0.9.15 中不是生产可用能力：
+以下内容以配置字段、表或 API 形式存在，但在 0.9.16 中不是生产可用能力：
 
 - 音色克隆、Qwen3-TTS 与 Qwen 内联音色设计。
 - 每条回复自动转语音，以及超长音频自动拆分。
 - 完整的持久化 `MemoryUseManifest`。
 - 临时无记忆会话。
 - MMR 等多样性重排。
-- 按记忆域切换的多 persona：`personas` 没有域列，persona 仍按聊天绑定；条目与关系状态已跟随 `domain_routes`。
 - 超出确定性时间解析器的长文档分块与事件时间抽取。
 - `summary_enabled`（外部摘要）与 `allow_tool_forwarding` 仍是不生效字段；`sensitivity_capture` 默认 `explicit_only`。
 

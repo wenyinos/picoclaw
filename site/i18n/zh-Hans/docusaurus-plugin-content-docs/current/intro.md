@@ -9,7 +9,7 @@ slug: /
 
 PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记本、家庭服务器或小板上，接入你常用的聊天应用，执行工具，并维护一个属于你的 workspace。
 
-本站文档对应 **`wenyinos/picoclaw` fork** 的 **0.9.15** 版本。上游项目为 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。
+本站文档对应 **`wenyinos/picoclaw` fork** 的 **0.9.16** 版本。上游项目为 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。
 
 ## 这个分支的重点
 
@@ -25,7 +25,12 @@ PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记
 | 🖥️ **陪伴控制台** | `/memory` 提供总览、搜索、复核、关系/人设编辑、设置、迁移、修复以及 0.7.26 升级向导。 |
 | 📦 **可迁移 workspace** | 相对路径、成对迁移 `memory.db` + `forget-ledger.db`，不写入机器相关绝对路径。 |
 
-## 0.9.15 新特性
+## 0.9.16 新特性
+
+- **memory 工具语义检索** —— 工具 `search` 现在装配查询向量并与提示词检索共享 LRU 缓存；任何失败（无模型、超时、维度错误）自动退回词面/时间通道。
+- **persona 按域隔离** —— `personas.domain_id`（required 修复列，需显式迁移）让每个记忆域保有独立 active persona；固定块域优先，无 active 时回退 `legacy_unassigned` 全局默认。激活一个域不会取消另一个域。
+
+## 0.9.15 保留能力
 
 - **模型记忆抽取（可选）** —— `llm_extraction_enabled` + `extract_model`：由模型生成结构化记忆候选，失败自动降级规则抽取。候选沿用受治理写入路径：层白名单、分数裁剪、按需进入审核队列，并在 `sources` 记录 `extraction_model`/`prompt_version` 溯源。
 - **主动联系（可选）** —— `proactive_recall_enabled`：承诺到期、计划记忆、抽取标记的语气问候与静默问候（`proactive_silence_hours`，默认 72 小时）四类触发器；每轮 heartbeat 最多一条，共享每日上限与话题冷却，群聊/公开渠道跳过，投递状态 fail-closed。
