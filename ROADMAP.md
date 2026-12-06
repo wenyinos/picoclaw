@@ -1,116 +1,107 @@
-
 # 🦐 PicoClaw Roadmap
 
-> **Vision**: To build the ultimate lightweight, secure, and fully autonomous AI Agent infrastructure.automate the mundane, unleash your creativity
+> **Vision**: a self-hosted personal AI assistant and companion runtime that remembers,
+> acts and stays private — one Go binary, a portable workspace, and a governed SQLite
+> memory system.
 
----
+This page separates what ships in **0.9.15** from what is explicitly not wired. A
+config field or database table is not proof that a capability is active; every 0.9.15
+memory capability is opt-in and off by default.
 
-## 🚀 1. Core Optimization: Extreme Lightweight
+## Shipped in 0.9.15
 
-*Our defining characteristic. We fight software bloat to ensure PicoClaw runs smoothly on the smallest embedded devices.*
+### Long-term memory (opt-in additions)
 
-* [**Memory Footprint Reduction**](https://github.com/sipeed/picoclaw/issues/346) 
-  * **Goal**: Run smoothly on 64MB RAM embedded boards (e.g., low-end RISC-V SBCs) with the core process consuming < 20MB.
-  * **Context**: RAM is expensive and scarce on edge devices. Memory optimization takes precedence over storage size.
-  * **Action**: Analyze memory growth between releases, remove redundant dependencies, and optimize data structures.
+- **Model-based extraction** (`llm_extraction_enabled`, `extract_model`): structured
+  candidates with automatic rule fallback, layer whitelist, clamped scores, review
+  queue and `extraction_model`/`prompt_version` provenance.
+- **Proactive outreach** (`proactive_recall_enabled`): due commitments, scheduled
+  memories, extraction-noted mood check-ins and a silence greeting
+  (`proactive_silence_hours`); one candidate per heartbeat, shared daily cap and topic
+  cooldown, group/public chats skipped, fail-closed delivery states.
+- **Semantic retrieval** (`semantic_retrieval_enabled`, `embedding_model`): sixth
+  channel over locally stored vectors with SQL permission filters, content-hash
+  freshness, model isolation, query-vector LRU cache and lexical fallback.
+- **Memory domains** (`domain_routes`): per-channel (or per-chat) routing of
+  extraction, the `memory` tool, retrieval, relationship state and proactive outreach.
+- **Optional `entry_embeddings` migration** with `optional_migrations` discovery in the
+  dashboard and an inline migration button on the memory settings page.
+- **Governed memory base**: schema v4 with ownership domains, review queue, versioned
+  personas; independent forget ledger with HMAC selectors, per-backend receipts and
+  `recovery-status`; fail-closed recovery gate; send-point egress checks; hybrid
+  retrieval with SQL-level filtering before `LIMIT`; owner-only governance.
 
+### Search, tools and interfaces
 
-## 🛡️ 2. Security Hardening: Defense in Depth
+- Zhihu global search provider `tools.web.zhihu_search` (text-only, default off).
+- Shared Tavily/SerpAPI configuration for `web_search` and `send_image`; Sogou removed
+  from runtime, Bing Image Search not included.
+- `send_image` intent detection, `search_files`, `download_file`, numbered-text
+  `question`, session `todo`, image/sticker sending through workspace media cache.
+- Multi-provider voice synthesis (MiMo, Qwen-Audio-TTS), per-channel opt-in, Telegram
+  native MP3 voice notes, optional rich messages with standard fallback, WeCom media
+  fallback.
+- 40 model provider IDs, 20+ channel types, MCP, skills, cron, heartbeat, hooks,
+  subagents, desktop launcher, Docker and Android/Termux.
 
-*Paying off early technical debt. We invite security experts to help build a "Secure-by-Default" agent.*
+### Execution security and platform
 
-* **Input Defense & Permission Control**
-  * **Prompt Injection Defense**: Harden JSON extraction logic to prevent LLM manipulation.
-  * **Tool Abuse Prevention**: Strict parameter validation to ensure generated commands stay within safe boundaries.
-  * **SSRF Protection**: Built-in blocklists for network tools to prevent accessing internal IPs (LAN/Metadata services).
+- Private-chat-only `exec`; group/public permanently denied, including cron jobs.
+- `tools.exec.isolation=preferred|required|off` with a strict bwrap profile.
+- Workspace-wide `rm -rf`/`chmod` with workspace-only path guards; `workspace/memory`
+  and a custom `memory.db_path` directory protected from direct deletion or replacement
+  while `sqlite3` updates remain available.
+- Go 1.27.4 minimum toolchain, API-key-only authentication, QQ bare `group_openid`
+  routing and `allowed_groups`, `/cron` dashboard, persistent web stop button.
+- Bilingual Docusaurus documentation site at
+  [wenyinos.github.io/picoclaw](https://wenyinos.github.io/picoclaw/).
 
+## Reserved but not wired
 
-* **Sandboxing & Isolation**
-  * **Filesystem Sandbox**: Restrict file R/W operations to specific directories only.
-  * **Context Isolation**: Prevent data leakage between different user sessions or channels.
-  * **Privacy Redaction**: Auto-redact sensitive info (API Keys, PII) from logs and standard outputs.
+The following exist as configuration fields, tables or APIs, but are not active
+production capabilities in 0.9.15:
 
+- Voice cloning, Qwen3-TTS and Qwen inline voice design.
+- Automatic voice conversion of every assistant reply and automatic long-audio
+  splitting.
+- Full persistent `MemoryUseManifest`.
+- Temporary no-memory sessions.
+- MMR and other diversity re-ranking.
+- Multi-persona per memory domain: `personas` has no domain column, so persona stays
+  chat-bound while entries and relationship state follow `domain_routes`.
+- Long-document chunking and event-time extraction beyond the deterministic time
+  parser.
+- `summary_enabled` (external summarisation) and `allow_tool_forwarding` remain
+  non-enforcing fields; `sensitivity_capture` defaults to `explicit_only`.
 
-* **Authentication & Secrets**
-  * **Crypto Upgrade**: Adopt modern algorithms like `ChaCha20-Poly1305` for secret storage.
-  * **OAuth 2.0 Flow**: Deprecate hardcoded API keys in the CLI; move to secure OAuth flows.
+## Explicit boundaries
 
+- Memory is not a security boundary. A process with the same UID and filesystem access
+  can bypass the application layer.
+- `applied` in the forget ledger means the main-database stage, not that every external
+  copy was deleted; `legacy_closed` means the obligation no longer blocks memory, not
+  that deletion was verified.
+- Group and public chats never see private memories; a channel's `allow_from` list is
+  access control, not memory permission.
+- `budget_tokens=0` is not a reliable way to disable memory; use explicit enablement
+  and permission controls.
+- An empty `allowed_chat_recipients` list is compatibility mode, not strict
+  default-deny.
+- Model extraction, semantic retrieval, proactive outreach and domain routing are
+  opt-in and off by default; enabling semantic retrieval sends memory text to the
+  configured embeddings provider. Unrouted chats keep the isolated
+  `legacy_unassigned` domain, and a routed domain that was not registered stays
+  isolated rather than falling back to a whole-database view.
+- WeCom native voice needs MP3 → AMR transcoding and is not converted; Telegram rich
+  messages fall back to standard messages; Bot API 10.2–10.5 features (ephemeral
+  messages, widgets, TON, `setMySettings`) are not enabled.
 
+## How to track changes
 
-## 🔌 3. Connectivity: Protocol-First Architecture
+- [Changelog](./CHANGELOG.md) — release-level changes.
+- [GitHub Releases](https://github.com/wenyinos/picoclaw/releases) — binaries and notes.
+- [Long-term memory](./docs/guides/memory.md) — the memory contract.
+- [Documentation site](https://wenyinos.github.io/picoclaw/) — full guides and reference.
 
-*Connect every model, reach every platform.*
-
-* **Provider**
-  * [**Architecture Upgrade**](https://github.com/sipeed/picoclaw/issues/283): Refactor from "Vendor-based" to "Protocol-based" classification (e.g., OpenAI-compatible, Ollama-compatible). *(Status: In progress by @Daming, ETA 5 days)*
-  * **Local Models**: Deep integration with **Ollama**, **vLLM**, **LM Studio**, and **Mistral** (local inference).
-  * **Online Models**: Continued support for frontier closed-source models.
-
-
-* **Channel**
-  * **IM Matrix**: QQ, WeChat (Work), DingTalk, Feishu (Lark), Telegram, Discord, WhatsApp, LINE, Slack, Email, KOOK, Signal, ...
-  * **Standards**: Support for the **OneBot** protocol.
-  * [**attachment**](https://github.com/sipeed/picoclaw/issues/348): Native handling of images, audio, and video attachments.
-
-
-* **Skill Marketplace**
-  * [**Discovery skills**](https://github.com/sipeed/picoclaw/issues/287): Implement `find_skill` to automatically discover and install skills from the [GitHub Skills Repo] or other registries.
-
-
-
-## 🧠 4. Advanced Capabilities: From Chatbot to Agentic AI
-
-*Beyond conversation—focusing on action and collaboration.*
-
-* **Operations**
-  * [**MCP Support**](https://github.com/sipeed/picoclaw/issues/290): Native support for the **Model Context Protocol (MCP)**.
-  * [**Browser Automation**](https://github.com/sipeed/picoclaw/issues/293): Headless browser control via CDP (Chrome DevTools Protocol) or ActionBook.
-  * [**Mobile Operation**](https://github.com/sipeed/picoclaw/issues/292): Android device control (similar to BotDrop).
-
-
-* **Multi-Agent Collaboration**
-  * [**Basic Multi-Agent**](https://github.com/sipeed/picoclaw/issues/294) implement
-  * [**Model Routing**](https://github.com/sipeed/picoclaw/issues/295): "Smart Routing" — dispatch simple tasks to small/local models (fast/cheap) and complex tasks to SOTA models (smart).
-  * [**Swarm Mode**](https://github.com/sipeed/picoclaw/issues/284): Collaboration between multiple PicoClaw instances on the same network.
-  * [**AIEOS**](https://github.com/sipeed/picoclaw/issues/296): Exploring AI-Native Operating System interaction paradigms.
-
-
-
-## 📚 5. Developer Experience (DevEx) & Documentation
-
-*Lowering the barrier to entry so anyone can deploy in minutes.*
-
-* [**QuickGuide (Zero-Config Start)**](https://github.com/sipeed/picoclaw/issues/350)
-  * Interactive CLI Wizard: If launched without config, automatically detect the environment and guide the user through Token/Network setup step-by-step.
-
-
-* **Comprehensive Documentation**
-  * **Platform Guides**: Dedicated guides for Windows, macOS, Linux, and Android.
-  * **Step-by-Step Tutorials**: "Babysitter-level" guides for configuring Providers and Channels.
-  * **AI-Assisted Docs**: Using AI to auto-generate API references and code comments (with human verification to prevent hallucinations).
-
-
-
-## 🤖 6. Engineering: AI-Powered Open Source
-
-*Born from Vibe Coding, we continue to use AI to accelerate development.*
-
-* **AI-Enhanced CI/CD**
-  * Integrate AI for automated Code Review, Linting, and PR Labeling.
-  * **Bot Noise Reduction**: Optimize bot interactions to keep PR timelines clean.
-  * **Issue Triage**: AI agents to analyze incoming issues and suggest preliminary fixes.
-
-
-
-## 🎨 7. Brand & Community
-
-* [**Logo Design**](https://github.com/sipeed/picoclaw/issues/297): We are looking for a **Mantis Shrimp (Stomatopoda)** logo design!
-  * *Concept*: Needs to reflect "Small but Mighty" and "Lightning Fast Strikes."
-
-
-
----
-
-### 🤝 Call for Contributions
-
-We welcome community contributions to any item on this roadmap! Please comment on the relevant Issue or submit a PR. Let's build the best Edge AI Agent together!
+PicoClaw is maintained in the [`wenyinos/picoclaw`](https://github.com/wenyinos/picoclaw)
+fork; the upstream project is [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw).
