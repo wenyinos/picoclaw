@@ -143,3 +143,44 @@ func TestRunExtractionJobs_LLMFallbackToRules(t *testing.T) {
 		t.Fatal("expected rule-based fallback entry after LLM parse failure")
 	}
 }
+func TestRunExtractionJobs_CreatesMoodRecall(t *testing.T) {
+	al, cfg, _, _, cleanup := newTestAgentLoop(t)
+	defer cleanup()
+	cfg.Memory = config.MemoryConfig{
+		Enabled: true, AutoExtract: true, LLMExtractionEnabled: true,
+		ProactiveRecallEnabled: true,
+	}
+
+	agent := al.agentForSession("mood-session")
+	if agent == nil {
+		t.Fatal("no agent for session")
+	}
+	agent.Provider = &scriptedProvider{content: `{"candidates":[],"mood_concern":"high"}`}
+	userText := "今天真的撑不住了，好累"
+	agent.Sessions.AddMessage("mood-session", "user", userText)
+
+	store, err := memstore.OpenForWorkspace(cfg.Agents.Defaults.Workspace, memstore.Config{Enabled: true})
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	source := memstore.ExtractSource{
+		EventID: memstore.BuildOriginEventID("pico", "mood-session", "m1", "user"),
+		SessionKey: "mood-session", MessageID: "m1", DomainID: memstore.DomainLegacyUnassigned,
+	}
+	if _, err := store.EnqueueExtractionJob(context.Background(), source, userText); err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+
+	al.runExtractionJobs(context.Background())
+
+	recalls, err := store.ListRecalls(context.Background(), memstore.DomainLegacyUnassigned, 10)
+	if err != nil {
+		t.Fatalf("list recalls: %v", err)
+	}
+	if len(recalls) != 1 {
+		t.Fatalf("recalls = %d, want 1 mood check", len(recalls))
+	}
+	if recalls[0].TriggerKind != "mood_check" || recalls[0].Status != memstore.RecallCandidate {
+		t.Fatalf("recall = %+v", recalls[0])
+	}
+}

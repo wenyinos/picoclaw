@@ -58,7 +58,7 @@ func TestSilenceProactiveProvider_Disabled(t *testing.T) {
 	al, _, _, _, cleanup := newTestAgentLoop(t)
 	defer cleanup()
 
-	section, settle := al.SilenceProactiveProvider()(context.Background())
+	section, settle := al.ProactiveRecallProvider()(context.Background())
 	if section != "" || settle != nil {
 		t.Fatalf("disabled provider must return nothing, got %q", section)
 	}
@@ -70,7 +70,7 @@ func TestSilenceProactiveProvider_SharedChatSkipped(t *testing.T) {
 	cfg.Memory = config.MemoryConfig{Enabled: true, ProactiveRecallEnabled: true, ProactiveSilenceHours: 1}
 	seedState(t, al, cfg.Agents.Defaults.Workspace, "telegram:42", "group", time.Now().Add(-3*time.Hour))
 
-	section, _ := al.SilenceProactiveProvider()(context.Background())
+	section, _ := al.ProactiveRecallProvider()(context.Background())
 	if section != "" {
 		t.Fatalf("shared chat must not receive proactive section, got %q", section)
 	}
@@ -82,7 +82,7 @@ func TestSilenceProactiveProvider_NotYetIdle(t *testing.T) {
 	cfg.Memory = config.MemoryConfig{Enabled: true, ProactiveRecallEnabled: true, ProactiveSilenceHours: 72}
 	seedState(t, al, cfg.Agents.Defaults.Workspace, "telegram:42", "direct", time.Now().Add(-time.Hour))
 
-	section, _ := al.SilenceProactiveProvider()(context.Background())
+	section, _ := al.ProactiveRecallProvider()(context.Background())
 	if section != "" {
 		t.Fatalf("recent activity must not trigger, got %q", section)
 	}
@@ -94,7 +94,7 @@ func TestSilenceProactiveProvider_DueCreatesOnceAndSettles(t *testing.T) {
 	cfg.Memory = config.MemoryConfig{Enabled: true, ProactiveRecallEnabled: true, ProactiveSilenceHours: 1}
 	seedState(t, al, cfg.Agents.Defaults.Workspace, "telegram:42", "direct", time.Now().Add(-3*time.Hour))
 
-	provider := al.SilenceProactiveProvider()
+	provider := al.ProactiveRecallProvider()
 	section, settle := provider(context.Background())
 	if section == "" || settle == nil {
 		t.Fatal("expected a proactive section and settle callback")
@@ -146,4 +146,152 @@ func seedState(t *testing.T, al *AgentLoop, workspace, lastChannel, chatType str
 		t.Fatalf("write state: %v", err)
 	}
 	al.state = state.NewManager(workspace)
+}
+func TestProactiveRecallProvider_DueCommitment(t *testing.T) {
+	al, cfg, _, _, cleanup := newTestAgentLoop(t)
+	defer cleanup()
+	cfg.Memory = config.MemoryConfig{Enabled: true, ProactiveRecallEnabled: true, ProactiveSilenceHours: 72}
+	// Recent activity so the silence trigger does not compete.
+	seedState(t, al, cfg.Agents.Defaults.Workspace, "telegram:42", "direct", time.Now().Add(-time.Hour))
+
+	store, err := memstore.OpenForWorkspace(cfg.Agents.Defaults.Workspace, memstore.Config{Enabled: true})
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	due := time.Now().Add(-time.Hour).UnixMilli()
+	if _, err := store.CreateCommitment(context.Background(), memstore.Commitment{
+		Text: "提醒用户晚上吃药", Status: memstore.CommitmentConfirmed, DueAt: &due,
+	}); err != nil {
+		t.Fatalf("create commitment: %v", err)
+	}
+
+	section, settle := al.ProactiveRecallProvider()(context.Background())
+	if !strings.Contains(section, "due promise") || !strings.Contains(section, "吃药") {
+		t.Fatalf("expected due-promise section, got %q", section)
+	}
+	if settle == nil {
+		t.Fatal("expected settle callback")
+	}
+	settle(heartbeat.ProactiveSent)
+
+	recalls, err := store.ListRecalls(context.Background(), memstore.DomainLegacyUnassigned, 10)
+	if err != nil || len(recalls) != 1 {
+		t.Fatalf("recalls = %d, %v", len(recalls), err)
+	}
+	if recalls[0].TriggerKind != "commitment" || recalls[0].Status != memstore.RecallSent {
+		t.Fatalf("recall = %+v", recalls[0])
+	}
+
+	// Second evaluation must not duplicate the same commitment.
+	if section2, _ := al.ProactiveRecallProvider()(context.Background()); section2 != "" {
+		t.Fatalf("duplicate commitment recall, got %q", section2)
+	}
+}
+
+func TestProactiveRecallProvider_ScheduledCandidate(t *testing.T) {
+	al, cfg, _, _, cleanup := newTestAgentLoop(t)
+	defer cleanup()
+	cfg.Memory = config.MemoryConfig{Enabled: true, ProactiveRecallEnabled: true, ProactiveSilenceHours: 72}
+	seedState(t, al, cfg.Agents.Defaults.Workspace, "telegram:42", "direct", time.Now().Add(-time.Hour))
+
+	store, err := memstore.OpenForWorkspace(cfg.Agents.Defaults.Workspace, memstore.Config{Enabled: true})
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	past := time.Now().Add(-time.Minute).UnixMilli()
+	if _, err := store.CreateRecall(context.Background(), memstore.Recall{
+		Topic: "结婚纪念日", TriggerKind: "scheduled", ScheduledAt: &past,
+		DedupKey: "scheduled:anniversary-1",
+	}); err != nil {
+		t.Fatalf("create recall: %v", err)
+	}
+
+	section, settle := al.ProactiveRecallProvider()(context.Background())
+	if !strings.Contains(section, "结婚纪念日") {
+		t.Fatalf("expected scheduled section, got %q", section)
+	}
+	settle(heartbeat.ProactiveSilent)
+	recalls, _ := store.ListRecalls(context.Background(), memstore.DomainLegacyUnassigned, 10)
+	if len(recalls) != 1 || recalls[0].Status != memstore.RecallCancelled {
+		t.Fatalf("recall status = %+v", recalls)
+	}
+}
+
+func TestProactiveRecallProvider_MoodCandidate(t *testing.T) {
+	al, cfg, _, _, cleanup := newTestAgentLoop(t)
+	defer cleanup()
+	cfg.Memory = config.MemoryConfig{Enabled: true, ProactiveRecallEnabled: true, ProactiveSilenceHours: 72}
+	seedState(t, al, cfg.Agents.Defaults.Workspace, "telegram:42", "direct", time.Now().Add(-time.Hour))
+
+	store, err := memstore.OpenForWorkspace(cfg.Agents.Defaults.Workspace, memstore.Config{Enabled: true})
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	if _, err := store.CreateRecall(context.Background(), memstore.Recall{
+		Topic: "mood_check", TriggerKind: "mood_check", DedupKey: "mood:oe_test",
+	}); err != nil {
+		t.Fatalf("create recall: %v", err)
+	}
+	section, settle := al.ProactiveRecallProvider()(context.Background())
+	if !strings.Contains(section, "gentle check-in") {
+		t.Fatalf("expected mood section, got %q", section)
+	}
+	settle(heartbeat.ProactiveSent)
+}
+
+func TestProactiveRecallProvider_DailyLimit(t *testing.T) {
+	al, cfg, _, _, cleanup := newTestAgentLoop(t)
+	defer cleanup()
+	cfg.Memory = config.MemoryConfig{
+		Enabled: true, ProactiveRecallEnabled: true, ProactiveSilenceHours: 1,
+		ProactiveDailyLimit: 1,
+	}
+	seedState(t, al, cfg.Agents.Defaults.Workspace, "telegram:42", "direct", time.Now().Add(-3*time.Hour))
+
+	store, err := memstore.OpenForWorkspace(cfg.Agents.Defaults.Workspace, memstore.Config{Enabled: true})
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	// One proactive message already sent today exhausts the default cap of 1.
+	sent, err := store.CreateRecall(context.Background(), memstore.Recall{
+		Topic: "earlier_greeting", TriggerKind: "silence", DedupKey: "earlier:today",
+	})
+	if err != nil {
+		t.Fatalf("create recall: %v", err)
+	}
+	if err := store.MarkRecallStatus(context.Background(), sent.ID, memstore.RecallSent); err != nil {
+		t.Fatalf("mark sent: %v", err)
+	}
+
+	section, _ := al.ProactiveRecallProvider()(context.Background())
+	if section != "" {
+		t.Fatalf("daily limit must suppress outreach, got %q", section)
+	}
+}
+
+func TestProactiveRecallProvider_TopicCooldown(t *testing.T) {
+	al, cfg, _, _, cleanup := newTestAgentLoop(t)
+	defer cleanup()
+	cfg.Memory = config.MemoryConfig{Enabled: true, ProactiveRecallEnabled: true, ProactiveSilenceHours: 1}
+	seedState(t, al, cfg.Agents.Defaults.Workspace, "telegram:42", "direct", time.Now().Add(-3*time.Hour))
+
+	store, err := memstore.OpenForWorkspace(cfg.Agents.Defaults.Workspace, memstore.Config{Enabled: true})
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	// A silence greeting was sent yesterday: topic cooldown (3 days) applies.
+	sent, err := store.CreateRecall(context.Background(), memstore.Recall{
+		Topic: "silence_greeting", TriggerKind: "silence", DedupKey: "yesterday:greeting",
+	})
+	if err != nil {
+		t.Fatalf("create recall: %v", err)
+	}
+	if err := store.MarkRecallStatus(context.Background(), sent.ID, memstore.RecallSent); err != nil {
+		t.Fatalf("mark sent: %v", err)
+	}
+
+	section, _ := al.ProactiveRecallProvider()(context.Background())
+	if section != "" {
+		t.Fatalf("topic cooldown must suppress the same topic, got %q", section)
+	}
 }

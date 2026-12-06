@@ -91,14 +91,20 @@ With `auto_extract` enabled, the turn end enqueues a durable `extraction` job in
 
 With `llm_extraction_enabled`, the worker calls the extraction model after the rule guards: bare mood one-liners still only update relationship state, and dialogue/setting documents are still dropped before the model is called. The model returns structured candidates (`text/subject/predicate/facet/layer/importance/confidence`) plus `mood_concern` (used by proactive outreach). Timeouts or parse failures fall back to rule extraction; the governance receipt records `llm_fallback_rules`, and successes record `extraction_completed_llm`. Both paths share the same write governance (deduplication, evidence text, origin events, review status).
 
-## Proactive outreach (silence greeting)
+## Proactive outreach
 
-Proactive outreach is **off by default**. It requires both `memory.proactive_recall_enabled=true` and the heartbeat service enabled. The current implementation covers the silence greeting: when the last real inbound message (`state.json` `last_channel`/`timestamp`; internal channels and the CLI do not count) is older than `proactive_silence_hours` (default 72), the heartbeat turn receives an optional greeting section and the model decides whether to send one short, low-pressure greeting or answer `HEARTBEAT_OK` to stay silent.
+Proactive outreach is **off by default**. It requires both `memory.proactive_recall_enabled=true` and the heartbeat service enabled. Each heartbeat evaluates triggers in priority order and injects **at most one candidate per round**:
 
-- **Channel guard**: when the last active conversation is a group/public chat (`group`/`channel`/`room`/`public`, etc.), the candidate is skipped entirely; private proactive content is never downgraded into a shared conversation.
-- **Deduplication**: every decision is recorded in `memory_recalls` (`trigger_kind=silence`, `dedup_key=channel+local date`), so a same-day re-evaluation never greets twice. The state machine is candidate → prepared → sent / cancelled / delivery_unknown / failed; timeouts and async deliveries are never counted as success.
+1. **Due commitment**: a `confirmed` row in `memory_commitments` whose `due_at` has passed and is not fulfilled;
+2. **Scheduled candidate**: a `memory_recalls` candidate whose `scheduled_at` is due (anniversaries, etc.);
+3. **Mood check-in**: a candidate created when LLM extraction returns `mood_concern=low/high` (once per source message);
+4. **Silence greeting**: when the last real inbound message is older than `proactive_silence_hours` (default 72), the model decides whether to send one short greeting or answer `HEARTBEAT_OK`.
+
+- **Rate limits**: all triggers share `proactive_daily_limit` (default 3, local calendar day) and a per-topic cooldown `proactive_topic_cooldown_days` (default 3 days). Silence greetings additionally deduplicate per channel per day.
+- **Channel guard**: when the last active conversation is a group/public chat (`group`/`channel`/`room`/`public`, etc.), all triggers are skipped; private proactive content is never downgraded into a shared conversation.
+- **Deduplication and state machine**: commitments deduplicate by commitment ID, mood checks by source event. The state machine is candidate → prepared → sent / cancelled / delivery_unknown / failed; timeouts and async deliveries are never counted as success.
 - **Delivery**: uses the existing heartbeat message bus and `allowed_chat_recipients` checks; explicit tools such as `send_tts`/`send_image` are not triggered automatically.
-- **No breach verdicts**: silence only produces a greeting candidate and never an accusatory message; due commitments (`memory_commitments`) are not treated as "broken promises" automatically.
+- **No breach verdicts**: a due date only produces a reminder candidate and never an accusatory message; commitments are not treated as "broken promises" automatically.
 
 ## Origin events and retraction
 

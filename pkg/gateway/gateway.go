@@ -437,7 +437,7 @@ func setupAndStartServices(
 	)
 	runningServices.HeartbeatService.SetBus(msgBus)
 	runningServices.HeartbeatService.SetHandler(createHeartbeatHandler(agentLoop))
-	runningServices.HeartbeatService.SetProactiveProvider(agentLoop.SilenceProactiveProvider())
+	runningServices.HeartbeatService.SetProactiveProvider(agentLoop.ProactiveRecallProvider())
 	if err = runningServices.HeartbeatService.Start(); err != nil {
 		return nil, fmt.Errorf("error starting heartbeat service: %w", err)
 	}
@@ -699,7 +699,7 @@ func restartServices(
 	)
 	runningServices.HeartbeatService.SetBus(msgBus)
 	runningServices.HeartbeatService.SetHandler(createHeartbeatHandler(al))
-	runningServices.HeartbeatService.SetProactiveProvider(al.SilenceProactiveProvider())
+	runningServices.HeartbeatService.SetProactiveProvider(al.ProactiveRecallProvider())
 	if err = runningServices.HeartbeatService.Start(); err != nil {
 		return fmt.Errorf("error restarting heartbeat service: %w", err)
 	}

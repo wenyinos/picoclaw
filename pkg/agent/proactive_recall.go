@@ -8,33 +8,32 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/heartbeat"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/memstore"
 )
 
-// SilenceProactiveProvider returns a heartbeat proactive provider that greets
-// the user after a long silence. It is opt-in via
-// memory.proactive_recall_enabled and records every decision as a recall row so
-// restarts cannot produce duplicate greetings for the same day.
-func (al *AgentLoop) SilenceProactiveProvider() heartbeat.ProactiveProvider {
+// ProactiveRecallProvider returns a heartbeat proactive provider that
+// evaluates the opt-in triggers in priority order:
+//
+//  1. a confirmed commitment whose due date passed;
+//  2. a scheduled recall candidate (scheduled_at <= now);
+//  3. a mood check noted by LLM extraction;
+//  4. the silence greeting.
+//
+// At most one candidate is injected per heartbeat, and a per-day cap plus a
+// per-topic cooldown apply across all triggers. Every decision is recorded in
+// memory_recalls so restarts cannot double-send.
+func (al *AgentLoop) ProactiveRecallProvider() heartbeat.ProactiveProvider {
 	return func(ctx context.Context) (string, func(heartbeat.ProactiveOutcome)) {
 		cfg := al.GetConfig()
 		if cfg == nil || !cfg.Memory.Enabled || !cfg.Memory.ProactiveRecallEnabled {
 			return "", nil
 		}
 		// Shared conversations are not the owner's private channel: never
-		// deliver a private proactive greeting into a group or public chat.
+		// deliver private proactive content into a group or public chat.
 		if !proactiveChatAllowed(al.LastChatType()) {
-			return "", nil
-		}
-		lastSeen := al.LastSeenAt()
-		if lastSeen.IsZero() {
-			return "", nil
-		}
-		hours := cfg.Memory.EffectiveProactiveSilenceHours()
-		idle := time.Since(lastSeen)
-		if idle < time.Duration(hours)*time.Hour {
 			return "", nil
 		}
 		lastChannel := ""
@@ -50,38 +49,247 @@ func (al *AgentLoop) SilenceProactiveProvider() heartbeat.ProactiveProvider {
 		}
 		store, err := memstore.OpenForWorkspace(workspace, memstoreConfigFrom(cfg.Memory))
 		if err != nil {
-			logger.DebugCF("memory", "proactive silence skipped: store unavailable", map[string]any{
+			logger.DebugCF("memory", "proactive recall skipped: store unavailable", map[string]any{
 				"error": err.Error(),
 			})
 			return "", nil
 		}
 		now := time.Now()
-		dedupKey := fmt.Sprintf("silence:%s:%s", lastChannel, now.Format("2006-01-02"))
-		recall, err := store.CreateRecall(ctx, memstore.Recall{
-			DomainID:    memstore.DomainLegacyUnassigned,
-			Topic:       "silence_greeting",
-			DedupKey:    dedupKey,
-			TriggerKind: "silence",
-		})
+		recalls, err := store.ListRecalls(ctx, memstore.DomainLegacyUnassigned, 200)
 		if err != nil {
-			// Duplicate key means today's greeting was already decided
-			// (sent, silent or failed); do not retry in the same day.
 			return "", nil
 		}
-		section := buildSilencePromptSection(int(idle.Hours()))
-		settle := func(outcome heartbeat.ProactiveOutcome) {
-			status := recallStatusForOutcome(outcome)
-			if status == "" {
-				return
-			}
-			if err := store.MarkRecallStatus(context.Background(), recall.ID, status); err != nil {
-				logger.DebugCF("memory", "proactive recall status update failed", map[string]any{
-					"recall_id": recall.ID, "status": status, "error": err.Error(),
-				})
-			}
+		if proactiveDailyBudgetExhausted(recalls, now, cfg.Memory.ProactiveDailyLimit) {
+			return "", nil
 		}
-		return section, settle
+		cooldown := cfg.Memory.ProactiveTopicCooldownDays
+		if cooldown <= 0 {
+			cooldown = 3
+		}
+
+		// 1. Due commitments (confirmed, due, not yet recalled).
+		if section, settle := dueCommitmentProactive(ctx, store, recalls, now, cooldown); section != "" {
+			return section, settle
+		}
+		// 2. Scheduled recall candidates.
+		if section, settle := scheduledProactive(ctx, store, recalls, now, cooldown); section != "" {
+			return section, settle
+		}
+		// 3. Mood checks noted during extraction.
+		if section, settle := moodProactive(ctx, store, recalls, now, cooldown); section != "" {
+			return section, settle
+		}
+		// 4. Silence greeting (lowest priority).
+		return al.silenceProactive(ctx, store, cfg, lastChannel, now, recalls, cooldown)
 	}
+}
+
+// dueCommitmentProactive turns the first due, confirmed commitment into a
+// single recall. The dedup key is the commitment ID, so one promise is only
+// ever recalled once; due dates never become a breach verdict.
+func dueCommitmentProactive(
+	ctx context.Context,
+	store *memstore.Store,
+	recalls []memstore.Recall,
+	now time.Time,
+	cooldownDays int,
+) (string, func(heartbeat.ProactiveOutcome)) {
+	commitments, err := store.ListCommitments(ctx, memstore.DomainLegacyUnassigned, false)
+	if err != nil {
+		return "", nil
+	}
+	for _, c := range commitments {
+		if c.Status != memstore.CommitmentConfirmed || c.DueAt == nil || *c.DueAt > now.UnixMilli() {
+			continue
+		}
+		topic := commitmentTopic(c.Text)
+		if topicCoolingDown(recalls, topic, now, cooldownDays) {
+			continue
+		}
+		recall, err := store.CreateRecall(ctx, memstore.Recall{
+			DomainID:    memstore.DomainLegacyUnassigned,
+			Topic:       topic,
+			DedupKey:    "commitment:" + c.ID,
+			TriggerKind: "commitment",
+			ScheduledAt: c.DueAt,
+		})
+		if err != nil {
+			// Duplicate key: this promise was already recalled once.
+			continue
+		}
+		section := fmt.Sprintf(`## Proactive check: due promise
+
+You noted a promise to the user that is now due: %q.
+Decide whether to bring it up gently in one short message, or stay silent if
+the moment is wrong. Never frame it as a broken promise or blame the user.
+If nothing feels right, respond ONLY with: HEARTBEAT_OK`, c.Text)
+		return section, recallSettler(store, recall.ID)
+	}
+	return "", nil
+}
+
+// scheduledProactive injects the first scheduled recall candidate that is due.
+func scheduledProactive(
+	ctx context.Context,
+	store *memstore.Store,
+	recalls []memstore.Recall,
+	now time.Time,
+	cooldownDays int,
+) (string, func(heartbeat.ProactiveOutcome)) {
+	for _, r := range recalls {
+		if r.Status != memstore.RecallCandidate {
+			continue
+		}
+		if r.ScheduledAt == nil || *r.ScheduledAt > now.UnixMilli() {
+			continue
+		}
+		if r.TriggerKind == "silence" || r.TriggerKind == "mood_check" {
+			continue
+		}
+		if topicCoolingDown(recalls, r.Topic, now, cooldownDays) {
+			_ = store.MarkRecallStatus(ctx, r.ID, memstore.RecallCancelled)
+			continue
+		}
+		section := fmt.Sprintf(`## Proactive check: scheduled memory
+
+A memory topic you planned to bring up is due now: %q.
+You may mention it naturally in one short message, or stay silent if the
+timing is wrong. Do not mention that this is a scheduled reminder.
+If nothing feels right, respond ONLY with: HEARTBEAT_OK`, r.Topic)
+		return section, recallSettler(store, r.ID)
+	}
+	return "", nil
+}
+
+// moodProactive injects a gentle check-in when extraction noted a low mood.
+func moodProactive(
+	ctx context.Context,
+	store *memstore.Store,
+	recalls []memstore.Recall,
+	now time.Time,
+	cooldownDays int,
+) (string, func(heartbeat.ProactiveOutcome)) {
+	for _, r := range recalls {
+		if r.Status != memstore.RecallCandidate || r.TriggerKind != "mood_check" {
+			continue
+		}
+		if r.ScheduledAt != nil && *r.ScheduledAt > now.UnixMilli() {
+			continue
+		}
+		if topicCoolingDown(recalls, r.Topic, now, cooldownDays) {
+			_ = store.MarkRecallStatus(ctx, r.ID, memstore.RecallCancelled)
+			continue
+		}
+		section := `## Proactive check: gentle check-in
+
+A recent message suggested the user may be feeling low. Consider one short,
+gentle check-in that gives them room to talk — or stay silent.
+Rules:
+- Never mention that a mood was detected or analysed.
+- Do not ask "what is wrong"; offer presence, not interrogation.
+- If nothing feels right, respond ONLY with: HEARTBEAT_OK`
+		return section, recallSettler(store, r.ID)
+	}
+	return "", nil
+}
+
+// silenceProactive keeps the original silence greeting as the last candidate.
+func (al *AgentLoop) silenceProactive(
+	ctx context.Context,
+	store *memstore.Store,
+	cfg *config.Config,
+	lastChannel string,
+	now time.Time,
+	recalls []memstore.Recall,
+	cooldownDays int,
+) (string, func(heartbeat.ProactiveOutcome)) {
+	lastSeen := al.LastSeenAt()
+	if lastSeen.IsZero() {
+		return "", nil
+	}
+	hours := cfg.Memory.EffectiveProactiveSilenceHours()
+	idle := time.Since(lastSeen)
+	if idle < time.Duration(hours)*time.Hour {
+		return "", nil
+	}
+	if topicCoolingDown(recalls, "silence_greeting", now, cooldownDays) {
+		return "", nil
+	}
+	dedupKey := fmt.Sprintf("silence:%s:%s", lastChannel, now.Format("2006-01-02"))
+	recall, err := store.CreateRecall(ctx, memstore.Recall{
+		DomainID:    memstore.DomainLegacyUnassigned,
+		Topic:       "silence_greeting",
+		DedupKey:    dedupKey,
+		TriggerKind: "silence",
+	})
+	if err != nil {
+		// Duplicate key means today's greeting was already decided
+		// (sent, silent or failed); do not retry in the same day.
+		return "", nil
+	}
+	return buildSilencePromptSection(int(idle.Hours())), recallSettler(store, recall.ID)
+}
+
+// recallSettler records the heartbeat delivery outcome on one recall row.
+func recallSettler(store *memstore.Store, recallID string) func(heartbeat.ProactiveOutcome) {
+	return func(outcome heartbeat.ProactiveOutcome) {
+		status := recallStatusForOutcome(outcome)
+		if status == "" {
+			return
+		}
+		if err := store.MarkRecallStatus(context.Background(), recallID, status); err != nil {
+			logger.DebugCF("memory", "proactive recall status update failed", map[string]any{
+				"recall_id": recallID, "status": status, "error": err.Error(),
+			})
+		}
+	}
+}
+
+// commitmentTopic derives a stable cooldown topic from commitment text.
+func commitmentTopic(text string) string {
+	runes := []rune(strings.TrimSpace(text))
+	if len(runes) > 32 {
+		runes = runes[:32]
+	}
+	return string(runes)
+}
+
+// topicCoolingDown reports whether a topic was already sent within the cooldown
+// window. Same-topic outreach must not repeat days in a row.
+func topicCoolingDown(recalls []memstore.Recall, topic string, now time.Time, cooldownDays int) bool {
+	topic = strings.TrimSpace(topic)
+	if topic == "" {
+		return false
+	}
+	window := time.Duration(cooldownDays) * 24 * time.Hour
+	for _, r := range recalls {
+		if r.Topic != topic || r.Status != memstore.RecallSent || r.SentAt == nil {
+			continue
+		}
+		if now.Sub(time.UnixMilli(*r.SentAt)) < window {
+			return true
+		}
+	}
+	return false
+}
+
+// proactiveDailyBudgetExhausted enforces the per-local-day cap across all
+// proactive triggers.
+func proactiveDailyBudgetExhausted(recalls []memstore.Recall, now time.Time, limit int) bool {
+	if limit <= 0 {
+		limit = 3
+	}
+	today := now.Format("2006-01-02")
+	sent := 0
+	for _, r := range recalls {
+		if r.Status != memstore.RecallSent || r.SentAt == nil {
+			continue
+		}
+		if time.UnixMilli(*r.SentAt).Format("2006-01-02") == today {
+			sent++
+		}
+	}
+	return sent >= limit
 }
 
 // proactiveChatAllowed reports whether a chat type may receive private

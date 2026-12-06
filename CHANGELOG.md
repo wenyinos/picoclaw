@@ -11,11 +11,12 @@
 - 后台 /memory 设置页新增「记忆抽取」配置区（开关 + 抽取模型下拉），五语言文案。
 - 兼容：配置 Schema 仍为 v3、主库 Schema 仍为 v4；新字段全部可选，旧 `config.json` 可直接加载。
 
-### 记忆主动联系（静默问候，默认关闭）
+### 记忆主动联系（默认关闭）
 
-- 新增静默问候：`memory.proactive_recall_enabled`（默认关闭）+ `memory.proactive_silence_hours`（默认 72 小时），依赖 heartbeat 服务；最近真实入站消息超过阈值时，heartbeat 回合获得可选问候提示，模型可回复 `HEARTBEAT_OK` 保持沉默。
-- 渠道防护：最近会话为群聊/公开渠道（`group`/`channel`/`room`/`public` 等）时跳过，私密主动内容不会投递到共享会话；`state.json` 新增 `last_chat_type` 供判定。
-- 防重与状态机：决策写入 `memory_recalls`（`trigger_kind=silence`，`dedup_key=渠道+本地自然日`），同日不重复问候；状态记录 sent / cancelled / delivery_unknown / failed，超时或异步投递不算成功。
+- 主动联系扩展为四类触发器（每轮最多注入一条）：**承诺到期**（`memory_commitments` confirmed 且 `due_at` 已过）、**计划候选**（`memory_recalls.scheduled_at` 到期）、**语气问候**（LLM 抽取 `mood_concern=low/high` 时创建候选）、**静默问候**（默认 72 小时阈值）。
+- 四类触发器共享每日上限 `proactive_daily_limit`（默认 3，本地自然日）与同 topic 冷却 `proactive_topic_cooldown_days`（默认 3 天）；承诺按承诺 ID 去重、语气按来源事件去重、静默按渠道+自然日去重。
+- 渠道防护：最近会话为群聊/公开渠道（`group`/`channel`/`room`/`public` 等）时全部跳过，私密主动内容不会投递到共享会话；`state.json` 新增 `last_chat_type` 供判定。
+- 状态机 fail-closed：candidate → prepared → sent / cancelled / delivery_unknown / failed，超时或异步投递不算成功；承诺到期只生成提醒候选，不判违约。
 - 后台 /memory 设置页新增「主动联系」配置区（开关、静默阈值、每日上限、话题冷却），五语言文案。
 - 兼容：配置 Schema 仍为 v3、主库 Schema 仍为 v4；新字段全部可选，旧 `config.json` 可直接加载。
 

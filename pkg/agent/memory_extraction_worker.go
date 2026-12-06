@@ -97,10 +97,20 @@ func (al *AgentLoop) runExtractionJobs(parent context.Context) {
 					llmResult.Candidates, modelID, extractionPromptVersion,
 					time.UnixMilli(eventAt), al.cfg.Memory.ReviewRequired)
 				usedLLM = err == nil
-				if err == nil && llmResult.MoodConcern != "none" {
-					logger.DebugCF("memory", "extraction noted mood concern", map[string]any{
-						"mood_concern": llmResult.MoodConcern,
-					})
+				if err == nil && llmResult.MoodConcern != "none" && al.cfg.Memory.ProactiveRecallEnabled {
+					// The mood signal rides on the extraction call; it only creates
+					// a recall candidate, never a message. Dedup key is the origin
+					// event so one message cannot spawn repeated check-ins.
+					if _, recallErr := store.CreateRecall(ctx, memstore.Recall{
+						DomainID:    payload.DomainID,
+						Topic:       "mood_check",
+						DedupKey:    "mood:" + payload.OriginEventID,
+						TriggerKind: "mood_check",
+					}); recallErr != nil {
+						logger.DebugCF("memory", "mood recall not created", map[string]any{
+							"error": recallErr.Error(),
+						})
+					}
 				}
 			}
 		}

@@ -145,7 +145,7 @@ worker 拿到 sourceText（已从 session 重载并校验 keyed digest）
 
 ## 3. 方案 B：主动回忆通电
 
-> **实施状态（2026-12-06）：B1 静默冒泡已实施**（config `proactive_silence_hours`、heartbeat ProactiveProvider、gateway 装配、/memory 后台配置区、五语言文案、单测）；B2 其余触发器待实施。
+> **实施状态（2026-12-06）：B1 静默冒泡与 B2 其余触发器均已实施**。四类触发器统一由 `ProactiveRecallProvider` 按优先级评估（每轮最多一条），共享每日上限与 topic 冷却；承诺按 ID 去重，语气候选由 LLM 抽取 worker 创建；/memory 后台配置区与五语言文案、单测均已落地。
 
 ### 3.1 设计（挂 heartbeat，不新建调度器）
 

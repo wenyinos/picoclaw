@@ -91,14 +91,20 @@ schema v3 新增：
 
 开启 `llm_extraction_enabled` 后，worker 在规则闸之后调用抽取模型：纯情绪短句仍只更新关系状态，疑似台词/设定稿仍直接丢弃，模型不会被调用。模型返回结构化候选（`text/subject/predicate/facet/layer/importance/confidence`）与 `mood_concern`（供主动联系使用）；调用超时或解析失败时降级回规则抽取，治理回执 reason 记录 `llm_fallback_rules`，成功记录 `extraction_completed_llm`。两条路径共用同一套写入治理（去重、证据原文、来源事件、审核状态）。
 
-## 主动联系（静默问候）
+## 主动联系
 
-主动联系**默认关闭**，开启条件：`memory.proactive_recall_enabled=true` 且 heartbeat 服务已启用。当前实现的是静默问候：最近一条真实入站消息（`state.json` 的 `last_channel`/`timestamp`，内部渠道与 CLI 不计）距今超过 `proactive_silence_hours`（默认 72 小时）时，heartbeat 回合会获得一段可选的问候提示，由模型决定发一条简短、低压力的问候，或回复 `HEARTBEAT_OK` 保持沉默。
+主动联系**默认关闭**，开启条件：`memory.proactive_recall_enabled=true` 且 heartbeat 服务已启用。heartbeat 每轮按以下优先级评估，**每轮最多注入一条候选**：
 
-- **渠道防护**：最近活跃会话是群聊/公开渠道（`group`/`channel`/`room`/`public` 等）时直接跳过，私密主动内容不会降级投递到共享会话。
-- **防重**：每次决策写入 `memory_recalls`（`trigger_kind=silence`，`dedup_key=渠道+自然日`），同日重复评估不会再次问候；状态机为 candidate → prepared → sent / cancelled / delivery_unknown / failed，超时或异步投递不会被当作成功。
+1. **承诺到期**：`memory_commitments` 中 `confirmed` 且 `due_at` 已过、尚未 fulfilled 的承诺；
+2. **计划候选**：`memory_recalls` 中 `scheduled_at` 已到的 candidate（纪念日等）；
+3. **语气问候**：LLM 抽取返回 `mood_concern=low/high` 时创建的候选（同一消息只创建一次）；
+4. **静默问候**：最近真实入站消息超过 `proactive_silence_hours`（默认 72 小时）时，由模型决定发一条简短问候或 `HEARTBEAT_OK` 保持沉默。
+
+- **限频**：四类触发器共享每日上限 `proactive_daily_limit`（默认 3，本地自然日）与同 topic 冷却 `proactive_topic_cooldown_days`（默认 3 天）；静默问候另有"渠道+自然日"去重，同日不重复。
+- **渠道防护**：最近活跃会话是群聊/公开渠道（`group`/`channel`/`room`/`public` 等）时全部触发器跳过，私密主动内容不会降级投递到共享会话。
+- **防重与状态机**：承诺按承诺 ID 去重，语气按来源事件去重；状态机为 candidate → prepared → sent / cancelled / delivery_unknown / failed，超时或异步投递不会被当作成功。
 - **投递**：走 heartbeat 现有消息总线与 `allowed_chat_recipients` 检查；`send_tts`/`send_image` 等显式工具不自动触发。
-- **不判违约**：静默只生成问候候选，不会生成指责性文案；承诺到期（见 `memory_commitments`）也不会因到期自动判“失约”。
+- **不判违约**：到期只生成提醒候选，不生成指责性文案；承诺不会因到期自动判"失约"。
 
 ## 来源事件与撤回
 
