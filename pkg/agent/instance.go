@@ -120,6 +120,8 @@ func NewAgentInstance(
 
 	toolsRegistry := tools.NewToolRegistry()
 	toolsRegistry.SetAllowlist(agentToolAllowlist)
+	// One query-vector cache shared by prompt retrieval and the memory tool.
+	embedCache := newQueryEmbeddingCache()
 
 	if cfg.Tools.IsToolEnabled("read_file") {
 		maxReadFileSize := cfg.Tools.ReadFile.MaxReadFileSize
@@ -158,7 +160,10 @@ func NewAgentInstance(
 	}
 	if cfg.Memory.Enabled {
 		toolsRegistry.Register(tools.NewMemoryTool(workspace, cfg.Memory.DBPath, cfg.Memory.ReviewRequired).
-			WithChannels(cfg.Memory.PrivateChannelExclusions, cfg.Memory.InjectFictional))
+			WithChannels(cfg.Memory.PrivateChannelExclusions, cfg.Memory.InjectFictional).
+			WithQueryVector(func(ctx context.Context, query string) ([]float32, string, bool) {
+				return queryEmbeddingVector(ctx, cfg, embedCache, query)
+			}))
 	}
 	if cfg.Tools.IsToolEnabled("exec") {
 		execTool, err := tools.NewExecToolWithConfig(workspace, restrict, cfg, allowReadPaths)
@@ -214,7 +219,7 @@ func NewAgentInstance(
 				map[string]any{"workspace": workspace, "schema": memstore.CurrentSchemaVersion})
 		} else {
 			contextBuilder = contextBuilder.WithLongTermMemory(memStore, cfg.Memory)
-			contextBuilder = contextBuilder.WithQueryEmbedding(cfg)
+			contextBuilder = contextBuilder.WithQueryEmbedding(cfg, embedCache)
 		}
 	}
 

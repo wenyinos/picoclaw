@@ -92,10 +92,13 @@ func (cb *ContextBuilder) WithLongTermMemory(store *memstore.Store, cfg config.M
 }
 
 // WithQueryEmbedding enables the optional semantic query vector. The cache is
-// per context builder so follow-up turns do not repeat provider calls.
-func (cb *ContextBuilder) WithQueryEmbedding(cfg *config.Config) *ContextBuilder {
+// shared with the memory tool so one query is embedded at most once per turn.
+func (cb *ContextBuilder) WithQueryEmbedding(cfg *config.Config, cache *queryEmbeddingCache) *ContextBuilder {
 	cb.embeddingCfg = cfg
-	cb.embeddingCache = newQueryEmbeddingCache()
+	if cache == nil {
+		cache = newQueryEmbeddingCache()
+	}
+	cb.embeddingCache = cache
 	return cb
 }
 

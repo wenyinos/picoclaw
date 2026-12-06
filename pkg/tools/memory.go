@@ -17,11 +17,21 @@ type MemoryTool struct {
 	reviewRequired    bool
 	privateExclusions []string
 	injectFictional   bool
+	// queryVector is the optional semantic query resolver. nil keeps the tool
+	// on the lexical/temporal channels.
+	queryVector func(ctx context.Context, query string) ([]float32, string, bool)
 }
 
 // NewMemoryTool creates a memory tool bound to a workspace.
 func NewMemoryTool(workspace, dbPath string, reviewRequired bool) *MemoryTool {
 	return &MemoryTool{workspace: workspace, dbPath: dbPath, reviewRequired: reviewRequired}
+}
+
+// WithQueryVector sets the optional semantic query resolver. The resolver is
+// host-injected (agent layer); the model cannot supply vectors.
+func (t *MemoryTool) WithQueryVector(fn func(ctx context.Context, query string) ([]float32, string, bool)) *MemoryTool {
+	t.queryVector = fn
+	return t
 }
 
 // WithChannels sets the per-channel exclusion policy: every channel is private
@@ -245,11 +255,19 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 		if strings.TrimSpace(channel) == "" {
 			return ErrorResult("memory search needs a trusted channel context")
 		}
-		entries, err := svc.Search(ctx, mc, memstore.SearchOptions{
+		opts := memstore.SearchOptions{
 			Query: query, Realm: realm, Layer: layer, Predicate: predicate,
 			Facet: facet, Status: status, Limit: 20,
 			AllLayers: true, IncludeFic: t.injectFictional,
-		})
+		}
+		// The semantic channel is opt-in and host-computed; failures degrade to
+		// the lexical channels without failing the tool call.
+		if t.queryVector != nil {
+			if vector, model, ok := t.queryVector(ctx, query); ok {
+				opts.QueryVector, opts.EmbeddingModel = vector, model
+			}
+		}
+		entries, err := svc.Search(ctx, mc, opts)
 		if err != nil {
 			return ErrorResult(fmt.Sprintf("memory search failed: %v", err))
 		}

@@ -165,3 +165,73 @@ func TestMemoryToolSearchAcrossLayers(t *testing.T) {
 		}
 	})
 }
+
+func TestMemoryToolSearchUsesSemanticChannel(t *testing.T) {
+	workspace := t.TempDir()
+	store, err := memstore.Open(filepath.Join(workspace, "memory", "memory.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	ctx := context.Background()
+	added, err := store.Add(ctx, memstore.AddInput{
+		Text: "去年冬天聊到凌晨三点，用户说怕黑", Layer: memstore.LayerEpisodic, Audience: "private",
+	})
+	if err != nil || added.Entry == nil {
+		t.Fatalf("add: %+v, %v", added, err)
+	}
+	vector := []float32{0.12, -0.4, 0.9, 0.33}
+	if err := store.UpsertEntryEmbeddings(ctx, "test-embed", []memstore.EntryEmbedding{{
+		EntryID: added.Entry.ID, Vector: vector, ContentHash: added.Entry.ContentHash,
+	}}); err != nil {
+		t.Fatalf("upsert embeddings: %v", err)
+	}
+
+	tool := NewMemoryTool(workspace, "memory/memory.db", false).
+		WithChannels(nil, false).
+		WithQueryVector(func(ctx context.Context, query string) ([]float32, string, bool) {
+			return vector, "test-embed", true
+		})
+	privateCtx := toolshared.WithToolChatKind(
+		toolshared.WithToolContext(context.Background(), "pico", "chat1"), "private")
+
+	// The query shares no keywords with the entry; only the semantic channel
+	// can surface it through the tool path.
+	res := tool.Execute(privateCtx, map[string]any{"action": "search", "query": "我害怕黑暗"})
+	if res.IsError {
+		t.Fatalf("search failed: %s", res.ForLLM)
+	}
+	if !strings.Contains(res.ForLLM, "怕黑") {
+		t.Fatalf("semantic hit missing from tool results: %s", res.ForLLM)
+	}
+}
+
+func TestMemoryToolSearchDegradesWithoutVector(t *testing.T) {
+	workspace := t.TempDir()
+	store, err := memstore.Open(filepath.Join(workspace, "memory", "memory.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	if _, err := store.Add(context.Background(), memstore.AddInput{
+		Text: "用户喜欢乌龙茶", Layer: memstore.LayerProfile, Audience: "private",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	privateCtx := toolshared.WithToolChatKind(
+		toolshared.WithToolContext(context.Background(), "pico", "chat1"), "private")
+
+	// A resolver that reports unavailable must leave lexical search intact.
+	tool := NewMemoryTool(workspace, "memory/memory.db", false).
+		WithChannels(nil, false).
+		WithQueryVector(func(ctx context.Context, query string) ([]float32, string, bool) {
+			return nil, "", false
+		})
+	res := tool.Execute(privateCtx, map[string]any{"action": "search", "query": "乌龙茶"})
+	if res.IsError {
+		t.Fatalf("search failed: %s", res.ForLLM)
+	}
+	if !strings.Contains(res.ForLLM, "乌龙茶") {
+		t.Fatalf("lexical fallback missing: %s", res.ForLLM)
+	}
+}
