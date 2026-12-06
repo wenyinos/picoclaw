@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
+import { getModels } from "@/api/models"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
@@ -1892,12 +1893,18 @@ function SettingsTab({
 }) {
   const mt = useMemoryT()
   const [settings, setSettings] = useState<MemorySettings | null>(null)
+  const [modelNames, setModelNames] = useState<string[]>([])
 
   useEffect(() => {
     memoryApi
       .settings()
       .then(setSettings)
       .catch((e: Error) => onError(e.message))
+    getModels()
+      .then((res) =>
+        setModelNames(res.models.map((m) => m.model_name).filter(Boolean)),
+      )
+      .catch(() => setModelNames([]))
   }, [])
 
   if (!settings)
@@ -2001,6 +2008,39 @@ function SettingsTab({
           className="mt-1"
         />
       </label>
+      <div className="rounded-lg border p-3 text-sm">
+        <div className="mb-1 font-medium">
+          {mt("settings.llmExtractionTitle")}
+        </div>
+        <p className="text-muted-foreground mb-2 text-xs">
+          {mt("settings.llmExtractionHint")}
+        </p>
+        <label className="flex items-center justify-between">
+          <span>{mt("settings.llmExtraction")}</span>
+          <input
+            type="checkbox"
+            checked={settings.llm_extraction_enabled ?? false}
+            onChange={(e) =>
+              update("llm_extraction_enabled", e.target.checked)
+            }
+          />
+        </label>
+        <label className="mt-2 block">
+          {mt("settings.extractModel")}
+          <select
+            className="border-input bg-background mt-1 h-9 w-full rounded-md border px-3 text-sm"
+            value={settings.extract_model ?? ""}
+            onChange={(e) => update("extract_model", e.target.value)}
+          >
+            <option value="">{mt("settings.extractModelAuto")}</option>
+            {modelNames.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
       <div className="rounded-lg border p-3 text-sm">
         <div className="mb-1 font-medium">{mt("settings.proactiveTitle")}</div>
         <p className="text-muted-foreground mb-2 text-xs">

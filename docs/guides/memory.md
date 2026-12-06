@@ -44,7 +44,8 @@ workspace/
 
 - `enabled`: disables long-term memory entirely when `false`; there is no Markdown fallback.
 - `budget_tokens`: total injection budget for fixed and retrieved blocks. The fixed block (persona/relationship/profile/boundary) first takes 50% of the total budget, and base content is capped at 70% of that fixed block. `boundary` participates in the fixed-block budget, but at least the first core rule is kept even when it alone exceeds the cap; overflow is reported through `FixedUsage.CoreOverflow/OverflowTokens`. Boundaries still obey audience, channel-visibility, and fictional filtering.
-- `auto_extract`: run rule-based extraction after each turn. Group/public chats are skipped: shared conversation never enters the personal profile.
+- `auto_extract`: run extraction after each turn. Group/public chats are skipped: shared conversation never enters the personal profile.
+- `llm_extraction_enabled` (off by default): use the model for extraction with automatic fallback to rule extraction on failure. `extract_model` names a `model_list` entry; when empty it falls back to the light model (`routing.light_model`) and then the primary model. Model output is untrusted: `layer` is limited to `profile`/`episodic`, numbers are clamped to `[0,1]`, and with `review_required` every candidate waits for review. The prompt version is recorded in `sources.prompt_version` (`extraction_prompt_v1`) and the model in `sources.extraction_model`.
 - `review_required`: uncertain memories enter `pending_review` and are not injected.
 - `private_channel_exclusions` (0.7.3): every channel reads `audience=private` memories by default; add the channels you want to opt out. The settings page renders this as checkboxes, checked by default. The old `private_channels` field is no longer read. Group/public chats stay invisible regardless of this setting; since 0.7.10 the prompt and tool paths enforce this as well.
 - `inject_fictional`: whether role-play memories may enter real conversations (off by default).
@@ -87,6 +88,8 @@ The write firewall runs before those branches:
 - Emotional one-liners (`今天好累`, `抱抱`, `想你了`) only update `current_mood` with a 24-hour TTL; they do not create entries.
 
 With `auto_extract` enabled, the turn end enqueues a durable `extraction` job in `memory_jobs`. Its payload stores only the session, origin event and a keyed digest of the source text, never the chat body. A worker reloads the persisted session, verifies the digest, and writes a text-free governance receipt on success (including zero candidates). Invalid permanent input becomes blocked; transient failures retry with backoff. Jobs left by a process exit remain available to a later worker.
+
+With `llm_extraction_enabled`, the worker calls the extraction model after the rule guards: bare mood one-liners still only update relationship state, and dialogue/setting documents are still dropped before the model is called. The model returns structured candidates (`text/subject/predicate/facet/layer/importance/confidence`) plus `mood_concern` (used by proactive outreach). Timeouts or parse failures fall back to rule extraction; the governance receipt records `llm_fallback_rules`, and successes record `extraction_completed_llm`. Both paths share the same write governance (deduplication, evidence text, origin events, review status).
 
 ## Proactive outreach (silence greeting)
 

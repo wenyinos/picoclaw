@@ -62,6 +62,8 @@
 
 ## 2. 方案 A：LLM 抽取（已拍板）
 
+> **实施状态（2026-12-06）：已实施**。复用预留字段（`llm_extraction_enabled`/`extract_model`，零新增配置）；新增 `memstore.ExtractLLMTurnWithSource`（共享治理闭包）、`SourceLLMInferred`、`extract.go` 导出规则闸、agent 抽取 prompt/解析/降级、/memory 后台配置区与五语言文案；单测覆盖治理、降级与白名单。
+
 ### 2.1 决策记录
 
 - 抽取使用 LLM 替换/补充规则抽取，**新增独立轻量 provider 配置**（用户 2026-12-06 拍板），不与聊天主模型强绑定。

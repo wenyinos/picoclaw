@@ -73,12 +73,40 @@ func (al *AgentLoop) runExtractionJobs(parent context.Context) {
 		if eventAt <= 0 {
 			eventAt = time.Now().UnixMilli()
 		}
-		results, err := store.ExtractTurnWithSource(ctx, memstore.ExtractSource{
+		source := memstore.ExtractSource{
 			EventID: payload.OriginEventID, OriginRevision: payload.OriginRevision,
 			Backend: "jsonl", Locator: payload.SessionKey, SessionKey: payload.SessionKey,
 			MessageID: payload.MessageID, Role: "user", EventAt: eventAt,
 			DomainID: payload.DomainID,
-		}, sourceText, "", time.UnixMilli(eventAt), al.cfg.Memory.ReviewRequired)
+		}
+		var results []memstore.AddResult
+		llmAttempted := false
+		usedLLM := false
+		// The rule guards run before the model: bare mood lines keep updating the
+		// relationship TTL, and role-play/setting text never reaches the LLM.
+		if al.cfg.Memory.LLMExtractionEnabled &&
+			!memstore.IsMoodOnlyText(sourceText) && !memstore.IsRoleplayLikeText(sourceText) {
+			llmAttempted = true
+			llmResult, modelID, llmErr := al.extractWithLLM(ctx, agent, sourceText)
+			if llmErr != nil {
+				logger.DebugCF("memory", "llm extraction failed; falling back to rules", map[string]any{
+					"error": llmErr.Error(),
+				})
+			} else {
+				results, err = store.ExtractLLMTurnWithSource(ctx, source, sourceText,
+					llmResult.Candidates, modelID, extractionPromptVersion,
+					time.UnixMilli(eventAt), al.cfg.Memory.ReviewRequired)
+				usedLLM = err == nil
+				if err == nil && llmResult.MoodConcern != "none" {
+					logger.DebugCF("memory", "extraction noted mood concern", map[string]any{
+						"mood_concern": llmResult.MoodConcern,
+					})
+				}
+			}
+		}
+		if !usedLLM {
+			results, err = store.ExtractTurnWithSource(ctx, source, sourceText, "", time.UnixMilli(eventAt), al.cfg.Memory.ReviewRequired)
+		}
 		if err != nil {
 			if errors.Is(err, memstore.ErrMemoryNotReady) {
 				_ = store.FailJob(ctx, job.JobID, "waiting for memory recovery", 2*time.Minute, 0)
@@ -87,8 +115,15 @@ func (al *AgentLoop) runExtractionJobs(parent context.Context) {
 			}
 			continue
 		}
+		receiptReason := "extraction_completed"
+		switch {
+		case usedLLM:
+			receiptReason = "extraction_completed_llm"
+		case llmAttempted:
+			receiptReason = "llm_fallback_rules"
+		}
 		if err := store.RecordExtractionReceipt(ctx, job.JobID, "completed", len(results),
-			"extraction_completed"); err != nil {
+			receiptReason); err != nil {
 			_ = store.FailJob(ctx, job.JobID, "extraction receipt failed", 30*time.Second, 5)
 			continue
 		}

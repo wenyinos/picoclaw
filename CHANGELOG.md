@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### 记忆抽取（LLM 抽取，默认关闭）
+
+- 新增模型抽取：`memory.llm_extraction_enabled`（默认关闭）+ `memory.extract_model`（`model_list` 模型名，留空回退轻量模型/主模型）；调用或解析失败自动降级规则抽取，治理回执区分 `extraction_completed_llm` / `llm_fallback_rules`。
+- 治理一致：LLM 候选与规则抽取共用同一写入路径（去重、证据原文、来源事件、audience=private）；`layer` 白名单 `profile`/`episodic`，数值裁剪 `[0,1]`；`review_required` 时全部候选进待审核；`sources` 记录 `extraction_model` 与 `prompt_version=extraction_prompt_v1`。
+- 规则闸保留：纯情绪短句仍只更新关系状态，疑似台词/设定稿不会调用模型。
+- 抽取响应同时返回 `mood_concern`（none/low/high），为后续语气主动联系预留，当前仅记录调试日志。
+- 后台 /memory 设置页新增「记忆抽取」配置区（开关 + 抽取模型下拉），五语言文案。
+- 兼容：配置 Schema 仍为 v3、主库 Schema 仍为 v4；新字段全部可选，旧 `config.json` 可直接加载。
+
 ### 记忆主动联系（静默问候，默认关闭）
 
 - 新增静默问候：`memory.proactive_recall_enabled`（默认关闭）+ `memory.proactive_silence_hours`（默认 72 小时），依赖 heartbeat 服务；最近真实入站消息超过阈值时，heartbeat 回合获得可选问候提示，模型可回复 `HEARTBEAT_OK` 保持沉默。

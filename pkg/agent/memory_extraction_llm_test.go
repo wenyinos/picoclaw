@@ -1,0 +1,145 @@
+package agent
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/memstore"
+	"github.com/sipeed/picoclaw/pkg/providers"
+)
+
+type scriptedProvider struct {
+	content string
+}
+
+func (p *scriptedProvider) Chat(
+	ctx context.Context,
+	messages []providers.Message,
+	tools []providers.ToolDefinition,
+	model string,
+	opts map[string]any,
+) (*providers.LLMResponse, error) {
+	return &providers.LLMResponse{Content: p.content, ToolCalls: []providers.ToolCall{}}, nil
+}
+
+func (p *scriptedProvider) GetDefaultModel() string { return "scripted-model" }
+
+func TestParseLLMExtractionResponse(t *testing.T) {
+	result, err := parseLLMExtractionResponse("```json\n" +
+		`{"candidates":[{"text":"用户喜欢乌龙茶","subject":"user","predicate":"preference","facet":"饮品","layer":"profile","importance":0.8,"confidence":0.9},{"text":"用户上周去杭州","layer":"episodic","importance":0.5,"confidence":0.6}],"mood_concern":"HIGH"}` +
+		"\n```")
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if len(result.Candidates) != 2 {
+		t.Fatalf("candidates = %d, want 2", len(result.Candidates))
+	}
+	if result.MoodConcern != "high" {
+		t.Fatalf("mood = %q, want high", result.MoodConcern)
+	}
+
+	if _, err := parseLLMExtractionResponse("not json at all"); err == nil {
+		t.Fatal("expected parse error for garbage output")
+	}
+}
+
+func TestParseLLMExtractionResponseTrimsCandidates(t *testing.T) {
+	raw := `{"candidates":[` + strings.Repeat(`{"text":"x","layer":"profile"},`, 8) + `{}],"mood_concern":"none"}`
+	result, err := parseLLMExtractionResponse(raw)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if len(result.Candidates) > extractionMaxCandidates {
+		t.Fatalf("candidates = %d, want <= %d", len(result.Candidates), extractionMaxCandidates)
+	}
+}
+
+func TestBuildExtractionMessages(t *testing.T) {
+	msgs := buildExtractionMessages("我养了一只猫叫团子")
+	if len(msgs) != 2 {
+		t.Fatalf("messages = %d, want 2", len(msgs))
+	}
+	if !strings.Contains(msgs[0].Content, "JSON") {
+		t.Fatal("system prompt must define the JSON contract")
+	}
+	if !strings.Contains(msgs[1].Content, "团子") {
+		t.Fatal("user message must carry the source text")
+	}
+}
+
+func TestRunExtractionJobs_LLMPath(t *testing.T) {
+	al, cfg, _, _, cleanup := newTestAgentLoop(t)
+	defer cleanup()
+	cfg.Memory = config.MemoryConfig{Enabled: true, AutoExtract: true, LLMExtractionEnabled: true}
+
+	agent := al.agentForSession("llm-worker-session")
+	if agent == nil {
+		t.Fatal("no agent for session")
+	}
+	agent.Provider = &scriptedProvider{content: `{"candidates":[{"text":"用户喜欢喝乌龙茶","layer":"profile","importance":0.8,"confidence":0.9}],"mood_concern":"none"}`}
+	agent.Sessions.AddMessage("llm-worker-session", "user", "我真的很喜欢喝乌龙茶")
+
+	store, err := memstore.OpenForWorkspace(cfg.Agents.Defaults.Workspace, memstore.Config{Enabled: true})
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	source := memstore.ExtractSource{
+		EventID: memstore.BuildOriginEventID("pico", "llm-worker-session", "m1", "user"),
+		SessionKey: "llm-worker-session", MessageID: "m1", DomainID: memstore.DomainLegacyUnassigned,
+	}
+	if _, err := store.EnqueueExtractionJob(context.Background(), source, "我真的很喜欢喝乌龙茶"); err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+
+	al.runExtractionJobs(context.Background())
+
+	entries, err := store.SearchEntries(context.Background(), memstore.SearchOptions{
+		Query: "乌龙茶", DomainID: memstore.DomainLegacyUnassigned, Channel: "pico", Limit: 10,
+	})
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	if len(entries) == 0 {
+		t.Fatal("expected LLM-extracted entry")
+	}
+}
+
+func TestRunExtractionJobs_LLMFallbackToRules(t *testing.T) {
+	al, cfg, _, _, cleanup := newTestAgentLoop(t)
+	defer cleanup()
+	cfg.Memory = config.MemoryConfig{Enabled: true, AutoExtract: true, LLMExtractionEnabled: true}
+
+	agent := al.agentForSession("fallback-session")
+	if agent == nil {
+		t.Fatal("no agent for session")
+	}
+	agent.Provider = &scriptedProvider{content: "sorry, I cannot comply"}
+	userText := "以后叫我小林"
+	agent.Sessions.AddMessage("fallback-session", "user", userText)
+
+	store, err := memstore.OpenForWorkspace(cfg.Agents.Defaults.Workspace, memstore.Config{Enabled: true})
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	source := memstore.ExtractSource{
+		EventID: memstore.BuildOriginEventID("pico", "fallback-session", "m1", "user"),
+		SessionKey: "fallback-session", MessageID: "m1", DomainID: memstore.DomainLegacyUnassigned,
+	}
+	if _, err := store.EnqueueExtractionJob(context.Background(), source, userText); err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+
+	al.runExtractionJobs(context.Background())
+
+	entries, err := store.SearchEntries(context.Background(), memstore.SearchOptions{
+		Query: "小林", DomainID: memstore.DomainLegacyUnassigned, Channel: "pico", Limit: 10,
+	})
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	if len(entries) == 0 {
+		t.Fatal("expected rule-based fallback entry after LLM parse failure")
+	}
+}

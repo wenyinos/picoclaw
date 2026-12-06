@@ -92,29 +92,8 @@ func (s *Store) ExtractTurnWithSource(
 	turnAt time.Time,
 	reviewRequired bool,
 ) ([]AddResult, error) {
-	if err := s.RequireOperational(ctx); err != nil {
+	if err := s.normalizeExtractSource(ctx, &source, turnAt); err != nil {
 		return nil, err
-	}
-	if strings.TrimSpace(source.EventID) == "" {
-		return nil, fmt.Errorf("memstore: extraction source needs an origin event")
-	}
-	if strings.TrimSpace(source.SessionKey) == "" {
-		return nil, fmt.Errorf("memstore: extraction source needs a session key")
-	}
-	if source.OriginRevision <= 0 {
-		source.OriginRevision = 1
-	}
-	if source.Backend == "" {
-		source.Backend = "jsonl"
-	}
-	if source.Role == "" {
-		source.Role = "user"
-	}
-	if source.EventAt <= 0 {
-		source.EventAt = turnAt.UnixMilli()
-	}
-	if source.DomainID == "" {
-		source.DomainID = DomainLegacyUnassigned
 	}
 	if err := s.RecordOriginEvent(ctx, OriginEvent{
 		EventID: source.EventID, OriginRevision: source.OriginRevision,
@@ -138,6 +117,203 @@ func (s *Store) ExtractTurnAt(
 	return s.extractTurnWithSource(ctx, ExtractSource{SessionKey: sessionKey}, userText, assistantText, turnAt, reviewRequired)
 }
 
+// IsMoodOnlyText reports whether a message is a bare emotional one-liner that
+// must only update the relationship mood state, never become a memory entry.
+// LLM extraction callers apply this guard before calling the model so the
+// rule-based behaviour stays identical in both paths.
+func IsMoodOnlyText(text string) bool {
+	return moodPattern.MatchString(strings.TrimSpace(text))
+}
+
+// IsRoleplayLikeText reports whether the message looks like dialogue or a
+// setting document. The rule guard runs before LLM extraction as a cheap,
+// already-proven line of defence against role-play pollution (0.4.1).
+func IsRoleplayLikeText(text string) bool {
+	return isRoleplayLike(text)
+}
+
+// LLMCandidate is one structured fact proposed by the extraction model.
+// Model output is untrusted: callers must pass it through
+// ExtractLLMTurnWithSource, which whitelists and clamps every field.
+type LLMCandidate struct {
+	Text       string
+	Subject    string
+	Predicate  string
+	Facet      string
+	Layer      string
+	Importance float64
+	Confidence float64
+}
+
+// ExtractLLMTurnWithSource records the host-derived origin event and writes
+// model-proposed candidates through the same governance path as rule
+// extraction. Candidates with a non-whitelisted layer are dropped; numeric
+// values are clamped to [0,1]; ForceStatus only ever becomes pending when
+// review is required, so the model can never self-approve.
+func (s *Store) ExtractLLMTurnWithSource(
+	ctx context.Context,
+	source ExtractSource,
+	userText string,
+	candidates []LLMCandidate,
+	modelID, promptVersion string,
+	turnAt time.Time,
+	reviewRequired bool,
+) ([]AddResult, error) {
+	text := strings.TrimSpace(userText)
+	if s == nil || text == "" {
+		return nil, nil
+	}
+	if turnAt.IsZero() {
+		turnAt = time.Now()
+	}
+	if err := s.normalizeExtractSource(ctx, &source, turnAt); err != nil {
+		return nil, err
+	}
+	if err := s.RecordOriginEvent(ctx, OriginEvent{
+		EventID: source.EventID, OriginRevision: source.OriginRevision,
+		SourceBackend: source.Backend, SourceLocator: source.Locator,
+		SessionKey: source.SessionKey, MessageID: source.MessageID, Role: source.Role,
+		Available: true, EventAt: source.EventAt, DomainID: source.DomainID,
+	}); err != nil {
+		return nil, err
+	}
+	results := []AddResult{}
+	add := s.newExtractionAdder(ctx, source, text, &results, SourceLLMInferred, reviewRequired)
+	for _, candidate := range candidates {
+		in, ok := normalizeLLMCandidate(candidate, modelID, promptVersion)
+		if !ok {
+			continue
+		}
+		// Model output is untrusted data: when review is required, every
+		// candidate waits for the owner instead of entering active memory.
+		if reviewRequired {
+			in.ForceStatus = StatusPending
+		}
+		add(in)
+	}
+	return results, nil
+}
+
+// normalizeLLMCandidate validates one model-proposed candidate. Layer is
+// restricted to profile/episodic: persona, relationship, boundary and
+// procedural writes stay owner-only. Importance and confidence are clamped so
+// a model cannot claim certainty or criticality beyond the schema range.
+func normalizeLLMCandidate(c LLMCandidate, modelID, promptVersion string) (AddInput, bool) {
+	text := strings.TrimSpace(c.Text)
+	if text == "" {
+		return AddInput{}, false
+	}
+	layer := strings.TrimSpace(c.Layer)
+	switch layer {
+	case "":
+		layer = LayerProfile
+	case LayerProfile, LayerEpisodic:
+	default:
+		return AddInput{}, false
+	}
+	return AddInput{
+		Text:          text,
+		Subject:       strings.TrimSpace(c.Subject),
+		Predicate:     strings.TrimSpace(c.Predicate),
+		Facet:         strings.TrimSpace(c.Facet),
+		Layer:         layer,
+		Importance:    clampUnit(c.Importance),
+		Confidence:    clampUnit(c.Confidence),
+		ModelID:       modelID,
+		PromptVersion: promptVersion,
+	}, true
+}
+
+func clampUnit(v float64) float64 {
+	switch {
+	case v < 0:
+		return 0
+	case v > 1:
+		return 1
+	default:
+		return v
+	}
+}
+
+// normalizeExtractSource applies the same fail-closed defaults as
+// ExtractTurnWithSource so both extraction paths record identical provenance.
+func (s *Store) normalizeExtractSource(ctx context.Context, source *ExtractSource, turnAt time.Time) error {
+	if err := s.RequireOperational(ctx); err != nil {
+		return err
+	}
+	if strings.TrimSpace(source.EventID) == "" {
+		return fmt.Errorf("memstore: extraction source needs an origin event")
+	}
+	if strings.TrimSpace(source.SessionKey) == "" {
+		return fmt.Errorf("memstore: extraction source needs a session key")
+	}
+	if source.OriginRevision <= 0 {
+		source.OriginRevision = 1
+	}
+	if source.Backend == "" {
+		source.Backend = "jsonl"
+	}
+	if source.Role == "" {
+		source.Role = "user"
+	}
+	if source.EventAt <= 0 {
+		source.EventAt = turnAt.UnixMilli()
+	}
+	if source.DomainID == "" {
+		source.DomainID = DomainLegacyUnassigned
+	}
+	return nil
+}
+
+// newExtractionAdder returns the governance-preserving add closure shared by
+// rule extraction and LLM candidate writes: private audience, evidenced text,
+// origin event, defaults and review status are applied identically.
+func (s *Store) newExtractionAdder(
+	ctx context.Context,
+	source ExtractSource,
+	evidenceText string,
+	results *[]AddResult,
+	defaultSourceType string,
+	reviewRequired bool,
+) func(AddInput) *AddResult {
+	return func(in AddInput) *AddResult {
+		if in.SourceType == "" {
+			in.SourceType = defaultSourceType
+		}
+		in.SessionKey = source.SessionKey
+		in.OriginEventID = source.EventID
+		in.OriginRevision = source.OriginRevision
+		if source.MessageID != "" {
+			in.SourceID = source.MessageID
+		}
+		in.EvidenceRootType = "jsonl.content"
+		in.Audience = "private"
+		if in.Confidence == 0 {
+			in.Confidence = 0.8
+		}
+		if in.EvidenceText == "" {
+			in.EvidenceText = evidenceText
+		}
+		if in.Realm == "" {
+			in.Realm = RealmReal
+		}
+		if in.Layer == "" {
+			in.Layer = LayerProfile
+		}
+		if in.Importance == 0 {
+			in.Importance = 0.7
+		}
+		if in.Realm == RealmUnknown && reviewRequired {
+			in.ForceStatus = StatusPending
+		}
+		if r, err := s.Add(ctx, in); err == nil && r != nil {
+			*results = append(*results, *r)
+			return r
+		}
+		return nil
+	}
+}
+
 func (s *Store) extractTurnWithSource(
 	ctx context.Context,
 	source ExtractSource,
@@ -153,42 +329,7 @@ func (s *Store) extractTurnWithSource(
 		turnAt = time.Now()
 	}
 	results := []AddResult{}
-	add := func(in AddInput) *AddResult {
-		if in.SourceType == "" {
-			in.SourceType = SourceInferred
-		}
-		in.SessionKey = source.SessionKey
-		in.OriginEventID = source.EventID
-		in.OriginRevision = source.OriginRevision
-		if source.MessageID != "" {
-			in.SourceID = source.MessageID
-		}
-		in.EvidenceRootType = "jsonl.content"
-		in.Audience = "private"
-		if in.Confidence == 0 {
-			in.Confidence = 0.8
-		}
-		if in.EvidenceText == "" {
-			in.EvidenceText = text
-		}
-		if in.Realm == "" {
-			in.Realm = RealmReal
-		}
-		if in.Layer == "" {
-			in.Layer = LayerProfile
-		}
-		if in.Importance == 0 {
-			in.Importance = 0.7
-		}
-		if in.Realm == RealmUnknown && reviewRequired {
-			in.ForceStatus = StatusPending
-		}
-		if r, err := s.Add(ctx, in); err == nil && r != nil {
-			results = append(results, *r)
-			return r
-		}
-		return nil
-	}
+	add := s.newExtractionAdder(ctx, source, text, &results, SourceInferred, reviewRequired)
 
 	// 1. Emotional one-liners only update relationship state with a 24h TTL.
 	if moodPattern.MatchString(text) {

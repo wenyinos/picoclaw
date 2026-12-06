@@ -44,7 +44,8 @@ workspace/
 
 - `enabled`：为 `false` 时完全关闭长期记忆，不会回退到 Markdown。
 - `budget_tokens`：固定块与检索块的总注入预算。固定块（persona/relationship/profile/boundary）先取总预算的 50%，基础内容再限制为固定块的 70%；`boundary` 参与固定块预算裁剪，但至少保留第一条核心规则，溢出通过 `FixedUsage.CoreOverflow/OverflowTokens` 报告。边界仍受 audience / 渠道可见性 / fictional 过滤。
-- `auto_extract`：每轮结束后用规则抽取候选记忆；群聊/公开会话不参与抽取。
+- `auto_extract`：每轮结束后抽取候选记忆；群聊/公开会话不参与抽取。
+- `llm_extraction_enabled`（默认关闭）：开启后用模型做抽取，失败自动降级规则抽取；`extract_model` 指定 `model_list` 中的模型名，留空时回退轻量模型（`routing.light_model`）再回退主模型。模型输出按非可信数据处理：`layer` 只允许 `profile`/`episodic`，数值裁剪到 `[0,1]`；`review_required` 开启时全部候选进入待审核。抽取 prompt 版本记录在 `sources.prompt_version`（`extraction_prompt_v1`），抽取模型记录在 `sources.extraction_model`。
 - `review_required`：新抽取的未知领域记忆进入待审核队列，不进入提示词。
 - `private_channel_exclusions`（0.7.3）：默认所有渠道都能读取 `audience=private` 的记忆；把不想读取的渠道加进排除列表即可，设置页提供默认全选的复选框。旧字段 `private_channels` 已废弃且不再读取。群聊/公开会话无论配置如何始终不可见（0.7.10 起提示词与工具路径同样强制执行）。
 - `inject_fictional`：是否把角色扮演/虚构记忆注入真实对话，默认关闭。
@@ -87,6 +88,8 @@ schema v3 新增：
 - 情绪短句（`今天好累`、`抱抱`、`想你了`）只更新带 24 小时 TTL 的 `current_mood`，不落条目。
 
 `auto_extract` 开启时，turn 结束会写入 `memory_jobs` 的 `extraction` 任务；payload 只含 session、origin event 和来源正文的 keyed digest，不保存聊天正文。worker 从已持久化会话中重新读取消息并校验 digest；成功（包括 0 条候选）写入不含正文的治理回执，载荷无效等永久失败进入 blocked，暂时失败按退避重试。进程退出后未完成任务仍可由后续 worker 处理。
+
+开启 `llm_extraction_enabled` 后，worker 在规则闸之后调用抽取模型：纯情绪短句仍只更新关系状态，疑似台词/设定稿仍直接丢弃，模型不会被调用。模型返回结构化候选（`text/subject/predicate/facet/layer/importance/confidence`）与 `mood_concern`（供主动联系使用）；调用超时或解析失败时降级回规则抽取，治理回执 reason 记录 `llm_fallback_rules`，成功记录 `extraction_completed_llm`。两条路径共用同一套写入治理（去重、证据原文、来源事件、审核状态）。
 
 ## 主动联系（静默问候）
 

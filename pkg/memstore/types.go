@@ -52,6 +52,7 @@ const (
 const (
 	SourceExplicit     = "explicit"
 	SourceInferred     = "inferred"
+	SourceLLMInferred  = "llm_inferred"
 	SourceConfirmed    = "confirmed"
 	SourceManual       = "manual"
 	SourceTaskRecord   = "task_record"
