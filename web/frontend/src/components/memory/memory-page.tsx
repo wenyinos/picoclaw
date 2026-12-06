@@ -1906,6 +1906,13 @@ function SettingsTab({
   const [modelNames, setModelNames] = useState<string[]>([])
   const [domains, setDomains] = useState<MemoryDomain[]>([])
   const [newDomain, setNewDomain] = useState("")
+  const [pendingMigrations, setPendingMigrations] = useState<string[]>([])
+
+  const reloadMigrationStatus = () =>
+    memoryApi
+      .migrationStatus()
+      .then((status) => setPendingMigrations(status.optional_migrations ?? []))
+      .catch(() => setPendingMigrations([]))
 
   const reloadDomains = () =>
     memoryApi
@@ -1924,6 +1931,7 @@ function SettingsTab({
       )
       .catch(() => setModelNames([]))
     reloadDomains()
+    reloadMigrationStatus()
   }, [])
 
   if (!settings)
@@ -1949,6 +1957,17 @@ function SettingsTab({
     const routes = [...(settings.domain_routes ?? [])]
     routes[index] = { ...routes[index], [field]: value }
     updateRoutes(routes)
+  }
+
+  const runOptionalMigration = () => {
+    if (!window.confirm(mt("settings.migrationConfirm"))) return
+    memoryApi
+      .migrationApply()
+      .then(() => {
+        reloadMigrationStatus()
+        onNotice(mt("settings.migrationDone"))
+      })
+      .catch((e: Error) => onError(e.message))
   }
 
   const createDomain = () => {
@@ -2190,6 +2209,18 @@ function SettingsTab({
             ))}
           </select>
         </label>
+        {pendingMigrations.length > 0 && (
+          <div className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2">
+            <p className="text-xs">
+              {mt("settings.semanticMigrationHint", {
+                items: pendingMigrations.join(", "),
+              })}
+            </p>
+            <Button className="mt-2" onClick={runOptionalMigration}>
+              {mt("settings.runMigration")}
+            </Button>
+          </div>
+        )}
       </div>
       <div className="rounded-lg border p-3 text-sm">
         <div className="mb-1 font-medium">{mt("settings.proactiveTitle")}</div>

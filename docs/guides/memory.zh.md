@@ -155,7 +155,7 @@ FTS/LIKE 的 status/domain/realm/audience 过滤进入 SQL 后再应用候选上
 5. **1-Hop**：从 Top 种子沿 related/caused/fulfilled/next_scene 扩展，目标节点重新做 status / realm / scope / audience 校验。
 6. **语义通道**（可选，`semantic_retrieval_enabled`）：查询与条目分别用 `embedding_model` 计算向量后按余弦相似度召回 top-20，再并入同一去重集合与层配额（relationship ≤2、其他 ≤6）。权限过滤（status/realm/audience/domain/layer）在 SQL 中与向量查询联动，先过滤后打分；只使用与条目当前正文 `content_hash` 匹配的向量，换模型后旧模型的向量按 `model` 列隔离、不参与检索，由回填 worker 逐批补齐新模型向量。当前只有提示词检索装配了查询向量；`memory` 工具的 search 仍走四通道词面/时间检索。
 
-语义通道依赖可选表 `entry_embeddings`：全新数据库自动创建；旧 v4 库需要显式运行 `picoclaw memory migrate` 才会建表（幂等、先备份），在此之前语义开关自动无效（其余检索不受影响）。忘记录入会通过删除触发器与条目同事务清除向量。仪表盘迁移页的 `optional_migrations` 会列出待创建的可选对象（当前为 `entry_embeddings`）；可选迁移不阻塞启动，也不计入 `needs_schema_migration`。
+语义通道依赖可选表 `entry_embeddings`：全新数据库自动创建；旧 v4 库需要显式运行 `picoclaw memory migrate` 才会建表（幂等、先备份），在此之前语义开关自动无效（其余检索不受影响）。忘记录入会通过删除触发器与条目同事务清除向量。仪表盘迁移页的 `optional_migrations` 会列出待创建的可选对象（当前为 `entry_embeddings`）；可选迁移不阻塞启动，也不计入 `needs_schema_migration`。/memory 设置页的「语义检索」区块在缺表时直接显示提示与「执行迁移」按钮，无需切换页面。
 
 固定块（基础内容 + boundary）最多使用总预算的 50%，其中基础内容再限制为固定块的 70%；`budget_tokens` 的剩余额度给检索。boundary 参与固定块预算，但第一条核心规则始终保留，即使它单独超限；裁剪与溢出通过 `FixedUsage.BoundaryCut/OverflowTokens/CoreOverflow` 暴露且为真实赋值。固定块耗尽预算时检索为 0，不再强制注入最低 200 token。过期条目在 Search、FTS/LIKE、时间、1-hop 和 capsule 中都在 SQL 过滤阶段排除。
 

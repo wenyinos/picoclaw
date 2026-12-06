@@ -188,7 +188,9 @@ create it automatically; older v4 databases need an explicit `picoclaw memory
 migrate` (idempotent, backup first). Until then the switch has no effect and the other
 channels are unchanged. Forget removes vectors in the same transaction through a
 delete trigger. The dashboard migration page reports pending add-ons via
-`optional_migrations`; optional migrations never block startup.
+`optional_migrations`; optional migrations never block startup. The settings tab's
+"Semantic retrieval" block shows the pending hint and a "Run migration" button
+inline.
 
 The fixed block (base content plus boundary) normally receives 50% of the total
 budget, and base content is capped at 70% of that fixed block. Boundaries participate

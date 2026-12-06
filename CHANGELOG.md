@@ -14,7 +14,7 @@
 
 - 新增第六检索通道：`memory.semantic_retrieval_enabled`（默认关闭）+ `memory.embedding_model`（`model_list` 中支持 `/embeddings` 的 OpenAI 兼容模型）。查询向量走 LRU 缓存（128 条、TTL 10 分钟），失败自动退回四通道词面/时间检索。
 - 新增可选表 `entry_embeddings`（`entry_id+model` 复合主键、向量 BLOB、内容哈希）：新库自动创建；旧 v4 库需显式 `picoclaw memory migrate` 建表（幂等、先备份），缺失时 Open 正常、语义通道自动禁用。
-- 迁移状态新增 `optional_migrations`：仪表盘迁移页会提示待创建的可选对象（当前为 `entry_embeddings`），可选迁移不阻塞启动、不计入 `needs_schema_migration`。
+- 迁移状态新增 `optional_migrations`：仪表盘迁移页会提示待创建的可选对象（当前为 `entry_embeddings`），可选迁移不阻塞启动、不计入 `needs_schema_migration`；/memory 设置页「语义检索」区块在缺表时直接提供「执行迁移」按钮。
 - 向量由后台 worker 每 5 分钟批量回填（每批 16 条）；只有与条目当前 `content_hash` 匹配的向量参与检索，换模型后旧向量按 `model` 列隔离保留。
 - 权限过滤在 SQL 中与向量查询联动（status/realm/audience/domain/layer 先过滤后打分）；`Forget` 通过删除触发器与条目同事务清除向量。
 - `pkg/providers/openai_compat` 新增 `/embeddings` 实现与 `HTTPProvider` 委托；`providers.EmbeddingProvider` 为可选接口。
