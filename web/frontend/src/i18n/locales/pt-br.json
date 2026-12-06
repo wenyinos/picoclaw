@@ -998,6 +998,8 @@
       "keyPlaceholder": "Chave",
       "valuePlaceholder": "Valor",
       "updated": "Estado do relacionamento atualizado",
+      "personaDomain": "Domínio de memória",
+      "personaDomainDefault": "Padrão (global)",
       "personaTitle": "Persona",
       "personaPlaceholder": "Persona, visão de mundo, estilo de fala, limites…",
       "personaSaved": "Persona salva e ativada",

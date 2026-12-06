@@ -1113,6 +1113,8 @@
       "keyPlaceholder": "Key",
       "valuePlaceholder": "Value",
       "updated": "Relationship state updated",
+      "personaDomain": "Memory domain",
+      "personaDomainDefault": "Default (global)",
       "personaTitle": "Persona",
       "personaPlaceholder": "Persona, world view, speaking style, boundaries…",
       "personaSaved": "Persona saved and enabled",

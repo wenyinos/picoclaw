@@ -284,8 +284,8 @@ func (svc *MemoryService) UpsertPersona(ctx context.Context, mc MemoryContext,
 	if err != nil {
 		return nil, err
 	}
-	return svc.store.UpsertPersonaScoped(svc.auditContext(ctx, mc),
-		id, name, content, activate, realm, audience, scope)
+	return svc.store.UpsertPersonaScopedDomain(svc.auditContext(ctx, mc),
+		id, name, content, activate, realm, audience, scope, mc.DomainID)
 }
 
 // SetRelationshipState updates one derived relationship attribute. It is a

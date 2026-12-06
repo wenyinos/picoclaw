@@ -938,6 +938,7 @@ func (h *Handler) handleMemoryUpdatePersona(w http.ResponseWriter, r *http.Reque
 		Realm    string `json:"realm"`
 		Audience string `json:"audience"`
 		Scope    string `json:"scope"`
+		DomainID string `json:"domain_id"`
 	}](r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -946,8 +947,12 @@ func (h *Handler) handleMemoryUpdatePersona(w http.ResponseWriter, r *http.Reque
 	if body.ID == "" {
 		body.ID = "default"
 	}
+	mc := dashboardMemoryContext()
+	if domain := strings.TrimSpace(body.DomainID); domain != "" {
+		mc.DomainID = domain
+	}
 	svc := memstore.NewMemoryService(store, memoryConfigFrom(cfg))
-	p, err := svc.UpsertPersona(r.Context(), dashboardMemoryContext(),
+	p, err := svc.UpsertPersona(r.Context(), mc,
 		body.ID, body.Name, body.Content, body.Activate,
 		body.Realm, body.Audience, body.Scope,
 	)

@@ -1113,6 +1113,8 @@
       "keyPlaceholder": "键",
       "valuePlaceholder": "值",
       "updated": "已更新关系状态",
+      "personaDomain": "记忆域",
+      "personaDomainDefault": "默认（全局）",
       "personaTitle": "角色设定",
       "personaPlaceholder": "人设、世界观、说话风格、边界……",
       "personaSaved": "角色设定已保存并启用",

@@ -451,6 +451,7 @@ type Persona struct {
 	Realm     string `json:"realm"`
 	Audience  string `json:"audience"`
 	Scope     string `json:"scope"`
+	DomainID  string `json:"domain_id,omitempty"`
 	CreatedAt int64  `json:"created_at"`
 }
 

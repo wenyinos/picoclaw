@@ -295,6 +295,7 @@ var v4RelationshipColumns = []string{"domain_id", "realm", "audience", "source_e
 var v4RelationshipHistoryColumns = []string{"domain_id", "realm", "audience", "source_event_id"}
 var v4OperationColumns = []string{"request_id", "actor_ref", "reason_code", "policy_revision"}
 var v4ClusterColumns = []string{"domain_id", "generation", "stage_start", "stage_end"}
+var v4PersonaColumns = []string{"domain_id"}
 var v4SummaryColumns = []string{"domain_id", "generation", "input_fingerprint", "claims", "review_status", "invalidated_at"}
 
 // v4Plan is computed before BeginTx: Store uses MaxOpenConns(1), so any s.db
@@ -306,6 +307,7 @@ type v4Plan struct {
 	opCols           map[string]bool
 	clusterCols      map[string]bool
 	summaryCols      map[string]bool
+	personaCols      map[string]bool
 	sourceCols       map[string]bool
 	sourcesHasOrigin bool
 	missingTables    map[string]bool
@@ -320,6 +322,7 @@ func (s *Store) planV4(ctx context.Context) v4Plan {
 		opCols:         map[string]bool{},
 		clusterCols:    map[string]bool{},
 		summaryCols:    map[string]bool{},
+		personaCols:    map[string]bool{},
 		sourceCols:     map[string]bool{},
 		missingTables:  map[string]bool{},
 		missingIndexes: map[string]bool{},
@@ -341,6 +344,9 @@ func (s *Store) planV4(ctx context.Context) v4Plan {
 	}
 	for _, c := range v4SummaryColumns {
 		p.summaryCols[c] = s.hasColumnLocked(ctx, "memory_summary_versions", c)
+	}
+	for _, c := range v4PersonaColumns {
+		p.personaCols[c] = s.hasColumnLocked(ctx, "personas", c)
 	}
 	for _, c := range []string{
 		"entry_id", "conversation_id", "session_key", "message_id", "source_id",
@@ -368,7 +374,7 @@ func (s *Store) objectExistsLocked(ctx context.Context, kind, name string) bool 
 
 func (p v4Plan) complete() bool {
 	for _, cols := range []map[string]bool{
-		p.entryCols, p.relCols, p.relHistCols, p.opCols, p.clusterCols, p.summaryCols,
+		p.entryCols, p.relCols, p.relHistCols, p.opCols, p.clusterCols, p.summaryCols, p.personaCols,
 	} {
 		for _, ok := range cols {
 			if !ok {
@@ -552,6 +558,19 @@ func (s *Store) migrateToV4Locked(ctx context.Context, tx *sql.Tx, plan v4Plan, 
 		}
 	}
 
+	// 2b. personas: per-domain activation. An existing v4 database gains the
+	// column here; older rows default to the isolated legacy domain.
+	for _, col := range []struct{ name, ddl string }{
+		{"domain_id", `ALTER TABLE personas ADD COLUMN domain_id TEXT NOT NULL DEFAULT 'legacy_unassigned'`},
+	} {
+		if plan.personaCols[col.name] {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, col.ddl); err != nil {
+			return fmt.Errorf("v4 add personas.%s: %w", col.name, err)
+		}
+	}
+
 	// 3. Operation log: request identity and policy revision.
 	for _, col := range []struct{ name, ddl string }{
 		{"request_id", `ALTER TABLE memory_operations ADD COLUMN request_id TEXT NOT NULL DEFAULT ''`},
@@ -629,6 +648,7 @@ func (s *Store) migrateToV4Locked(ctx context.Context, tx *sql.Tx, plan v4Plan, 
 		`CREATE INDEX IF NOT EXISTS ix_sources_origin ON sources(origin_event_id) WHERE origin_event_id <> ''`,
 		`CREATE INDEX IF NOT EXISTS ix_memory_ops_request ON memory_operations(request_id) WHERE request_id <> ''`,
 		`CREATE INDEX IF NOT EXISTS ix_personas_active ON personas(active, realm, audience)`,
+		`CREATE INDEX IF NOT EXISTS ix_personas_domain ON personas(domain_id, active, realm, audience)`,
 		`CREATE INDEX IF NOT EXISTS ix_origin_events_session ON memory_origin_events(session_key, message_id)`,
 		`CREATE INDEX IF NOT EXISTS ix_origin_events_domain ON memory_origin_events(domain_id)`,
 		`CREATE INDEX IF NOT EXISTS ix_memory_dep_child ON memory_dependencies(child_kind, child_id)`,

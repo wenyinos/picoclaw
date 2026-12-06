@@ -427,7 +427,7 @@ func (s *Store) BuildFixedContextForDomain(
 		budget = 600
 	}
 	var parts []string
-	if persona, err := s.GetActivePersonaForChat(ctx, channel, chatKind, privateChannels, injectFictional); err == nil && persona != nil {
+	if persona, err := s.GetActivePersonaForChatDomain(ctx, domainID, channel, chatKind, privateChannels, injectFictional); err == nil && persona != nil {
 		parts = append(parts, "## 角色设定\n"+strings.TrimSpace(persona.Content))
 	}
 	includeRelationship := chatKindAllowsPrivate(chatKind) &&

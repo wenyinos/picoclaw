@@ -1087,12 +1087,18 @@ function RelationshipTab({
   const [personaRealm, setPersonaRealm] = useState("real")
   const [personaAudience, setPersonaAudience] = useState("private")
   const [personaScope, setPersonaScope] = useState("user")
+  const [personaDomain, setPersonaDomain] = useState("")
+  const [domains, setDomains] = useState<MemoryDomain[]>([])
 
   const load = () => {
     memoryApi
       .relationship()
       .then((r) => setValues(r.values || []))
       .catch((e: Error) => onError(e.message))
+    memoryApi
+      .domains()
+      .then((r) => setDomains(r.domains || []))
+      .catch(() => setDomains([]))
     memoryApi
       .persona()
       .then((r) => {
@@ -1104,6 +1110,7 @@ function RelationshipTab({
           setPersonaRealm(r.active.realm || "real")
           setPersonaAudience(r.active.audience || "private")
           setPersonaScope(r.active.scope || "user")
+          setPersonaDomain(r.active.domain_id || "")
         }
       })
       .catch((e: Error) => onError(e.message))
@@ -1205,6 +1212,23 @@ function RelationshipTab({
             />
           </label>
         </div>
+        <label className="text-sm">
+          {mt("relationship.personaDomain")}
+          <select
+            className="border-input bg-background mt-1 h-9 w-full rounded-md border px-3 text-sm"
+            value={personaDomain}
+            onChange={(e) => setPersonaDomain(e.target.value)}
+          >
+            <option value="">
+              {mt("relationship.personaDomainDefault")}
+            </option>
+            {domains.map((d) => (
+              <option key={d.domain_id} value={d.domain_id}>
+                {d.domain_id}
+              </option>
+            ))}
+          </select>
+        </label>
         <div className="flex gap-2">
           <Button
             onClick={() =>
@@ -1216,6 +1240,7 @@ function RelationshipTab({
                   personaRealm,
                   personaAudience,
                   personaScope,
+                  personaDomain,
                 )
                 .then(() => {
                   onNotice(mt("relationship.personaSaved"))

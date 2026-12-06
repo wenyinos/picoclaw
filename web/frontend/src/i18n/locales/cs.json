@@ -996,6 +996,8 @@
       "keyPlaceholder": "Klíč",
       "valuePlaceholder": "Hodnota",
       "updated": "Stav vztahu aktualizován",
+      "personaDomain": "Paměťová doména",
+      "personaDomainDefault": "Výchozí (globální)",
       "personaTitle": "Persona",
       "personaPlaceholder": "Persona, světový názor, styl řeči, hranice…",
       "personaSaved": "Persona uložena a aktivována",

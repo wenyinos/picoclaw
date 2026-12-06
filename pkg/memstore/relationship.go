@@ -13,7 +13,7 @@ func scanPersona(row scanner) (Persona, error) {
 	var p Persona
 	var active int
 	err := row.Scan(&p.ID, &p.Name, &p.Version, &p.Content, &active,
-		&p.Realm, &p.Audience, &p.Scope, &p.CreatedAt)
+		&p.Realm, &p.Audience, &p.Scope, &p.DomainID, &p.CreatedAt)
 	if err != nil {
 		return Persona{}, err
 	}
@@ -212,7 +212,7 @@ func (s *Store) GetRelationshipHistory(ctx context.Context, key string) ([]Relat
 // ListPersonas returns all persona versions.
 func (s *Store) ListPersonas(ctx context.Context) ([]Persona, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id,name,version,content,active,realm,audience,scope,created_at
+		`SELECT id,name,version,content,active,realm,audience,scope,domain_id,created_at
 		 FROM personas ORDER BY active DESC, created_at DESC, id, version DESC`)
 	if err != nil {
 		return nil, err
@@ -232,7 +232,7 @@ func (s *Store) ListPersonas(ctx context.Context) ([]Persona, error) {
 // GetActivePersona returns the first active persona for administrative views.
 func (s *Store) GetActivePersona(ctx context.Context) (*Persona, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id,name,version,content,active,realm,audience,scope,created_at
+		`SELECT id,name,version,content,active,realm,audience,scope,domain_id,created_at
 		 FROM personas WHERE active=1 ORDER BY created_at DESC, version DESC LIMIT 1`)
 	p, err := scanPersona(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -265,9 +265,44 @@ func (s *Store) GetActivePersonaForChat(
 	privateChannels []string,
 	injectFictional bool,
 ) (*Persona, error) {
+	return s.GetActivePersonaForChatDomain(ctx, DomainLegacyUnassigned,
+		channel, chatKind, privateChannels, injectFictional)
+}
+
+// GetActivePersonaForChatDomain returns the active persona for one memory
+// domain. The domain's own active persona wins; when it has none, the isolated
+// legacy persona is used as the global default so pre-routing configurations
+// keep their behaviour after upgrade.
+func (s *Store) GetActivePersonaForChatDomain(
+	ctx context.Context,
+	domainID, channel, chatKind string,
+	privateChannels []string,
+	injectFictional bool,
+) (*Persona, error) {
+	domainID = strings.TrimSpace(domainID)
+	if domainID == "" {
+		domainID = DomainLegacyUnassigned
+	}
+	persona, err := s.activePersonaForDomain(ctx, domainID, channel, chatKind, privateChannels, injectFictional)
+	if err != nil || persona != nil {
+		return persona, err
+	}
+	if domainID == DomainLegacyUnassigned {
+		return nil, nil
+	}
+	return s.activePersonaForDomain(ctx, DomainLegacyUnassigned, channel, chatKind, privateChannels, injectFictional)
+}
+
+func (s *Store) activePersonaForDomain(
+	ctx context.Context,
+	domainID, channel, chatKind string,
+	privateChannels []string,
+	injectFictional bool,
+) (*Persona, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id,name,version,content,active,realm,audience,scope,created_at
-		 FROM personas WHERE active=1 ORDER BY created_at DESC, version DESC`)
+		`SELECT id,name,version,content,active,realm,audience,scope,domain_id,created_at
+		 FROM personas WHERE active=1 AND domain_id=?
+		 ORDER BY created_at DESC, version DESC`, domainID)
 	if err != nil {
 		return nil, err
 	}
@@ -300,6 +335,22 @@ func (s *Store) UpsertPersonaScoped(
 	activate bool,
 	realm, audience, scope string,
 ) (*Persona, error) {
+	return s.UpsertPersonaScopedDomain(ctx, id, name, content, activate, realm, audience, scope, DomainLegacyUnassigned)
+}
+
+// UpsertPersonaScopedDomain creates a version inside one memory domain. An
+// activation only deactivates other personas of the same scope AND domain, so
+// different domains keep their own active persona.
+func (s *Store) UpsertPersonaScopedDomain(
+	ctx context.Context,
+	id, name, content string,
+	activate bool,
+	realm, audience, scope, domainID string,
+) (*Persona, error) {
+	domainID = strings.TrimSpace(domainID)
+	if domainID == "" {
+		domainID = DomainLegacyUnassigned
+	}
 	if trimSpace(content) == "" {
 		return nil, fmt.Errorf("memstore: empty persona content")
 	}
@@ -328,15 +379,15 @@ func (s *Store) UpsertPersonaScoped(
 	}
 	if activate {
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE personas SET active=0 WHERE scope=?`, scope); err != nil {
+			`UPDATE personas SET active=0 WHERE scope=? AND domain_id=?`, scope, domainID); err != nil {
 			return nil, err
 		}
 	}
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO personas(id,name,version,content,active,realm,audience,scope,created_at)
-		 VALUES(?,?,?,?,?,?,?,?,?)`,
+		`INSERT INTO personas(id,name,version,content,active,realm,audience,scope,domain_id,created_at)
+		 VALUES(?,?,?,?,?,?,?,?,?,?)`,
 		id, trimSpace(name), version, trimSpace(content), boolInt(activate),
-		realm, audience, scope, now); err != nil {
+		realm, audience, scope, domainID, now); err != nil {
 		return nil, err
 	}
 	if err := s.logOperation(ctx, tx, OperationLog{
@@ -354,7 +405,8 @@ func (s *Store) UpsertPersonaScoped(
 	}
 	return &Persona{
 		ID: id, Name: trimSpace(name), Version: version, Content: trimSpace(content),
-		Active: activate, Realm: realm, Audience: audience, Scope: scope, CreatedAt: now,
+		Active: activate, Realm: realm, Audience: audience, Scope: scope,
+		DomainID: domainID, CreatedAt: now,
 	}, nil
 }
 
@@ -368,17 +420,17 @@ func (s *Store) ActivatePersona(ctx context.Context, id string) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	var version int
-	var scope string
+	var scope, domainID string
 	if err := tx.QueryRowContext(ctx,
-		`SELECT version,scope FROM personas WHERE id=? ORDER BY version DESC LIMIT 1`, id).
-		Scan(&version, &scope); err != nil {
+		`SELECT version,scope,domain_id FROM personas WHERE id=? ORDER BY version DESC LIMIT 1`, id).
+		Scan(&version, &scope, &domainID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("memstore: persona %q not found", id)
 		}
 		return err
 	}
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE personas SET active=0 WHERE scope=?`, scope); err != nil {
+		`UPDATE personas SET active=0 WHERE scope=? AND domain_id=?`, scope, domainID); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx,

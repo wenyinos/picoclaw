@@ -400,3 +400,45 @@ func TestMemoryAPI_CreateDomain(t *testing.T) {
 		t.Fatalf("empty domain status = %d, want 400", rec.Code)
 	}
 }
+
+func TestMemoryAPI_PersonaDomain(t *testing.T) {
+	h, _ := newMemoryTestHandler(t)
+	mux := http.NewServeMux()
+	h.registerMemoryRoutes(mux)
+
+	rec := doJSON(t, mux, http.MethodPut, "/api/memory/persona", map[string]any{
+		"id": "default", "name": "恋人", "content": "温柔语气", "activate": true,
+		"realm": "real", "audience": "private", "scope": "user", "domain_id": "dom_lover",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("put persona status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var created struct {
+		DomainID string `json:"domain_id"`
+		Version  int    `json:"version"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+	if created.DomainID != "dom_lover" || created.Version == 0 {
+		t.Fatalf("unexpected persona: %s", rec.Body.String())
+	}
+
+	rec = doJSON(t, mux, http.MethodGet, "/api/memory/persona", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get persona status = %d", rec.Code)
+	}
+	var list struct {
+		Personas []struct {
+			DomainID string `json:"domain_id"`
+		} `json:"personas"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &list)
+	found := false
+	for _, p := range list.Personas {
+		if p.DomainID == "dom_lover" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("persona domain missing from list: %s", rec.Body.String())
+	}
+}

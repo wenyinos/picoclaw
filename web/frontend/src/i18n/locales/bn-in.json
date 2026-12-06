@@ -997,6 +997,8 @@
       "keyPlaceholder": "কী",
       "valuePlaceholder": "মান",
       "updated": "সম্পর্কের অবস্থা আপডেট হয়েছে",
+      "personaDomain": "স্মৃতি ডোমেইন",
+      "personaDomainDefault": "ডিফল্ট (গ্লোবাল)",
       "personaTitle": "পার্সোনা",
       "personaPlaceholder": "পার্সোনা, বিশ্বদর্শন, বলার ধরন, সীমা…",
       "personaSaved": "পার্সোনা সংরক্ষিত ও সক্রিয় হয়েছে",

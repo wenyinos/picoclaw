@@ -252,6 +252,7 @@ export interface Persona {
   realm: string
   audience: string
   scope: string
+  domain_id?: string
   created_at: number
 }
 
@@ -416,6 +417,7 @@ export const memoryApi = {
     realm = "real",
     audience = "private",
     scope = "user",
+    domainId = "",
   ) =>
     request<Persona>("/api/memory/persona", {
       method: "PUT",
@@ -427,6 +429,7 @@ export const memoryApi = {
         realm,
         audience,
         scope,
+        domain_id: domainId,
       }),
     }),
   settings: () => request<MemorySettings>("/api/memory/settings"),

@@ -195,6 +195,7 @@ var schemaStatements = []string{
 		realm TEXT NOT NULL DEFAULT 'real',
 		audience TEXT NOT NULL DEFAULT 'private',
 		scope TEXT NOT NULL DEFAULT 'user',
+		domain_id TEXT NOT NULL DEFAULT 'legacy_unassigned',
 		created_at INTEGER NOT NULL,
 		PRIMARY KEY (id, version)
 	)`,
@@ -290,6 +291,7 @@ func (s *Store) bootstrapFresh(ctx context.Context) error {
 		opCols:        map[string]bool{},
 		clusterCols:   map[string]bool{},
 		summaryCols:   map[string]bool{},
+		personaCols:   map[string]bool{},
 		sourceCols:    map[string]bool{},
 		missingTables: map[string]bool{},
 	}
@@ -299,6 +301,9 @@ func (s *Store) bootstrapFresh(ctx context.Context) error {
 	for _, c := range v4RelationshipColumns {
 		plan.relCols[c] = true
 		plan.relHistCols[c] = true
+	}
+	for _, c := range v4PersonaColumns {
+		plan.personaCols[c] = true
 	}
 	for _, c := range []string{
 		"entry_id", "conversation_id", "session_key", "message_id", "source_id",
