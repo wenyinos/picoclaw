@@ -1073,6 +1073,7 @@
       "migrating": "Migruje se...",
       "apply": "Spustit migraci jedním kliknutím",
       "upToDate": "Schema databáze je aktuální; nová záloha se vytváří pouze před skutečnou změnou.",
+      "optionalMigrations": "K dispozici je volitelná migrace: {{items}}. Spusťte migraci výše pro vytvoření těchto doplňků; spuštění není blokováno.",
       "needsSchemaMigration": "Vyžadována migrace/oprava schema",
       "qualityHint": "Upozornění na kvalitu dat: {{count}} položek má prázdný predicate (neblokuje migraci).",
       "databasePath": "Databáze: {{path}}",

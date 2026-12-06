@@ -1350,9 +1350,18 @@ function MigrationTab({
               ? mt("migration.migrating")
               : mt("migration.apply")}
           </Button>
-          {status && !status.needs_migration && (
-            <span className="text-sm text-emerald-600">
-              {mt("migration.upToDate")}
+          {status &&
+            !status.needs_migration &&
+            (status.optional_migrations?.length ?? 0) === 0 && (
+              <span className="text-sm text-emerald-600">
+                {mt("migration.upToDate")}
+              </span>
+            )}
+          {status && (status.optional_migrations?.length ?? 0) > 0 && (
+            <span className="text-muted-foreground text-sm">
+              {mt("migration.optionalMigrations", {
+                items: (status.optional_migrations ?? []).join(", "),
+              })}
             </span>
           )}
           {status?.needs_migration && (

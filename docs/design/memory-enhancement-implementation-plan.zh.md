@@ -184,7 +184,7 @@ worker 拿到 sourceText（已从 session 重载并校验 keyed digest）
 
 ## 4. 方案 C：语义检索
 
-> **实施状态（2026-12-06）：已实施**。`entry_embeddings` 可选表（v4 内增量、显式 migrate 建表、删除触发器同事务清理）；openai_compat 新增 `/embeddings` 与 `EmbeddingProvider`；查询向量 LRU 缓存与四通道降级；后台 worker 每 5 分钟批量回填（16/批）；检索第六通道含 SQL 权限过滤与模型隔离；/memory 后台配置区与五语言文案；CLI 无需显式回填命令。配置落为平铺字段 `semantic_retrieval_enabled` + `embedding_model`（沿用 `extract_model` 先例，不新增子结构）。
+> **实施状态（2026-12-06）：已实施**。`entry_embeddings` 可选表（v4 内增量、显式 migrate 建表、删除触发器同事务清理）；openai_compat 新增 `/embeddings` 与 `EmbeddingProvider`；查询向量 LRU 缓存与四通道降级；后台 worker 每 5 分钟批量回填（16/批）；检索第六通道含 SQL 权限过滤与模型隔离；/memory 后台配置区与五语言文案；CLI 无需显式回填命令。配置落为平铺字段 `semantic_retrieval_enabled` + `embedding_model`（沿用 `extract_model` 先例，不新增子结构）。迁移发现性：`MigrationStatus.OptionalMigrations` 列出待创建的可选对象，仪表盘迁移页提示并复用已有迁移按钮；缺表场景不阻塞 Open、不计入 `needs_schema_migration`。
 
 ### 4.1 关键约束
 

@@ -1075,6 +1075,7 @@
       "migrating": "Migrando...",
       "apply": "Executar migração em um clique",
       "upToDate": "O schema do banco está atualizado; um novo backup só é criado antes de uma alteração real.",
+      "optionalMigrations": "Migração opcional disponível: {{items}}. Execute a migração acima para criar estes complementos; a inicialização não é bloqueada.",
       "needsSchemaMigration": "Migração/reparo de schema necessário",
       "qualityHint": "Aviso de qualidade: {{count}} entradas têm predicate vazio (não bloqueia a migração).",
       "databasePath": "Banco: {{path}}",

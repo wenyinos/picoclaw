@@ -204,3 +204,70 @@ func TestDomainRoutedWritesStayIsolated(t *testing.T) {
 		}
 	}
 }
+
+func TestApplyMigration_CreatesOptionalEmbeddingTable(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	// Simulate a v4 database created before the semantic add-on existed.
+	for _, stmt := range []string{
+		`DROP TRIGGER IF EXISTS entry_embeddings_ad`,
+		`DROP TABLE IF EXISTS entry_embeddings`,
+	} {
+		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("simulate legacy db: %v", err)
+		}
+	}
+	if s.HasEmbeddingTable(ctx) {
+		t.Fatal("table should be dropped for this test")
+	}
+
+	// The optional add-on must not fail closed: startup stays ready.
+	if s.PendingMigration() {
+		t.Fatal("missing optional entry_embeddings must not block startup")
+	}
+	status, err := s.MigrationStatus(ctx)
+	if err != nil {
+		t.Fatalf("migration status: %v", err)
+	}
+	if status.NeedsSchemaMigration {
+		t.Fatal("optional add-on must not mark schema migration as required")
+	}
+	found := false
+	for _, name := range status.OptionalMigrations {
+		if name == "entry_embeddings" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("optional migration not reported: %+v", status.OptionalMigrations)
+	}
+
+	// An explicit migrate creates the table (and its delete trigger).
+	if _, err := s.ApplyMigration(ctx); err != nil {
+		t.Fatalf("ApplyMigration: %v", err)
+	}
+	if !s.HasEmbeddingTable(ctx) {
+		t.Fatal("entry_embeddings missing after explicit migrate")
+	}
+	var triggerCount int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name='entry_embeddings_ad'`).
+		Scan(&triggerCount); err != nil {
+		t.Fatalf("count trigger: %v", err)
+	}
+	if triggerCount != 1 {
+		t.Fatalf("delete trigger count = %d, want 1", triggerCount)
+	}
+
+	// Second run stays a no-op.
+	if _, err := s.ApplyMigration(ctx); err != nil {
+		t.Fatalf("second ApplyMigration: %v", err)
+	}
+	status, err = s.MigrationStatus(ctx)
+	if err != nil {
+		t.Fatalf("migration status after: %v", err)
+	}
+	if len(status.OptionalMigrations) != 0 {
+		t.Fatalf("optional migrations still reported after migrate: %+v", status.OptionalMigrations)
+	}
+}

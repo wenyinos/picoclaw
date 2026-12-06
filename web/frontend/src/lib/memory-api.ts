@@ -279,6 +279,7 @@ export interface MemoryMigrationStatus {
   origin_events?: number
   jobs?: number
   dependencies?: number
+  optional_migrations?: string[]
 }
 
 export interface MemoryMigrationReport {

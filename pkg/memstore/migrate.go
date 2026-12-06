@@ -50,6 +50,11 @@ type MigrationStatus struct {
 	OriginEvents int `json:"origin_events"`
 	Jobs         int `json:"jobs"`
 	Dependencies int `json:"dependencies"`
+
+	// OptionalMigrations lists add-on objects that an explicit migrate would
+	// create (currently entry_embeddings for semantic retrieval). Their absence
+	// never blocks startup, and they are not part of NeedsSchemaMigration.
+	OptionalMigrations []string `json:"optional_migrations,omitempty"`
 }
 
 // MigrationReport is returned after applying the migration chain.
@@ -992,6 +997,9 @@ func (s *Store) MigrationStatus(ctx context.Context) (MigrationStatus, error) {
 	}
 	if s.tableExistsLocked(ctx, "memory_domains") {
 		st.Domains, _ = s.countLocked(ctx, "memory_domains")
+	}
+	if !s.tableExistsLocked(ctx, "entry_embeddings") {
+		st.OptionalMigrations = append(st.OptionalMigrations, "entry_embeddings")
 	}
 	if s.tableExistsLocked(ctx, "memory_origin_events") {
 		st.OriginEvents, _ = s.countLocked(ctx, "memory_origin_events")

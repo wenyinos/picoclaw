@@ -34,7 +34,9 @@ title: Changelog
   channel using cosine similarity over local vectors (`entry_embeddings`), with SQL
   permission filters, content-hash freshness, model isolation, a query-vector LRU
   cache and automatic lexical fallback. Older v4 databases need an explicit
-  `picoclaw memory migrate` to create the optional table.
+  `picoclaw memory migrate` to create the optional table; the migration page lists
+  pending add-ons via `optional_migrations` and optional migrations never block
+  startup.
 
 ## 0.9.6 — current stable
 

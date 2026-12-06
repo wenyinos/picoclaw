@@ -131,7 +131,7 @@ Prompt 注入使用更窄的检索路径：active 的 relationship、episodic、
 5. **1-Hop** —— 从顶层种子扩展 related、caused、fulfilled、next-scene 边；目标重新检查状态、realm、scope 与受众。
 6. **语义通道**（可选）—— 查询与条目用 `embedding_model` 计算向量并按余弦相似度召回 top-20，再并入同一去重集合与层配额。权限过滤与向量查询在 SQL 中联动；只使用与条目当前 `content_hash` 匹配的向量，其他模型的向量按 `model` 隔离。查询向量带 LRU 缓存（128 条、10 分钟），失败退回词面通道；条目向量每 5 分钟分批回填（16 条/批）。`memory` 工具搜索仍只走词面/时间通道。
 
-语义通道依赖可选表 `entry_embeddings`：新库自动创建；旧 v4 库需显式 `picoclaw memory migrate`（幂等、先备份），在此之前开关无效且其余通道不受影响。忘记录入通过删除触发器与条目同事务清除向量。
+语义通道依赖可选表 `entry_embeddings`：新库自动创建；旧 v4 库需显式 `picoclaw memory migrate`（幂等、先备份），在此之前开关无效且其余通道不受影响。忘记录入通过删除触发器与条目同事务清除向量。仪表盘迁移页通过 `optional_migrations` 提示待创建的可选对象，不阻塞启动。
 
 固定块（基础内容 + boundary）正常获得总预算的 50%，基础内容最多占固定块的 70%。Boundary 参与固定块预算，但首条核心规则即使自身超限也会保留；此时固定块可能超出分配，检索预算变为 0。裁剪与溢出通过 `FixedUsage.BoundaryCut`、`OverflowTokens`、`CoreOverflow` 暴露。
 

@@ -1190,6 +1190,7 @@
       "migrating": "迁移中...",
       "apply": "执行一键迁移",
       "upToDate": "数据库 Schema 已是最新；仅在实际变更前创建新备份。",
+      "optionalMigrations": "有可选迁移可用：{{items}}。点击上方迁移按钮创建；不迁移不会阻止启动。",
       "needsSchemaMigration": "需要 schema 迁移/修复",
       "qualityHint": "数据质量提示：{{count}} 条空 predicate（不阻塞迁移）",
       "databasePath": "数据库：{{path}}",

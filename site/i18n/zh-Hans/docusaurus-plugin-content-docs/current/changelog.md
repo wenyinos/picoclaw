@@ -21,7 +21,7 @@ title: 更新日志
 
 ### 记忆：语义检索（可选开启）
 
-- `memory.semantic_retrieval_enabled` + `memory.embedding_model`：新增第六检索通道，对本地向量（`entry_embeddings`）做余弦召回；SQL 权限过滤、内容哈希新鲜度、模型隔离、查询向量 LRU 缓存与词面自动降级。旧 v4 库需显式 `picoclaw memory migrate` 创建可选表。
+- `memory.semantic_retrieval_enabled` + `memory.embedding_model`：新增第六检索通道，对本地向量（`entry_embeddings`）做余弦召回；SQL 权限过滤、内容哈希新鲜度、模型隔离、查询向量 LRU 缓存与词面自动降级。旧 v4 库需显式 `picoclaw memory migrate` 创建可选表；迁移页通过 `optional_migrations` 提示待创建对象，可选迁移不阻塞启动。
 
 ## 0.9.6 —— 当前稳定版
 

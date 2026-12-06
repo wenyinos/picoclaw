@@ -1190,6 +1190,7 @@
       "migrating": "Migrating...",
       "apply": "Run one-click migration",
       "upToDate": "The database schema is up to date; a new backup is created only before an actual change.",
+      "optionalMigrations": "Optional migration available: {{items}}. Run the migration above to create these add-ons; startup is not blocked.",
       "needsSchemaMigration": "Schema migration/repair required",
       "qualityHint": "Data quality notice: {{count}} entries have an empty predicate (does not block migration).",
       "databasePath": "Database: {{path}}",
