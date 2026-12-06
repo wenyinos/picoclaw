@@ -5,7 +5,7 @@ title: Changelog
 
 # Changelog
 
-## Unreleased
+## 0.9.15 — current stable
 
 ### Memory: multi-domain routing (opt-in)
 
@@ -38,7 +38,7 @@ title: Changelog
   pending add-ons via `optional_migrations` and optional migrations never block
   startup.
 
-## 0.9.6 — current stable
+## 0.9.6 — previous stable
 
 ### Search
 
@@ -105,7 +105,7 @@ title: Changelog
 - Existing configs still load; new fields are optional.
 - Group scripts stop by design; network remains enabled by default.
 
-## 0.9.0 — previous stable
+## 0.9.0 — released
 
 ### Runtime and dependencies
 

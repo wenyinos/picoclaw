@@ -12,7 +12,7 @@ PicoClaw keeps long-term facts in a local SQLite database instead of a free-form
 regenerable export produced by `picoclaw memory render`; PicoClaw never reads it at
 runtime, including when `memory.enabled` is `false`.
 
-The current schema is **v4**. Schema v4 is unchanged from 0.7.25 through 0.9.6; those
+The current schema is **v4**. Schema v4 is unchanged from 0.7.25 through 0.9.15; those
 releases only add tables to the independent forget ledger.
 
 ## Directory layout
@@ -286,11 +286,13 @@ See [Schema v4 and migration](./memory-schema-v4.md) and
 
 ## Explicit boundaries
 
-The 0.9.6 build does not wire the full persistent `MemoryUseManifest`, temporary
-no-memory sessions, external LLM extraction, embeddings or vector retrieval, MMR,
-proactive delivery scheduling, full multi-domain relationship support, or
-long-document chunking and time extraction. Configuration fields for some future V4
-capabilities exist, but presence of a field is not proof that the capability is wired.
+The 0.9.15 build does not wire the full persistent `MemoryUseManifest`, temporary
+no-memory sessions, MMR, multi-persona per memory domain (`personas` has no domain
+column, so persona stays chat-bound while entries and relationship state follow
+`domain_routes`), or long-document chunking and time extraction. Model-based extraction,
+embeddings/vector retrieval, proactive outreach and domain routing are implemented but
+opt-in and off by default; presence of a field is not proof that the capability is
+enabled.
 
 Long-term memory is not a security boundary by itself: a process with the same UID and
 filesystem access can bypass the application layer. Use host isolation and trusted

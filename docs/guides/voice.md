@@ -1,6 +1,6 @@
 # Voice synthesis
 
-PicoClaw 0.9.6 keeps the global voice-synthesis page and per-channel voice authorization, and corrects Telegram delivery: MP3 output from `send_tts` is sent as a native voice note without transcoding. Voice remains explicit: enabling a channel does not convert every assistant reply into audio; the model invokes `send_tts`.
+PicoClaw 0.9.15 keeps the global voice-synthesis page and per-channel voice authorization, and corrects Telegram delivery: MP3 output from `send_tts` is sent as a native voice note without transcoding. Voice remains explicit: enabling a channel does not convert every assistant reply into audio; the model invokes `send_tts`.
 
 ## Configure a provider
 
@@ -165,4 +165,4 @@ The legacy `voice.tts_model_name` and `model_list` path remains supported when n
 
 ## Boundaries
 
-Version 0.9.6 does not support voice cloning, Qwen3-TTS, Qwen inline voice design, automatic voice for every reply, or automatic splitting of long audio into multiple voice messages. Telegram sends MP3 voice notes directly; MP3 → AMR transcoding for native WeCom voice messages is out of scope. Explicit voice requests such as "讲个笑话" or "唱个歌" trigger `send_tts`, but that is not the same as converting every reply to voice.
+Version 0.9.15 does not support voice cloning, Qwen3-TTS, Qwen inline voice design, automatic voice for every reply, or automatic splitting of long audio into multiple voice messages. Telegram sends MP3 voice notes directly; MP3 → AMR transcoding for native WeCom voice messages is out of scope. Explicit voice requests such as "讲个笑话" or "唱个歌" trigger `send_tts`, but that is not the same as converting every reply to voice.

@@ -2,7 +2,7 @@
 
 本文件是 PicoClaw 仓库的工程规范，供人和 AI 代理共同遵守。与全局 `~/.zcode/AGENTS.md` 同时生效；冲突时以更具体、更严格的本文件为准。
 
-**本次核查基线：0.9.6，代码以本地 0.9.6 提交为准，主分支 `main`；主库 Schema v4，0.7.26 引入的「数据库修复」一次性升级向导仍保留且不改变主库版本。** 该基线用于说明实现状态，不是后续任务可以跳过源码核对的依据。
+**本次核查基线：0.9.15，代码以本地 0.9.15 提交为准，主分支 `main`；主库 Schema v4，0.7.26 引入的「数据库修复」一次性升级向导仍保留且不改变主库版本。0.9.15 增加四项可选记忆能力（LLM 抽取、主动联系、语义检索、多域路由），全部默认关闭。** 该基线用于说明实现状态，不是后续任务可以跳过源码核对的依据。
 
 ## 0. 开始工作前
 
@@ -168,6 +168,7 @@ pnpm run format
 
 1. **只保留 v3 → v4 单段迁移。** 不得恢复 v1 → v2 → v3 旧迁移链；v1/v2 数据库必须明确拒绝，并提示先用 0.6.x 升级到 v3。
 2. **禁止在 `Open`/启动路径自动迁移或自愈业务 Schema。** 已有 v3 库或缺对象的 v4 库必须以故障关闭模式打开，受保护读写返回 `ErrMigrationRequired`。主入口是 `picoclaw memory migrate` 或仪表盘迁移页；`memory repair` 也能进入迁移维护路径，必须按显式数据变更对待。全新空库可直接初始化为 v4；未知/未来版本不得猜测修复。
+   - `entry_embeddings`（0.9.15 语义检索）是**可选增量表**，不在启动缺对象门禁内：旧 v4 库缺失时正常打开、语义通道自动禁用，显式 migrate（迁移页或设置页内联按钮）幂等创建，`MigrationStatus.OptionalMigrations` 负责提示；不得把它加入 `nonRepairableV4Tables` 或 `NeedsSchemaMigration` 的必需清单。
 3. **迁移顺序固定：** 只读预检 → `VACUUM INTO` 备份 → 单事务 DDL/数据转换 → 最后写 `schema_version=4`。重复执行必须幂等，第二次零变更。
 4. **迁移不得猜测归属。** 旧数据进入 `legacy_unassigned` 隔离域；`sources` 逐字段保留证据原文、模型、prompt 版本、置信度、确认标志与 `message_id`，缺失列才用显式默认值。
 5. **备份/恢复必须保全独立账本及 HMAC 身份。** `forget-ledger.db` 当前与 `memory.db` 同目录、权限 0600，但主库 `VACUUM INTO` 不会包含它。恢复旧主库必须使用最新有效账本，不能拿旧账本覆盖最新墓碑；身份缺失/损坏时应故障关闭，不得静默换新身份。主库与账本没有共同原子事务，恢复后必须用 `ledger-verify` 核对身份并重放未完成的删除义务。
@@ -184,6 +185,7 @@ pnpm run format
 - 模型工具只能预览永久遗忘，不能自批；审批计划带 `expected_revision`，变更后必须报冲突。确认、核心修改、遗忘的可信 actor/批准事件来自宿主，不能使用模型生成的 `Force`、`ForceStatus`、`BypassForgetTombstone` 或 confirmed 标志替代。
 - 渠道/chat/session/scope 必须从 `pkg/tools/shared` 的请求级上下文取得；查询或工具参数只能缩小权限。不要把管理查询 `Get/List/SearchEntries` 当成普通请求的自动鉴权入口。
 - **来源事件必须由宿主生成。** 入站自动抽取（`pipeline_finalize.go`）和 `memory` 工具（`pkg/tools/memory.go`）用 `BuildOriginEventID` 生成稳定 `origin_event_id`，模型不能提供或覆盖。同一事实来自多条消息时保留多个 `sources`；`MarkOriginUnavailable` 只把来源标记不可用并重算支持度，没有其他来源的 entry 置为 `evidence_status=unsupported`、`freshness=stale`，不删除事实。
+- **LLM 抽取（0.9.15，默认关闭）。** `llm_extraction_enabled` 打开后由 agent 侧调用模型产出结构化候选，必须与规则路径共用同一写入治理（去重、证据原文、origin event、audience=private）：`layer` 白名单仅 `profile`/`episodic`，数值裁剪 `[0,1]`，`review_required` 时全部候选进 pending，`SourceLLMInferred` + `sources.extraction_model/prompt_version` 记录溯源；调用或解析失败必须降级规则路径并写 `llm_fallback_rules` 回执，不得让 LLM 失败吞掉本轮抽取。规则闸（纯情绪短句、疑似台词/设定稿）必须在模型调用之前执行。
 - **owner 写入口统一审计。** review/persona/审批等 owner 动作经 `MemoryService` 携带宿主 actor、request ID 与 reason code；不得在 API 层直接调用 Store 绕过审计。模型仍不能自批、创建可执行计划或修改 force/pinned/boundary。
 - **旧 workspace 导入只允许 CLI。** HTTP `POST /api/memory/import` 固定返回 410；导入内容默认 `private`、`pending`、`legacy_unassigned`，由 owner 复核后再提升，不得由模型触发或读取宿主机任意路径。
 
@@ -206,6 +208,7 @@ pnpm run format
 - 时间命中是独立相关性依据，不要求正文含时间词；`created_at` 不等于事件时间。
 - 1-Hop 与主检索共享去重集合和层配额（relationship ≤2、其他 ≤6）；预算按最终渲染文本计，含分隔符。
 - 空上下文不等于管理员：普通域感知查询/写入的无域兼容默认是 `legacy_unassigned`，不是所有低层 Store API 都自带该限制。敏感操作缺可信身份时拒绝，不能降级为全库视图或借管理接口扩大权限。
+- 多域路由（0.9.15）：`memory.domain_routes` 是 owner 配置，精确 `channel+chat_id` 优先于渠道级，未匹配落 `legacy_unassigned`；域由宿主从配置解析并写入请求上下文，模型不能提供或选择域。路由必须贯通抽取、`memory` 工具、固定块/检索、关系状态与主动联系；persona 表无 `domain_id` 列，仍按聊天绑定。
 
 ### 4.6 发送点与接收方
 
@@ -213,8 +216,8 @@ pnpm run format
 - 当前配置入口是 `memory.allowed_chat_recipients`：匹配不区分大小写的 `provider` 或 `provider/model`，空列表是兼容放行，**不是已经实现严格默认拒绝**；也不等同于数据库 processing grant 或 endpoint 级授权。
 - `budget_tokens=0` 不是关闭记忆的可靠方式：上下文装配会回落到默认固定预算，而现有 egress 检查又以正预算为条件。需要停用时使用明确的 enabled/权限控制并核对运行时是否生效。
 - **预算边界契约：** 固定块（persona/relationship/profile/boundary）先取总预算的 50%，基础内容再限制为固定块的 70%；boundary 参与固定块预算裁剪，但第一条核心规则即使超限也保留。`FixedUsage.BaseTokens/BoundaryTokens/TotalTokens/BoundaryCut/OverflowTokens/CoreOverflow` 必须真实赋值，不能用字段存在代替最终装配与账单一致性。
-- 当前自动抽取与默认阶段摘要为本地规则；外部抽取/摘要/embedding、语义召回和主动发送不能仅凭配置字段存在就宣称已接通。未来接入需独立用途/接收方许可、成本上限与故障降级，不得默认外发历史。
-- 主动回忆候选/状态持久化不等于发送调度器。接通发送前必须默认关闭、重检目标/授权/限频/静默时段；到期不自动判违约。
+- 0.9.15 起三项原“未接线”能力已实现但**全部默认关闭**：LLM 抽取（`llm_extraction_enabled`）、语义检索（`semantic_retrieval_enabled` + `embedding_model`，文本外发到所选 Provider）、主动联系（`proactive_recall_enabled`）。默认阶段摘要仍为本地规则；外部摘要、MMR 与完整 `MemoryUseManifest` 仍未接线。接入类能力必须保持独立用途/接收方许可、成本上限与故障降级，不得默认外发历史；语义检索必须继续按可用性降级回四通道词面/时间检索。
+- 主动联系（0.9.15）：heartbeat 每轮最多注入一条候选，优先级为承诺到期 → 计划候选 → 语气问候 → 静默问候；四类触发器共享每日上限（本地自然日）与 topic 冷却。发送前必须默认关闭、重检目标/授权/限频；群聊/公开渠道整体跳过；投递状态 fail-closed（sent/cancelled/delivery_unknown/failed）；到期只生成提醒候选，不自动判违约。
 
 ### 4.7 语音合成
 

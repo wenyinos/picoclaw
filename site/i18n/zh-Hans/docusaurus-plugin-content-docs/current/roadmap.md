@@ -5,10 +5,15 @@ title: 路线图与边界
 
 # 路线图与边界
 
-本页区分 0.9.6 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效。
+本页区分 0.9.15 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 的四项记忆能力全部为 opt-in、默认关闭。
 
-## 0.9.6 已交付
+## 0.9.15 已交付
 
+- 模型记忆抽取（可选，`llm_extraction_enabled` + `extract_model`）：结构化候选，失败自动降级规则；层白名单、分数裁剪、审核队列与 `extraction_model`/`prompt_version` 溯源。
+- 主动联系（可选，`proactive_recall_enabled`）：承诺到期、计划记忆、抽取标记的语气问候与静默问候；每轮 heartbeat 最多一条，共享每日上限与话题冷却，群聊/公开跳过，投递状态 fail-closed。
+- 语义检索（可选，`semantic_retrieval_enabled` + `embedding_model`）：第六检索通道，对本地向量做余弦召回；SQL 权限过滤、内容哈希新鲜度、模型隔离、查询向量 LRU 缓存与词面降级。
+- 记忆域（可选，`domain_routes`）：按渠道（或单个会话）路由抽取、`memory` 工具、检索、关系状态与主动联系。
+- 可选 `entry_embeddings` 迁移：仪表盘 `optional_migrations` 提示 + 记忆设置页内联迁移按钮。
 - 知乎全网搜索 Provider `tools.web.zhihu_search`：Access Secret 认证、`publish_time` 时间过滤、纯文本结果、后台卡片与五语言界面。
 - workspace 内完整文件管理：允许 `rm -rf` 与 `chmod`；守卫拒绝 `/`、`..`、`~`、`$HOME`、`$PWD`、`cd` 逃逸与 `-C` 目录参数，并在边界判断前解析符号链接。
 - `workspace/memory` 与自定义 `memory.db_path` 目录禁止直接删除或替换文件；仍可用 `sqlite3` 修改数据。
@@ -72,20 +77,16 @@ title: 路线图与边界
 
 ## 已预留但未接线
 
-以下内容以配置字段、表或 API 形式存在，但在 0.9.6 中不是生产可用能力：
+以下内容以配置字段、表或 API 形式存在，但在 0.9.15 中不是生产可用能力：
 
 - 音色克隆、Qwen3-TTS 与 Qwen 内联音色设计。
 - 每条回复自动转语音，以及超长音频自动拆分。
-
 - 完整的持久化 `MemoryUseManifest`。
 - 临时无记忆会话。
-- 外部 LLM 抽取；当前自动抽取基于规则。
-- Embedding 与向量检索；语义召回尚未接线。
 - MMR 等多样性重排。
-- 主动投递调度。recall 表与 CRUD 存在，但没有调度器发送消息。
-- 完整的多域 relationship 支持。
+- 按记忆域切换的多 persona：`personas` 没有域列，persona 仍按聊天绑定；条目与关系状态已跟随 `domain_routes`。
 - 超出确定性时间解析器的长文档分块与事件时间抽取。
-- V4 策略开关 `summary_enabled`、`llm_extraction_enabled`、`semantic_retrieval_enabled`、`proactive_recall_enabled`、`allow_tool_forwarding`。`sensitivity_capture` 默认 `explicit_only`；只有 `allowed_chat_recipients` 会被强制执行。
+- `summary_enabled`（外部摘要）与 `allow_tool_forwarding` 仍是不生效字段；`sensitivity_capture` 默认 `explicit_only`。
 
 ## 明确边界
 
@@ -95,6 +96,7 @@ title: 路线图与边界
 - 群聊/公开会话看不到私密记忆，但渠道的 `allow_from` 是访问控制，不是记忆权限。
 - `budget_tokens=0` 不是可靠的关闭记忆方式；请使用显式启用与权限控制。
 - `allowed_chat_recipients` 为空是兼容模式，不是严格默认拒绝。
+- 模型抽取、语义检索、主动联系与域路由全部 opt-in、默认关闭；开启语义检索会把记忆文本发送给所配置的 Embedding Provider。未路由会话留在隔离的 `legacy_unassigned` 域；路由到未注册的域时记忆保持该域隔离，不回退全库视图。
 
 ## 如何跟踪变更
 

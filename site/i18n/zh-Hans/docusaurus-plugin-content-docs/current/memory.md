@@ -9,7 +9,7 @@ slug: /memory
 
 PicoClaw 把长期事实保存在本地 SQLite 数据库，而不是自由格式的 `MEMORY.md`。数据库是唯一运行时来源。`MEMORY.md` 只是 `picoclaw memory render` 生成的可选导出，PicoClaw 运行时从不读取它，包括 `memory.enabled` 为 `false` 时。
 
-当前 Schema 为 **v4**。从 0.7.25 到 0.9.6 都不改变主库 Schema，只给独立遗忘账本增加表。
+当前 Schema 为 **v4**。从 0.7.25 到 0.9.15 都不改变主库 Schema，只给独立遗忘账本增加表。
 
 ## 目录结构
 
@@ -203,6 +203,6 @@ picoclaw memory render
 
 ## 明确边界
 
-仍未接线：完整持久化 `MemoryUseManifest`、临时无记忆会话、MMR、完整多域 relationship（请求级域路由），以及长文档分块与时间抽取。外部 LLM 抽取、Embedding/向量检索与主动联系已在当前开发分支实现，但均为 opt-in、默认关闭；字段存在不代表能力已启用。
+仍未接线：完整持久化 `MemoryUseManifest`、临时无记忆会话、MMR、按记忆域切换的多 persona（persona 仍按聊天绑定，条目与关系状态已跟随 `domain_routes`），以及长文档分块与时间抽取。模型抽取、Embedding/向量检索、主动联系与域路由已实现，但均为 opt-in、默认关闭；字段存在不代表能力已启用。
 
 长期记忆本身不是安全边界：同 UID 且可访问文件系统的进程可以绕过应用层。宿主隔离与可信批准必须独立于 prompt 层控制。

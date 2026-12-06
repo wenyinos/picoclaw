@@ -11,7 +11,7 @@ PicoClaw is a self-hosted personal AI assistant written in Go. It runs on a lapt
 home server or a small board, connects to the chat apps you already use, executes
 tools, and keeps a workspace you own.
 
-This documentation follows the **`wenyinos/picoclaw` fork** at release **0.9.6**. The
+This documentation follows the **`wenyinos/picoclaw` fork** at release **0.9.15**. The
 upstream project is [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw).
 
 ## Why this fork
@@ -28,23 +28,29 @@ The 0.7 line turns the memory V4 foundation into a governed, fail-closed memory 
 | 🖥️ **Companion dashboard** | `/memory` provides overview, search, review, relationship/persona editing, settings, migration, repair and the 0.7.26 upgrade wizard. |
 | 📦 **Portable workspace** | Relative paths, `memory.db` + `forget-ledger.db` as a pair, no machine-specific absolute paths. |
 
-## What's new in 0.9.6
+## What's new in 0.9.15
 
-- **Zhihu global search**: `web_search` gains a `tools.web.zhihu_search` provider using
-  an Access Secret, timestamp header and `publish_time` range filter. It is text-only,
-  disabled by default, and shares the dashboard with the other search providers.
-- **Workspace file management**: `rm -rf` and `chmod` work inside the workspace again.
-  The guard still refuses `/`, `..`, `~`, `$HOME`, `$PWD`, `cd` escapes and `-C`
-  directory options, and resolves symlinks before deciding.
-- **Memory deletion protection**: `<workspace>/memory` and a custom `memory.db_path`
-  directory can be updated with `sqlite3`, but direct file deletion or replacement via
-  `rm`, `mv`, `truncate`, overwrite copies, redirection, `find -delete`, `rsync` or
-  embedded `sh -c`/Python `rmtree` is rejected.
-- **Persistent stop button**: the web chat stop control now stays visible through
-  thinking, tool calls and tool feedback instead of disappearing after the first message.
-- **Retained surface**: the 0.9.5 private-chat execution policy, strict bwrap isolation,
-  0.9.0 Go 1.27.4 runtime, API-key authentication, QQ routing, `/cron` dashboard, V4
-  memory, voice/Telegram delivery and unified search remain available.
+- **Model-based memory extraction (opt-in)** — `llm_extraction_enabled` plus
+  `extract_model` let the model propose structured memories with automatic fallback to
+  rule extraction. Candidates keep the governed write path: layer whitelist, clamped
+  scores, review queue when required, and `extraction_model`/`prompt_version`
+  provenance.
+- **Proactive outreach (opt-in)** — `proactive_recall_enabled` evaluates due
+  commitments, scheduled memories, mood check-ins noted during extraction and a silence
+  greeting (`proactive_silence_hours`, default 72). One candidate per heartbeat, shared
+  daily cap and topic cooldown, group/public chats skipped, fail-closed delivery states.
+- **Semantic retrieval (opt-in)** — `semantic_retrieval_enabled` plus `embedding_model`
+  add a sixth retrieval channel over locally stored vectors (`entry_embeddings`) with
+  SQL permission filters, content-hash freshness, model isolation and a query-vector LRU
+  cache; any failure falls back to the lexical channels. Older v4 databases need the
+  optional `picoclaw memory migrate` (also available inline on the memory settings page).
+- **Memory domains (opt-in)** — `domain_routes` maps a channel (optionally one chat) to
+  a memory domain so different relationships keep separate memories; unrouted chats stay
+  in the isolated legacy domain. Persona remains chat-bound.
+- **Retained surface**: the 0.9.6 Zhihu search and workspace/memory file policy, 0.9.5
+  private-chat execution policy, strict bwrap isolation, 0.9.0 Go 1.27.4 runtime,
+  API-key authentication, QQ routing, `/cron` dashboard, V4 memory, voice/Telegram
+  delivery and unified search remain available.
 
 The 0.7.26 one-time Database repair wizard remains available. See the
 [changelog](./changelog.md) for previous releases.

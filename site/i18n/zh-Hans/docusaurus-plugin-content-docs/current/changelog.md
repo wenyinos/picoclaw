@@ -5,7 +5,7 @@ title: 更新日志
 
 # 更新日志
 
-## Unreleased
+## 0.9.15 —— 当前稳定版
 
 ### 记忆：多域路由（可选开启）
 
@@ -23,7 +23,7 @@ title: 更新日志
 
 - `memory.semantic_retrieval_enabled` + `memory.embedding_model`：新增第六检索通道，对本地向量（`entry_embeddings`）做余弦召回；SQL 权限过滤、内容哈希新鲜度、模型隔离、查询向量 LRU 缓存与词面自动降级。旧 v4 库需显式 `picoclaw memory migrate` 创建可选表；迁移页通过 `optional_migrations` 提示待创建对象，可选迁移不阻塞启动。
 
-## 0.9.6 —— 当前稳定版
+## 0.9.6 —— 上一稳定版
 
 ### 搜索
 
@@ -69,7 +69,7 @@ title: 更新日志
 - 旧配置继续加载；新增字段均为可选。
 - 群聊脚本按设计停止；网络默认保持可用。
 
-## 0.9.0 —— 上一稳定版
+## 0.9.0 —— 已发布
 
 ### 运行时与依赖
 

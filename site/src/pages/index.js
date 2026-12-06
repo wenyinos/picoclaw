@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '0.9.6',
+    value: '0.9.15',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 0.9.6: Zhihu global search, workspace-wide file management with memory deletion protection, and a persistent web stop button."
+      description="PicoClaw 0.9.15: opt-in semantic retrieval, proactive outreach, model-based memory extraction and per-channel memory domains, on top of the 0.9.6 search and execution-security surface."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v0.9.6 · Current stable</Translate>
+            <Translate id="homepage.badge">v0.9.15 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,14 +251,14 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 0.9.6</Translate>
+                <Translate id="release.title">New in 0.9.15</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  0.9.6 adds Zhihu global search, restores full file management
-                  inside the workspace while protecting the memory directory, and
-                  keeps the stop-generation button visible through thinking and
-                  tool execution.
+0.9.15 adds four opt-in memory capabilities: model-based extraction with automatic
+                  rule fallback, proactive outreach (due commitments, scheduled memories, mood
+                  check-ins and a silence greeting), a semantic retrieval channel over local
+                  vectors, and per-channel memory-domain routing — all off by default.
                 </Translate>
               </p>
             </div>
@@ -365,7 +365,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 0.9.6 release. The upstream project is sipeed/picoclaw.
+                the 0.9.15 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>
