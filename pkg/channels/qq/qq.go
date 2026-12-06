@@ -17,14 +17,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/tencent-connect/botgo"
-	"github.com/tencent-connect/botgo/constant"
+	qqconfig "github.com/ProgramCX/GoQQBot/pkg/config"
+	"github.com/ProgramCX/GoQQBot/pkg/goqqrobot"
+	"github.com/ProgramCX/GoQQBot/pkg/message"
+	qqtypes "github.com/ProgramCX/GoQQBot/shared/types"
 	"github.com/tencent-connect/botgo/dto"
-	"github.com/tencent-connect/botgo/errs"
-	"github.com/tencent-connect/botgo/event"
 	"github.com/tencent-connect/botgo/openapi/options"
-	"github.com/tencent-connect/botgo/token"
-	"golang.org/x/oauth2"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
@@ -41,41 +39,7 @@ const (
 	typingResend  = 8 * time.Second
 	typingSeconds = 10
 	bytesPerMiB   = 1024 * 1024
-
-	// authSchemeErrCode is the QQ open platform error code reported when the
-	// Authorization header is not in the "<scheme> <access_token>" form the
-	// platform expects, i.e. "QQBot <access_token>".
-	authSchemeErrCode = 11241
-	// authSchemeErrCodeAlt is the same rejection expressed as err_code.
-	authSchemeErrCodeAlt = 40011005
 )
-
-// platformError mirrors the error payload returned by the QQ open platform.
-type platformError struct {
-	Message string `json:"message"`
-	Code    int    `json:"code"`
-	ErrCode int    `json:"err_code"`
-}
-
-// isAuthSchemeError reports whether err is the QQ open platform rejecting the
-// Authorization header because it was not built with the "QQBot" auth scheme.
-func isAuthSchemeError(err error) bool {
-	if err == nil {
-		return false
-	}
-
-	var sdkErr *errs.Err
-	if !errors.As(err, &sdkErr) || sdkErr.Code() != http.StatusUnauthorized {
-		return false
-	}
-
-	var payload platformError
-	if json.Unmarshal([]byte(sdkErr.Text()), &payload) != nil {
-		return false
-	}
-
-	return payload.Code == authSchemeErrCode || payload.ErrCode == authSchemeErrCodeAlt
-}
 
 type qqAPI interface {
 	WS(ctx context.Context, params map[string]string, body string) (*dto.WebsocketAP, error)
@@ -95,12 +59,11 @@ type QQChannel struct {
 	*channels.BaseChannel
 	bc             *config.Channel
 	config         *config.QQSettings
-	api            qqAPI
-	tokenSource    oauth2.TokenSource
-	ctx            context.Context
-	cancel         context.CancelFunc
-	sessionManager botgo.SessionManager
-	downloadFn     func(urlStr, filename string) string
+	api        qqAPI
+	bot        *goqqrobot.Bot
+	ctx        context.Context
+	cancel     context.CancelFunc
+	downloadFn func(urlStr, filename string) string
 
 	// Chat routing: track whether a chatID is group or direct.
 	chatType sync.Map // chatID → "group" | "direct"
@@ -144,7 +107,6 @@ func (c *QQChannel) Start(ctx context.Context) error {
 		return fmt.Errorf("QQ app_id and app_secret not configured")
 	}
 
-	botgo.SetLogger(newBotGoLogger("botgo"))
 	transport := "websocket"
 	if c.config.QQWebhookMode() {
 		transport = "webhook"
@@ -155,62 +117,34 @@ func (c *QQChannel) Start(ctx context.Context) error {
 	c.done = make(chan struct{})
 	c.stopOnce = sync.Once{}
 
-	// create token source
-	credentials := &token.QQBotCredentials{
-		AppID:     c.config.AppID,
-		AppSecret: c.config.AppSecret.String(),
-	}
-	c.tokenSource = token.NewQQBotTokenSource(credentials)
-
 	// create child context
 	c.ctx, c.cancel = context.WithCancel(ctx)
 
-	// start auto-refresh token goroutine
-	if err := token.StartRefreshAccessToken(c.ctx, c.tokenSource); err != nil {
-		return fmt.Errorf("failed to start token refresh: %w", err)
-	}
-
-	// initialize OpenAPI client
-	c.api = botgo.NewOpenAPI(c.config.AppID, c.tokenSource).WithTimeout(5 * time.Second)
+	// GoQQBot owns access-token acquisition/refresh and the HTTP transport for
+	// both gateway and webhook modes.
+	c.api = newGoQQAPI(c.config.AppID, c.config.AppSecret.String())
 
 	if !c.config.QQWebhookMode() {
-		// register event handlers. Group AT uses a dedicated raw parser so the
-		// official group_openid/member_openid fields are preserved; other
-		// unknown events use the Plain fallback.
-		c.registerGroupATRawHandler()
-		intent := event.RegisterHandlers(
-			c.handleRawEvent(),
-			c.handleC2CMessage(),
-			c.handleInteraction(),
-			c.handleC2CFriend(),
-		)
-		// The SDK C2C DTO omits voice_wav_url/asr_refer_text. Override its
-		// parser with the official payload shape.
-		c.registerC2CRawHandler()
-		intent |= dto.IntentGroupMessages
-		if c.notifyGroupEvents() {
-			intent |= qqIntentGroupMemberEvent
-		}
-
-		// get WebSocket endpoint
-		wsInfo, err := c.websocketInfo(c.ctx)
+		bot, err := goqqrobot.NewWithConfig(c.gatewayConfig(), nil)
 		if err != nil {
-			return fmt.Errorf("failed to get websocket info: %w", err)
+			return fmt.Errorf("failed to create QQ gateway bot: %w", err)
 		}
-
-		logger.InfoCF("qq", "Got WebSocket info", map[string]any{
-			"shards": wsInfo.Shards,
-		})
-
-		// create and save sessionManager
-		c.sessionManager = botgo.NewSessionManager()
-
-		// start WebSocket connection in goroutine to avoid blocking
+		c.bot = bot
+		dispatch := func(eventCtx *qqtypes.Context) error {
+			if eventCtx == nil || eventCtx.Payload == nil {
+				return nil
+			}
+			return c.dispatchGatewayEvent(string(eventCtx.Payload.T), eventCtx.Payload.D)
+		}
+		// Message events are covered by OnAnyMessage; interactions and
+		// lifecycle events are registered explicitly below.
+		bot.OnAnyMessage(dispatch)
+		for _, eventID := range qqGatewayEventSubscriptions() {
+			bot.OnEvent(eventID, dispatch)
+		}
 		go func() {
-			if err := c.sessionManager.Start(wsInfo, c.tokenSource, &intent); err != nil {
-				logger.ErrorCF("qq", "WebSocket session error", map[string]any{
-					"error": err.Error(),
-				})
+			if err := bot.Run(c.ctx); err != nil && c.ctx.Err() == nil {
+				logger.ErrorCF("qq", "QQ gateway stopped", map[string]any{"error": err.Error()})
 				c.SetRunning(false)
 			}
 		}()
@@ -235,29 +169,36 @@ func (c *QQChannel) Start(ctx context.Context) error {
 	return nil
 }
 
-// websocketInfo requests the WebSocket gateway endpoint for this bot.
-//
-// The very first request issued through a freshly created botgo client is sent
-// with resty's default "Bearer" auth scheme instead of the "QQBot" scheme the
-// SDK installs. botgo applies the scheme from an OnBeforeRequest hook, while
-// resty builds the client-level Authorization header from the scheme captured
-// when the request object was created (go-resty/resty#960, regressed in
-// resty v2.16.5), so the first request of a client always carries the stale
-// scheme. The QQ open platform rejects that header with code 11241, which is
-// why a freshly started QQ channel could never connect.
-//
-// The SDK hook has already stored the correct scheme on the client by the time
-// the rejection comes back, so a single retry succeeds. The retry is a no-op
-// once resty builds the header from the live scheme again.
-func (c *QQChannel) websocketInfo(ctx context.Context) (*dto.WebsocketAP, error) {
-	wsInfo, err := c.api.WS(ctx, nil, "")
-	if err == nil || !isAuthSchemeError(err) {
-		return wsInfo, err
+// gatewayConfig maps the channel settings onto GoQQBot's gateway config.
+func (c *QQChannel) gatewayConfig() qqconfig.Config {
+	cfg := qqconfig.DefaultConfig()
+	cfg.Bot.AppId = c.config.AppID
+	cfg.Bot.AppSecret = c.config.AppSecret.String()
+	cfg.Connection.Mode = "websocket"
+	intents := []string{"GROUP_AND_C2C_EVENT", "INTERACTION"}
+	if c.notifyGroupEvents() {
+		intents = append(intents, "GROUP_MEMBER_EVENT")
 	}
+	cfg.Connection.WebSocket.Intents = intents
+	return *cfg
+}
 
-	logger.WarnC("qq", "QQ gateway rejected the Authorization scheme of the first SDK request, retrying once")
-
-	return c.api.WS(ctx, nil, "")
+// qqGatewayEventSubscriptions lists non-message events routed through the same
+// dispatcher. Message events are covered by OnAnyMessage.
+func qqGatewayEventSubscriptions() []message.EventId {
+	names := []string{
+		"INTERACTION_CREATE",
+		"GROUP_ADD_ROBOT", "GROUP_DEL_ROBOT",
+		"GROUP_MEMBER_ADD", "GROUP_MEMBER_REMOVE", "GROUP_JOIN_REQUEST",
+		"C2C_MSG_RECEIVE", "C2C_MSG_REJECT",
+		"GROUP_MSG_RECEIVE", "GROUP_MSG_REJECT",
+		"FRIEND_ADD", "FRIEND_DEL",
+	}
+	out := make([]message.EventId, 0, len(names))
+	for _, name := range names {
+		out = append(out, message.EventId(name))
+	}
+	return out
 }
 
 func (c *QQChannel) Stop(ctx context.Context) error {
@@ -752,12 +693,13 @@ func (c *QQChannel) applyPassiveReplyMetadata(chatID string, msg *dto.MessageToC
 	}
 }
 
+// mediaUploadURL returns the relative upload path; the GoQQBot API client
+// joins it onto its own base URL.
 func (c *QQChannel) mediaUploadURL(chatKind, chatID string) string {
-	base := constant.APIDomain
 	if chatKind == "group" {
-		return fmt.Sprintf("%s/v2/groups/%s/files", base, chatID)
+		return fmt.Sprintf("/v2/groups/%s/files", chatID)
 	}
-	return fmt.Sprintf("%s/v2/users/%s/files", base, chatID)
+	return fmt.Sprintf("/v2/users/%s/files", chatID)
 }
 
 func qqFileType(partType string) uint64 {
@@ -793,38 +735,6 @@ func (c *QQChannel) accountID() string {
 // handleC2CMessage handles SDK C2C events. The live WebSocket/webhook path uses
 // the raw parser in registerC2CRawHandler so platform ASR fields are preserved;
 // this adapter remains for SDK callers and tests.
-func (c *QQChannel) handleC2CMessage() event.C2CMessageEventHandler {
-	return func(_ *dto.WSPayload, data *dto.WSC2CMessageData) error {
-		if data == nil {
-			return nil
-		}
-		custom := &qqC2CMessageData{
-			ID:      data.ID,
-			Content: data.Content,
-		}
-		if data.Author != nil {
-			custom.Author = &qqMessageAuthor{
-				ID:       data.Author.ID,
-				Username: data.Author.Username,
-			}
-		}
-		for _, attachment := range data.Attachments {
-			if attachment == nil {
-				continue
-			}
-			custom.Attachments = append(custom.Attachments, &qqMessageAttachment{
-				URL:         attachment.URL,
-				FileName:    attachment.FileName,
-				ContentType: attachment.ContentType,
-				Height:      attachment.Height,
-				Width:       attachment.Width,
-				Size:        int64(attachment.Size),
-			})
-		}
-		return c.handleC2CMessageData(custom)
-	}
-}
-
 func (c *QQChannel) extractInboundAttachments(
 	chatID, messageID string,
 	attachments []*dto.MessageAttachment,
@@ -891,12 +801,9 @@ func (c *QQChannel) downloadHeaders() map[string]string {
 		headers["X-Union-Appid"] = c.config.AppID
 	}
 
-	if c.tokenSource != nil {
-		if tk, err := c.tokenSource.Token(); err == nil && tk.AccessToken != "" {
-			auth := strings.TrimSpace(tk.TokenType + " " + tk.AccessToken)
-			if auth != "" {
-				headers["Authorization"] = auth
-			}
+	if api, ok := c.api.(*goqqAPI); ok && api != nil {
+		if tk, err := api.client.AccessToken(context.Background()); err == nil && tk != "" {
+			headers["Authorization"] = "QQBot " + tk
 		}
 	}
 

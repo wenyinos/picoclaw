@@ -8,7 +8,6 @@ import (
 
 	"github.com/tencent-connect/botgo/dto"
 	"github.com/tencent-connect/botgo/dto/keyboard"
-	"github.com/tencent-connect/botgo/event"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
@@ -129,10 +128,18 @@ func (c *QQChannel) RecallMessage(ctx context.Context, chatID, messageID string)
 	return c.api.RetractC2CMessage(ctx, chatID, messageID)
 }
 
-// handleInteraction handles INTERACTION_CREATE for group and C2C buttons,
+// handleInteractionRaw handles INTERACTION_CREATE for group and C2C buttons,
 // quick menus and message feedback.
-func (c *QQChannel) handleInteraction() event.InteractionEventHandler {
-	return func(payload *dto.WSPayload, data *dto.WSInteractionData) error {
+func (c *QQChannel) handleInteractionRaw(message []byte) error {
+	var data dto.WSInteractionData
+	if err := json.Unmarshal(message, &data); err != nil {
+		return fmt.Errorf("qq parse interaction: %w", err)
+	}
+	return c.handleInteractionData(&data)
+}
+
+func (c *QQChannel) handleInteractionData(data *dto.WSInteractionData) error {
+	{
 		if data == nil || data.ID == "" {
 			return nil
 		}

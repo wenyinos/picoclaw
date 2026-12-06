@@ -11,7 +11,6 @@ import (
 
 	"github.com/tencent-connect/botgo/dto"
 	"github.com/tencent-connect/botgo/dto/keyboard"
-	"github.com/tencent-connect/botgo/event"
 	"github.com/tencent-connect/botgo/interaction/signature"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
@@ -36,7 +35,7 @@ func newTestQQChannel(t *testing.T, settings *config.QQSettings) (*QQChannel, *b
 
 func rawEventPayload(t *testing.T, eventType dto.EventType, data any) (*dto.WSPayload, []byte) {
 	t.Helper()
-	body, err := json.Marshal(map[string]any{"d": data})
+	body, err := json.Marshal(data)
 	if err != nil {
 		t.Fatalf("json.Marshal(): %v", err)
 	}
@@ -58,7 +57,7 @@ func TestHandleRawEvent_GroupMessageGate(t *testing.T) {
 				"author":       map[string]any{"member_openid": "member-1", "username": "alice"},
 			})
 
-			if err := ch.handleRawEvent()(payload, body); err != nil {
+			if err := ch.dispatchGatewayEvent(string(payload.Type), body); err != nil {
 				t.Fatalf("handleRawEvent() error = %v", err)
 			}
 
@@ -126,7 +125,7 @@ func TestHandleInteraction_RespondsAndPublishes(t *testing.T) {
 	ch.SetRunning(true)
 
 	resolved, _ := json.Marshal(qqInteractionResolved{ButtonData: "/confirm", ButtonID: "ok"})
-	err := ch.handleInteraction()(nil, &dto.WSInteractionData{
+	err := ch.handleInteractionData(&dto.WSInteractionData{
 		ID:                "interaction-1",
 		Scene:             "group",
 		ChatType:          1,
@@ -162,7 +161,7 @@ func TestHandleInteraction_FeedbackDoesNotRespond(t *testing.T) {
 	ch.api = api
 	ch.SetRunning(true)
 
-	err := ch.handleInteraction()(nil, &dto.WSInteractionData{
+	err := ch.handleInteractionData(&dto.WSInteractionData{
 		ID:         "interaction-feedback",
 		Scene:      "c2c",
 		UserOpenID: "user-1",
@@ -237,7 +236,7 @@ func TestLifecycleEvent_NotifyGate(t *testing.T) {
 				"group_openid":  "group-1",
 				"member_openid": "member-2",
 			})
-			if err := ch.handleRawEvent()(payload, body); err != nil {
+			if err := ch.dispatchGatewayEvent(string(payload.Type), body); err != nil {
 				t.Fatalf("handleRawEvent() error = %v", err)
 			}
 			if enabled {
@@ -375,10 +374,10 @@ func TestHandleInteraction_DuplicateRespondsOnce(t *testing.T) {
 		UserOpenID: "user-1",
 		Data:       &dto.InteractionData{Type: dto.InteractionDataType(11)},
 	}
-	if err := ch.handleInteraction()(nil, interaction); err != nil {
+	if err := ch.handleInteractionData(interaction); err != nil {
 		t.Fatalf("handleInteraction(): %v", err)
 	}
-	if err := ch.handleInteraction()(nil, interaction); err != nil {
+	if err := ch.handleInteractionData(interaction); err != nil {
 		t.Fatalf("handleInteraction() duplicate: %v", err)
 	}
 	if len(api.interactions) != 1 {
@@ -405,16 +404,13 @@ func TestQQStructuredFallback(t *testing.T) {
 	}
 }
 
-func TestRegisterGroupATRawHandler_UsesGroupOpenID(t *testing.T) {
+func TestDispatchGatewayEvent_UsesGroupOpenID(t *testing.T) {
 	ch, messageBus := newTestQQChannel(t, &config.QQSettings{})
-	ch.registerGroupATRawHandler()
 
-	body := []byte(`{"d":{"id":"at-1","group_openid":"group-open-1",` +
-		`"content":"hello","author":{"member_openid":"member-1"}}}`)
-	payload := &dto.WSPayload{RawMessage: body}
-	payload.Type = dto.EventGroupAtMessageCreate
-	if err := event.ParseAndHandle(payload); err != nil {
-		t.Fatalf("ParseAndHandle(): %v", err)
+	body := []byte(`{"id":"at-1","group_openid":"group-open-1",` +
+		`"content":"hello","author":{"member_openid":"member-1"}}`)
+	if err := ch.dispatchGatewayEvent(string(dto.EventGroupAtMessageCreate), body); err != nil {
+		t.Fatalf("dispatchGatewayEvent(): %v", err)
 	}
 	inbound := waitInboundMessage(t, messageBus)
 	if inbound.ChatID != "group-open-1" {
@@ -485,7 +481,7 @@ func TestFullGroupMessage_MentionedByIsYou(t *testing.T) {
 		"author":       map[string]any{"member_openid": "member-1"},
 		"mentions":     []any{map[string]any{"is_you": true}},
 	})
-	if err := ch.handleRawEvent()(payload, body); err != nil {
+	if err := ch.dispatchGatewayEvent(string(payload.Type), body); err != nil {
 		t.Fatalf("handleRawEvent(): %v", err)
 	}
 	inbound := waitInboundMessage(t, messageBus)
@@ -507,7 +503,7 @@ func TestIgnoredFullMessage_DoesNotBlockAT(t *testing.T) {
 		"content":      "ordinary chat",
 		"author":       map[string]any{"member_openid": "member-1"},
 	})
-	if err := ch.handleRawEvent()(payload, body); err != nil {
+	if err := ch.dispatchGatewayEvent(string(payload.Type), body); err != nil {
 		t.Fatalf("handleRawEvent(full): %v", err)
 	}
 	select {
@@ -522,7 +518,7 @@ func TestIgnoredFullMessage_DoesNotBlockAT(t *testing.T) {
 		"content":      "hello",
 		"author":       map[string]any{"member_openid": "member-1"},
 	})
-	if err := ch.handleRawEvent()(atPayload, atBody); err != nil {
+	if err := ch.dispatchGatewayEvent(string(atPayload.Type), atBody); err != nil {
 		t.Fatalf("handleRawEvent(AT): %v", err)
 	}
 	inbound := waitInboundMessage(t, messageBus)

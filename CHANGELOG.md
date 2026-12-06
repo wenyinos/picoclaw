@@ -1,5 +1,14 @@
 # 变更日志
 
+## Unreleased
+
+### QQ 渠道连接稳定性
+
+- 传输层由 botgo v0.2.1 替换为 GoQQBot v0.3.0（MIT）：内置 access-token 获取/刷新与 WebSocket 重连，修复平台约 30 分钟会话超时后重连鉴权失败（4004）导致的频繁掉线。
+- 保留现有业务层：消息构造、回复序号、去重、语音（≤60 秒 MP3）、平台 ASR、按钮/键盘、撤回、webhook 模式与 cron 主动发送不变。
+- 事件入口统一为原始 JSON 分发（`OnAnyMessage` + 显式互动/生命周期订阅）；媒体上传改用相对 path，由 GoQQBot 拼接 BaseURL；webhook 模式与 gateway 模式共用同一 API 客户端。
+- 说明：botgo 仅保留 `dto`/`options` 纯数据类型（无 token、网络或重连代码），后续可替换为本地类型。
+
 ## v0.9.16
 
 ### 记忆工具语义检索

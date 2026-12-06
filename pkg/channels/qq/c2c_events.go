@@ -3,12 +3,10 @@ package qq
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
 	"sync/atomic"
 
 	"github.com/tencent-connect/botgo/dto"
-	"github.com/tencent-connect/botgo/event"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/identity"
@@ -104,16 +102,6 @@ func qqBotgoAttachments(attachments []*qqMessageAttachment) []*dto.MessageAttach
 	return out
 }
 
-func (c *QQChannel) registerC2CRawHandler() {
-	event.RegisterHandler(dto.WSDispatchEvent, dto.EventC2CMessageCreate,
-		func(_ *dto.WSPayload, message []byte) error {
-			var data qqC2CMessageData
-			if err := event.ParseData(message, &data); err != nil {
-				return fmt.Errorf("qq parse c2c message: %w", err)
-			}
-			return c.handleC2CMessageData(&data)
-		})
-}
 
 func (c *QQChannel) handleC2CMessageData(data *qqC2CMessageData) error {
 	if data == nil {

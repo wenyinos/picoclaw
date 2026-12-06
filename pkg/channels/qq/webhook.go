@@ -175,7 +175,7 @@ func (c *QQChannel) dispatchWebhookEvent(eventType dto.EventType, data json.RawM
 			logger.WarnCF("qq", "Failed to parse webhook interaction", map[string]any{"error": err.Error()})
 			return
 		}
-		if err := c.handleInteraction()(nil, &interaction); err != nil {
+		if err := c.handleInteractionData(&interaction); err != nil {
 			logger.WarnCF("qq", "Failed to handle webhook interaction", map[string]any{"error": err.Error()})
 		}
 	case dto.EventC2CFriendAdd, dto.EventC2CFriendDel:
@@ -184,9 +184,7 @@ func (c *QQChannel) dispatchWebhookEvent(eventType dto.EventType, data json.RawM
 			logger.WarnCF("qq", "Failed to parse webhook friend event", map[string]any{"error": err.Error()})
 			return
 		}
-		payload := &dto.WSPayload{}
-		payload.Type = eventType
-		if err := c.handleC2CFriend()(payload, &friend); err != nil {
+		if err := c.handleC2CFriendData(string(eventType), &friend); err != nil {
 			logger.WarnCF("qq", "Failed to handle webhook friend event", map[string]any{"error": err.Error()})
 		}
 	default:

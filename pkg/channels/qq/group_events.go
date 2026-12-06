@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/tencent-connect/botgo/dto"
-	"github.com/tencent-connect/botgo/event"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/identity"
@@ -148,33 +147,38 @@ func (m *qqGroupMessageData) botgoAttachments() []*dto.MessageAttachment {
 	return out
 }
 
-// handleRawEvent handles event types not declared by botgo v0.2.1. It is
-// registered as event.PlainEventHandler and ignores unknown events.
-func (c *QQChannel) handleRawEvent() event.PlainEventHandler {
-	return func(payload *dto.WSPayload, message []byte) error {
-		if payload == nil {
+// dispatchGatewayEvent routes one raw gateway/webhook event to the same
+// handlers the previous transport fed: group messages, C2C messages,
+// interactions, friend events and lifecycle notifications.
+func (c *QQChannel) dispatchGatewayEvent(eventType string, message []byte) error {
+	switch dto.EventType(eventType) {
+	case dto.EventGroupAtMessageCreate:
+		var data qqGroupMessageData
+		if err := json.Unmarshal(message, &data); err != nil {
+			return fmt.Errorf("qq parse group at message: %w", err)
+		}
+		return c.handleGroupMessageData(&data, true)
+	case eventGroupMessageCreate:
+		if !c.receiveAllGroupMessages() {
 			return nil
 		}
-
-		switch payload.Type {
-		case dto.EventGroupAtMessageCreate:
-			var data qqGroupMessageData
-			if err := event.ParseData(message, &data); err != nil {
-				return fmt.Errorf("qq parse group at message: %w", err)
-			}
-			return c.handleGroupMessageData(&data, true)
-		case eventGroupMessageCreate:
-			if !c.receiveAllGroupMessages() {
-				return nil
-			}
-			var data qqGroupMessageData
-			if err := event.ParseData(message, &data); err != nil {
-				return fmt.Errorf("qq parse group message: %w", err)
-			}
-			return c.handleGroupMessageData(&data, false)
-		default:
-			return c.handleLifecycleEventRaw(payload.Type, message)
+		var data qqGroupMessageData
+		if err := json.Unmarshal(message, &data); err != nil {
+			return fmt.Errorf("qq parse group message: %w", err)
 		}
+		return c.handleGroupMessageData(&data, false)
+	case dto.EventC2CMessageCreate:
+		var data qqC2CMessageData
+		if err := json.Unmarshal(message, &data); err != nil {
+			return fmt.Errorf("qq parse c2c message: %w", err)
+		}
+		return c.handleC2CMessageData(&data)
+	case dto.EventInteractionCreate:
+		return c.handleInteractionRaw(message)
+	case dto.EventC2CFriendAdd, dto.EventC2CFriendDel:
+		return c.handleC2CFriendRaw(eventType, message)
+	default:
+		return c.handleLifecycleEventRaw(dto.EventType(eventType), message)
 	}
 }
 
@@ -371,17 +375,4 @@ func qqElementText(element qqMsgElement) []string {
 	return parts
 }
 
-// registerGroupATRawHandler replaces botgo's GroupAT parser with one that reads
-// the official group_openid/member_openid fields. botgo parses AT events through
-// a dedicated handler, so the Plain fallback alone is not enough.
-func (c *QQChannel) registerGroupATRawHandler() {
-	event.RegisterHandler(dto.WSDispatchEvent, dto.EventGroupAtMessageCreate,
-		func(_ *dto.WSPayload, message []byte) error {
-			var data qqGroupMessageData
-			if err := event.ParseData(message, &data); err != nil {
-				return fmt.Errorf("qq parse group at message: %w", err)
-			}
-			return c.handleGroupMessageData(&data, true)
-		},
-	)
-}
+

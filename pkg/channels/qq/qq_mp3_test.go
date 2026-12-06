@@ -183,7 +183,7 @@ func TestSendMedia_MP3C2CUsesVoiceUpload(t *testing.T) {
 		t.Fatalf("transport calls = %d", len(api.transportCalls))
 	}
 	call := api.transportCalls[0]
-	if call.url != "https://api.sgroup.qq.com/v2/users/user-1/files" {
+	if call.url != "/v2/users/user-1/files" {
 		t.Fatalf("upload URL = %q", call.url)
 	}
 	if call.body.FileType != 3 || call.body.FileName != "voice.mp3" {

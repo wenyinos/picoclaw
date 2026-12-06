@@ -1,10 +1,10 @@
 package qq
 
 import (
+	"encoding/json"
 	"fmt"
 
 	"github.com/tencent-connect/botgo/dto"
-	"github.com/tencent-connect/botgo/event"
 
 	"github.com/sipeed/picoclaw/pkg/logger"
 )
@@ -39,7 +39,7 @@ func (c *QQChannel) handleLifecycleEventRaw(eventType dto.EventType, message []b
 	}
 
 	var data qqLifecycleEvent
-	if err := event.ParseData(message, &data); err != nil {
+	if err := json.Unmarshal(message, &data); err != nil {
 		return fmt.Errorf("qq parse %s: %w", eventType, err)
 	}
 	c.handleLifecycleEvent(eventType, &data)
@@ -97,15 +97,19 @@ func joinRequestRiskSuffix(riskTips string) string {
 	return " (" + riskTips + ")"
 }
 
-// handleC2CFriend handles FRIEND_ADD/FRIEND_DEL.
-func (c *QQChannel) handleC2CFriend() event.C2CFriendEventHandler {
-	return func(payload *dto.WSPayload, data *dto.WSC2CFriendData) error {
+// handleC2CFriendRaw handles FRIEND_ADD/FRIEND_DEL from the gateway.
+func (c *QQChannel) handleC2CFriendRaw(eventType string, message []byte) error {
+	var data dto.WSC2CFriendData
+	if err := json.Unmarshal(message, &data); err != nil {
+		return fmt.Errorf("qq parse friend event: %w", err)
+	}
+	return c.handleC2CFriendData(eventType, &data)
+}
+
+func (c *QQChannel) handleC2CFriendData(eventType string, data *dto.WSC2CFriendData) error {
+	{
 		if data == nil {
 			return nil
-		}
-		eventType := "FRIEND_ADD"
-		if payload != nil && payload.Type != "" {
-			eventType = string(payload.Type)
 		}
 		if !c.notifyGroupEvents() {
 			logger.DebugCF("qq", "QQ friend event", map[string]any{
