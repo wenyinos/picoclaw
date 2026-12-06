@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PicoClaw Memory API
-  version: 0.9.6
+  version: 0.9.15
   description: |
     Owner-facing dashboard contract for the PicoClaw memory system. Owner
     authentication and CSRF protection are supplied by the surrounding
@@ -153,6 +153,21 @@ paths:
       summary: List permission domains
       responses:
         "200": {description: Domains}
+    post:
+      summary: Create or update a memory domain (owner action)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [domain_id]
+              properties:
+                domain_id: {type: string}
+                scope_key: {type: string}
+      responses:
+        "201": {description: Created domain}
+        "400": {description: Invalid or missing domain id}
   /memory/ledger/health:
     get:
       summary: Forget ledger identity and pending count
@@ -434,6 +449,10 @@ paths:
   /memory/migration/status:
     get:
       summary: Read Schema v4 migration status
+      description: |
+        `optional_migrations` lists add-on objects an explicit migrate would
+        create (currently `entry_embeddings`); their absence never blocks
+        startup and is not part of `needs_schema_migration`.
       responses:
         "200": {description: Migration status}
   /memory/migration/apply:
