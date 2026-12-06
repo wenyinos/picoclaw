@@ -5,7 +5,17 @@ title: Changelog
 
 # Changelog
 
-## 0.9.16 — current stable
+## 0.9.20 — current stable
+
+### QQ channel
+
+- Transport replaced with GoQQBot v0.3.0: built-in access-token refresh and
+  WebSocket reconnect, fixing repeated `4004 Authentication fail` disconnects after
+  the platform's ~30-minute session timeouts.
+- Message, voice, ASR, button, webhook and cron behaviour unchanged; botgo remains
+  only as a pure `dto`/`options` type dependency.
+
+## 0.9.16 — previous stable
 
 ### Memory
 

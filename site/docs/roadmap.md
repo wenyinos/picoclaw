@@ -5,12 +5,15 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 0.9.16 from what is explicitly not wired. A
+This page separates what is shipped in 0.9.20 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
 capability added since 0.9.15 is opt-in and off by default.
 
-## Shipped in 0.9.16
+## Shipped in 0.9.20
 
+- QQ transport replaced with GoQQBot v0.3.0 (built-in token refresh and WebSocket
+  reconnect), fixing repeated `4004 Authentication fail` disconnects after session
+  timeouts.
 - Semantic search through the `memory` tool (`search` supplies the query vector and
   shares one LRU cache with prompt retrieval; failures fall back to lexical channels).
 - Per-domain personas (`personas.domain_id`, required repair column with explicit
@@ -135,7 +138,7 @@ capability added since 0.9.15 is opt-in and off by default.
 ## Reserved but not wired
 
 The following exist as configuration fields, tables or APIs, but are not active
-production capabilities in 0.9.16:
+production capabilities in 0.9.20:
 
 - Voice cloning, Qwen3-TTS and Qwen inline voice design.
 - Automatic voice conversion of every assistant reply and automatic long-audio

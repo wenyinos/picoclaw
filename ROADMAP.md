@@ -4,11 +4,19 @@
 > acts and stays private — one Go binary, a portable workspace, and a governed SQLite
 > memory system.
 
-This page separates what ships in **0.9.16** from what is explicitly not wired. A
+This page separates what ships in **0.9.20** from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
 capability added since 0.9.15 is opt-in and off by default.
 
-## Shipped in 0.9.16
+## Shipped in 0.9.20
+
+### QQ channel reliability
+
+- The QQ transport is GoQQBot v0.3.0: built-in access-token refresh and WebSocket
+  reconnect replace botgo v0.2.1's stale-session resume and token-refresh failures,
+  fixing repeated `4004 Authentication fail` disconnects after session timeouts.
+  Message construction, voice, ASR, buttons, webhook mode and cron sending keep their
+  behaviour; botgo remains only as a pure `dto`/`options` type dependency.
 
 ### Long-term memory (0.9.16 follow-ups)
 
@@ -68,7 +76,7 @@ capability added since 0.9.15 is opt-in and off by default.
 ## Reserved but not wired
 
 The following exist as configuration fields, tables or APIs, but are not active
-production capabilities in 0.9.16:
+production capabilities in 0.9.20:
 
 - Voice cloning, Qwen3-TTS and Qwen inline voice design.
 - Automatic voice conversion of every assistant reply and automatic long-audio

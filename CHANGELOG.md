@@ -1,6 +1,6 @@
 # 变更日志
 
-## Unreleased
+## v0.9.20
 
 ### QQ 渠道连接稳定性
 
@@ -8,6 +8,12 @@
 - 保留现有业务层：消息构造、回复序号、去重、语音（≤60 秒 MP3）、平台 ASR、按钮/键盘、撤回、webhook 模式与 cron 主动发送不变。
 - 事件入口统一为原始 JSON 分发（`OnAnyMessage` + 显式互动/生命周期订阅）；媒体上传改用相对 path，由 GoQQBot 拼接 BaseURL；webhook 模式与 gateway 模式共用同一 API 客户端。
 - 说明：botgo 仅保留 `dto`/`options` 纯数据类型（无 token、网络或重连代码），后续可替换为本地类型。
+
+### 升级
+
+- 主库 Schema 仍为 v4、配置 Schema 仍为 v3；旧 `config.json` 直接加载，无新增配置字段。
+- 旧 v4 库仍按 0.9.16 的说明执行一次显式迁移（`personas.domain_id` required 列与可选 `entry_embeddings`）。
+- 部署后建议观察 gateway 日志：不应再出现连续的 `9005 invalid session` / `4004 Authentication fail`。
 
 ## v0.9.16
 

@@ -1,6 +1,6 @@
 {
   "homepage.badge": {
-    "message": "v0.9.16 · 当前稳定版"
+    "message": "v0.9.20 · 当前稳定版"
   },
   "homepage.title": {
     "message": "PicoClaw"
@@ -30,10 +30,10 @@
     "message": "版本重点"
   },
   "release.title": {
-    "message": "0.9.16 新特性"
+    "message": "0.9.20 新特性"
   },
   "release.subtitle": {
-    "message": "0.9.16 补齐 0.9.15 的两个缺口：memory 工具的 search 装配查询向量并与提示词检索共享 LRU 缓存（失败退回词面），persona 通过 personas.domain_id 按记忆域隔离（required 迁移，域优先并回退 legacy 全局默认）。"
+    "message": "0.9.20 将 QQ 传输层替换为 GoQQBot v0.3.0，内置 access-token 刷新与 WebSocket 重连，修复平台约 30 分钟会话超时后反复 4004 鉴权失败掉线；消息、语音、ASR、按钮、webhook 与 cron 行为不变。"
   },
   "release.zhihu.title": {
     "message": "知乎全网搜索"
@@ -237,7 +237,7 @@
     "message": "项目链接"
   },
   "community.body": {
-    "message": "本站文档对应 wenyinos/picoclaw fork 与 0.9.16 版本；上游项目为 sipeed/picoclaw。"
+    "message": "本站文档对应 wenyinos/picoclaw fork 与 0.9.20 版本；上游项目为 sipeed/picoclaw。"
   },
   "community.issues": {
     "message": "问题反馈"

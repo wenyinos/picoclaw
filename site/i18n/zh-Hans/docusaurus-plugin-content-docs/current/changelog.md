@@ -5,7 +5,14 @@ title: 更新日志
 
 # 更新日志
 
-## 0.9.16 —— 当前稳定版
+## 0.9.20 —— 当前稳定版
+
+### QQ 渠道
+
+- 传输层替换为 GoQQBot v0.3.0：内置 access-token 刷新与 WebSocket 重连，修复平台约 30 分钟会话超时后反复 `4004 Authentication fail` 掉线。
+- 消息、语音、ASR、按钮、webhook 与 cron 行为不变；botgo 仅保留 `dto`/`options` 纯类型依赖。
+
+## 0.9.16 —— 上一稳定版
 
 ### 记忆
 
