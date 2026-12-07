@@ -9,7 +9,7 @@ slug: /
 
 PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记本、家庭服务器或小板上，接入你常用的聊天应用，执行工具，并维护一个属于你的 workspace。
 
-本站文档对应 **`wenyinos/picoclaw` fork** 的 **0.9.20** 版本。上游项目为 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。
+本站文档对应 **`wenyinos/picoclaw` fork** 的 **0.9.21** 版本。上游项目为 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。
 
 ## 这个分支的重点
 
@@ -25,9 +25,14 @@ PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记
 | 🖥️ **陪伴控制台** | `/memory` 提供总览、搜索、复核、关系/人设编辑、设置、迁移、修复以及 0.7.26 升级向导。 |
 | 📦 **可迁移 workspace** | 相对路径、成对迁移 `memory.db` + `forget-ledger.db`，不写入机器相关绝对路径。 |
 
-## 0.9.20 新特性
+## 0.9.21 新特性
 
-- **QQ 稳定重连** —— QQ 传输层替换为 GoQQBot v0.3.0，内置 access-token 刷新与 WebSocket 重连，修复平台约 30 分钟会话超时后 botgo v0.2.1 反复 `4004 Authentication fail` 掉线的问题。消息、语音、ASR、按钮、webhook 与 cron 行为不变。
+- **Agent 全局温度** —— 后台配置页新增 `agents.defaults.temperature`（0–2，留空使用 Provider 默认值），作用于所有 agent 模型调用。
+- **`memory` search 的 `limit`** —— 工具现支持 `limit`（1–50，默认 20，越界钳制），不再拒绝模型传入的分页参数。
+
+## 0.9.20 保留能力
+
+- **QQ 稳定重连** —— GoQQBot v0.3.0 传输层负责 access-token 刷新与 WebSocket 重连；部署验证的 10 小时窗口内 4004/9005 错误为零。
 
 ## 0.9.16 保留能力
 

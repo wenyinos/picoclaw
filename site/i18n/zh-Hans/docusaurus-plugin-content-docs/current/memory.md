@@ -9,7 +9,7 @@ slug: /memory
 
 PicoClaw 把长期事实保存在本地 SQLite 数据库，而不是自由格式的 `MEMORY.md`。数据库是唯一运行时来源。`MEMORY.md` 只是 `picoclaw memory render` 生成的可选导出，PicoClaw 运行时从不读取它，包括 `memory.enabled` 为 `false` 时。
 
-当前 Schema 为 **v4**。从 0.7.25 到 0.9.20 都不改变主库 Schema，只给独立遗忘账本增加表。
+当前 Schema 为 **v4**。从 0.7.25 到 0.9.21 都不改变主库 Schema，只给独立遗忘账本增加表。
 
 ## 目录结构
 

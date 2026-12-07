@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '0.9.20',
+    value: '0.9.21',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 0.9.20: QQ transport replaced with GoQQBot for reliable reconnects, on top of the 0.9.16 memory search/persona work and the 0.9.15 opt-in memory surface."
+      description="PicoClaw 0.9.21: dashboard-wide agent temperature setting and memory search limit support, on top of the 0.9.20 GoQQBot QQ transport."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v0.9.20 · Current stable</Translate>
+            <Translate id="homepage.badge">v0.9.21 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,14 +251,14 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 0.9.20</Translate>
+                <Translate id="release.title">New in 0.9.21</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-0.9.20 replaces the QQ channel transport with GoQQBot v0.3.0, which owns
-                  access-token refresh and WebSocket reconnects — fixing the repeated 4004
-                  authentication failures that followed the platform's ~30-minute session
-                  timeouts. Message, voice, ASR, button, webhook and cron behaviour is unchanged.
+0.9.21 adds a global agent temperature setting to the dashboard config page
+                  and fixes the memory tool's search action rejecting its documented limit
+                  argument. It also records the 0.9.20 deployment verification: ten hours with
+                  zero 4004/9005 errors on the GoQQBot QQ transport.
                 </Translate>
               </p>
             </div>
@@ -365,7 +365,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 0.9.20 release. The upstream project is sipeed/picoclaw.
+                the 0.9.21 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

@@ -4,13 +4,22 @@
 > acts and stays private — one Go binary, a portable workspace, and a governed SQLite
 > memory system.
 
-This page separates what ships in **0.9.20** from what is explicitly not wired. A
+This page separates what ships in **0.9.21** from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
 capability added since 0.9.15 is opt-in and off by default.
 
-## Shipped in 0.9.20
+## Shipped in 0.9.21
 
-### QQ channel reliability
+### Dashboard and tools (0.9.21)
+
+- Global agent temperature setting on the dashboard config page
+  (`agents.defaults.temperature`, range 0–2, empty uses the provider default).
+- `memory` tool `search` accepts `limit` (1–50, default 20, clamped); previously a
+  model-supplied `limit` was rejected by strict argument validation.
+- Full-repository `gofmt` sweep (no behaviour change) and the recorded 0.9.20 QQ
+  deployment verification (10 hours with zero 4004/9005).
+
+### QQ channel reliability (0.9.20)
 
 - The QQ transport is GoQQBot v0.3.0: built-in access-token refresh and WebSocket
   reconnect replace botgo v0.2.1's stale-session resume and token-refresh failures,
@@ -76,7 +85,7 @@ capability added since 0.9.15 is opt-in and off by default.
 ## Reserved but not wired
 
 The following exist as configuration fields, tables or APIs, but are not active
-production capabilities in 0.9.20:
+production capabilities in 0.9.21:
 
 - Voice cloning, Qwen3-TTS and Qwen inline voice design.
 - Automatic voice conversion of every assistant reply and automatic long-audio

@@ -5,7 +5,20 @@ title: Changelog
 
 # Changelog
 
-## 0.9.20 — current stable
+## 0.9.21 — current stable
+
+### Dashboard and tools
+
+- Global agent temperature setting on the config page (`agents.defaults.temperature`,
+  0–2, empty uses the provider default).
+- `memory` tool `search` accepts `limit` (1–50, default 20, clamped).
+
+### Engineering
+
+- Full-repository `gofmt` sweep (no behaviour change) and the recorded 0.9.20 QQ
+  deployment verification (zero 4004/9005 over 10 hours).
+
+## 0.9.20 — previous stable
 
 ### QQ channel
 

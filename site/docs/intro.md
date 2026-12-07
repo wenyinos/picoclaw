@@ -11,7 +11,7 @@ PicoClaw is a self-hosted personal AI assistant written in Go. It runs on a lapt
 home server or a small board, connects to the chat apps you already use, executes
 tools, and keeps a workspace you own.
 
-This documentation follows the **`wenyinos/picoclaw` fork** at release **0.9.20**. The
+This documentation follows the **`wenyinos/picoclaw` fork** at release **0.9.21**. The
 upstream project is [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw).
 
 ## Why this fork
@@ -28,13 +28,19 @@ The 0.7 line turns the memory V4 foundation into a governed, fail-closed memory 
 | 🖥️ **Companion dashboard** | `/memory` provides overview, search, review, relationship/persona editing, settings, migration, repair and the 0.7.26 upgrade wizard. |
 | 📦 **Portable workspace** | Relative paths, `memory.db` + `forget-ledger.db` as a pair, no machine-specific absolute paths. |
 
-## What's new in 0.9.20
+## What's new in 0.9.21
 
-- **Reliable QQ reconnects** — the QQ transport is now GoQQBot v0.3.0, which owns
-  access-token refresh and WebSocket reconnects. It fixes the repeated `4004
-  Authentication fail` disconnects that followed the platform's ~30-minute session
-  timeouts under botgo v0.2.1. Message, voice, ASR, button, webhook and cron
-  behaviour is unchanged.
+- **Global agent temperature** — the dashboard config page exposes
+  `agents.defaults.temperature` (0–2, empty uses the provider default), applied to
+  all agent model calls.
+- **`memory` search `limit`** — the tool now accepts `limit` (1–50, default 20,
+  clamped) instead of rejecting model-supplied pagination.
+
+## Retained from 0.9.20
+
+- **Reliable QQ reconnects** — the GoQQBot v0.3.0 transport owns access-token refresh
+  and WebSocket reconnects, with zero 4004/9005 errors over the verified 10-hour
+  deployment window.
 
 ## Retained from 0.9.16
 
