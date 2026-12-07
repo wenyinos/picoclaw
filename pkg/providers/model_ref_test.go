@@ -70,7 +70,7 @@ func TestNormalizeProvider(t *testing.T) {
 		{"claude", "anthropic"},
 		{"glm", "zhipu"},
 		{"google", "gemini"},
-				{"groq", "groq"},
+		{"groq", "groq"},
 		{"azure-openai", "azure"},
 		{"claudecli", "claude-cli"},
 		{"codexcli", "codex-cli"},

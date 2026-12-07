@@ -390,8 +390,8 @@ type SearchOptions struct {
 	// ChatKindHint lets a caller declare a shared chat (group/public) without
 	// a channel name; private memory is then filtered in SQL.
 	ChatKindHint string
-// ExcludeExpired applies TTL visibility in SQL. Request/prompt paths set
-// it; explicit admin and history views may include expired rows.
+	// ExcludeExpired applies TTL visibility in SQL. Request/prompt paths set
+	// it; explicit admin and history views may include expired rows.
 	ExcludeExpired bool
 	// QueryVector enables the optional semantic retrieval channel. It is
 	// computed by the caller (agent layer) and never persisted here; an empty

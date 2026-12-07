@@ -24,10 +24,10 @@ import (
 )
 
 type ContextBuilder struct {
-	workspace      string
-	skillsLoader   *skills.SkillsLoader
-	longTerm       *memstore.Store
-	longTermCfg    config.MemoryConfig
+	workspace    string
+	skillsLoader *skills.SkillsLoader
+	longTerm     *memstore.Store
+	longTermCfg  config.MemoryConfig
 	// embeddingCfg/embeddingCache drive the optional semantic retrieval
 	// channel; both stay nil/empty unless semantic_retrieval_enabled is set.
 	embeddingCfg   *config.Config

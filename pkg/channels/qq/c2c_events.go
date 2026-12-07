@@ -102,7 +102,6 @@ func qqBotgoAttachments(attachments []*qqMessageAttachment) []*dto.MessageAttach
 	return out
 }
 
-
 func (c *QQChannel) handleC2CMessageData(data *qqC2CMessageData) error {
 	if data == nil {
 		return nil

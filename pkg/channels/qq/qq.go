@@ -57,8 +57,8 @@ type qqAPI interface {
 
 type QQChannel struct {
 	*channels.BaseChannel
-	bc             *config.Channel
-	config         *config.QQSettings
+	bc         *config.Channel
+	config     *config.QQSettings
 	api        qqAPI
 	bot        *goqqrobot.Bot
 	ctx        context.Context

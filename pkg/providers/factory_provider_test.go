@@ -603,7 +603,6 @@ func TestCreateProviderFromConfig_Anthropic(t *testing.T) {
 	}
 }
 
-
 func TestCreateProviderFromConfig_Gemini(t *testing.T) {
 	cfg := &config.ModelConfig{
 		ModelName: "test-gemini",

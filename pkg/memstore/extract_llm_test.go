@@ -20,7 +20,7 @@ func TestExtractLLMTurnWithSourceGovernance(t *testing.T) {
 			{Text: "用户上周去杭州出差", Layer: LayerEpisodic, Importance: 5, Confidence: -1},
 			{Text: "用户喜欢杭州菜", Layer: LayerProfile, Importance: 0.8, Confidence: 0.9},
 			{Text: "尝试写入边界规则", Layer: LayerBoundary}, // dropped: layer whitelist
-			{Text: "   ", Layer: LayerProfile},              // dropped: empty text
+			{Text: "   ", Layer: LayerProfile},       // dropped: empty text
 		},
 		"test-model", "extraction_prompt_v1", time.Now(), false)
 	if err != nil {
@@ -72,7 +72,7 @@ func TestExtractLLMTurnWithSourceReviewRequired(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
 	results, err := s.ExtractLLMTurnWithSource(ctx, ExtractSource{
-		EventID: BuildOriginEventID("pico", "llm-review", "msg-1", "user"),
+		EventID:    BuildOriginEventID("pico", "llm-review", "msg-1", "user"),
 		SessionKey: "llm-review", DomainID: DomainLegacyUnassigned,
 	}, "用户喜欢喝无糖乌龙茶",
 		[]LLMCandidate{{Text: "用户喜欢喝无糖乌龙茶", Layer: LayerProfile, Importance: 0.8, Confidence: 0.9}},

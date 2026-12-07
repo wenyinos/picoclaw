@@ -374,5 +374,3 @@ func qqElementText(element qqMsgElement) []string {
 	}
 	return parts
 }
-
-

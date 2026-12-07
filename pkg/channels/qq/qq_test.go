@@ -789,7 +789,6 @@ func writeWAVFile(t *testing.T, dir, name string, duration time.Duration) string
 // scriptedWSAPI serves a scripted sequence of WebSocket endpoint responses so
 // the auth-scheme retry in websocketInfo can be exercised.
 
-
 func TestGatewayConfigBuildsWithGoQQBot(t *testing.T) {
 	settings := &config.QQSettings{AppID: "app-id", NotifyGroupEvents: true}
 	settings.AppSecret = *config.NewSecureString("test-secret")

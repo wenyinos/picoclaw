@@ -86,7 +86,7 @@ func TestRunExtractionJobs_LLMPath(t *testing.T) {
 		t.Fatalf("open store: %v", err)
 	}
 	source := memstore.ExtractSource{
-		EventID: memstore.BuildOriginEventID("pico", "llm-worker-session", "m1", "user"),
+		EventID:    memstore.BuildOriginEventID("pico", "llm-worker-session", "m1", "user"),
 		SessionKey: "llm-worker-session", MessageID: "m1", DomainID: memstore.DomainLegacyUnassigned,
 	}
 	if _, err := store.EnqueueExtractionJob(context.Background(), source, "我真的很喜欢喝乌龙茶"); err != nil {
@@ -124,7 +124,7 @@ func TestRunExtractionJobs_LLMFallbackToRules(t *testing.T) {
 		t.Fatalf("open store: %v", err)
 	}
 	source := memstore.ExtractSource{
-		EventID: memstore.BuildOriginEventID("pico", "fallback-session", "m1", "user"),
+		EventID:    memstore.BuildOriginEventID("pico", "fallback-session", "m1", "user"),
 		SessionKey: "fallback-session", MessageID: "m1", DomainID: memstore.DomainLegacyUnassigned,
 	}
 	if _, err := store.EnqueueExtractionJob(context.Background(), source, userText); err != nil {
@@ -164,7 +164,7 @@ func TestRunExtractionJobs_CreatesMoodRecall(t *testing.T) {
 		t.Fatalf("open store: %v", err)
 	}
 	source := memstore.ExtractSource{
-		EventID: memstore.BuildOriginEventID("pico", "mood-session", "m1", "user"),
+		EventID:    memstore.BuildOriginEventID("pico", "mood-session", "m1", "user"),
 		SessionKey: "mood-session", MessageID: "m1", DomainID: memstore.DomainLegacyUnassigned,
 	}
 	if _, err := store.EnqueueExtractionJob(context.Background(), source, userText); err != nil {

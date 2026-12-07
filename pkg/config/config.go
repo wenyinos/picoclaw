@@ -76,19 +76,19 @@ type MemoryConfig struct {
 	// V4 (schema 4) policy switches. All are opt-in: a missing field keeps the
 	// safe default, so an old config file never silently enables external
 	// processing or proactive delivery.
-	SensitivityCapture         string   `json:"sensitivity_capture,omitempty"` // off|explicit_only|on
-	LedgerPath                 string   `json:"ledger_path,omitempty"`
-	SummaryEnabled             bool     `json:"summary_enabled,omitempty"`
-	LLMExtractionEnabled       bool     `json:"llm_extraction_enabled,omitempty"`
-	SemanticRetrievalEnabled   bool     `json:"semantic_retrieval_enabled,omitempty"`
-	ProactiveRecallEnabled     bool     `json:"proactive_recall_enabled,omitempty"`
-	ProactiveDailyLimit        int      `json:"proactive_daily_limit,omitempty"`
-	ProactiveTopicCooldownDays int      `json:"proactive_topic_cooldown_days,omitempty"`
-	ProactiveSilenceHours      int      `json:"proactive_silence_hours,omitempty"`
-	EmbeddingModel             string   `json:"embedding_model,omitempty"`
+	SensitivityCapture         string        `json:"sensitivity_capture,omitempty"` // off|explicit_only|on
+	LedgerPath                 string        `json:"ledger_path,omitempty"`
+	SummaryEnabled             bool          `json:"summary_enabled,omitempty"`
+	LLMExtractionEnabled       bool          `json:"llm_extraction_enabled,omitempty"`
+	SemanticRetrievalEnabled   bool          `json:"semantic_retrieval_enabled,omitempty"`
+	ProactiveRecallEnabled     bool          `json:"proactive_recall_enabled,omitempty"`
+	ProactiveDailyLimit        int           `json:"proactive_daily_limit,omitempty"`
+	ProactiveTopicCooldownDays int           `json:"proactive_topic_cooldown_days,omitempty"`
+	ProactiveSilenceHours      int           `json:"proactive_silence_hours,omitempty"`
+	EmbeddingModel             string        `json:"embedding_model,omitempty"`
 	DomainRoutes               []DomainRoute `json:"domain_routes,omitempty"`
-	AllowedChatRecipients      []string `json:"allowed_chat_recipients,omitempty"`
-	AllowToolForwarding        bool     `json:"allow_tool_forwarding,omitempty"`
+	AllowedChatRecipients      []string      `json:"allowed_chat_recipients,omitempty"`
+	AllowToolForwarding        bool          `json:"allow_tool_forwarding,omitempty"`
 }
 
 // EffectiveProactiveSilenceHours returns the configured silence threshold for
