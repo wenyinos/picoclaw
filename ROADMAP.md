@@ -113,8 +113,9 @@ production capabilities in 0.9.20:
   hundred-thousand scale); proactive outreach shares one per-day cap and topic cooldown,
   skips group/public chats, and never turns a due date into a breach verdict.
 - A memory domain without its own active persona falls back to the `legacy_unassigned`
-  global default. The QQ transport (GoQQBot since 0.9.20) relies on its reconnect
-  behaviour and still needs live verification.
+  global default. The QQ transport (GoQQBot since 0.9.20) was verified on 2026-12-07:
+  a 10-hour post-deploy window had zero 4004/9005 errors (pre-deploy 12-06: 19× 4004,
+  42× 9005) with QQ API connections established.
 - WeCom native voice needs MP3 → AMR transcoding and is not converted; Telegram rich
   messages fall back to standard messages; Bot API 10.2–10.5 features (ephemeral
   messages, widgets, TON, `setMySettings`) are not enabled.

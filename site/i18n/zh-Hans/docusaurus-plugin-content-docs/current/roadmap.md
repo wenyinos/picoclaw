@@ -100,7 +100,7 @@ title: 路线图与边界
 - `allowed_chat_recipients` 为空是兼容模式，不是严格默认拒绝。
 - 模型抽取、语义检索、主动联系与域路由全部 opt-in、默认关闭；开启语义检索会把记忆文本发送给所配置的 Embedding Provider。未路由会话留在隔离的 `legacy_unassigned` 域；路由到未注册的域时记忆保持该域隔离，不回退全库视图。
 - 模型抽取只写 `profile`/`episodic` 层，`review_required` 时全部候选进入审核；语义检索开启后扫描全部已存向量（万级无感，十万级需评估主机内存）；主动联系共享每日上限与话题冷却、群聊/公开渠道跳过，到期只生成提醒候选、不判违约。
-- 域没有自己的 active persona 时回退 `legacy_unassigned` 全局默认。0.9.20 的 QQ 传输层依赖 GoQQBot 的重连行为，仍需真实环境验证。
+- 域没有自己的 active persona 时回退 `legacy_unassigned` 全局默认。0.9.20 的 QQ 传输层（GoQQBot）已于 2026-12-07 完成部署验证：上线后 10 小时窗口内 4004/9005 错误为 0（部署前 12-06 全天为 4004×19、9005×42），QQ API 连接保持 ESTABLISHED。
 
 ## 如何跟踪变更
 

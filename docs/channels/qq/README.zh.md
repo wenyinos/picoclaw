@@ -104,6 +104,12 @@ QQ 入站语音只使用平台提供的 `asr_refer_text`。字段缺失或为空
   - `prefixes` 只响应匹配前缀的消息。
   - 未配置触发条件时，机器人会响应所有消息；开启 `receive_all_group_messages` 时建议配置触发条件。
 
+## 传输层
+
+0.9.20 起连接由 GoQQBot v0.3.0（MIT）负责：access-token 获取/刷新与 WebSocket 重连由 SDK 内置，替换了 botgo v0.2.1 的失效 session 重连与 token 刷新链路。消息构造、语音、ASR、按钮、撤回、webhook 模式与 cron 主动发送行为不变。
+
+部署验证（2026-12-07，只读）：0.9.20 上线后 10 小时窗口内无 `4004 Authentication fail` / `9005 invalid session` / botgo 错误日志（部署前 12-06 全天：4004×19、9005×42），QQ API TCP 连接保持 ESTABLISHED。
+
 ## Webhook 模式
 
 设置 `transport: "webhook"`，并在 QQ 平台配置回调地址。共享 gateway HTTP 服务必须运行；QQ 仅允许 80、443、8080、8443 端口。处理器实现 `op=13` 的 Ed25519 回调验证，并在分发事件前校验 `X-Bot-Appid`，并要求有效的 `X-Signature-Ed25519` 签名。WebSocket 与 Webhook 互斥。

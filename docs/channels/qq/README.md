@@ -114,6 +114,18 @@ rejected. Session-scoped IDs such as `group:<openid>` are normalized to the bare
   - With no trigger configured, the bot responds to every message. Use a trigger when
     enabling `receive_all_group_messages`.
 
+## Transport
+
+Since 0.9.20 the connection is owned by GoQQBot v0.3.0 (MIT): access-token
+acquisition/refresh and WebSocket reconnects are built in, replacing botgo v0.2.1's
+stale-session resume and token-refresh chain. Message construction, voice, ASR,
+buttons, recall, webhook mode and cron sending are unchanged.
+
+Deployment verification (2026-12-07, read-only): the 10-hour window after deploying
+0.9.20 had zero `4004 Authentication fail` / `9005 invalid session` / botgo errors
+(pre-deploy 12-06: 4004×19, 9005×42), and the QQ API TCP connections stayed
+established.
+
 ## Webhook mode
 
 Set `transport: "webhook"` and configure the callback URL on the QQ platform. The
