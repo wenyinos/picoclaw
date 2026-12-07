@@ -334,6 +334,12 @@ export function ConfigPage() {
         const maxTokens = parseIntField(form.maxTokens, "Max tokens", {
           min: 1,
         })
+        const temperature = form.temperature.trim()
+          ? parseFloatField(form.temperature, "Temperature", {
+              min: 0,
+              max: 2,
+            })
+          : undefined
         const contextWindow = form.contextWindow.trim()
           ? parseIntField(form.contextWindow, "Context window", { min: 1 })
           : undefined
@@ -588,6 +594,7 @@ export function ConfigPage() {
                 separate_messages: form.toolFeedbackSeparateMessages,
               },
               max_tokens: maxTokens,
+              temperature,
               context_window: contextWindow,
               max_tool_iterations: maxToolIterations,
               summarize_message_threshold: summarizeMessageThreshold,

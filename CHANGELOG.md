@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 界面
+
+- 后台配置页「Agent」区块新增「温度」设置（`agents.defaults.temperature`，范围 0–2，留空使用 Provider 默认值），五语言文案；此前只能手改 `config.json` 或 `PICOCLAW_AGENTS_DEFAULTS_TEMPERATURE`。
+
 ### 修复
 
 - `memory` 工具的 `search` 支持 `limit` 参数（1–50，默认 20，越界钳制）；此前模型传入 `limit` 会被参数校验拒绝（`unexpected property "limit"`）。

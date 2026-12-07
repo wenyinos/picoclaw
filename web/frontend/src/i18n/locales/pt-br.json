@@ -748,6 +748,8 @@
       "cron_exec_timeout": "Timeout de Comando Agendado (minutos)",
       "cron_exec_timeout_hint": "Tempo máximo de execução para comandos agendados. Defina 0 para desabilitar o timeout.",
       "max_tokens": "Max Tokens",
+      "temperature": "Temperatura",
+      "temperature_hint": "Temperatura de amostragem para chamadas do modelo do agente. Deixe vazio para usar o padrão do provedor (normalmente 1.0). Faixa 0–2.",
       "max_tokens_hint": "Limite superior de tokens por resposta do modelo.",
       "context_window": "Janela de Contexto",
       "context_window_hint": "Capacidade do contexto de entrada do modelo em tokens. Deixe vazio para usar o padrão (4x max tokens).",

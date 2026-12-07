@@ -746,6 +746,8 @@
       "cron_exec_timeout": "Timeout naplánovaného příkazu (minuty)",
       "cron_exec_timeout_hint": "Maximální doba běhu naplánovaných příkazů. Nastavte 0 pro deaktivaci timeoutu.",
       "max_tokens": "Max Tokens",
+      "temperature": "Teplota",
+      "temperature_hint": "Teplota vzorkování pro volání modelu agenta. Ponechte prázdné pro výchozí hodnotu poskytovatele (obvykle 1.0). Rozsah 0–2.",
       "max_tokens_hint": "Horní limit tokenů na odpověď modelu.",
       "context_window": "Context Window",
       "context_window_hint": "Kapacita kontextového okna modelu v tokenech. Ponechte prázdné pro výchozí (4× max tokens).",

@@ -16,6 +16,7 @@ export interface CoreConfigForm {
   allowCommand: boolean
   cronExecTimeoutMinutes: string
   maxTokens: string
+  temperature: string
   contextWindow: string
   maxToolIterations: string
   summarizeMessageThreshold: string
@@ -127,6 +128,7 @@ export const EMPTY_FORM: CoreConfigForm = {
   allowCommand: true,
   cronExecTimeoutMinutes: "5",
   maxTokens: "32768",
+  temperature: "",
   contextWindow: "",
   maxToolIterations: "50",
   summarizeMessageThreshold: "20",
@@ -360,6 +362,7 @@ export function buildFormFromConfig(config: unknown): CoreConfigForm {
       EMPTY_FORM.cronExecTimeoutMinutes,
     ),
     maxTokens: asNumberString(defaults.max_tokens, EMPTY_FORM.maxTokens),
+    temperature: asNumberString(defaults.temperature, EMPTY_FORM.temperature),
     contextWindow: asNumberString(
       defaults.context_window,
       EMPTY_FORM.contextWindow,

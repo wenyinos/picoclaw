@@ -832,6 +832,8 @@
       "cron_exec_timeout": "Scheduled Command Timeout (minutes)",
       "cron_exec_timeout_hint": "Maximum runtime for scheduled commands. Set to 0 to disable the timeout.",
       "max_tokens": "Max Tokens",
+      "temperature": "Temperature",
+      "temperature_hint": "Sampling temperature for agent model calls. Leave empty to use the provider default (usually 1.0). Range 0–2.",
       "max_tokens_hint": "Upper token limit per model response.",
       "context_window": "Context Window",
       "context_window_hint": "Model input context capacity in tokens. Leave empty to use the default (4x max tokens).",

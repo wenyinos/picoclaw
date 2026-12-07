@@ -197,6 +197,22 @@ export function AgentDefaultsSection({
       </Field>
 
       <Field
+        label={t("pages.config.temperature")}
+        hint={t("pages.config.temperature_hint")}
+        layout="setting-row"
+      >
+        <Input
+          type="number"
+          min={0}
+          max={2}
+          step={0.1}
+          value={form.temperature}
+          onChange={(e) => onFieldChange("temperature", e.target.value)}
+          placeholder="1.0"
+        />
+      </Field>
+
+      <Field
         label={t("pages.config.context_window")}
         hint={t("pages.config.context_window_hint")}
         layout="setting-row"
