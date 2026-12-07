@@ -46,7 +46,7 @@ func (t *MemoryTool) Name() string { return "memory" }
 
 func (t *MemoryTool) Description() string {
 	return "Manage long-term memory. action=add (text, optional realm/layer/subject/predicate/facet/value/importance), " +
-		"action=search (query, optional realm/layer/predicate/facet/status), action=inspect (id), " +
+		"action=search (query, optional limit/realm/layer/predicate/facet/status), action=inspect (id), " +
 		"action=correct (id + text, non-core only), action=forget (id, preview only), " +
 		"action=load_capsule (preset=t0|t0_compact or cluster_id). " +
 		"Confirmation, archive/restore and relationship state updates require owner approval in the dashboard or CLI."
@@ -70,6 +70,10 @@ func (t *MemoryTool) Parameters() map[string]any {
 			"query": map[string]any{
 				"type":        "string",
 				"description": "Search query for action=search",
+			},
+			"limit": map[string]any{
+				"type":        "integer",
+				"description": "Max results for action=search (1-50, default 20)",
 			},
 			"id": map[string]any{
 				"type":        "string",
@@ -255,9 +259,21 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 		if strings.TrimSpace(channel) == "" {
 			return ErrorResult("memory search needs a trusted channel context")
 		}
+		// The model may paginate with limit; clamp it to the documented range
+		// instead of failing the whole call on an out-of-range value.
+		limit := 20
+		if v, ok := args["limit"].(float64); ok {
+			limit = int(v)
+		}
+		if limit < 1 {
+			limit = 1
+		}
+		if limit > 50 {
+			limit = 50
+		}
 		opts := memstore.SearchOptions{
 			Query: query, Realm: realm, Layer: layer, Predicate: predicate,
-			Facet: facet, Status: status, Limit: 20,
+			Facet: facet, Status: status, Limit: limit,
 			AllLayers: true, IncludeFic: t.injectFictional,
 		}
 		// The semantic channel is opt-in and host-computed; failures degrade to

@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -233,5 +234,52 @@ func TestMemoryToolSearchDegradesWithoutVector(t *testing.T) {
 	}
 	if !strings.Contains(res.ForLLM, "乌龙茶") {
 		t.Fatalf("lexical fallback missing: %s", res.ForLLM)
+	}
+}
+
+func TestMemoryToolSearchAcceptsLimit(t *testing.T) {
+	workspace := t.TempDir()
+	store, err := memstore.Open(filepath.Join(workspace, "memory", "memory.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	for i := 0; i < 5; i++ {
+		if _, err := store.Add(context.Background(), memstore.AddInput{
+			Text:     fmt.Sprintf("用户偏好测试条目%d", i),
+			Layer:    memstore.LayerProfile,
+			Audience: "private",
+		}); err != nil {
+			t.Fatalf("add %d: %v", i, err)
+		}
+	}
+
+	tool := NewMemoryTool(workspace, "memory/memory.db", false)
+	args := map[string]any{"action": "search", "query": "测试条目", "limit": float64(2)}
+	// The registry validates args against Parameters(); limit must be accepted.
+	if err := validateToolArgs(tool.Parameters(), args); err != nil {
+		t.Fatalf("validateToolArgs: %v", err)
+	}
+	privateCtx := toolshared.WithToolChatKind(
+		toolshared.WithToolContext(context.Background(), "pico", "chat1"), "private")
+	res := tool.Execute(privateCtx, args)
+	if res.IsError {
+		t.Fatalf("search failed: %s", res.ForLLM)
+	}
+	lines := strings.Count(res.ForLLM, "- [")
+	if lines == 0 {
+		t.Fatalf("no results: %s", res.ForLLM)
+	}
+	if lines > 2 {
+		t.Fatalf("limit not applied: %d result lines", lines)
+	}
+
+	// Out-of-range values are clamped instead of failing the call.
+	args["limit"] = float64(999)
+	if err := validateToolArgs(tool.Parameters(), args); err != nil {
+		t.Fatalf("validateToolArgs(limit=999): %v", err)
+	}
+	if res := tool.Execute(privateCtx, args); res.IsError {
+		t.Fatalf("search with large limit failed: %s", res.ForLLM)
 	}
 }

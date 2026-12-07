@@ -140,7 +140,7 @@ store 层早已按 `domain_id` 隔离条目与关系状态；`domain_routes` 补
 
 ## 搜索语义
 
-`memory` 工具的 search 默认查全部 layer，支持 `realm` / `layer` / `predicate` / `facet` / `status` 过滤。0.7 起它使用真实请求渠道，与注入共用同一套可见性规则：`audience=private` 的记忆对所有未排除的渠道可见（`private_channel_exclusions`），群聊/公开会话永远不可见。群聊/公开会话还只允许 `realm=real`：显式请求 `fictional/work` 返回 `ErrRealmNotAllowed`，低层 Store 也在 SQL 中以 `e.realm='real'` 交集强制。提示词注入使用更窄的检索路径：只取 active 的 relationship / episodic / procedural，按相关性过滤，并继续执行 audience / 渠道 / fictional 隔离。relationship 条目单次最多注入 2 条，避免长关系设定挤掉事件和流程。
+`memory` 工具的 search 默认查全部 layer，支持 `realm` / `layer` / `predicate` / `facet` / `status` 过滤与 `limit`（1–50，默认 20，越界钳制）。0.7 起它使用真实请求渠道，与注入共用同一套可见性规则：`audience=private` 的记忆对所有未排除的渠道可见（`private_channel_exclusions`），群聊/公开会话永远不可见。群聊/公开会话还只允许 `realm=real`：显式请求 `fictional/work` 返回 `ErrRealmNotAllowed`，低层 Store 也在 SQL 中以 `e.realm='real'` 交集强制。提示词注入使用更窄的检索路径：只取 active 的 relationship / episodic / procedural，按相关性过滤，并继续执行 audience / 渠道 / fictional 隔离。relationship 条目单次最多注入 2 条，避免长关系设定挤掉事件和流程。
 
 0.7.20 起，模型只保留 `add / search / inspect / 非核心 correct / legacy capsule / forget 预览` 白名单，全部经过 `MemoryService` 并携带可信 domain / channel / chat kind。`confirm`、归档/恢复、所有关系状态写入，以及任何 force/pinned/boundary 变更都只能由 owner 在 dashboard 或 CLI 执行；模型不能创建执行计划。密码、验证码、API Key、私钥在 `Store.Add` 层直接拒绝，工具、API、自动抽取和导入都不能绕过；英文 `password/passwd/bearer/常见 token 格式` 同样拦截。
 
