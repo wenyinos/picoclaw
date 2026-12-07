@@ -107,6 +107,14 @@ production capabilities in 0.9.20:
   configured embeddings provider. Unrouted chats keep the isolated
   `legacy_unassigned` domain, and a routed domain that was not registered stays
   isolated rather than falling back to a whole-database view.
+- Model extraction only writes `profile`/`episodic` layers and sends every candidate
+  to review when `review_required` is set; semantic retrieval scans all stored vectors
+  once enabled (negligible at ten-thousand scale, but evaluate host memory at
+  hundred-thousand scale); proactive outreach shares one per-day cap and topic cooldown,
+  skips group/public chats, and never turns a due date into a breach verdict.
+- A memory domain without its own active persona falls back to the `legacy_unassigned`
+  global default. The QQ transport (GoQQBot since 0.9.20) relies on its reconnect
+  behaviour and still needs live verification.
 - WeCom native voice needs MP3 → AMR transcoding and is not converted; Telegram rich
   messages fall back to standard messages; Bot API 10.2–10.5 features (ephemeral
   messages, widgets, TON, `setMySettings`) are not enabled.
