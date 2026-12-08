@@ -48,7 +48,7 @@ func TestVoiceConfigAPI_DefaultsAndSaveWithoutKeyExposure(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &initial); err != nil {
 		t.Fatalf("decode GET: %v", err)
 	}
-	if initial.Enabled || initial.Ready || len(initial.Presets) != 2 {
+	if !initial.Enabled || initial.Ready || len(initial.Presets) != 2 {
 		t.Fatalf("unexpected initial response: %+v", initial)
 	}
 	if initial.Providers["mimo"].APIKeySet || initial.Providers["qwen-audio-tts"].APIKeySet {

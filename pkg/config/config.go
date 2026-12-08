@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1050,8 +1051,34 @@ type ToolDiscoveryConfig struct {
 	UseRegex         bool `json:"use_regex"          env:"PICOCLAW_TOOLS_DISCOVERY_USE_REGEX"`
 }
 
+// ToolChatScope controls which conversation kinds may execute one tool. Group
+// also covers public/channel-style chats. A nil scope keeps legacy behaviour:
+// an enabled tool is available in both private and group chats.
+type ToolChatScope struct {
+	Private bool `json:"private"`
+	Group   bool `json:"group"`
+}
+
 type ToolConfig struct {
-	Enabled bool `json:"enabled" yaml:"-" env:"ENABLED"`
+	Enabled   bool           `json:"enabled" yaml:"-" env:"ENABLED"`
+	ChatScope *ToolChatScope `json:"chat_scope,omitempty" yaml:"-"`
+}
+
+// NewToolConfig builds a tool config with explicit private/group scope.
+func NewToolConfig(enabled, private, group bool) ToolConfig {
+	return ToolConfig{
+		Enabled:   enabled,
+		ChatScope: &ToolChatScope{Private: private, Group: group},
+	}
+}
+
+// EffectiveChatScope returns the private/group switches. Missing scope is
+// interpreted as both kinds for enabled legacy tools.
+func (t ToolConfig) EffectiveChatScope() (private, group bool) {
+	if t.ChatScope == nil || (t.Enabled && !t.ChatScope.Private && !t.ChatScope.Group) {
+		return t.Enabled, t.Enabled
+	}
+	return t.ChatScope.Private, t.ChatScope.Group
 }
 
 type MessageToolsConfig struct {
@@ -1222,6 +1249,27 @@ type ZhihuSearchConfig struct {
 	MaxResults   int          `json:"max_results"            yaml:"-"                        env:"PICOCLAW_TOOLS_WEB_ZHIHU_MAX_RESULTS"`
 }
 
+// ZhihuAPIConfig holds the shared endpoint origin for the Zhihu knowledge-base
+// and small-tools APIs. They reuse the same Access Secret as Zhihu web search.
+//
+// BaseURL is an origin (scheme + host), not the full search endpoint. For
+// convenience a full URL such as the global-search endpoint is accepted, but
+// only its origin is used; paths are appended per API.
+type ZhihuAPIConfig struct {
+	BaseURL string `json:"base_url" yaml:"-" env:"PICOCLAW_TOOLS_ZHIHU_API_BASE_URL"`
+}
+
+func (c ZhihuAPIConfig) EffectiveBaseURL() string {
+	raw := strings.TrimSpace(c.BaseURL)
+	if raw == "" {
+		return "https://developer.zhihu.com"
+	}
+	if parsed, err := url.Parse(raw); err == nil && parsed.Scheme != "" && parsed.Host != "" {
+		return parsed.Scheme + "://" + parsed.Host
+	}
+	return strings.TrimRight(raw, "/")
+}
+
 type WebToolsConfig struct {
 	ToolConfig     `                   yaml:"-"                      envPrefix:"PICOCLAW_TOOLS_WEB_"`
 	Brave          BraveConfig          `yaml:"brave,omitempty"                                        json:"brave"`
@@ -1367,9 +1415,17 @@ type MediaCleanupConfig struct {
 }
 
 type ReadFileToolConfig struct {
-	Enabled         bool   `json:"enabled"`
-	Mode            string `json:"mode"`
-	MaxReadFileSize int    `json:"max_read_file_size"`
+	Enabled         bool           `json:"enabled"`
+	Mode            string         `json:"mode"`
+	MaxReadFileSize int            `json:"max_read_file_size"`
+	ChatScope       *ToolChatScope `json:"chat_scope,omitempty" yaml:"-"`
+}
+
+func (c ReadFileToolConfig) EffectiveChatScope() (private, group bool) {
+	if c.ChatScope == nil || (c.Enabled && !c.ChatScope.Private && !c.ChatScope.Group) {
+		return c.Enabled, c.Enabled
+	}
+	return c.ChatScope.Private, c.ChatScope.Group
 }
 
 const (
@@ -1422,6 +1478,12 @@ type ToolsConfig struct {
 	SendFile        ToolConfig         `json:"send_file"         yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_SEND_FILE_"`
 	SendImage       ToolConfig         `json:"send_image"        yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_SEND_IMAGE_"`
 	SendTTS         ToolConfig         `json:"send_tts"          yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_SEND_TTS_"`
+	ZhihuKnowledge  ToolConfig         `json:"zhihu_knowledge"   yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_ZHIHU_KNOWLEDGE_"`
+	ZhihuTools      ToolConfig         `json:"zhihu_tools"       yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_ZHIHU_TOOLS_"`
+	ZhihuSiteSearch ToolConfig         `json:"zhihu_site_search" yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_ZHIHU_SITE_SEARCH_"`
+	ZhihuHotlist    ToolConfig         `json:"zhihu_hotlist"     yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_ZHIHU_HOTLIST_"`
+	ZhihuZhida      ToolConfig         `json:"zhihu_zhida"       yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_ZHIHU_ZHIDA_"`
+	ZhihuAPI        ZhihuAPIConfig     `json:"zhihu_api"         yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_ZHIHU_API_"`
 	Spawn           ToolConfig         `json:"spawn"             yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_SPAWN_"`
 	SpawnStatus     ToolConfig         `json:"spawn_status"      yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_SPAWN_STATUS_"`
 	SPI             ToolConfig         `json:"spi"               yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_SPI_"`
@@ -2214,6 +2276,146 @@ func expandMultiKeyModels(models []*ModelConfig) []*ModelConfig {
 	return expanded
 }
 
+// ZhihuAccessSecret returns the Zhihu Access Secret. Knowledge base and small
+// tools intentionally share the existing web-search credential.
+func (c *Config) ZhihuAccessSecret() string {
+	if c == nil {
+		return ""
+	}
+	return strings.TrimSpace(c.Tools.Web.ZhihuSearch.AccessSecret.String())
+}
+
+// ChatScopeForTool returns the effective private/group switches and whether
+// the group switch is locked off by a hard private-only policy.
+func (t *ToolsConfig) ChatScopeForTool(name string) (private, group, groupLocked bool) {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if name == "read_file" {
+		p, g := t.ReadFile.EffectiveChatScope()
+		return p, g, false
+	}
+	tc, ok := t.toolConfigFor(name)
+	if !ok {
+		// Tools without a card/config (reaction, delegate, memory, dynamic MCP)
+		// keep their existing availability; MCP tools enforce private-only in
+		// their own Execute path.
+		return true, true, false
+	}
+	private, group = tc.EffectiveChatScope()
+	switch name {
+	case "exec", "run_program", "find_skills", "install_skill", "mcp",
+		"tool_search_tool_regex", "tool_search_tool_bm25",
+		"zhihu_knowledge", "zhihu_tools":
+		groupLocked = true
+		group = false
+	}
+	return private, group, groupLocked
+}
+
+// ToolAllowsChat reports whether one tool may execute in the given trusted
+// chat kind. Missing kind is treated as private (CLI/local).
+func (t *ToolsConfig) ToolAllowsChat(name, chatKind string) bool {
+	if !t.IsToolEnabled(name) {
+		return false
+	}
+	private, group, _ := t.ChatScopeForTool(name)
+	switch strings.ToLower(strings.TrimSpace(chatKind)) {
+	case "", "private", "direct", "admin":
+		return private
+	case "group", "public", "guild", "channel", "channel_group", "room":
+		return group
+	default:
+		return private
+	}
+}
+
+// SetToolChatScope updates one tool card's private/group switches. The master
+// Enabled flag is derived from the two scopes.
+func (t *ToolsConfig) SetToolChatScope(name string, private, group bool) error {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if name == "read_file" {
+		t.ReadFile.ChatScope = &ToolChatScope{Private: private, Group: group}
+		t.ReadFile.Enabled = private || group
+		return nil
+	}
+	tc, ok := t.toolConfigFor(name)
+	if !ok {
+		return fmt.Errorf("tool %q cannot be updated", name)
+	}
+	tc.ChatScope = &ToolChatScope{Private: private, Group: group}
+	tc.Enabled = private || group
+	return nil
+}
+
+func (t *ToolsConfig) toolConfigFor(name string) (*ToolConfig, bool) {
+	switch name {
+	case "write_file":
+		return &t.WriteFile, true
+	case "edit_file":
+		return &t.EditFile, true
+	case "append_file":
+		return &t.AppendFile, true
+	case "list_dir":
+		return &t.ListDir, true
+	case "search_files":
+		return &t.SearchFiles, true
+	case "download_file":
+		return &t.DownloadFile, true
+	case "send_file":
+		return &t.SendFile, true
+	case "send_image":
+		return &t.SendImage, true
+	case "send_tts":
+		return &t.SendTTS, true
+	case "message":
+		return &t.Message.ToolConfig, true
+	case "question":
+		return &t.Question, true
+	case "todo":
+		return &t.Todo, true
+	case "web_search":
+		return &t.Web.ToolConfig, true
+	case "web_fetch":
+		return &t.WebFetch, true
+	case "cron":
+		return &t.Cron.ToolConfig, true
+	case "load_image":
+		return &t.LoadImage, true
+	case "spawn":
+		return &t.Spawn, true
+	case "spawn_status":
+		return &t.SpawnStatus, true
+	case "subagent":
+		return &t.Subagent, true
+	case "find_skills":
+		return &t.FindSkills, true
+	case "install_skill":
+		return &t.InstallSkill, true
+	case "i2c":
+		return &t.I2C, true
+	case "spi":
+		return &t.SPI, true
+	case "serial":
+		return &t.Serial, true
+	case "exec":
+		return &t.Exec.ToolConfig, true
+	case "run_program":
+		return &t.RunProgram.ToolConfig, true
+	case "mcp", "tool_search_tool_regex", "tool_search_tool_bm25":
+		return &t.MCP.ToolConfig, true
+	case "zhihu_knowledge":
+		return &t.ZhihuKnowledge, true
+	case "zhihu_tools":
+		return &t.ZhihuTools, true
+	case "zhihu_site_search":
+		return &t.ZhihuSiteSearch, true
+	case "zhihu_hotlist":
+		return &t.ZhihuHotlist, true
+	case "zhihu_zhida":
+		return &t.ZhihuZhida, true
+	}
+	return nil, false
+}
+
 func (t *ToolsConfig) IsToolEnabled(name string) bool {
 	switch name {
 	case "web":
@@ -2272,6 +2474,16 @@ func (t *ToolsConfig) IsToolEnabled(name string) bool {
 		return t.SendImage.Enabled
 	case "send_tts":
 		return t.SendTTS.Enabled
+	case "zhihu_knowledge":
+		return t.ZhihuKnowledge.Enabled
+	case "zhihu_tools":
+		return t.ZhihuTools.Enabled
+	case "zhihu_site_search":
+		return t.ZhihuSiteSearch.Enabled
+	case "zhihu_hotlist":
+		return t.ZhihuHotlist.Enabled
+	case "zhihu_zhida":
+		return t.ZhihuZhida.Enabled
 	case "write_file":
 		return t.WriteFile.Enabled
 	case "mcp":

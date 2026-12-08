@@ -31,8 +31,11 @@ func TestRunProgramToolCardAndState(t *testing.T) {
 	for _, item := range resp.Tools {
 		if item.Name == "run_program" {
 			found = true
-			if item.Status != "disabled" {
-				t.Fatalf("run_program status = %q, want disabled", item.Status)
+			if item.Status != "enabled" {
+				t.Fatalf("run_program status = %q, want enabled", item.Status)
+			}
+			if !item.PrivateEnabled || item.GroupEnabled || !item.GroupLocked {
+				t.Fatalf("run_program scope = %+v, want private-only locked", item)
 			}
 		}
 	}

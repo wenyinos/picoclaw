@@ -378,6 +378,12 @@ func DefaultConfig() *Config {
 					MaxResults: 10,
 				},
 			},
+			ZhihuKnowledge:  NewToolConfig(true, true, false),
+			ZhihuTools:      NewToolConfig(true, true, false),
+			ZhihuSiteSearch: NewToolConfig(true, true, true),
+			ZhihuHotlist:    NewToolConfig(true, true, true),
+			ZhihuZhida:      NewToolConfig(true, true, true),
+			ZhihuAPI:        ZhihuAPIConfig{BaseURL: "https://developer.zhihu.com"},
 			Cron: CronToolsConfig{
 				ToolConfig: ToolConfig{
 					Enabled: true,
@@ -386,9 +392,7 @@ func DefaultConfig() *Config {
 				AllowCommand:       true,
 			},
 			Exec: ExecConfig{
-				ToolConfig: ToolConfig{
-					Enabled: true,
-				},
+				ToolConfig:         NewToolConfig(true, true, false),
 				EnableDenyPatterns: true,
 				AllowRemote:        true,
 				AllowedChatKinds:   FlexibleStringSlice{"private"},
@@ -397,9 +401,7 @@ func DefaultConfig() *Config {
 				TimeoutSeconds:     60,
 			},
 			RunProgram: RunProgramConfig{
-				ToolConfig: ToolConfig{
-					Enabled: false,
-				},
+				ToolConfig:       NewToolConfig(true, true, false),
 				AllowRemote:      true,
 				AllowedChatKinds: FlexibleStringSlice{"private"},
 				AllowNetwork:     true,
@@ -446,22 +448,18 @@ func DefaultConfig() *Config {
 			SendImage: ToolConfig{
 				Enabled: true,
 			},
-			SendTTS: ToolConfig{
-				Enabled: false,
-			},
+			SendTTS: NewToolConfig(true, true, true),
 			Todo: ToolConfig{
 				Enabled: true,
 			},
 			MCP: MCPConfig{
-				ToolConfig: ToolConfig{
-					Enabled: false,
-				},
+				ToolConfig: NewToolConfig(true, true, false),
 				Discovery: ToolDiscoveryConfig{
-					Enabled:          false,
+					Enabled:          true,
 					TTL:              5,
 					MaxSearchResults: 5,
 					UseBM25:          true,
-					UseRegex:         false,
+					UseRegex:         true,
 				},
 				MaxInlineTextChars: DefaultMCPMaxInlineTextChars,
 				Servers:            map[string]MCPServerConfig{},
@@ -472,15 +470,9 @@ func DefaultConfig() *Config {
 			EditFile: ToolConfig{
 				Enabled: true,
 			},
-			FindSkills: ToolConfig{
-				Enabled: true,
-			},
-			I2C: ToolConfig{
-				Enabled: false, // Hardware tool - Linux only
-			},
-			InstallSkill: ToolConfig{
-				Enabled: true,
-			},
+			FindSkills:   NewToolConfig(true, true, false),
+			I2C:          NewToolConfig(false, false, false), // Hardware tool - Linux only
+			InstallSkill: NewToolConfig(true, true, false),
 			ListDir: ToolConfig{
 				Enabled: true,
 			},
@@ -498,18 +490,12 @@ func DefaultConfig() *Config {
 				Mode:            ReadFileModeBytes,
 				MaxReadFileSize: 64 * 1024, // 64KB
 			},
-			Serial: ToolConfig{
-				Enabled: false, // Hardware tool - requires host serial ports
-			},
+			Serial: NewToolConfig(false, false, false), // Hardware tool - requires host serial ports
 			Spawn: ToolConfig{
 				Enabled: true,
 			},
-			SpawnStatus: ToolConfig{
-				Enabled: false,
-			},
-			SPI: ToolConfig{
-				Enabled: false, // Hardware tool - Linux only
-			},
+			SpawnStatus: NewToolConfig(true, true, true),
+			SPI:         NewToolConfig(false, false, false), // Hardware tool - Linux only
 			Subagent: ToolConfig{
 				Enabled: true,
 			},

@@ -738,6 +738,11 @@
         "disable_success": "工具已禁用。",
         "toggle_error": "更新工具状态失败。",
         "library_title": "工具库",
+        "scope": {
+          "private": "私聊",
+          "group": "群聊",
+          "group_locked": "该工具仅限私聊使用"
+        },
         "library_description": "浏览并管理由您的 AI 智能体支持的集成工具。",
         "web_search": {
           "title": "网页搜索",

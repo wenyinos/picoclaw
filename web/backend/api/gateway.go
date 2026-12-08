@@ -496,6 +496,26 @@ func computeConfigSignature(cfg *config.Config) string {
 	if cfg.Tools.SendImage.Enabled {
 		toolSignatures = append(toolSignatures, "send_image")
 	}
+	if cfg.Tools.ZhihuKnowledge.Enabled {
+		toolSignatures = append(toolSignatures, "zhihu_knowledge")
+	}
+	if cfg.Tools.ZhihuTools.Enabled {
+		toolSignatures = append(toolSignatures, "zhihu_tools")
+	}
+	if cfg.Tools.ZhihuSiteSearch.Enabled {
+		toolSignatures = append(toolSignatures, "zhihu_site_search")
+	}
+	if cfg.Tools.ZhihuHotlist.Enabled {
+		toolSignatures = append(toolSignatures, "zhihu_hotlist")
+	}
+	if cfg.Tools.ZhihuZhida.Enabled {
+		toolSignatures = append(toolSignatures, "zhihu_zhida")
+	}
+	if cfg.Tools.ZhihuKnowledge.Enabled || cfg.Tools.ZhihuTools.Enabled ||
+		cfg.Tools.ZhihuSiteSearch.Enabled || cfg.Tools.ZhihuHotlist.Enabled ||
+		cfg.Tools.ZhihuZhida.Enabled {
+		parts = append(parts, "zhihuapi:"+cfg.Tools.ZhihuAPI.EffectiveBaseURL())
+	}
 	if cfg.Tools.FindSkills.Enabled {
 		toolSignatures = append(toolSignatures, "find_skills")
 	}
@@ -529,6 +549,20 @@ func computeConfigSignature(cfg *config.Config) string {
 	if len(toolSignatures) > 0 {
 		parts = append(parts, "tools:"+strings.Join(toolSignatures, ","))
 	}
+	scopeParts := make([]string, 0, 32)
+	for _, name := range []string{
+		"read_file", "write_file", "list_dir", "edit_file", "append_file",
+		"download_file", "search_files", "exec", "run_program", "web_search",
+		"web_fetch", "message", "reaction", "question", "todo", "send_file",
+		"send_image", "send_tts", "cron", "find_skills", "install_skill",
+		"spawn", "spawn_status", "subagent", "load_image", "i2c", "spi",
+		"serial", "zhihu_knowledge", "zhihu_tools", "zhihu_site_search",
+		"zhihu_hotlist", "zhihu_zhida", "tool_search_tool_regex", "tool_search_tool_bm25",
+	} {
+		private, group, _ := cfg.Tools.ChatScopeForTool(name)
+		scopeParts = append(scopeParts, name+"="+strconv.FormatBool(private)+"/"+strconv.FormatBool(group))
+	}
+	parts = append(parts, "tool_scopes:"+strings.Join(scopeParts, ","))
 	channelSignatures := computeChannelSignatures(cfg.Channels)
 	if len(channelSignatures) > 0 {
 		parts = append(parts, "channels:"+strings.Join(channelSignatures, ","))

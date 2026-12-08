@@ -18,6 +18,8 @@ const (
 	BM25SearchToolName    = "tool_search_tool_bm25"
 )
 
+var privateToolChatPolicy = chatKindPolicy{allowPrivate: true}
+
 type RegexSearchTool struct {
 	registry         *ToolRegistry
 	ttl              int
@@ -58,6 +60,9 @@ func (t *RegexSearchTool) Parameters() map[string]any {
 }
 
 func (t *RegexSearchTool) Execute(ctx context.Context, args map[string]any) *ToolResult {
+	if !privateToolChatPolicy.allows(ctx) {
+		return ErrorResult("this tool is private-chat only")
+	}
 	pattern, ok := args["pattern"].(string)
 	if !ok || strings.TrimSpace(pattern) == "" {
 		// An empty string regex (?i) will match every hidden tool,
@@ -127,6 +132,9 @@ func (t *BM25SearchTool) Parameters() map[string]any {
 }
 
 func (t *BM25SearchTool) Execute(ctx context.Context, args map[string]any) *ToolResult {
+	if !privateToolChatPolicy.allows(ctx) {
+		return ErrorResult("this tool is private-chat only")
+	}
 	query, ok := args["query"].(string)
 	if !ok || strings.TrimSpace(query) == "" {
 		// An empty string query will match every hidden tool,

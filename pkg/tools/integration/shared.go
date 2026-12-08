@@ -2,7 +2,10 @@ package integrationtools
 
 import (
 	"context"
+	"errors"
+	"strings"
 
+	"github.com/sipeed/picoclaw/pkg/constants"
 	"github.com/sipeed/picoclaw/pkg/session"
 	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 )
@@ -82,4 +85,22 @@ func UserResult(content string) *ToolResult {
 
 func MediaResult(forLLM string, mediaRefs []string) *ToolResult {
 	return toolshared.MediaResult(forLLM, mediaRefs)
+}
+
+// requirePrivateChat is the hard gate for tools that may never run in group or
+// public conversations. Missing chat kind is allowed only for local/internal
+// calls; a remote channel without a chat kind fails closed.
+func requirePrivateChat(ctx context.Context) error {
+	kind := strings.ToLower(strings.TrimSpace(ToolChatKind(ctx)))
+	if kind == "" {
+		channel := strings.TrimSpace(ToolChannel(ctx))
+		if channel == "" || constants.IsInternalChannel(channel) {
+			return nil
+		}
+		return errors.New("this tool is private-chat only")
+	}
+	if kind != "private" {
+		return errors.New("this tool is private-chat only")
+	}
+	return nil
 }

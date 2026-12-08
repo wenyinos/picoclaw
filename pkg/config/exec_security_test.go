@@ -20,11 +20,15 @@ func TestDefaultExecSecurityPolicy(t *testing.T) {
 
 func TestDefaultRunProgramSecurityPolicy(t *testing.T) {
 	cfg := DefaultConfig()
-	if cfg.Tools.RunProgram.Enabled {
-		t.Fatal("RunProgram.Enabled = true, want false")
+	if !cfg.Tools.RunProgram.Enabled {
+		t.Fatal("RunProgram.Enabled = false, want true")
 	}
 	if len(cfg.Tools.RunProgram.AllowedChatKinds) != 1 || cfg.Tools.RunProgram.AllowedChatKinds[0] != "private" {
 		t.Fatalf("RunProgram.AllowedChatKinds = %v, want [private]", cfg.Tools.RunProgram.AllowedChatKinds)
+	}
+	private, group := cfg.Tools.RunProgram.EffectiveChatScope()
+	if !private || group {
+		t.Fatalf("RunProgram scope = private:%t group:%t, want private only", private, group)
 	}
 	if cfg.Tools.RunProgram.Isolation != "preferred" {
 		t.Fatalf("RunProgram.Isolation = %q, want preferred", cfg.Tools.RunProgram.Isolation)

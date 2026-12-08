@@ -312,6 +312,77 @@ func registerSharedTools(
 			}
 		}
 
+		// Zhihu content, knowledge and small tools share the web-search Access
+		// Secret. They are separate cards so the owner can enable each surface.
+		if cfg.Tools.IsToolEnabled("zhihu_knowledge") || cfg.Tools.IsToolEnabled("zhihu_tools") ||
+			cfg.Tools.IsToolEnabled("zhihu_site_search") || cfg.Tools.IsToolEnabled("zhihu_hotlist") ||
+			cfg.Tools.IsToolEnabled("zhihu_zhida") {
+			secret := cfg.ZhihuAccessSecret()
+			if secret == "" {
+				logger.WarnCF("agent", "Zhihu tools enabled but Access Secret is not configured", map[string]any{
+					"hint": "tools.web.zhihu_search.access_secret",
+				})
+			} else {
+				baseURL := cfg.Tools.ZhihuAPI.EffectiveBaseURL()
+				if cfg.Tools.IsToolEnabled("zhihu_knowledge") {
+					knowledgeTool, err := tools.NewZhihuKnowledgeTool(
+						agent.Workspace, secret, baseURL, cfg.Tools.Web.Proxy, 0,
+					)
+					if err != nil {
+						logger.ErrorCF("agent", "Failed to create zhihu_knowledge tool", map[string]any{
+							"error": err.Error(),
+						})
+					} else {
+						agent.Tools.Register(knowledgeTool)
+					}
+				}
+				if cfg.Tools.IsToolEnabled("zhihu_tools") {
+					smallTools, err := tools.NewZhihuToolsTool(
+						agent.Workspace, secret, baseURL, cfg.Tools.Web.Proxy,
+						int64(cfg.Agents.Defaults.GetMaxMediaSize()),
+					)
+					if err != nil {
+						logger.ErrorCF("agent", "Failed to create zhihu_tools tool", map[string]any{
+							"error": err.Error(),
+						})
+					} else {
+						smallTools.SetChannelGate(al.zhihuFileChannelGate)
+						agent.Tools.Register(smallTools)
+					}
+				}
+				if cfg.Tools.IsToolEnabled("zhihu_site_search") {
+					searchTool, err := tools.NewZhihuSiteSearchTool(secret, baseURL, cfg.Tools.Web.Proxy)
+					if err != nil {
+						logger.ErrorCF("agent", "Failed to create zhihu_site_search tool", map[string]any{
+							"error": err.Error(),
+						})
+					} else {
+						agent.Tools.Register(searchTool)
+					}
+				}
+				if cfg.Tools.IsToolEnabled("zhihu_hotlist") {
+					hotlistTool, err := tools.NewZhihuHotlistTool(secret, baseURL, cfg.Tools.Web.Proxy)
+					if err != nil {
+						logger.ErrorCF("agent", "Failed to create zhihu_hotlist tool", map[string]any{
+							"error": err.Error(),
+						})
+					} else {
+						agent.Tools.Register(hotlistTool)
+					}
+				}
+				if cfg.Tools.IsToolEnabled("zhihu_zhida") {
+					zhidaTool, err := tools.NewZhihuZhidaTool(secret, baseURL, cfg.Tools.Web.Proxy)
+					if err != nil {
+						logger.ErrorCF("agent", "Failed to create zhihu_zhida tool", map[string]any{
+							"error": err.Error(),
+						})
+					} else {
+						agent.Tools.Register(zhidaTool)
+					}
+				}
+			}
+		}
+
 		if ttsProvider != nil {
 			sendTTSTool := tools.NewSendTTSTool(ttsProvider, nil)
 			sendTTSTool.SetChannelGate(al.voiceChannelGate)
@@ -532,6 +603,32 @@ func (al *AgentLoop) imageChannelGate(channelName string) error {
 	}
 	if _, ok := runtimeChannel.(channels.MediaSender); !ok {
 		return fmt.Errorf("channel %q does not support image delivery", channelName)
+	}
+	return nil
+}
+
+// zhihuFileChannelGate applies the trusted runtime check for PPTX delivery.
+// The tool still returns a local path when no channel/file delivery exists.
+func (al *AgentLoop) zhihuFileChannelGate(channelName string) error {
+	cfg := al.GetConfig()
+	if cfg == nil {
+		return fmt.Errorf("Zhihu tools are unavailable: config is not loaded")
+	}
+	if !cfg.Tools.IsToolEnabled("zhihu_tools") {
+		return fmt.Errorf("Zhihu small tools are disabled")
+	}
+	if cfg.Channels.Get(channelName) == nil {
+		return fmt.Errorf("Zhihu tools are unavailable for channel %q", channelName)
+	}
+	if al.channelManager == nil {
+		return fmt.Errorf("Zhihu tools are unavailable: channel manager is not configured")
+	}
+	runtimeChannel, ok := al.channelManager.GetChannel(channelName)
+	if !ok {
+		return fmt.Errorf("Zhihu tools are unavailable: channel %q is not running", channelName)
+	}
+	if _, ok := runtimeChannel.(channels.MediaSender); !ok {
+		return fmt.Errorf("channel %q does not support file delivery", channelName)
 	}
 	return nil
 }

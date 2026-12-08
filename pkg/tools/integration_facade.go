@@ -33,6 +33,11 @@ type (
 	WebSearchTool           = integrationtools.WebSearchTool
 	WebSearchToolOptions    = integrationtools.WebSearchToolOptions
 	WebFetchTool            = integrationtools.WebFetchTool
+	ZhihuKnowledgeTool      = integrationtools.ZhihuKnowledgeTool
+	ZhihuToolsTool          = integrationtools.ZhihuToolsTool
+	ZhihuSiteSearchTool     = integrationtools.ZhihuSiteSearchTool
+	ZhihuHotlistTool        = integrationtools.ZhihuHotlistTool
+	ZhihuZhidaTool          = integrationtools.ZhihuZhidaTool
 )
 
 func NewMCPTool(manager MCPManager, serverName string, tool *mcp.Tool) *MCPTool {
@@ -74,6 +79,32 @@ func NewSendImageTool(
 	proxy string,
 ) (*SendImageTool, error) {
 	return integrationtools.NewSendImageTool(workspace, maxFileSize, store, proxy)
+}
+
+func NewZhihuKnowledgeTool(
+	workspace, secret, baseURL, proxy string,
+	maxUploadBytes int64,
+) (*ZhihuKnowledgeTool, error) {
+	return integrationtools.NewZhihuKnowledgeTool(workspace, secret, baseURL, proxy, maxUploadBytes)
+}
+
+func NewZhihuToolsTool(
+	workspace, secret, baseURL, proxy string,
+	maxDownloadBytes int64,
+) (*ZhihuToolsTool, error) {
+	return integrationtools.NewZhihuToolsTool(workspace, secret, baseURL, proxy, maxDownloadBytes)
+}
+
+func NewZhihuSiteSearchTool(secret, baseURL, proxy string) (*ZhihuSiteSearchTool, error) {
+	return integrationtools.NewZhihuSiteSearchTool(secret, baseURL, proxy)
+}
+
+func NewZhihuHotlistTool(secret, baseURL, proxy string) (*ZhihuHotlistTool, error) {
+	return integrationtools.NewZhihuHotlistTool(secret, baseURL, proxy)
+}
+
+func NewZhihuZhidaTool(secret, baseURL, proxy string) (*ZhihuZhidaTool, error) {
+	return integrationtools.NewZhihuZhidaTool(secret, baseURL, proxy)
 }
 
 func NewAPIKeyPool(keys []string) *APIKeyPool {

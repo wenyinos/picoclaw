@@ -7,6 +7,9 @@ export interface ToolSupportItem {
   config_key: string
   status: "enabled" | "disabled" | "blocked"
   reason_code?: string
+  private_enabled: boolean
+  group_enabled: boolean
+  group_locked: boolean
 }
 
 interface ToolsResponse {
@@ -80,6 +83,24 @@ export async function setToolEnabled(
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ enabled }),
+    },
+  )
+}
+
+export async function setToolScope(
+  name: string,
+  privateEnabled: boolean,
+  groupEnabled: boolean,
+): Promise<ToolActionResponse> {
+  return request<ToolActionResponse>(
+    `/api/tools/${encodeURIComponent(name)}/state`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        private_enabled: privateEnabled,
+        group_enabled: groupEnabled,
+      }),
     },
   )
 }

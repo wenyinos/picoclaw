@@ -43,7 +43,7 @@ func TestLoadConfig_VoiceDefaultsDisabledAndLegacyCompatible(t *testing.T) {
 		t.Fatal("legacy channel voice_enabled must default to false")
 	}
 	if cfg.Tools.IsToolEnabled("send_tts") {
-		t.Fatal("send_tts must default to disabled")
+		t.Fatal("explicit send_tts=false must be respected")
 	}
 }
 

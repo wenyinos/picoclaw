@@ -52,6 +52,9 @@ func (t *FindSkillsTool) Parameters() map[string]any {
 }
 
 func (t *FindSkillsTool) Execute(ctx context.Context, args map[string]any) *ToolResult {
+	if err := requirePrivateChat(ctx); err != nil {
+		return ErrorResult(err.Error())
+	}
 	query, ok := args["query"].(string)
 	query = strings.ToLower(strings.TrimSpace(query))
 	if !ok || query == "" {

@@ -120,6 +120,9 @@ func NewAgentInstance(
 
 	toolsRegistry := tools.NewToolRegistry()
 	toolsRegistry.SetAllowlist(agentToolAllowlist)
+	toolsRegistry.SetChatPolicy(func(toolName, chatKind string) bool {
+		return cfg.Tools.ToolAllowsChat(toolName, chatKind)
+	})
 	// One query-vector cache shared by prompt retrieval and the memory tool.
 	embedCache := newQueryEmbeddingCache()
 

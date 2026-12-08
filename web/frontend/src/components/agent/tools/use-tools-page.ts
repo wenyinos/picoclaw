@@ -7,7 +7,7 @@ import {
   type WebSearchConfigResponse,
   getTools,
   getWebSearchConfig,
-  setToolEnabled,
+  setToolScope,
   updateWebSearchConfig,
 } from "@/api/tools"
 import { showSaveSuccessOrRestartToast } from "@/lib/restart-required"
@@ -52,8 +52,22 @@ export function useToolsPage() {
   }, [webSearchDraft, webSearchQuery.data])
 
   const toggleToolMutation = useMutation({
-    mutationFn: async ({ name, enabled }: { name: string; enabled: boolean }) =>
-      setToolEnabled(name, enabled),
+    mutationFn: async ({
+      name,
+      scope,
+      enabled,
+    }: {
+      name: string
+      scope: "private" | "group"
+      enabled: boolean
+    }) => {
+      const current = tools.find((tool) => tool.name === name)
+      const privateEnabled =
+        scope === "private" ? enabled : (current?.private_enabled ?? false)
+      const groupEnabled =
+        scope === "group" ? enabled : (current?.group_enabled ?? false)
+      return setToolScope(name, privateEnabled, groupEnabled)
+    },
     onSuccess: async (_, variables) => {
       const gateway = await refreshGatewayState({ force: true })
       showSaveSuccessOrRestartToast(
@@ -165,8 +179,12 @@ export function useToolsPage() {
     })
   }
 
-  const toggleTool = (name: string, enabled: boolean) => {
-    toggleToolMutation.mutate({ name, enabled })
+  const toggleTool = (
+    name: string,
+    scope: "private" | "group",
+    enabled: boolean,
+  ) => {
+    toggleToolMutation.mutate({ name, scope, enabled })
   }
 
   const saveWebSearchConfig = () => {

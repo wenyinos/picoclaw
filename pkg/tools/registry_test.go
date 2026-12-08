@@ -904,3 +904,26 @@ func TestToolRegistry_ExecuteWithContext_SanitizesInlineMediaWithoutStore(t *tes
 		t.Fatalf("expected inline media omission note, got %q", result.ForLLM)
 	}
 }
+
+func TestToolRegistryChatPolicy(t *testing.T) {
+	registry := NewToolRegistry()
+	registry.Register(&mockRegistryTool{
+		name:   "scoped_tool",
+		result: NewToolResult("ok"),
+	})
+	registry.SetChatPolicy(func(_ string, chatKind string) bool {
+		return chatKind != "group"
+	})
+
+	groupCtx := WithToolChatKind(context.Background(), "group")
+	result := registry.ExecuteWithContext(groupCtx, "scoped_tool", nil, "telegram", "chat-42", nil)
+	if !result.IsError || !strings.Contains(result.ForLLM, "disabled for this chat type") {
+		t.Fatalf("group result = %+v, want chat-type denial", result)
+	}
+
+	privateCtx := WithToolChatKind(context.Background(), "private")
+	result = registry.ExecuteWithContext(privateCtx, "scoped_tool", nil, "telegram", "chat-42", nil)
+	if result.IsError {
+		t.Fatalf("private result = %+v, want success", result)
+	}
+}

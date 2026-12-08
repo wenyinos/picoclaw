@@ -655,6 +655,11 @@
         "disable_success": "Ferramenta desabilitada.",
         "toggle_error": "Falha ao atualizar estado da ferramenta.",
         "library_title": "Biblioteca de Ferramentas",
+        "scope": {
+          "private": "Privado",
+          "group": "Grupo",
+          "group_locked": "Esta ferramenta é apenas para chat privado"
+        },
         "library_description": "Navegue e gerencie o conjunto de ferramentas disponíveis para seus agentes de IA.",
         "web_search": {
           "title": "Pesquisa Web",

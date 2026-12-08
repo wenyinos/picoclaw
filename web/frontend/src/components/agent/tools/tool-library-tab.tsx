@@ -31,7 +31,11 @@ interface ToolLibraryTabProps {
   onSearchQueryChange: (value: string) => void
   onStatusFilterChange: (value: ToolStatusFilter) => void
   onOpenWebSearchSettings: () => void
-  onToggleTool: (name: string, enabled: boolean) => void
+  onToggleTool: (
+    name: string,
+    scope: "private" | "group",
+    enabled: boolean,
+  ) => void
 }
 
 export function ToolLibraryTab({
@@ -156,14 +160,16 @@ function ToolCard({
   tool: ToolSupportItem
   isPending: boolean
   onOpenWebSearchSettings: () => void
-  onToggleTool: (name: string, enabled: boolean) => void
+  onToggleTool: (
+    name: string,
+    scope: "private" | "group",
+    enabled: boolean,
+  ) => void
 }) {
   const { t } = useTranslation()
   const reasonText = tool.reason_code
     ? t(`pages.agent.tools.reasons.${tool.reason_code}`)
     : ""
-  const isEnabled = tool.status === "enabled"
-  const isToggledOn = tool.status !== "disabled"
   const isDisabled = tool.status === "disabled"
   const isBlocked = tool.status === "blocked"
   const isWebSearchTool = tool.name === "web_search"
@@ -202,15 +208,44 @@ function ToolCard({
                 <IconSettings className="size-4" />
               </Button>
             )}
-            <Switch
-              checked={isToggledOn}
-              disabled={isPending}
-              onCheckedChange={(checked) => onToggleTool(tool.name, checked)}
+            <label
+              className="text-muted-foreground flex items-center gap-1 text-[11px]"
+              title={t("pages.agent.tools.scope.private", "Private")}
+            >
+              <span>{t("pages.agent.tools.scope.private", "Private")}</span>
+              <Switch
+                checked={tool.private_enabled}
+                disabled={isPending}
+                onCheckedChange={(checked) =>
+                  onToggleTool(tool.name, "private", checked)
+                }
+              />
+            </label>
+            <label
               className={cn(
-                "shrink-0",
-                isEnabled && "shadow-xs ring-1 ring-emerald-500/20",
+                "flex items-center gap-1 text-[11px]",
+                tool.group_locked
+                  ? "text-muted-foreground/50"
+                  : "text-muted-foreground",
               )}
-            />
+              title={
+                tool.group_locked
+                  ? t(
+                      "pages.agent.tools.scope.group_locked",
+                      "This tool is private-chat only",
+                    )
+                  : t("pages.agent.tools.scope.group", "Group")
+              }
+            >
+              <span>{t("pages.agent.tools.scope.group", "Group")}</span>
+              <Switch
+                checked={tool.group_enabled}
+                disabled={isPending || tool.group_locked}
+                onCheckedChange={(checked) =>
+                  onToggleTool(tool.name, "group", checked)
+                }
+              />
+            </label>
           </div>
         </div>
 

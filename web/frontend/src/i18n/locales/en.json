@@ -738,6 +738,11 @@
         "disable_success": "Tool disabled.",
         "toggle_error": "Failed to update tool state.",
         "library_title": "Tool Library",
+        "scope": {
+          "private": "Private",
+          "group": "Group",
+          "group_locked": "This tool is private-chat only"
+        },
         "library_description": "Browse and manage the toolset available to your AI agents.",
         "web_search": {
           "title": "Web Search",

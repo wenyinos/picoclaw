@@ -653,6 +653,11 @@
         "disable_success": "Nástroj deaktivován.",
         "toggle_error": "Aktualizace stavu nástroje selhala.",
         "library_title": "Knihovna nástrojů",
+        "scope": {
+          "private": "Soukromé",
+          "group": "Skupina",
+          "group_locked": "Tento nástroj je pouze pro soukromý chat"
+        },
         "library_description": "Procházejte a spravujte sadu nástrojů dostupných pro vaše AI agenty.",
         "web_search": {
           "title": "Webové vyhledávání",

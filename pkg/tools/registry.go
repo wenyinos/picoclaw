@@ -26,6 +26,7 @@ type ToolRegistry struct {
 	version    atomic.Uint64 // incremented on Register/RegisterHidden for cache invalidation
 	mediaStore media.MediaStore
 	allowlist  map[string]struct{}
+	chatPolicy func(toolName, chatKind string) bool
 }
 
 type mediaStoreAware interface {
@@ -43,7 +44,6 @@ func NewToolRegistry() *ToolRegistry {
 func (r *ToolRegistry) SetAllowlist(names []string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-
 	if names == nil {
 		r.allowlist = nil
 		return
@@ -58,6 +58,21 @@ func (r *ToolRegistry) SetAllowlist(names []string) {
 		allowlist[trimmed] = struct{}{}
 	}
 	r.allowlist = allowlist
+}
+
+// SetChatPolicy installs the host-owned private/group gate. A nil policy
+// preserves the legacy behaviour (no per-tool chat scope check).
+func (r *ToolRegistry) SetChatPolicy(policy func(toolName, chatKind string) bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.chatPolicy = policy
+}
+
+func (r *ToolRegistry) chatAllowed(name, chatKind string) bool {
+	r.mu.RLock()
+	policy := r.chatPolicy
+	r.mu.RUnlock()
+	return policy == nil || policy(name, chatKind)
 }
 
 func (r *ToolRegistry) Register(tool Tool) {
@@ -270,6 +285,11 @@ func (r *ToolRegistry) ExecuteWithContext(
 		return ErrorResult(
 			fmt.Sprintf("tool %q not found", name),
 		).WithError(fmt.Errorf("tool not found"))
+	}
+
+	if !r.chatAllowed(name, ToolChatKind(ctx)) {
+		return ErrorResult(fmt.Sprintf("tool %q is disabled for this chat type", name)).
+			WithError(fmt.Errorf("tool disabled for chat type"))
 	}
 
 	// Validate arguments against the tool's declared schema.

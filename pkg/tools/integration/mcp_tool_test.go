@@ -322,6 +322,7 @@ func TestMCPTool_Execute_PublishesRuntimeEvents(t *testing.T) {
 	mcpTool.SetEventPublisher(eventBus)
 
 	ctx := toolshared.WithToolContext(context.Background(), "telegram", "chat-1")
+	ctx = toolshared.WithToolChatKind(ctx, "private")
 	ctx = toolshared.WithToolMessageContext(ctx, "msg-1", "")
 	ctx = toolshared.WithToolSessionContext(ctx, "main", "session-1", nil)
 	result := mcpTool.Execute(ctx, map[string]any{"query": "picoclaw"})
@@ -603,7 +604,7 @@ func TestMCPTool_Execute_ImageContentStoredAsMedia(t *testing.T) {
 	mcpTool := NewMCPTool(manager, "screenshoto", &mcp.Tool{Name: "take_screenshot"})
 	mcpTool.SetMediaStore(store)
 
-	result := mcpTool.Execute(WithToolContext(context.Background(), "telegram", "chat-42"), nil)
+	result := mcpTool.Execute(WithToolChatKind(WithToolContext(context.Background(), "telegram", "chat-42"), "private"), nil)
 
 	if result.IsError {
 		t.Fatalf("expected success, got %q", result.ForLLM)
@@ -658,7 +659,7 @@ func TestMCPTool_Execute_EmbeddedResourceBlobStoredAsMedia(t *testing.T) {
 	mcpTool := NewMCPTool(manager, "grafana", &mcp.Tool{Name: "get_dashboard_image"})
 	mcpTool.SetMediaStore(store)
 
-	result := mcpTool.Execute(WithToolContext(context.Background(), "telegram", "chat-42"), nil)
+	result := mcpTool.Execute(WithToolChatKind(WithToolContext(context.Background(), "telegram", "chat-42"), "private"), nil)
 
 	if len(result.Media) != 1 {
 		t.Fatalf("expected embedded resource blob to be stored as media, got %d refs", len(result.Media))
@@ -695,7 +696,7 @@ func TestMCPTool_Execute_RespectsUserAudienceForBinaryContent(t *testing.T) {
 	mcpTool := NewMCPTool(manager, "screenshoto", &mcp.Tool{Name: "take_screenshot"})
 	mcpTool.SetMediaStore(store)
 
-	result := mcpTool.Execute(WithToolContext(context.Background(), "telegram", "chat-42"), nil)
+	result := mcpTool.Execute(WithToolChatKind(WithToolContext(context.Background(), "telegram", "chat-42"), "private"), nil)
 
 	if len(result.Media) != 0 {
 		t.Fatalf("expected no media ref for non-user audience, got %d", len(result.Media))

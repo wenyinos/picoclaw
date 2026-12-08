@@ -253,6 +253,9 @@ func (t *MCPTool) Parameters() map[string]any {
 
 // Execute executes the MCP tool
 func (t *MCPTool) Execute(ctx context.Context, args map[string]any) *ToolResult {
+	if err := requirePrivateChat(ctx); err != nil {
+		return ErrorResult(err.Error())
+	}
 	startedAt := time.Now()
 	t.publishRuntimeEvent(ctx, runtimeevents.KindMCPToolCallStart, startedAt, false, "")
 

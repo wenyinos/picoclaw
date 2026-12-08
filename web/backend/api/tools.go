@@ -20,12 +20,15 @@ type toolCatalogEntry struct {
 }
 
 type toolSupportItem struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Category    string `json:"category"`
-	ConfigKey   string `json:"config_key"`
-	Status      string `json:"status"`
-	ReasonCode  string `json:"reason_code,omitempty"`
+	Name           string `json:"name"`
+	Description    string `json:"description"`
+	Category       string `json:"category"`
+	ConfigKey      string `json:"config_key"`
+	Status         string `json:"status"`
+	ReasonCode     string `json:"reason_code,omitempty"`
+	PrivateEnabled bool   `json:"private_enabled"`
+	GroupEnabled   bool   `json:"group_enabled"`
+	GroupLocked    bool   `json:"group_locked"`
 }
 
 type toolSupportResponse struct {
@@ -33,7 +36,9 @@ type toolSupportResponse struct {
 }
 
 type toolStateRequest struct {
-	Enabled bool `json:"enabled"`
+	Enabled        *bool `json:"enabled"`
+	PrivateEnabled *bool `json:"private_enabled"`
+	GroupEnabled   *bool `json:"group_enabled"`
 }
 
 type webSearchProviderOption struct {
@@ -180,6 +185,36 @@ var toolCatalog = []toolCatalogEntry{
 		ConfigKey:   "send_tts",
 	},
 	{
+		Name:        "zhihu_knowledge",
+		Description: "List, search, and upload files to the owner's Zhihu knowledge bases; private chats only.",
+		Category:    "web",
+		ConfigKey:   "zhihu_knowledge",
+	},
+	{
+		Name:        "zhihu_tools",
+		Description: "Parse PDFs and generate PPTX from Zhihu answer/article links; private chats only and quota-limited.",
+		Category:    "web",
+		ConfigKey:   "zhihu_tools",
+	},
+	{
+		Name:        "zhihu_site_search",
+		Description: "Search Zhihu questions, answers and articles; private chats only.",
+		Category:    "web",
+		ConfigKey:   "zhihu_site_search",
+	},
+	{
+		Name:        "zhihu_hotlist",
+		Description: "Fetch the current Zhihu hot list; private chats only.",
+		Category:    "web",
+		ConfigKey:   "zhihu_hotlist",
+	},
+	{
+		Name:        "zhihu_zhida",
+		Description: "Ask Zhihu Zhida for a synthesized answer; private chats only and quota-limited.",
+		Category:    "web",
+		ConfigKey:   "zhihu_zhida",
+	},
+	{
 		Name:        "find_skills",
 		Description: "Search external skill registries for installable skills.",
 		Category:    "skills",
@@ -268,9 +303,29 @@ func (h *Handler) handleUpdateToolState(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if err := applyToolState(cfg, r.PathValue("name"), req.Enabled); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+	if req.Enabled == nil && req.PrivateEnabled == nil && req.GroupEnabled == nil {
+		http.Error(w, "enabled or chat scope is required", http.StatusBadRequest)
 		return
+	}
+	name := r.PathValue("name")
+	if req.PrivateEnabled == nil && req.GroupEnabled == nil {
+		enabled := req.Enabled != nil && *req.Enabled
+		if err := applyToolState(cfg, name, enabled); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+	} else {
+		private, group, _ := cfg.Tools.ChatScopeForTool(name)
+		if req.PrivateEnabled != nil {
+			private = *req.PrivateEnabled
+		}
+		if req.GroupEnabled != nil {
+			group = *req.GroupEnabled
+		}
+		if err := applyToolChatState(cfg, name, private, group); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 	}
 
 	if err := config.SaveConfig(h.configPath, cfg); err != nil {
@@ -323,6 +378,15 @@ func buildToolSupport(cfg *config.Config) []toolSupportItem {
 					status = "enabled"
 				}
 			}
+		case "zhihu_knowledge", "zhihu_tools", "zhihu_site_search", "zhihu_hotlist", "zhihu_zhida":
+			if cfg.Tools.IsToolEnabled(entry.ConfigKey) {
+				if cfg.ZhihuAccessSecret() == "" {
+					status = "blocked"
+					reasonCode = "requires_access_secret"
+				} else {
+					status = "enabled"
+				}
+			}
 		case "i2c", "spi":
 			status, reasonCode = resolveHardwareToolSupport(cfg.Tools.IsToolEnabled(entry.ConfigKey))
 		case "serial":
@@ -333,13 +397,21 @@ func buildToolSupport(cfg *config.Config) []toolSupportItem {
 			}
 		}
 
+		privateEnabled, groupEnabled, groupLocked := cfg.Tools.ChatScopeForTool(entry.Name)
+		if !privateEnabled && !groupEnabled {
+			status = "disabled"
+			reasonCode = ""
+		}
 		items = append(items, toolSupportItem{
-			Name:        entry.Name,
-			Description: entry.Description,
-			Category:    entry.Category,
-			ConfigKey:   entry.ConfigKey,
-			Status:      status,
-			ReasonCode:  reasonCode,
+			Name:           entry.Name,
+			Description:    entry.Description,
+			Category:       entry.Category,
+			ConfigKey:      entry.ConfigKey,
+			Status:         status,
+			ReasonCode:     reasonCode,
+			PrivateEnabled: privateEnabled,
+			GroupEnabled:   groupEnabled,
+			GroupLocked:    groupLocked,
 		})
 	}
 	return items
@@ -392,6 +464,10 @@ func resolveWebSearchToolSupport(cfg *config.Config) (string, string) {
 }
 
 func applyToolState(cfg *config.Config, toolName string, enabled bool) error {
+	_, _, groupLocked := cfg.Tools.ChatScopeForTool(toolName)
+	if err := applyToolChatState(cfg, toolName, enabled, enabled && !groupLocked); err != nil {
+		return err
+	}
 	switch toolName {
 	case "read_file":
 		cfg.Tools.ReadFile.Enabled = enabled
@@ -427,6 +503,16 @@ func applyToolState(cfg *config.Config, toolName string, enabled bool) error {
 		cfg.Tools.SendImage.Enabled = enabled
 	case "send_tts":
 		cfg.Tools.SendTTS.Enabled = enabled
+	case "zhihu_knowledge":
+		cfg.Tools.ZhihuKnowledge.Enabled = enabled
+	case "zhihu_tools":
+		cfg.Tools.ZhihuTools.Enabled = enabled
+	case "zhihu_site_search":
+		cfg.Tools.ZhihuSiteSearch.Enabled = enabled
+	case "zhihu_hotlist":
+		cfg.Tools.ZhihuHotlist.Enabled = enabled
+	case "zhihu_zhida":
+		cfg.Tools.ZhihuZhida.Enabled = enabled
 	case "find_skills":
 		cfg.Tools.FindSkills.Enabled = enabled
 		if enabled {
@@ -470,6 +556,48 @@ func applyToolState(cfg *config.Config, toolName string, enabled bool) error {
 		}
 	default:
 		return fmt.Errorf("tool %q cannot be updated", toolName)
+	}
+	return nil
+}
+
+// applyToolChatState updates the per-card private/group switches. Hard
+// private-only tools reject enabling the group switch.
+func applyToolChatState(cfg *config.Config, toolName string, private, group bool) error {
+	toolName = strings.ToLower(strings.TrimSpace(toolName))
+	_, _, groupLocked := cfg.Tools.ChatScopeForTool(toolName)
+	if groupLocked && group {
+		return fmt.Errorf("tool %q is private-chat only", toolName)
+	}
+	if err := cfg.Tools.SetToolChatScope(toolName, private, group); err != nil {
+		return err
+	}
+	enabled := private || group
+	switch toolName {
+	case "find_skills", "install_skill":
+		if enabled {
+			cfg.Tools.Skills.Enabled = true
+		}
+	case "spawn":
+		if enabled {
+			cfg.Tools.Subagent.Enabled = true
+		}
+	case "spawn_status":
+		if enabled {
+			cfg.Tools.Spawn.Enabled = true
+			cfg.Tools.Subagent.Enabled = true
+		}
+	case "tool_search_tool_regex":
+		cfg.Tools.MCP.Discovery.UseRegex = enabled
+		if enabled {
+			cfg.Tools.MCP.Enabled = true
+			cfg.Tools.MCP.Discovery.Enabled = true
+		}
+	case "tool_search_tool_bm25":
+		cfg.Tools.MCP.Discovery.UseBM25 = enabled
+		if enabled {
+			cfg.Tools.MCP.Enabled = true
+			cfg.Tools.MCP.Discovery.Enabled = true
+		}
 	}
 	return nil
 }
