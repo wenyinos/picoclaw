@@ -107,18 +107,25 @@ type Config struct {
 	InjectFictional          bool
 	ReviewRequired           bool
 	EpisodicRetentionDays    int
+	// Companion state stays opt-in. Zero values keep the 0.9.21 behaviour:
+	// no mood writes, no stage gate, no milestone block.
+	CompanionMoodEnabled       bool
+	CompanionMoodHalfLifeHours int
+	RelationshipStageEnabled   bool
+	NarrativeEnabled           bool
 }
 
 // DefaultConfig mirrors config defaults for callers without a config file.
 func DefaultConfig(workspace string) Config {
 	return Config{
-		Enabled:               true,
-		DBPath:                "memory/memory.db",
-		BudgetTokens:          1200,
-		AutoExtract:           true,
-		InjectFictional:       false,
-		ReviewRequired:        true,
-		EpisodicRetentionDays: 365,
+		Enabled:                    true,
+		DBPath:                     "memory/memory.db",
+		BudgetTokens:               1200,
+		AutoExtract:                true,
+		InjectFictional:            false,
+		ReviewRequired:             true,
+		EpisodicRetentionDays:      365,
+		CompanionMoodHalfLifeHours: 12,
 	}
 }
 
@@ -292,6 +299,9 @@ type FixedUsage struct {
 	BoundaryCut    int  `json:"boundary_cut"`
 	OverflowTokens int  `json:"overflow_tokens"`
 	CoreOverflow   bool `json:"core_overflow"`
+	// MilestoneTokens is a breakdown of BaseTokens, not an extra block.
+	MilestoneTokens int `json:"milestone_tokens,omitempty"`
+	MilestoneCut    int `json:"milestone_cut,omitempty"`
 }
 
 // AddInput is the input to Store.Add.
@@ -481,14 +491,32 @@ func OpenForWorkspace(workspace string, cfg Config) (*Store, error) {
 		path = filepath.Join(workspace, path)
 	}
 	if v, ok := stores.Load(path); ok {
-		return v.(*Store), nil
+		st := v.(*Store)
+		applyCompanionConfig(st, cfg)
+		return st, nil
 	}
 	s, err := Open(path)
 	if err != nil {
 		return nil, err
 	}
 	actual, _ := stores.LoadOrStore(path, s)
-	return actual.(*Store), nil
+	st := actual.(*Store)
+	applyCompanionConfig(st, cfg)
+	return st, nil
+}
+
+func applyCompanionConfig(st *Store, cfg Config) {
+	st.companionMoodHalfLife.Store(int64(normalizeHalfLifeHours(cfg.CompanionMoodHalfLifeHours)))
+	st.companionMoodEnabled.Store(cfg.CompanionMoodEnabled)
+	st.relationshipStageEnabled.Store(cfg.RelationshipStageEnabled)
+	st.narrativeEnabled.Store(cfg.NarrativeEnabled)
+}
+
+func normalizeHalfLifeHours(hours int) int {
+	if hours < 1 || hours > 72 {
+		return 12
+	}
+	return hours
 }
 
 func millis(t time.Time) int64 { return t.UnixMilli() }

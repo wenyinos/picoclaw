@@ -89,6 +89,22 @@ type MemoryConfig struct {
 	DomainRoutes               []DomainRoute `json:"domain_routes,omitempty"`
 	AllowedChatRecipients      []string      `json:"allowed_chat_recipients,omitempty"`
 	AllowToolForwarding        bool          `json:"allow_tool_forwarding,omitempty"`
+
+	// Companion state (0.9.22+). All opt-in and off by default: an old config
+	// file keeps the previous behaviour, with no extra writes or prompt blocks.
+	CompanionMoodEnabled       bool `json:"companion_mood_enabled,omitempty"`
+	CompanionMoodHalfLifeHours int  `json:"companion_mood_half_life_hours,omitempty"`
+	RelationshipStageEnabled   bool `json:"relationship_stage_enabled,omitempty"`
+	NarrativeEnabled           bool `json:"narrative_enabled,omitempty"`
+}
+
+// EffectiveCompanionMoodHalfLifeHours returns the mood decay half-life,
+// defaulting to 12 hours when unset or outside the supported 1-72h range.
+func (c MemoryConfig) EffectiveCompanionMoodHalfLifeHours() int {
+	if c.CompanionMoodHalfLifeHours < 1 || c.CompanionMoodHalfLifeHours > 72 {
+		return 12
+	}
+	return c.CompanionMoodHalfLifeHours
 }
 
 // EffectiveProactiveSilenceHours returns the configured silence threshold for
@@ -1884,6 +1900,9 @@ func applyMemoryDefaults(cfg *Config, enabledConfigured bool) {
 	}
 	if cfg.Memory.EpisodicRetentionDays <= 0 {
 		cfg.Memory.EpisodicRetentionDays = 365
+	}
+	if cfg.Memory.CompanionMoodHalfLifeHours < 1 || cfg.Memory.CompanionMoodHalfLifeHours > 72 {
+		cfg.Memory.CompanionMoodHalfLifeHours = 12
 	}
 }
 

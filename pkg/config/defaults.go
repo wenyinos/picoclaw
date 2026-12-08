@@ -547,6 +547,7 @@ func DefaultConfig() *Config {
 			SensitivityCapture:         "explicit_only",
 			ProactiveDailyLimit:        1,
 			ProactiveTopicCooldownDays: 7,
+			CompanionMoodHalfLifeHours: 12,
 		},
 		BuildInfo: BuildInfo{
 			Version:   Version,

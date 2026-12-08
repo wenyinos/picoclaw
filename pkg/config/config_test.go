@@ -3294,6 +3294,50 @@ func testChannelsConfigWithTokens() ChannelsConfig {
 	return channels
 }
 
+func TestMemoryConfig_EffectiveCompanionMoodHalfLifeHours(t *testing.T) {
+	cases := []struct {
+		in   int
+		want int
+	}{
+		{0, 12}, {1, 1}, {12, 12}, {72, 72}, {100, 12}, {-5, 12},
+	}
+	for _, c := range cases {
+		cfg := MemoryConfig{CompanionMoodHalfLifeHours: c.in}
+		if got := cfg.EffectiveCompanionMoodHalfLifeHours(); got != c.want {
+			t.Fatalf("half life for %d = %d, want %d", c.in, got, c.want)
+		}
+	}
+}
+
+func TestLoadConfig_LegacyWithoutCompanionFields(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.json")
+	// A config written before the companion-state fields existed must still
+	// pass strict unknown-field validation and keep every new capability off.
+	raw := `{
+		"version": 3,
+		"memory": {
+			"enabled": true,
+			"db_path": "memory/memory.db",
+			"budget_tokens": 1200,
+			"auto_extract": true,
+			"inject_fictional": false,
+			"review_required": true
+		}
+	}`
+	if err := os.WriteFile(configPath, []byte(raw), 0o644); err != nil {
+		t.Fatalf("WriteFile(configPath): %v", err)
+	}
+	cfg, err := LoadConfig(configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig() error: %v", err)
+	}
+	if cfg.Memory.CompanionMoodEnabled || cfg.Memory.RelationshipStageEnabled || cfg.Memory.NarrativeEnabled {
+		t.Fatalf("legacy config must keep companion capabilities disabled")
+	}
+	assert.Equal(t, 12, cfg.Memory.CompanionMoodHalfLifeHours)
+}
+
 func TestLoadConfig_LegacyPrivateChannelsStillLoads(t *testing.T) {
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.json")

@@ -36,6 +36,12 @@ type Store struct {
 	// pendingMigration marks an existing database that needs an explicit
 	// v3→v4 upgrade. Every read/write path fails closed while it is set.
 	pendingMigration bool
+	// companionMoodHalfLife is refreshed by OpenForWorkspace so config changes
+	// apply to cached stores without reopening the database.
+	companionMoodHalfLife    atomic.Int64
+	companionMoodEnabled     atomic.Bool
+	relationshipStageEnabled atomic.Bool
+	narrativeEnabled         atomic.Bool
 }
 
 // ErrMigrationRequired is returned by memory reads and writes while the
@@ -230,6 +236,7 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("memstore: inspect database: %w", err)
 	}
 	s := &Store{db: db, path: path, fresh: fresh, usage: make(map[string]int), usageLastFlush: time.Now()}
+	s.companionMoodHalfLife.Store(12)
 	if fresh {
 		// Base and v4 objects are created in one transaction. A crash at any
 		// point leaves no partially initialized "v4" database.

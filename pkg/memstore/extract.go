@@ -143,6 +143,11 @@ type LLMCandidate struct {
 	Layer      string
 	Importance float64
 	Confidence float64
+	// MilestoneKind is an optional controlled milestone type. When set, the
+	// candidate is forced to episodic + pending and never becomes active
+	// without owner review.
+	MilestoneKind string
+	MilestoneAt   *int64
 }
 
 // ExtractLLMTurnWithSource records the host-derived origin event and writes
@@ -204,6 +209,13 @@ func normalizeLLMCandidate(c LLMCandidate, modelID, promptVersion string) (AddIn
 		return AddInput{}, false
 	}
 	layer := strings.TrimSpace(c.Layer)
+	kind := strings.TrimSpace(c.MilestoneKind)
+	if kind != "" && !IsMilestoneKind(kind) {
+		kind = ""
+	}
+	if kind != "" {
+		layer = LayerEpisodic
+	}
 	switch layer {
 	case "":
 		layer = LayerProfile
@@ -211,7 +223,7 @@ func normalizeLLMCandidate(c LLMCandidate, modelID, promptVersion string) (AddIn
 	default:
 		return AddInput{}, false
 	}
-	return AddInput{
+	in := AddInput{
 		Text:          text,
 		Subject:       strings.TrimSpace(c.Subject),
 		Predicate:     strings.TrimSpace(c.Predicate),
@@ -221,7 +233,24 @@ func normalizeLLMCandidate(c LLMCandidate, modelID, promptVersion string) (AddIn
 		Confidence:    clampUnit(c.Confidence),
 		ModelID:       modelID,
 		PromptVersion: promptVersion,
-	}, true
+	}
+	if kind != "" {
+		in.Layer = LayerEpisodic
+		in.Facet = FacetMilestone
+		in.Predicate = "事件·第一次"
+		in.ForceStatus = StatusPending
+		if in.Attributes == nil {
+			in.Attributes = map[string]any{}
+		}
+		in.Attributes["milestone_kind"] = kind
+		if c.MilestoneAt != nil && *c.MilestoneAt > 0 {
+			in.EventAt = c.MilestoneAt
+		}
+		if in.Importance < 0.9 {
+			in.Importance = 0.9
+		}
+	}
+	return in, true
 }
 
 func clampUnit(v float64) float64 {
@@ -346,6 +375,17 @@ func (s *Store) extractTurnWithSource(
 	// 2. Role-play and setting documents never enter real/profile.
 	if isRoleplayLike(text) {
 		return results, nil
+	}
+
+	// 2b. Explicit first/shared experiences become owner-review milestones.
+	// Rules only create a pending proposal; they never make it active.
+	if s.narrativeEnabled.Load() && isExplicitMilestoneText(text) {
+		add(AddInput{
+			Text: text, Layer: LayerEpisodic, Facet: FacetMilestone,
+			Predicate: "事件·第一次", Importance: 0.9, Confidence: 0.7,
+			SourceType: SourceExplicit, ForceStatus: StatusPending,
+			Attributes: map[string]any{"milestone_kind": MilestoneKindManual},
+		})
 	}
 
 	// 3. Explicit "remember this".
@@ -484,4 +524,22 @@ func atoi(s string) int {
 		n = n*10 + int(r-'0')
 	}
 	return n
+}
+
+var milestoneEventWords = []string{
+	"见面", "一起", "深夜", "聊天", "求助", "吵架", "和好", "约会", "旅行",
+}
+
+// isExplicitMilestoneText is deliberately narrow: only an explicit "第一次"
+// plus a shared-experience word creates a pending milestone proposal.
+func isExplicitMilestoneText(text string) bool {
+	if !strings.Contains(text, "第一次") {
+		return false
+	}
+	for _, word := range milestoneEventWords {
+		if strings.Contains(text, word) {
+			return true
+		}
+	}
+	return false
 }
