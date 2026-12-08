@@ -1,6 +1,6 @@
 # PicoClaw 伴侣状态与关系阶段实施计划
 
-> **状态：已于 2026-12-08 本地实施（未提交、未发布）。** 基线：`main` @ `f955ab76`（0.9.21）。本文不授权改版本号、迁移、提交或发布。
+> **状态：已于 2026-12-08 本地实施并分批提交（未推送、未发布）。** 基线：`main` @ `f955ab76`（0.9.21）。本文不授权改版本号、迁移、推送或发布。
 > 范围：助手情绪状态机、关系阶段与门控、关系里程碑；全部默认关闭，主库 Schema 仍为 v4，不新增表。
 > 前置结论：`mood_concern` 已接主动联系（非“仅调试日志”）；`relationship_state` 在 v4 下只能单域；关系阶段不能自动推断升级。
 > 实施验证：`go build ./...`、`go test ./pkg/memstore ./pkg/agent ./pkg/config ./web/backend/api ./pkg/tools`、前端 `pnpm run lint` + `pnpm run build` 均通过（详见 §16）。
@@ -502,7 +502,7 @@ cd site && npm run build
 4. 完整叙事线（`memory_clusters` 摘要、章节化共同经历）仍属既有 P2 后续项；本方案只做 episode 级里程碑。
 5. 依赖保护态的独占措辞词表需要在灰度期复核误判率。
 
-## 16. 实施记录（本地，未提交、未发布）
+## 16. 实施记录（本地已提交，未推送、未发布）
 
 ### 16.1 已完成
 
@@ -534,7 +534,20 @@ cd site && npm run build
 | `make lint-docs` | 通过 |
 | `cd site && npm run build` | 通过（en + zh-Hans） |
 
-未运行：race、真实 gateway/UI smoke。未提交、未打 tag、未触发 Release。
+未运行：race、真实 gateway/UI smoke。已分 6 个提交，未推送、未打 tag、未触发 Release。
+
+### 16.5 本地提交
+
+| 提交 | 内容 |
+|---|---|
+| `9c73d18c` | `feat(memory): 增加伴侣状态配置与存储核心` |
+| `80eae777` | `feat(memory): 注入伴侣状态并接线关系反馈` |
+| `3dd6e6b1` | `feat(agent): 接入伴侣事件与主动联系门控` |
+| `49a7b5b0` | `feat(web): 增加关系阶段与伴侣状态后台接口` |
+| `92fe314b` | `feat(web): 增加伴侣状态设置与关系页` |
+| `a43c38b2` | `docs: 记录伴侣状态实施与默认关闭边界` |
+
+本记录的状态更新为独立 `docs` 提交；`main` 领先 `origin/main`，尚未推送。
 
 ### 16.4 仍未完成
 
