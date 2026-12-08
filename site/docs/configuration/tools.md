@@ -19,6 +19,22 @@ PicoClaw's tools configuration is located in the `tools` field of `config.json`.
 }
 ```
 
+## Tool chat scope
+
+Each tool card has separate **Private** and **Group** switches; `enabled` is derived from them (either one on means enabled). Group covers group/public/channel-style chats.
+
+```json
+"write_file": {
+  "enabled": true,
+  "chat_scope": { "private": true, "group": false }
+}
+```
+
+- All tools are enabled by default except hardware tools (`i2c`, `spi`, `serial`).
+- Hard private-only (Group locked off): `exec`, `run_program`, `find_skills`, `install_skill`, `mcp` + discovery tools, `zhihu_knowledge`, `zhihu_tools`.
+- Other file/media/search/message/cron tools default to private + group; channel capabilities, credentials and tool-specific gates still apply.
+- `memory` has no card and keeps its audience filtering for group/public chats.
+
 ## Sensitive Data Filtering
 
 Before tool results are sent to the LLM, PicoClaw can filter sensitive values (API keys, tokens, secrets) from the output. This prevents the LLM from seeing its own credentials.
@@ -288,7 +304,7 @@ This means the guard is useful for blocking obviously dangerous direct commands,
 
 ## Run Program Tool
 
-`run_program` executes an allowlisted program with an argument array and never invokes a shell. It is disabled by default. It is still a same-user process and should use strict isolation.
+`run_program` executes an allowlisted program with an argument array and never invokes a shell. It is enabled by default but private-chat only. It is still a same-user process and should use strict isolation.
 
 ```json
 {
@@ -309,7 +325,7 @@ This means the guard is useful for blocking obviously dangerous direct commands,
 
 ### MCP Workspace Boundary
 
-MCP tools are available by default when their server is configured, but `restrict_to_workspace` does not inspect arbitrary MCP arguments. Treat MCP servers as host code, use isolation for stdio servers where possible, and do not expose host-access servers to group/public chats.
+MCP and discovery tools are enabled by default but **private-chat only**; `restrict_to_workspace` does not inspect arbitrary MCP arguments. Treat MCP servers as host code, use isolation for stdio servers where possible, and do not expose host-access servers to group/public chats.
 
 ## Cron Tool
 
@@ -357,7 +373,7 @@ Instead of loading all tools, the LLM is provided with a lightweight search tool
 
 | Config | Type | Default | Description |
 |--------|------|---------|-------------|
-| `enabled` | bool | false | Global default: if `true`, all MCP tools are hidden and loaded on-demand via search; if `false`, all tools are loaded into context. Individual servers can override this with the per-server `deferred` field. |
+| `enabled` | bool | true | Global default: if `true`, all MCP tools are hidden and loaded on-demand via search; if `false`, all tools are loaded into context. Individual servers can override this with the per-server `deferred` field. |
 | `ttl` | int | 5 | Number of conversational turns a discovered tool remains unlocked |
 | `max_search_results` | int | 5 | Maximum number of tools returned per search query |
 | `use_bm25` | bool | true | Enable the natural language/keyword search tool (`tool_search_tool_bm25`). **Warning**: consumes more resources than regex search |
@@ -526,6 +542,25 @@ MCP tools are registered with the naming convention `mcp_<server>_<tool>` and ap
 
 > **Tip:** `deferred` on a per-server basis is independent of `discovery.enabled`. You can keep `discovery.enabled: false` globally (all tools visible by default) and still mark individual high-volume servers as `"deferred": true` to avoid polluting the context with their tools.
 
+## Zhihu content and tools
+
+All Zhihu tools are **enabled by default** but show as blocked until `tools.web.zhihu_search.access_secret` is configured. Site search, hot list and Zhida may be used in private, group and public chats because they return public content; knowledge base and small tools remain private-chat only.
+
+| Setting | Default | Purpose |
+|---|---|---|
+| `tools.zhihu_site_search.enabled` | `false` | Search Zhihu questions, answers and articles |
+| `tools.zhihu_hotlist.enabled` | `false` | Fetch the current Zhihu hot list |
+| `tools.zhihu_zhida.enabled` | `false` | Ask Zhihu Zhida (non-streaming) |
+| `tools.zhihu_knowledge.enabled` | `false` | List/paginate/search the owner's knowledge bases and upload one explicit workspace file |
+| `tools.zhihu_tools.enabled` | `false` | Parse PDFs and generate PPTX from Zhihu answer/article links |
+| `tools.zhihu_api.base_url` | `https://developer.zhihu.com` | API origin (scheme + host), not the full global-search endpoint |
+
+- On-site search parameters: `query`, `count` (1–10), optional `sort_by` (e.g. `VoteUpCount:desc`). It searches Zhihu only; `web_search` remains the global-search provider.
+- Hot list: `limit` 1–30. Zhida: `query`, optional `model` (`zhida-fast-1p5`/`zhida-thinking-1p5`/`zhida-agent`) and `system`; non-streaming only.
+- Knowledge actions: `list`, `items`, `search`, `upload`. Uploads are capped at 100 MB, require a workspace-relative path, and reject absolute paths, `..` and symlink escapes.
+- Small tools: `pdf_parse`, `ppt_generate`, `task_status`; task creation is never retried automatically and PDF/PPT share the Zhihu daily small-tool quota (10/day regular, 2/day low quota; successful tasks only).
+- `tools.web.zhihu_search.base_url` is a full endpoint; `tools.zhihu_api.base_url` is only the origin. Supplying a full URL to the latter still uses just its origin.
+
 ## File Tools
 
 ### Read File
@@ -609,7 +644,7 @@ Query mode uses the same `tools.web.tavily` and `tools.web.serpapi` providers as
 
 ### Send TTS
 
-The `send_tts` tool converts text to speech and sends MP3 audio to the current chat. Configure MiMo or Qwen-Audio-TTS on the dashboard **Voice** page, then enable **Allow voice replies** on each channel. Both the global tool and the channel switch default to off.
+The `send_tts` tool converts text to speech and sends MP3 audio to the current chat. Configure MiMo or Qwen-Audio-TTS on the dashboard **Voice** page, then enable **Allow voice replies** on each channel. The global tool is on by default; the per-channel voice switch still defaults to off.
 
 The tool is explicit: enabling voice does not automatically convert every assistant reply. Telegram sends the generated MP3 as a native voice note through `SendVoice`; WeCom voice messages accept AMR only, so MP3 is delivered as a file attachment. See [Voice Synthesis](./voice.md) for Base URL rules, supported modes and cache cleanup.
 

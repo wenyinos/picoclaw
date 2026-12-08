@@ -65,7 +65,7 @@ workspace/
 - `proactive_daily_limit` / `proactive_topic_cooldown_days`: per-day proactive message cap (default 3) and per-topic cooldown (default 3 days). A silence greeting is naturally limited to one per channel per day; these limits apply to later triggers (commitment due, mood check).
 - `domain_routes`: maps a channel (or one specific `channel` + `chat_id`) to a memory domain. An exact channel+chat_id route wins over a channel-wide route; unmatched requests stay in the isolated `legacy_unassigned` domain. Domains must be created first via the dashboard or `POST /api/memory/domains` (owner action); the model can never supply or choose a domain.
 - `semantic_retrieval_enabled` (off by default): enables the semantic channel. It also needs `embedding_model` — a `model_list` name of an OpenAI-compatible model that exposes `/embeddings`. Query vectors use an LRU cache (128 entries, 10-minute TTL); failures fall back to the four lexical/temporal channels. Entry vectors are backfilled by a background worker every 5 minutes in batches of 16. Text is sent to that model's provider (an external API means memory text egress); vectors stay in the local main database.
-- Companion state (0.9.22, all off by default): `companion_mood_enabled` assistant mood, `companion_mood_half_life_hours` half-life (1–72, default 12), `relationship_stage_enabled` stage and gates, `narrative_enabled` relationship milestones. When disabled there is no derived write and no fixed-block injection; see “Companion state” below.
+- Companion state (0.9.30, all off by default): `companion_mood_enabled` assistant mood, `companion_mood_half_life_hours` half-life (1–72, default 12), `relationship_stage_enabled` stage and gates, `narrative_enabled` relationship milestones. When disabled there is no derived write and no fixed-block injection; see “Companion state” below.
 
 ## Memory model
 
@@ -122,7 +122,7 @@ Proactive outreach is **off by default**. It requires both `memory.proactive_rec
 
 ## Companion state (off by default)
 
-0.9.22 adds three opt-in capabilities. All are off by default; when disabled, no derived state is written, no new prompt block is injected, and behaviour matches 0.9.21.
+0.9.30 adds three opt-in capabilities. All are off by default; when disabled, no derived state is written, no new prompt block is injected, and behaviour matches 0.9.21.
 
 | Setting | Default | Purpose |
 |---|---|---|

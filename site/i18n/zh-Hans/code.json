@@ -1,6 +1,6 @@
 {
   "homepage.badge": {
-    "message": "v0.9.21 · 当前稳定版"
+    "message": "v0.9.30 · 当前稳定版"
   },
   "homepage.title": {
     "message": "PicoClaw"
@@ -30,34 +30,34 @@
     "message": "版本重点"
   },
   "release.title": {
-    "message": "0.9.21 新特性"
+    "message": "0.9.30 新特性"
   },
   "release.subtitle": {
-    "message": "0.9.21 在后台配置页新增 Agent 全局温度设置，并修复 memory 工具 search 拒绝 limit 参数的问题；同时记录 0.9.20 的部署验证——GoQQBot QQ 传输层连续 10 小时零 4004/9005 错误。"
+    "message": "0.9.30 新增由关系事件驱动的可选伴侣状态、五个知乎内容与小工具，以及每个工具的私聊/群聊双开关；记忆 Schema 仍为 v4，旧 config.json 可直接加载。"
   },
-  "release.zhihu.title": {
-    "message": "知乎全网搜索"
+  "release.companion.title": {
+    "message": "伴侣状态"
   },
-  "release.zhihu.body": {
-    "message": "`web_search` 新增知乎全网搜索 Provider：Access Secret 认证、时间戳请求头与 `publish_time` 时间过滤；只做文本搜索，默认关闭，与其他搜索 Provider 共用后台页面。"
+  "release.companion.body": {
+    "message": "助手情绪按半衰期衰减并由关系事件驱动；关系阶段需 owner 确认后生效；关系里程碑进入固定块。全部默认关闭，无 Schema 变更。"
   },
-  "release.workspace.title": {
-    "message": "workspace 权限"
+  "release.zhihu.content.title": {
+    "message": "知乎内容与小工具"
   },
-  "release.workspace.body": {
-    "message": "workspace 内重新允许 `rm -rf` 与 `chmod`；守卫仍拒绝 `/`、`..`、`~`、`$HOME`、`$PWD`、`cd` 逃逸与 `-C` 目录参数，并先解析符号链接。"
+  "release.zhihu.content.body": {
+    "message": "站内搜索、热榜、直答、知识库列表/检索/上传与 PDF/PPT 小工具复用现有知乎 Access Secret；知识库与小工具仅私聊可用。"
   },
-  "release.memoryguard.title": {
-    "message": "memory 删除保护"
+  "release.toolscope.title": {
+    "message": "工具聊天范围"
   },
-  "release.memoryguard.body": {
-    "message": "`workspace/memory` 与自定义 `memory.db_path` 目录仍可用 `sqlite3` 修改，但通过 rm、mv、truncate、覆盖写、`find -delete`、rsync 或内嵌脚本直接删除/替换会被拒绝。"
+  "release.toolscope.body": {
+    "message": "每个工具卡片都有独立的私聊/群聊开关；exec、run_program、skills、MCP、zhihu_knowledge 与 zhihu_tools 锁定为仅私聊，并在统一工具入口强制执行。"
   },
-  "release.stop.title": {
-    "message": "常驻停止按钮"
+  "release.tooldefaults.title": {
+    "message": "工具默认值调整"
   },
-  "release.stop.body": {
-    "message": "停止生成按钮在思考、工具调用与工具反馈期间保持可见；只有普通/最终出站消息完成回合时才结束 typing。"
+  "release.tooldefaults.body": {
+    "message": "除硬件工具 i2c、spi、serial 外全部默认开启；旧 config.json 仍可加载，并可用新增的可选 chat_scope 为每个工具选择私聊/群聊可见性。"
   },
   "release.telegram.title": {
     "message": "Telegram 原生语音"
@@ -237,7 +237,7 @@
     "message": "项目链接"
   },
   "community.body": {
-    "message": "本站文档对应 wenyinos/picoclaw fork 与 0.9.21 版本；上游项目为 sipeed/picoclaw。"
+    "message": "本站文档对应 wenyinos/picoclaw fork 与 0.9.30 版本；上游项目为 sipeed/picoclaw。"
   },
   "community.issues": {
     "message": "问题反馈"

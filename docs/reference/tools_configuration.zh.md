@@ -28,6 +28,22 @@ PicoClaw 的工具配置位于 `config.json` 的 `tools` 字段中。
 }
 ```
 
+## 工具聊天范围
+
+每个工具卡片现在有**私聊**和**群聊**两个独立开关；`enabled` 由两者推导（任一开启即启用）。群聊开关同时覆盖 group/public/channel 类会话。
+
+```json
+"write_file": {
+  "enabled": true,
+  "chat_scope": { "private": true, "group": false }
+}
+```
+
+- 默认：除硬件工具（`i2c`、`spi`、`serial`）默认关闭外，其余工具默认开启。
+- 强制仅私聊（群聊开关锁定不可开）：`exec`、`run_program`、`find_skills`、`install_skill`、`mcp` 及其 discovery 工具、`zhihu_knowledge`、`zhihu_tools`。
+- 文件、媒体、消息、搜索、定时任务等其余工具默认私聊 + 群聊可用；仍需满足渠道能力、密钥和工具自身门禁。
+- `memory` 工具不在工具卡片中，仍按记忆受众规则在群聊/公开渠道只返回共享内容。
+
 ## 敏感数据过滤
 
 在将工具结果发送给 LLM 之前，PicoClaw 可以从输出中过滤敏感值（API 密钥、令牌、密码）。这可以防止 LLM 看到自己的凭据。
@@ -169,6 +185,71 @@ web:
 - 只接受 JPEG、PNG、GIF、WebP、BMP，拒绝 SVG；默认上限为 agent 的 `max_media_size`（20 MB）。
 - 下载文件使用 `send-image-*` 缓存前缀。现有的 `tools.media_cleanup` 定时任务会删除过期注册文件和残留的 `send-image-*` 孤儿文件；默认最大保留 30 分钟，每 5 分钟扫描一次。
 - 当前渠道必须实现媒体发送。例如 LINE 只发送文本占位，不能真正投递图片。
+
+## 知乎内容、知识库与小工具
+
+所有知乎工具共用 `tools.web.zhihu_search.access_secret`。`tools.zhihu_site_search`/`zhihu_hotlist`/`zhihu_zhida` 只返回公共内容，可用于私聊、群聊与公开渠道；`zhihu_knowledge`/`zhihu_tools` 涉及账号私有资料或本地上传，仅私聊可用。`tools.zhihu_api.base_url` 是 **scheme + host origin**（默认 `https://developer.zhihu.com`），不是 `tools.web.zhihu_search.base_url` 的完整 endpoint；后者默认是 `.../api/v1/content/global_search`。即使把完整 URL 填入 `zhihu_api.base_url`，代码也只取 origin 再追加各 API 路径。
+
+### `zhihu_site_search`
+
+知乎站内搜索，返回问题、回答和文章。**默认开启（需配置 Access Secret）；私聊、群聊与公开渠道可用**（仅返回知乎公共内容）。
+
+| 配置项 | 类型 | 默认值 | 描述 |
+|--------|------|--------|------|
+| `tools.zhihu_site_search.enabled` | bool | `false` | 启用知乎站内搜索 |
+
+- 参数：`query`（必填）、`count`（1–10，默认 10）、`sort_by`（知乎 SortBy 语法，如 `VoteUpCount:desc`）。
+- 与 `web_search` 的“全网搜索”不同：这里只搜索知乎站内内容；两者共用同一个 Access Secret。
+
+### `zhihu_hotlist`
+
+获取当前知乎热榜。**默认开启（需配置 Access Secret）；私聊、群聊与公开渠道可用**（仅返回知乎公共内容）。
+
+| 配置项 | 类型 | 默认值 | 描述 |
+|--------|------|--------|------|
+| `tools.zhihu_hotlist.enabled` | bool | `false` | 启用知乎热榜 |
+
+- 参数：`limit`（1–30，默认 30）；结果保留标题、摘要与原始链接。
+
+### `zhihu_zhida`
+
+调用知乎直答（非流式）。**默认开启（需配置 Access Secret）；私聊、群聊与公开渠道可用**，但会消耗 owner 账号的开放平台额度。
+
+| 配置项 | 类型 | 默认值 | 描述 |
+|--------|------|--------|------|
+| `tools.zhihu_zhida.enabled` | bool | `false` | 启用知乎直答 |
+
+- 参数：`query`（必填）、`model`（`zhida-fast-1p5`/`zhida-thinking-1p5`/`zhida-agent`，默认 `zhida-fast-1p5`）、可选 `system`。
+- 接口为 `/v1/chat/completions`，固定 `stream=false`；只返回正文，不返回推理内容；提示词内最多 12000 字符。
+- 受知乎租户授权与配额限制；错误按 OpenAI 风格 `error.message/code` 返回。
+
+### `zhihu_knowledge`
+
+读取/检索当前 Access Secret 所属账号的知乎知识库，并上传用户明确指定的单个文件。**默认开启（需配置 Access Secret）；仅私聊可用**。
+
+| 配置项 | 类型 | 默认值 | 描述 |
+|--------|------|--------|------|
+| `tools.zhihu_knowledge.enabled` | bool | `false` | 启用知识库工具 |
+| `tools.zhihu_api.base_url` | string | `https://developer.zhihu.com` | 知乎开放平台 Base URL |
+
+- 动作：`list`（知识库列表）、`items`（内容分页）、`search`（RAG 检索）、`upload`（上传单个文件）。
+- 复用 `tools.web.zhihu_search.access_secret`，不需要新增密钥字段；Access Secret 只放 `.security.yml`（0600），不写 `config.json`。
+- 只允许查询凭证所属账号；不应自动遍历全部知识库。上传要求用户明确指定文件，只接受工作区相对路径，绝对路径、`..` 与符号链接逃逸均拒绝；单文件上限 100 MB，扩展名按知乎文档白名单。
+- 列表/分页/检索结果保留标题、摘要与原始链接；检索由知乎 RAG 返回片段，不保证等于完整原文。
+
+### `zhihu_tools`
+
+调用知乎小工具的异步能力：PDF 解析与 PPT 生成。**默认开启（需配置 Access Secret）；仅私聊可用**。
+
+| 配置项 | 类型 | 默认值 | 描述 |
+|--------|------|--------|------|
+| `tools.zhihu_tools.enabled` | bool | `false` | 启用 PDF/PPT 小工具 |
+
+- `pdf_parse`：上传工作区内 PDF（≤100 MB）到 `/resources/v1/files`，创建解析任务并轮询；成功后下载 JSON 结果，提示词内最多 4 万字符，并把最多 20 万字符的提取文本保存到 `<workspace>/media/zhihu-pdf-*.txt`。
+- `ppt_generate`：提交知乎回答/文章链接与 6–21 页页数，成功后下载 PPTX 到 `<workspace>/media/`；渠道支持文件投递时登记为媒体回复，否则返回本地路径。
+- `task_status`：按 `task_kind=pdf|ppt` 与 `task_id` 查询并完成未结束任务。轮询超时不会自动重试创建任务；返回的 `task_id` 可直接恢复。
+- 创建任务使用 `Idempotency-Key`，同一参数重复调用返回同一任务。小工具 PDF/PPT 共享每日额度（普通 10 次/天、低额度 2 次/天，任务成功才计费）；`30001`/`30002`/`40003` 等错误码原样返回，不静默重试。
+- 不支持任意主机路径上传、知识库创建/删除、PPT/PDF 自动语音或图片触发。
 
 ## Workspace 工具
 
@@ -325,7 +406,7 @@ sqlite3 memory/memory.db "PRAGMA integrity_check;"
 
 ## Run Program 工具
 
-`run_program` 使用结构化 argv 执行 allowlist 中的程序，绝不经过 shell。默认关闭。它适合 `git status`、`sqlite3` 等日常操作，但它仍是同 UID 进程，必须使用严格隔离 profile。
+`run_program` 使用结构化 argv 执行 allowlist 中的程序，绝不经过 shell。默认开启，但仅允许私聊（`allowed_chat_kinds` 固定为 private，group/public 永久拒绝）。它适合 `git status`、`sqlite3` 等日常操作，但它仍是同 UID 进程，必须使用严格隔离 profile。
 
 | 配置项 | 类型 | 默认值 | 描述 |
 |---|---|---|---|
@@ -362,7 +443,7 @@ sqlite3 memory/memory.db "PRAGMA integrity_check;"
 
 ### MCP 与 workspace 边界
 
-MCP 服务器配置后，其工具默认可用；但 `restrict_to_workspace` 不会检查任意 MCP 参数。请把 MCP 服务器视为宿主机代码：尽量让 stdio server 运行在隔离 profile 中，限制 server allowlist，不要把可访问宿主机的 MCP server 暴露给群聊/公开频道。MCP 不能替代文件系统沙箱。`edit_file` 与 `append_file` 是主进程内工具：`isolation` 不会包住它们，它们依赖 `restrict_to_workspace` 与 allow paths。
+MCP 与 discovery 工具默认开启，但**仅私聊可用**（群聊/公开渠道拒绝）；`restrict_to_workspace` 不会检查任意 MCP 参数。请把 MCP 服务器视为宿主机代码：尽量让 stdio server 运行在隔离 profile 中，限制 server allowlist，不要把可访问宿主机的 MCP server 暴露给群聊/公开频道。MCP 不能替代文件系统沙箱。`edit_file` 与 `append_file` 是主进程内工具：`isolation` 不会包住它们，它们依赖 `restrict_to_workspace` 与 allow paths。
 
 ## Cron 工具
 
@@ -396,7 +477,7 @@ LLM 不会加载所有工具，而是获得一个轻量级搜索工具（使用 
 
 | 配置项               | 类型 | 默认值 | 描述                                                                                                          |
 |----------------------|------|--------|---------------------------------------------------------------------------------------------------------------|
-| `enabled`            | bool | false  | 如果为 true，MCP 工具将被隐藏并按需通过搜索加载。如果为 false，所有工具都会被加载                             |
+| `enabled`            | bool | true   | 如果为 true，MCP 工具将被隐藏并按需通过搜索加载。如果为 false，所有工具都会被加载                             |
 | `ttl`                | int  | 5      | 已发现工具保持解锁状态的对话轮数                                                                              |
 | `max_search_results` | int  | 5      | 每次搜索查询返回的最大工具数                                                                                  |
 | `use_bm25`           | bool | true   | 启用自然语言/关键词搜索工具（`tool_search_tool_bm25`）。**警告**：比正则搜索消耗更多资源                       |

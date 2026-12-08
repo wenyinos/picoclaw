@@ -19,6 +19,22 @@ title: 工具配置
 }
 ```
 
+## 工具聊天范围
+
+每个工具卡片有**私聊**和**群聊**两个独立开关；`enabled` 由两者推导（任一开启即启用）。群聊覆盖 group/public/channel 类会话。
+
+```json
+"write_file": {
+  "enabled": true,
+  "chat_scope": { "private": true, "group": false }
+}
+```
+
+- 除硬件工具（`i2c`、`spi`、`serial`）默认关闭外，其余工具默认开启。
+- 强制仅私聊（群聊开关锁定）：`exec`、`run_program`、`find_skills`、`install_skill`、`mcp` 及 discovery 工具、`zhihu_knowledge`、`zhihu_tools`。
+- 其余文件/媒体/搜索/消息/定时任务工具默认私聊 + 群聊可用；渠道能力、密钥和工具自身门禁仍然生效。
+- `memory` 没有工具卡片，继续按受众规则过滤群聊/公开内容。
+
 ## 敏感数据过滤
 
 在工具结果发送到 LLM 之前，PicoClaw 可以过滤输出中的敏感值（API Key、Token、Secret）。这可以防止 LLM 看到自己的凭证。
@@ -288,7 +304,7 @@ exec 安全检查仅验证发送给 PicoClaw 的顶层命令，**不会**递归�
 
 ## Run Program 工具
 
-`run_program` 使用参数数组执行 allowlist 中的程序，绝不经过 shell。默认关闭；它仍是同 UID 进程，应使用严格隔离。
+`run_program` 使用参数数组执行 allowlist 中的程序，绝不经过 shell。默认开启，但仅限私聊；它仍是同 UID 进程，应使用严格隔离。
 
 ```json
 {
@@ -309,7 +325,7 @@ exec 安全检查仅验证发送给 PicoClaw 的顶层命令，**不会**递归�
 
 ### MCP 与 workspace 边界
 
-MCP 服务器配置后，其工具默认可用；但 `restrict_to_workspace` 不会检查任意 MCP 参数。请把 MCP 服务器视为宿主机代码，尽量对 stdio server 使用隔离，不要把可访问宿主机的 server 暴露给群聊/公开频道。
+MCP 与 discovery 工具默认开启，但**仅私聊可用**；`restrict_to_workspace` 不会检查任意 MCP 参数。请把 MCP 服务器视为宿主机代码，尽量对 stdio server 使用隔离，不要把可访问宿主机的 server 暴露给群聊/公开频道。
 
 ## Cron 工具（定时任务）
 
@@ -355,7 +371,7 @@ LLM 不会加载所有工具，而是获得一个轻量级搜索工具（使用 
 
 | 配置项 | 类型 | 默认值 | 说明 |
 |--------|------|--------|------|
-| `enabled` | bool | false | 全局默认：`true` 时所有 MCP 工具隐藏并按需加载；`false` 时所有工具加载到上下文。各服务器可通过 `deferred` 字段覆盖。 |
+| `enabled` | bool | true | 全局默认：`true` 时所有 MCP 工具隐藏并按需加载；`false` 时所有工具加载到上下文。各服务器可通过 `deferred` 字段覆盖。 |
 | `ttl` | int | 5 | 发现的工具保持解锁的对话回合数 |
 | `max_search_results` | int | 5 | 每次搜索返回的最大工具数 |
 | `use_bm25` | bool | true | 启用自然语言/关键词搜索工具（`tool_search_tool_bm25`）。**注意**：比正则搜索消耗更多资源 |
@@ -524,6 +540,25 @@ MCP 工具以 `mcp_<服务器名>_<工具名>` 的命名格式注册，与内置
 
 > **提示：** 每服务器的 `deferred` 设置与 `discovery.enabled` 是独立的。您可以保持全局 `discovery.enabled: false`（所有工具默认可见），同时将高工具量的服务器标记为 `"deferred": true` 以避免它们的工具污染上下文。
 
+## 知乎内容与工具
+
+所有知乎工具**默认开启**，未配置 `tools.web.zhihu_search.access_secret` 时显示为 blocked。站内搜索、热榜与直答只返回公共内容，可用于私聊、群聊与公开渠道；知识库与小工具仍仅私聊可用。
+
+| 配置 | 默认 | 作用 |
+|---|---|---|
+| `tools.zhihu_site_search.enabled` | `false` | 知乎站内搜索（问题/回答/文章） |
+| `tools.zhihu_hotlist.enabled` | `false` | 获取知乎热榜 |
+| `tools.zhihu_zhida.enabled` | `false` | 调用知乎直答（非流式） |
+| `tools.zhihu_knowledge.enabled` | `false` | 知识库列表/分页/检索，以及上传单个明确指定的工作区文件 |
+| `tools.zhihu_tools.enabled` | `false` | 解析 PDF、按知乎回答/文章链接生成 PPTX |
+| `tools.zhihu_api.base_url` | `https://developer.zhihu.com` | API origin（scheme + host），不是全网搜索的完整 endpoint |
+
+- 站内搜索参数：`query`、`count`（1–10）、可选 `sort_by`（如 `VoteUpCount:desc`）；只搜索知乎站内内容，`web_search` 仍然是全网搜索。
+- 热榜：`limit` 1–30。直答：`query`、可选 `model`（`zhida-fast-1p5`/`zhida-thinking-1p5`/`zhida-agent`）与 `system`；固定非流式。
+- 知识库动作：`list`、`items`、`search`、`upload`。上传上限 100 MB，只接受工作区相对路径，拒绝绝对路径、`..` 与符号链接逃逸。
+- 小工具：`pdf_parse`、`ppt_generate`、`task_status`；创建任务超时不自动重试，PDF/PPT 共享知乎每日额度（普通 10 次/天、低额度 2 次/天，成功才计费）。
+- `tools.web.zhihu_search.base_url` 是完整 endpoint；`tools.zhihu_api.base_url` 只取 origin，即使填完整 URL 也不会携带旧路径。
+
 ## 文件工具
 
 ### 读取文件（read_file）
@@ -607,7 +642,7 @@ MCP 工具以 `mcp_<服务器名>_<工具名>` 的命名格式注册，与内置
 
 ### 发送语音（send_tts）
 
-`send_tts` 工具将文本转换为 MP3 语音并发送到当前聊天。先在后台上“语音”页配置 MiMo 或 Qwen-Audio-TTS，再在每个渠道开启“允许语音回复”。全局工具和渠道开关都默认关闭。
+`send_tts` 工具将文本转换为 MP3 语音并发送到当前聊天。先在后台上“语音”页配置 MiMo 或 Qwen-Audio-TTS，再在每个渠道开启“允许语音回复”。全局工具默认开启；渠道语音开关仍默认关闭。
 
 该工具是显式调用：开启语音不会把每条助手回复自动转成音频。Telegram 把生成的 MP3 通过 `SendVoice` 发送为原生语音气泡；企业微信语音消息只接受 AMR，因此 MP3 作为文件附件发送。Base URL 规则、支持模式和缓存清理见[语音合成](./voice.md)。
 

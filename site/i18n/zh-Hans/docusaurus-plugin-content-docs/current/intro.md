@@ -9,7 +9,7 @@ slug: /
 
 PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记本、家庭服务器或小板上，接入你常用的聊天应用，执行工具，并维护一个属于你的 workspace。
 
-本站文档对应 **`wenyinos/picoclaw` fork** 的 **0.9.21** 版本。上游项目为 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。
+本站文档对应 **`wenyinos/picoclaw` fork** 的 **0.9.30** 版本。上游项目为 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。
 
 ## 这个分支的重点
 
@@ -25,10 +25,16 @@ PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记
 | 🖥️ **陪伴控制台** | `/memory` 提供总览、搜索、复核、关系/人设编辑、设置、迁移、修复以及 0.7.26 升级向导。 |
 | 📦 **可迁移 workspace** | 相对路径、成对迁移 `memory.db` + `forget-ledger.db`，不写入机器相关绝对路径。 |
 
-## 0.9.21 新特性
+## 0.9.30 新特性
+
+- **伴侣状态（可选，默认关闭）** —— 助手情绪由关系事件驱动并按半衰期衰减；关系阶段由 owner 确认后生效；关系里程碑进入固定块。无 Schema 变更；`dependent_risk` 是保护模式，不是更高亲密度。
+- **知乎内容与工具** —— 站内搜索、热榜、直答、知识库列表/检索/上传与 PDF/PPT 小工具；五个工具复用现有 `tools.web.zhihu_search.access_secret`，知识库与小工具仅私聊可用。
+- **工具聊天范围** —— 每个工具卡片有私聊/群聊双开关；除硬件外全部默认开启，`skills`、MCP、`exec`、`run_program`、`zhihu_knowledge`、`zhihu_tools` 强制仅私聊。
+
+## 0.9.21 保留能力
 
 - **Agent 全局温度** —— 后台配置页新增 `agents.defaults.temperature`（0–2，留空使用 Provider 默认值），作用于所有 agent 模型调用。
-- **`memory` search 的 `limit`** —— 工具现支持 `limit`（1–50，默认 20，越界钳制），不再拒绝模型传入的分页参数。
+- **`memory` search 的 `limit`** —— 工具支持 `limit`（1–50，默认 20，越界钳制）。
 
 ## 0.9.20 保留能力
 
@@ -44,7 +50,7 @@ PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记
 - **模型记忆抽取（可选）** —— `llm_extraction_enabled` + `extract_model`：由模型生成结构化记忆候选，失败自动降级规则抽取。候选沿用受治理写入路径：层白名单、分数裁剪、按需进入审核队列，并在 `sources` 记录 `extraction_model`/`prompt_version` 溯源。
 - **主动联系（可选）** —— `proactive_recall_enabled`：承诺到期、计划记忆、抽取标记的语气问候与静默问候（`proactive_silence_hours`，默认 72 小时）四类触发器；每轮 heartbeat 最多一条，共享每日上限与话题冷却，群聊/公开渠道跳过，投递状态 fail-closed。
 - **语义检索（可选）** —— `semantic_retrieval_enabled` + `embedding_model`：新增第六检索通道，对本地向量（`entry_embeddings`）做余弦召回；SQL 权限过滤、内容哈希新鲜度、模型隔离与查询向量 LRU 缓存，失败自动退回词面通道。旧 v4 库需执行可选 `picoclaw memory migrate`（记忆设置页也提供内联按钮）。
-- **记忆域（可选）** —— `domain_routes` 把渠道（可指定单个会话）映射到记忆域，让不同关系各自保有独立记忆；未映射会话留在隔离的 legacy 域。persona 仍按聊天绑定。
+- **记忆域（可选）** —— `domain_routes` 把渠道（可指定单个会话）映射到记忆域，让不同关系各自保有独立记忆；未映射会话留在隔离的 legacy 域。persona 自 0.9.16 起按域隔离，域内没有 active persona 时回退 legacy 全局默认。
 - **保留能力**：0.9.6 的知乎搜索与 workspace/memory 文件策略、0.9.5 的私聊执行策略与严格 bwrap 隔离、0.9.0 的 Go 1.27.4 运行时、API Key 认证、QQ 路由、`/cron` 页面、V4 记忆、语音/Telegram 投递与统一搜索继续可用。
 
 0.7.26 的一次性数据库修复向导仍然可用。历史版本变更见[更新日志](./changelog.md)。

@@ -5,7 +5,35 @@ title: Changelog
 
 # Changelog
 
-## 0.9.21 — current stable
+## 0.9.30 — current stable
+
+### Companion state (opt-in)
+
+- Assistant mood driven by relationship events with half-life decay (default off).
+- Relationship stages: the system writes candidates and the owner confirms; gates only
+  tighten proactive caps, silence thresholds and topic cooldowns.
+- Relationship milestones in the fixed block, capped at three; model/rule candidates
+  stay pending until owner review.
+- No schema change; companion state uses internal `relationship_state` keys and
+  supports only the single legacy domain.
+
+### Zhihu content and tools
+
+- On-site search, hot list and Zhida.
+- Knowledge-base list/pagination/RAG search/single-file upload.
+- PDF parsing and PPTX generation with resumable task status.
+- All five reuse `tools.web.zhihu_search.access_secret`; no separate credential.
+  Knowledge base and small tools are private-chat only; public content tools work in
+  private/group/public chats.
+
+### Tool chat scope
+
+- Every tool card has separate Private and Group switches; `enabled` is derived.
+- All tools default on except hardware (`i2c`/`spi`/`serial`).
+- `exec`, `run_program`, `find_skills`, `install_skill`, MCP/discovery,
+  `zhihu_knowledge` and `zhihu_tools` are private-chat only.
+
+## 0.9.21 — previous stable
 
 ### Dashboard and tools
 

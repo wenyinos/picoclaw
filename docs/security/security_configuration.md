@@ -103,6 +103,7 @@ web:
     api_key: "your-deepseek-search-api-key"  # DeepSeek uses single key format (not array)
   zhihu_search:
     access_secret: "your-zhihu-access-secret"  # Zhihu uses an Access Secret, not an API key
+    # The same secret authenticates Zhihu content, knowledge-base and small-tools APIs.
 
 # Skills Registry Tokens
 skills:

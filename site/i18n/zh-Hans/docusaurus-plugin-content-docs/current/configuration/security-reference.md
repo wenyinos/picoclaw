@@ -140,6 +140,8 @@ model_list:
 | `web.deepseek_search.api_key` | `string` |
 | `web.zhihu_search.access_secret` | `string` |
 
+同一个知乎 Access Secret 也用于知乎内容、知识库与小工具 API（`zhihu_site_search`/`zhihu_hotlist`/`zhihu_zhida`/`zhihu_knowledge`/`zhihu_tools`），没有独立密钥字段。
+
 ### skills（映射到 `tools.skills`）
 
 | 路径 | 类型 |

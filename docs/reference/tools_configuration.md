@@ -26,6 +26,22 @@ PicoClaw's tools configuration is located in the `tools` field of `config.json`.
 }
 ```
 
+## Tool chat scope
+
+Every tool card now has separate **Private** and **Group** switches; `enabled` is derived from them (either one on means enabled). The Group switch covers group/public/channel-style chats.
+
+```json
+"write_file": {
+  "enabled": true,
+  "chat_scope": { "private": true, "group": false }
+}
+```
+
+- Defaults: every tool is enabled except the hardware tools (`i2c`, `spi`, `serial`), which stay disabled.
+- Hard private-only (Group switch locked off): `exec`, `run_program`, `find_skills`, `install_skill`, `mcp` and its discovery tools, `zhihu_knowledge`, `zhihu_tools`.
+- File, media, message, search, cron and the remaining tools default to private + group; channel capability, credentials and tool-specific gates still apply.
+- The `memory` tool has no card and keeps its audience filtering in group/public chats.
+
 ## Sensitive Data Filtering
 
 Before tool results are sent to the LLM, PicoClaw can filter sensitive values (API keys, tokens, secrets) from the output. This prevents the LLM from seeing its own credentials.
@@ -208,6 +224,71 @@ that provider fails or returns no downloadable image. The tool is enabled by def
 - The active channel must implement media delivery. LINE, for example, only
   sends a text placeholder for media and cannot deliver the image itself.
 
+## Zhihu content, knowledge base and small tools
+
+All Zhihu tools share `tools.web.zhihu_search.access_secret`. `zhihu_site_search`/`zhihu_hotlist`/`zhihu_zhida` return public content and work in private, group and public chats; `zhihu_knowledge`/`zhihu_tools` involve private account data or local uploads and are private-chat only. `tools.zhihu_api.base_url` is a **scheme + host origin** (default `https://developer.zhihu.com`), not the full `tools.web.zhihu_search.base_url` endpoint; the latter defaults to `.../api/v1/content/global_search`. Even if a full URL is supplied, only its origin is used and each API path is appended.
+
+### `zhihu_site_search`
+
+Zhihu on-site search over questions, answers and articles. **Enabled by default (requires Access Secret); available in private, group and public chats** (public Zhihu content only).
+
+| Setting | Type | Default | Meaning |
+|---|---|---|---|
+| `tools.zhihu_site_search.enabled` | bool | `false` | Enable Zhihu on-site search |
+
+- Parameters: `query` (required), `count` (1–10, default 10), `sort_by` (Zhihu SortBy syntax, e.g. `VoteUpCount:desc`).
+- This is different from the `web_search` global-search provider: it searches Zhihu only; both share the same Access Secret.
+
+### `zhihu_hotlist`
+
+Fetches the current Zhihu hot list. **Enabled by default (requires Access Secret); available in private, group and public chats** (public Zhihu content only).
+
+| Setting | Type | Default | Meaning |
+|---|---|---|---|
+| `tools.zhihu_hotlist.enabled` | bool | `false` | Enable the hot-list tool |
+
+- Parameter: `limit` (1–30, default 30); results keep title, summary and the original link.
+
+### `zhihu_zhida`
+
+Calls Zhihu Zhida (non-streaming). **Enabled by default (requires Access Secret); available in private, group and public chats**, but consumes the owner's open-platform quota.
+
+| Setting | Type | Default | Meaning |
+|---|---|---|---|
+| `tools.zhihu_zhida.enabled` | bool | `false` | Enable Zhihu Zhida |
+
+- Parameters: `query` (required), `model` (`zhida-fast-1p5`/`zhida-thinking-1p5`/`zhida-agent`, default `zhida-fast-1p5`), optional `system`.
+- Uses `/v1/chat/completions` with `stream=false`; returns only the answer body, not reasoning content; up to 12k characters in the prompt.
+- Subject to Zhihu tenant authorization and quota; OpenAI-style `error.message/code` is surfaced.
+
+### `zhihu_knowledge`
+
+Reads/searches the Zhihu knowledge bases owned by the Access Secret's account and uploads one explicitly named file. **Enabled by default (requires Access Secret); private chats only.**
+
+| Setting | Type | Default | Meaning |
+|---|---|---|---|
+| `tools.zhihu_knowledge.enabled` | bool | `false` | Enable the knowledge-base tool |
+| `tools.zhihu_api.base_url` | string | `https://developer.zhihu.com` | Zhihu open-platform base URL |
+
+- Actions: `list`, `items`, `search` (RAG), `upload` (one file).
+- Reuses `tools.web.zhihu_search.access_secret`; no new secret field. The Access Secret stays in `.security.yml` (0600), never in `config.json`.
+- Only the credential owner's account is queried, and the agent should not enumerate all bases automatically. Upload requires an explicitly named file, accepts only workspace-relative paths, rejects absolute paths/`..`/symlink escapes, caps at 100 MB and follows Zhihu's extension whitelist.
+- Results keep titles, abstracts and original links. RAG returns snippets, not guaranteed full text.
+
+### `zhihu_tools`
+
+Runs Zhihu small-tool async jobs: PDF parsing and PPT generation. **Enabled by default (requires Access Secret); private chats only.**
+
+| Setting | Type | Default | Meaning |
+|---|---|---|---|
+| `tools.zhihu_tools.enabled` | bool | `false` | Enable PDF/PPT small tools |
+
+- `pdf_parse`: uploads a workspace PDF (≤100 MB) to `/resources/v1/files`, creates a parse task, polls it, downloads the JSON result and extracts text (up to 40k chars in the prompt), saving up to 200k characters of extracted text under `<workspace>/media/zhihu-pdf-*.txt`.
+- `ppt_generate`: submits a Zhihu answer/article URL with 6–21 pages, downloads the PPTX into `<workspace>/media/`; when the channel supports file delivery it is registered as a media reply, otherwise the local path is returned.
+- `task_status`: resumes a `pdf`/`ppt` task by id. A polling timeout never retries task creation automatically; the returned `task_id` can be resumed.
+- Task creation uses `Idempotency-Key`; identical parameters replay the same task. PDF and PPT share the Zhihu small-tools daily quota (10/day regular, 2/day low quota; successful tasks only). Error codes such as `30001`/`30002`/`40003` are surfaced verbatim without silent retries.
+- Not supported: arbitrary host-path upload, knowledge-base create/delete, automatic voice/image triggers from PDF/PPT.
+
 ## Workspace Tools
 
 ### `search_files`
@@ -366,7 +447,7 @@ If `memory.db_path` points outside the workspace, add its directory to `maintena
 
 ## Run Program Tool
 
-`run_program` executes an allowlisted program with a structured argv and never invokes a shell. It is disabled by default. It is useful for routine operations such as `git status` or `sqlite3` without shell parsing, but it is still a same-user process and must use the strict isolation profile.
+`run_program` executes an allowlisted program with a structured argv and never invokes a shell. It is enabled by default but private-chat only (`allowed_chat_kinds` is fixed to private; group/public are permanently rejected). It is useful for routine operations such as `git status` or `sqlite3` without shell parsing, but it is still a same-user process and must use the strict isolation profile.
 
 | Config | Type | Default | Description |
 |---|---|---|---|
@@ -403,7 +484,7 @@ Example:
 
 ### MCP workspace boundary
 
-MCP tools are available by default when their server is configured, but `restrict_to_workspace` does not inspect arbitrary MCP arguments. Treat an MCP server as host code: run stdio servers under the isolation profile when possible, limit server allowlists, and do not expose host-access MCP servers to group/public chats. MCP is not a substitute for a filesystem sandbox. `edit_file` and `append_file` are in-process tools: `isolation` does not wrap them; they rely on `restrict_to_workspace` and allow paths.
+MCP and discovery tools are enabled by default but **private-chat only** (group/public are rejected); `restrict_to_workspace` does not inspect arbitrary MCP arguments. Treat an MCP server as host code: run stdio servers under the isolation profile when possible, limit server allowlists, and do not expose host-access MCP servers to group/public chats. MCP is not a substitute for a filesystem sandbox. `edit_file` and `append_file` are in-process tools: `isolation` does not wrap them; they rely on `restrict_to_workspace` and allow paths.
 
 ## Cron Tool
 
@@ -454,7 +535,7 @@ and injected into the context for a configured number of turns (`ttl`).
 
 | Config               | Type | Default | Description                                                                                                                       |
 |----------------------|------|---------|-----------------------------------------------------------------------------------------------------------------------------------|
-| `enabled`            | bool | false   | Global default: if `true`, all MCP tools are hidden and loaded on-demand via search; if `false`, all tools are loaded into context. Individual servers can override this with the per-server `deferred` field. |
+| `enabled`            | bool | true    | Global default: if `true`, all MCP tools are hidden and loaded on-demand via search; if `false`, all tools are loaded into context. Individual servers can override this with the per-server `deferred` field. |
 | `ttl`                | int  | 5       | Number of conversational turns a discovered tool remains unlocked                                                                 |
 | `max_search_results` | int  | 5       | Maximum number of tools returned per search query                                                                                 |
 | `use_bm25`           | bool | true    | Enable the natural language/keyword search tool (`tool_search_tool_bm25`). **Warning**: consumes more resources than regex search |

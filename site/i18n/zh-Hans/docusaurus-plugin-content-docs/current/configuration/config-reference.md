@@ -77,6 +77,29 @@ title: 完整配置参考
     }
   ],
   "tools": {
+    "zhihu_site_search": {
+      "enabled": true,
+      "chat_scope": { "private": true, "group": true }
+    },
+    "zhihu_hotlist": {
+      "enabled": true,
+      "chat_scope": { "private": true, "group": true }
+    },
+    "zhihu_zhida": {
+      "enabled": true,
+      "chat_scope": { "private": true, "group": true }
+    },
+    "zhihu_knowledge": {
+      "enabled": true,
+      "chat_scope": { "private": true, "group": false }
+    },
+    "zhihu_tools": {
+      "enabled": true,
+      "chat_scope": { "private": true, "group": false }
+    },
+    "zhihu_api": {
+      "base_url": "https://developer.zhihu.com"
+    },
     "web": {
       "tavily": {
         "enabled": false,

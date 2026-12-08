@@ -1,6 +1,6 @@
 # 变更日志
 
-## 未发布（本地）
+## v0.9.30
 
 ### 新增
 
@@ -8,9 +8,19 @@
 - 关系阶段（`relationship_stage_enabled`，默认关闭）：初识/熟悉/亲密/保护模式；系统只写候选，owner 确认后生效；门控只收紧主动联系上限、静默阈值与 topic 冷却；保护态降低主动联系并禁用独占话术。
 - 关系里程碑（`narrative_enabled`，默认关闭）：复用 `episodic` + `facet=关系里程碑` + `attributes.milestone_kind`；模型/规则候选强制 pending，owner 复核后 active；固定块最多注入 3 条。
 - 后台：设置页 4 个控件；关系页阶段/候选/证据/情绪卡片与确认、拒绝、退出保护模式、重新评估、清除状态；新增 `POST /api/memory/relationship/stage` 与 `DELETE /api/memory/relationship`；五语言文案。
+- 知乎知识库工具 `zhihu_knowledge`（默认开启，需密钥）：知识库列表、内容分页、RAG 检索、单文件上传；仅私聊可用。
+- 知乎小工具 `zhihu_tools`（默认开启，需密钥）：PDF 解析、知乎回答/文章生成 PPTX、任务状态恢复；PDF/PPT 异步任务共享知乎每日额度。
+- 知乎站内搜索 `zhihu_site_search`（默认开启，需密钥）：搜索知乎问题、回答与文章，支持 `count` 与 `SortBy`；返回公共内容，可用于私聊、群聊与公开渠道。
+- 知乎热榜 `zhihu_hotlist`（默认开启，需密钥）：获取当前热榜标题、摘要与链接；返回公共内容，可用于私聊、群聊与公开渠道。
+- 知乎直答 `zhihu_zhida`（默认开启，需密钥）：调用 `zhida-fast-1p5`/`zhida-thinking-1p5`/`zhida-agent` 非流式回答；可用于私聊、群聊与公开渠道，消耗 owner 账号额度。
+- 工具页每个工具卡片改为**私聊/群聊两个独立开关**；`enabled` 由两者推导。默认除硬件工具（`i2c`/`spi`/`serial`）外全部启用。
+- `exec`、`run_program`、`find_skills`、`install_skill`、MCP 及其 discovery 工具、`zhihu_knowledge`、`zhihu_tools` 强制仅私聊，群聊开关锁定不可开。
 
 ### 工程
 
+- `ToolConfig` 新增 `chat_scope`（`private`/`group`）；工具注册表在统一执行入口按 scope 拒绝，群聊/公开会话不会绕过单工具开关。
+- 知乎搜索、直答、热榜、知识库与小工具全部复用 `tools.web.zhihu_search.access_secret`，无新增密钥字段；`tools.zhihu_api.base_url` 是 API origin（默认 `https://developer.zhihu.com`），不是全网搜索的完整 endpoint；即使填完整 URL 也只取 origin 再追加各 API 路径。
+- 知识库上传只接受工作区相对路径（拒绝绝对路径、`..` 与符号链接逃逸），单文件 ≤100 MB；PDF/PPT 任务创建使用 `Idempotency-Key`，超时不自动重试，`task_status` 可恢复。
 - 主库 Schema 仍为 v4，不新增表或列；全部能力默认关闭，关闭时无派生写入、无额外固定块注入、主动联系行为与 0.9.21 一致。
 - LLM 抽取新增可选 `user_valence`/`user_arousal`/`milestone_kind`/`milestone_at`；可选数值使用容错解析，单字段异常不导致整包降级。
 - `mood_check` 等级编码在 topic（`mood_check:low|high`），旧 `mood_check` 按 low 兼容；`memory_recall_feedback` 查询接线并改为幂等写入。
@@ -21,10 +31,13 @@
 - 不自动触发语音、不新增 TTS 语速参数、不动态改全局温度；情绪只在用户明确要求语音时影响 `style` 描述。
 - 自伤/危机表达不进入关系状态机；危机干预独立立项。
 - 阶段阈值为初始值，需灰度期校准；第一版不在设置页暴露阈值。
+- 知乎知识库不提供创建/删除；上传必须由用户明确指定单个工作区文件；小工具不自动重试创建任务，PDF/PPT 共享每日额度（普通 10 次/天、低额度 2 次/天，成功才计费）。
+- 知乎站内搜索、热榜与直答可用于群聊/公开渠道，但会消耗同一账号的开放平台额度；直答固定非流式，只返回正文，不返回推理内容。知识库与小工具仍仅私聊。
 
 ### 验证
 
-- `go build -tags 'stdjson' ./...`、`go test -tags 'stdjson' ./pkg/memstore ./pkg/config ./web/backend/api ./pkg/agent ./pkg/tools`、前端 `pnpm run lint` + `pnpm run build`、`make lint-docs`、`cd site && npm run build` 均通过。
+- `go build -tags 'stdjson' ./...`、`go test -tags 'stdjson' ./pkg/memstore ./pkg/config ./web/backend/api ./pkg/agent ./pkg/tools ./pkg/tools/integration`、前端 `pnpm run lint` + `pnpm run build`、`make lint-docs`、`cd site && npm run build` 均通过。
+- 知乎工具新增 httptest 覆盖：认证头、知识库列表/检索/上传、PDF 任务轮询与文本提取、PPTX 下载与媒体登记、pending 任务恢复、错误码、私聊门禁与路径逃逸拒绝。
 
 ## v0.9.21
 

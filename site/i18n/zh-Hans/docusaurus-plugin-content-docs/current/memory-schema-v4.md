@@ -6,7 +6,7 @@ sidebar_label: Schema v4 与迁移
 
 # 记忆 Schema v4 与迁移
 
-PicoClaw 主库 Schema 为 **v4**。0.7.0 引入唯一的 `v3 → v4` 迁移段。从 0.7.25 到 0.9.21 都不改变主库版本，只给独立 `forget-ledger.db` 增加表与列。
+PicoClaw 主库 Schema 为 **v4**。0.7.0 引入唯一的 `v3 → v4` 迁移段。从 0.7.25 到 0.9.30 都不改变主库版本，只给独立 `forget-ledger.db` 增加表与列。
 
 旧的 `v1 → v2 → v3` 链已移除。v1 或 v2 数据库会被明确拒绝，必须先用 0.6.x 构建打开一次升级到 v3。
 
@@ -26,7 +26,7 @@ PicoClaw 主库 Schema 为 **v4**。0.7.0 引入唯一的 `v3 → v4` 迁移段�
 
 `entry_embeddings` 为可选表：旧 v4 库正常打开、语义通道自动禁用，显式 `picoclaw memory migrate` 幂等建表（先备份）。只有与条目当前 `content_hash` 匹配的向量参与检索；其他模型的向量按 `model` 列隔离。
 
-## 0.9.22 伴侣状态（Schema 仍为 v4）
+## 0.9.30 伴侣状态（Schema 仍为 v4）
 
 - 不新增表、列或 `schema_version`。派生状态使用 `relationship_state` 的四个内部键：`ai_mood`、`relationship_evidence`、`relationship_stage`、`relationship_stage_candidate`。
 - 主键仍为 `key` / `(key, valid_from)`，因此伴侣状态只支持单 `legacy_unassigned` 域；真正多域需重建主键，单独立项。

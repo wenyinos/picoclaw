@@ -7,7 +7,7 @@ sidebar_label: Schema v4 and migration
 # Memory schema v4 and migration
 
 The main PicoClaw database schema is **v4**. PicoClaw 0.7.0 introduced the single
-`v3 → v4` migration segment. 0.7.25 through 0.9.21 do not change the main schema version;
+`v3 → v4` migration segment. 0.7.25 through 0.9.30 do not change the main schema version;
 they only add tables and columns to the independent `forget-ledger.db`.
 
 The old `v1 → v2 → v3` chain is intentionally gone. A v1 or v2 database is rejected
@@ -30,7 +30,7 @@ v3, before this build accepts it.
 
 `entry_embeddings` is optional: older v4 databases open normally with the semantic channel disabled, and an explicit `picoclaw memory migrate` creates it idempotently (backup first). Only vectors matching the entry's current `content_hash` participate; vectors for other models stay isolated by the `model` column.
 
-## 0.9.22 companion state (schema stays v4)
+## 0.9.30 companion state (schema stays v4)
 
 - No new table, column or `schema_version`. Derived state uses four internal `relationship_state` keys: `ai_mood`, `relationship_evidence`, `relationship_stage`, `relationship_stage_candidate`.
 - The primary keys stay `key` / `(key, valid_from)`, so companion state supports only the single `legacy_unassigned` domain. True multi-domain support requires rebuilding the primary key and is a separate project.

@@ -140,6 +140,8 @@ Only fields wired with YAML tags are read from `.security.yml`.
 | `web.deepseek_search.api_key` | `string` |
 | `web.zhihu_search.access_secret` | `string` |
 
+The Zhihu Access Secret also authenticates the Zhihu content, knowledge-base and small-tools APIs (`zhihu_site_search`/`zhihu_hotlist`/`zhihu_zhida`/`zhihu_knowledge`/`zhihu_tools`); no separate credential exists.
+
 ### skills (maps to `tools.skills`)
 
 | Path | Type |

@@ -21,7 +21,7 @@ v3, before this build accepts them.
 | Persona domains (0.9.16) | `personas.domain_id` + `ix_personas_domain`: per-domain personas. A required repair column — older databases fail closed until an explicit migrate adds it (existing rows default to `legacy_unassigned`) |
 | Forget safety | independent `memory/forget-ledger.db` with HMAC selectors and a recoverable target manifest |
 
-## 0.9.22 companion state (main schema stays v4)
+## 0.9.30 companion state (main schema stays v4)
 
 - No new table, column or `schema_version`. Derived state uses four internal `relationship_state` keys: `ai_mood`, `relationship_evidence`, `relationship_stage`, `relationship_stage_candidate` (JSON text).
 - The `relationship_state` and history primary keys are unchanged (`key` / `(key, valid_from)`), so relationship state currently supports only the single `legacy_unassigned` domain. With `domain_routes` enabled these keys still write to legacy and are not visible in other domains. True multi-domain support requires rebuilding the primary key and is a separate project.

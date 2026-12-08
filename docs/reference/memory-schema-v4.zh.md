@@ -21,7 +21,7 @@ v1/v2 数据库必须先用 0.6.x 打开一次升级到 v3，才能被当前版�
 
 `entry_embeddings` 是 v4 的可选增量表，不在启动缺对象检测的必选清单内：旧 v4 库缺失时 Open 正常、语义通道自动禁用，显式 `picoclaw memory migrate` 会创建（幂等，先备份）。只对与条目当前 `content_hash` 匹配的向量参与检索；换 embedding 模型后旧模型行按 `model` 隔离保留，由回填 worker 补齐新模型向量。
 
-## 0.9.22 伴侣状态（不改变 v4）
+## 0.9.30 伴侣状态（不改变 v4）
 
 - 不新增表、列或 `schema_version`。派生状态写入 `relationship_state` 的四个内部键：`ai_mood`、`relationship_evidence`、`relationship_stage`、`relationship_stage_candidate`（值为 JSON 文本）。
 - `relationship_state` 与历史表主键不变（`key` / `(key, valid_from)`），因此关系状态当前只支持单 `legacy_unassigned` 域；启用 `domain_routes` 时这些键仍写 legacy，非 legacy 域不可见。真正多域需重建主键，单独立项。

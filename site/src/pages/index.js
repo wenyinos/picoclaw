@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '0.9.21',
+    value: '0.9.30',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -34,31 +34,31 @@ const stats = [
 const releaseHighlights = [
   {
     number: '01',
-    titleId: 'release.zhihu.title',
-    title: 'Zhihu global search',
-    bodyId: 'release.zhihu.body',
-    body: 'web_search gains a Zhihu global search provider with Access Secret authentication, timestamp headers and publish_time range filters. It is text-only, off by default and shares the search dashboard.',
+    titleId: 'release.companion.title',
+    title: 'Companion state',
+    bodyId: 'release.companion.body',
+    body: 'Assistant mood decays by half-life and is driven by relationship events, relationship stages apply only after owner confirmation, and milestones enter the fixed block. Off by default, with no schema change.',
   },
   {
     number: '02',
-    titleId: 'release.workspace.title',
-    title: 'Workspace permissions',
-    bodyId: 'release.workspace.body',
-    body: 'rm -rf and chmod work inside the workspace again. The guard still rejects /, .., ~, $HOME, $PWD, cd escapes and -C directory options, and resolves symlinks before deciding.',
+    titleId: 'release.zhihu.content.title',
+    title: 'Zhihu content and tools',
+    bodyId: 'release.zhihu.content.body',
+    body: 'On-site search, hot list, Zhida, knowledge-base list/search/upload and PDF/PPT tasks share the existing Zhihu Access Secret. Knowledge base and small tools are private-chat only.',
   },
   {
     number: '03',
-    titleId: 'release.memoryguard.title',
-    title: 'Memory deletion guard',
-    bodyId: 'release.memoryguard.body',
-    body: 'workspace/memory and a custom memory.db_path directory stay writable through sqlite3, but direct deletion or replacement via rm, mv, truncate, overwrite copies, find -delete, rsync or embedded scripts is rejected.',
+    titleId: 'release.toolscope.title',
+    title: 'Per-tool chat scope',
+    bodyId: 'release.toolscope.body',
+    body: 'Every tool card now has separate Private and Group switches. exec, run_program, skills, MCP, zhihu_knowledge and zhihu_tools are locked to private chats and enforced at the central tool registry.',
   },
   {
     number: '04',
-    titleId: 'release.stop.title',
-    title: 'Persistent stop button',
-    bodyId: 'release.stop.body',
-    body: 'The web chat stop-generation button now stays visible through thinking, tool calls and tool feedback. Typing ends only when a normal or final outbound message completes the turn.',
+    titleId: 'release.tooldefaults.title',
+    title: 'Tool defaults refreshed',
+    bodyId: 'release.tooldefaults.body',
+    body: 'All tools default on except the hardware tools i2c, spi and serial. Existing config.json files still load, and new optional chat_scope blocks let you choose per-tool visibility.',
   },
 ];
 
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 0.9.21: dashboard-wide agent temperature setting and memory search limit support, on top of the 0.9.20 GoQQBot QQ transport."
+      description="PicoClaw 0.9.30: opt-in companion state, Zhihu content and small tools, and per-tool private/group chat switches."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v0.9.21 · Current stable</Translate>
+            <Translate id="homepage.badge">v0.9.30 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,14 +251,14 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 0.9.21</Translate>
+                <Translate id="release.title">New in 0.9.30</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-0.9.21 adds a global agent temperature setting to the dashboard config page
-                  and fixes the memory tool's search action rejecting its documented limit
-                  argument. It also records the 0.9.20 deployment verification: ten hours with
-                  zero 4004/9005 errors on the GoQQBot QQ transport.
+                  0.9.30 adds opt-in companion state driven by relationship events,
+                  five Zhihu content and small tools, and per-tool Private/Group
+                  switches. The memory schema stays v4 and existing config.json
+                  files still load.
                 </Translate>
               </p>
             </div>
@@ -365,7 +365,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 0.9.21 release. The upstream project is sipeed/picoclaw.
+                the 0.9.30 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

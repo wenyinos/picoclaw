@@ -11,7 +11,7 @@ PicoClaw is a self-hosted personal AI assistant written in Go. It runs on a lapt
 home server or a small board, connects to the chat apps you already use, executes
 tools, and keeps a workspace you own.
 
-This documentation follows the **`wenyinos/picoclaw` fork** at release **0.9.21**. The
+This documentation follows the **`wenyinos/picoclaw` fork** at release **0.9.30**. The
 upstream project is [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw).
 
 ## Why this fork
@@ -28,13 +28,27 @@ The 0.7 line turns the memory V4 foundation into a governed, fail-closed memory 
 | 🖥️ **Companion dashboard** | `/memory` provides overview, search, review, relationship/persona editing, settings, migration, repair and the 0.7.26 upgrade wizard. |
 | 📦 **Portable workspace** | Relative paths, `memory.db` + `forget-ledger.db` as a pair, no machine-specific absolute paths. |
 
-## What's new in 0.9.21
+## What's new in 0.9.30
+
+- **Companion state (opt-in, default off)** — assistant mood driven by relationship
+  events with half-life decay, owner-confirmed relationship stages, and relationship
+  milestones in the fixed block. No schema change; `dependent_risk` is a protective
+  mode, not a closer stage.
+- **Zhihu content and tools** — on-site search, hot list, Zhida, knowledge-base
+  list/search/upload and PDF/PPT small tools. All five reuse the existing
+  `tools.web.zhihu_search.access_secret`; knowledge base and small tools are
+  private-chat only.
+- **Tool chat scope** — every tool card has Private/Group switches. All tools default
+  on except hardware; `skills`, MCP, `exec`, `run_program`, `zhihu_knowledge` and
+  `zhihu_tools` are private-chat only.
+
+## Retained from 0.9.21
 
 - **Global agent temperature** — the dashboard config page exposes
   `agents.defaults.temperature` (0–2, empty uses the provider default), applied to
   all agent model calls.
-- **`memory` search `limit`** — the tool now accepts `limit` (1–50, default 20,
-  clamped) instead of rejecting model-supplied pagination.
+- **`memory` search `limit`** — the tool accepts `limit` (1–50, default 20, clamped)
+  instead of rejecting model-supplied pagination.
 
 ## Retained from 0.9.20
 

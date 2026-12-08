@@ -5,7 +5,29 @@ title: 更新日志
 
 # 更新日志
 
-## 0.9.21 —— 当前稳定版
+## 0.9.30 —— 当前稳定版
+
+### 伴侣状态（可选）
+
+- 助手情绪由关系事件驱动并按半衰期衰减（默认关闭）。
+- 关系阶段：系统只写候选，owner 确认后生效；门控只收紧主动联系上限、静默阈值与话题冷却。
+- 关系里程碑进入固定块，最多 3 条；模型/规则候选保持 pending，owner 复核后才 active。
+- 无 Schema 变更；伴侣状态使用 `relationship_state` 内部键，只支持单 legacy 域。
+
+### 知乎内容与工具
+
+- 站内搜索、热榜与直答。
+- 知识库列表/分页/RAG 检索/单文件上传。
+- PDF 解析与 PPTX 生成，支持任务状态恢复。
+- 五个工具复用 `tools.web.zhihu_search.access_secret`，没有独立密钥；知识库与小工具仅私聊，公共内容工具可用于私聊/群聊/公开渠道。
+
+### 工具聊天范围
+
+- 每个工具卡片有私聊/群聊两个独立开关，`enabled` 由两者推导。
+- 除硬件工具（`i2c`/`spi`/`serial`）外全部默认开启。
+- `exec`、`run_program`、`find_skills`、`install_skill`、MCP/discovery、`zhihu_knowledge`、`zhihu_tools` 强制仅私聊。
+
+## 0.9.21 —— 上一稳定版
 
 ### 界面与工具
 

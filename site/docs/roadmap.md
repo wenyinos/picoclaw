@@ -5,12 +5,22 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 0.9.21 from what is explicitly not wired. A
+This page separates what is shipped in 0.9.30 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
 capability added since 0.9.15 is opt-in and off by default.
 
-## Shipped in 0.9.21
+## Shipped in 0.9.30
 
+- **Companion state (opt-in, default off)**: assistant mood with half-life decay,
+  owner-confirmed relationship stages and relationship milestones in the fixed block;
+  `dependent_risk` is a protective mode, not a closer stage.
+- **Zhihu content and tools**: on-site search, hot list, Zhida, knowledge-base
+  list/search/upload and PDF/PPT small tools sharing one
+  `tools.web.zhihu_search.access_secret`; knowledge base and small tools are
+  private-chat only.
+- **Per-tool chat scope**: Private/Group switches on every tool card; all tools default
+  on except hardware; `skills`, MCP, `exec`, `run_program`, `zhihu_knowledge` and
+  `zhihu_tools` are private-chat only.
 - Global agent temperature setting on the dashboard config page
   (`agents.defaults.temperature`, 0–2, empty uses the provider default) and
   `memory` search `limit` support (1–50, clamped).
@@ -141,7 +151,7 @@ capability added since 0.9.15 is opt-in and off by default.
 ## Reserved but not wired
 
 The following exist as configuration fields, tables or APIs, but are not active
-production capabilities in 0.9.21:
+production capabilities in 0.9.30:
 
 - Voice cloning, Qwen3-TTS and Qwen inline voice design.
 - Automatic voice conversion of every assistant reply and automatic long-audio
@@ -149,10 +159,12 @@ production capabilities in 0.9.21:
 - Full persistent `MemoryUseManifest`.
 - Temporary no-memory sessions.
 - MMR and other diversity re-ranking.
-- Multi-persona per memory domain: `personas` has no domain column, so persona stays
-  chat-bound while entries and relationship state follow `domain_routes`.
 - Long-document chunking and event-time extraction beyond the deterministic time
   parser.
+- **Contextual group auto-reply**: group replies still use `mention_only`, `prefixes`,
+  or the permissive "reply to every full group message" default. A recent-context
+  buffer with a rule/model reply gate, per-group rate limits, quiet hours and
+  text-only defaults is not implemented.
 - `summary_enabled` (external summarisation) and `allow_tool_forwarding` remain
   non-enforcing fields; `sensitivity_capture` defaults to `explicit_only`.
 
