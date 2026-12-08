@@ -1,5 +1,31 @@
 # 变更日志
 
+## 未发布（本地）
+
+### 新增
+
+- 助手情绪状态机（`companion_mood_enabled`，默认关闭）：由好消息、语气变冷、失联回归、感谢、主动联系回应与阶段确认驱动；`ai_mood` 单 key JSON，读取时按半衰期衰减，不保存消息正文；仅私聊固定块注入状态与语气，明确禁止提及状态或索取回应。
+- 关系阶段（`relationship_stage_enabled`，默认关闭）：初识/熟悉/亲密/保护模式；系统只写候选，owner 确认后生效；门控只收紧主动联系上限、静默阈值与 topic 冷却；保护态降低主动联系并禁用独占话术。
+- 关系里程碑（`narrative_enabled`，默认关闭）：复用 `episodic` + `facet=关系里程碑` + `attributes.milestone_kind`；模型/规则候选强制 pending，owner 复核后 active；固定块最多注入 3 条。
+- 后台：设置页 4 个控件；关系页阶段/候选/证据/情绪卡片与确认、拒绝、退出保护模式、重新评估、清除状态；新增 `POST /api/memory/relationship/stage` 与 `DELETE /api/memory/relationship`；五语言文案。
+
+### 工程
+
+- 主库 Schema 仍为 v4，不新增表或列；全部能力默认关闭，关闭时无派生写入、无额外固定块注入、主动联系行为与 0.9.21 一致。
+- LLM 抽取新增可选 `user_valence`/`user_arousal`/`milestone_kind`/`milestone_at`；可选数值使用容错解析，单字段异常不导致整包降级。
+- `mood_check` 等级编码在 topic（`mood_check:low|high`），旧 `mood_check` 按 low 兼容；`memory_recall_feedback` 查询接线并改为幂等写入。
+
+### 边界
+
+- `relationship_state` 的 v4 主键仍是全局 `key`，关系状态/情绪/阶段只支持单 `legacy_unassigned` 域；真正多域需重建主键，单独立项。
+- 不自动触发语音、不新增 TTS 语速参数、不动态改全局温度；情绪只在用户明确要求语音时影响 `style` 描述。
+- 自伤/危机表达不进入关系状态机；危机干预独立立项。
+- 阶段阈值为初始值，需灰度期校准；第一版不在设置页暴露阈值。
+
+### 验证
+
+- `go build -tags 'stdjson' ./...`、`go test -tags 'stdjson' ./pkg/memstore ./pkg/config ./web/backend/api ./pkg/agent ./pkg/tools`、前端 `pnpm run lint` + `pnpm run build`、`make lint-docs`、`cd site && npm run build` 均通过。
+
 ## v0.9.21
 
 ### 界面

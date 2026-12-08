@@ -41,6 +41,10 @@ workspace/
   "proactive_topic_cooldown_days": 3,
   "semantic_retrieval_enabled": false,
   "embedding_model": "",
+  "companion_mood_enabled": false,
+  "companion_mood_half_life_hours": 12,
+  "relationship_stage_enabled": false,
+  "narrative_enabled": false,
   "domain_routes": [
     { "channel": "telegram", "chat_id": "42", "domain_id": "dom_lover" },
     { "channel": "qq", "domain_id": "dom_friends" }
@@ -61,6 +65,7 @@ workspace/
 - `proactive_daily_limit` / `proactive_topic_cooldown_days`：每日主动消息上限（默认 3）与同话题冷却（默认 3 天）；静默问候天然每渠道每日最多一次，这两个上限在后续触发器（承诺到期、语气问候）中生效。
 - `domain_routes`：把渠道（`channel`）或单个会话（`channel` + `chat_id`）映射到记忆域。精确 `channel+chat_id` 优先于渠道级；未匹配的请求留在隔离的 `legacy_unassigned` 域。域必须先用 Dashboard 或 `POST /api/memory/domains` 创建（owner 操作）；模型不能提供或选择域。
 - `semantic_retrieval_enabled`（默认关闭）：开启语义检索通道。需要同时配置 `embedding_model`（`model_list` 中的 OpenAI 兼容模型名，须支持 `/embeddings` 端点）。查询向量走 LRU 缓存（128 条、TTL 10 分钟），失败自动退回四通道词面/时间检索；条目向量由后台 worker 每 5 分钟批量回填（每批 16 条）。文本会发送到该模型配置的 Provider（外部 API 即外发记忆正文），向量只存本地主库。
+- 伴侣状态（0.9.22，全部默认关闭）：`companion_mood_enabled` 助手情绪、`companion_mood_half_life_hours` 半衰期（1–72，默认 12）、`relationship_stage_enabled` 关系阶段与门控、`narrative_enabled` 关系里程碑。关闭时无派生写入、无固定块注入；详见下文「伴侣状态」。
 
 ## 记忆分类
 
@@ -113,10 +118,52 @@ schema v3 新增：
 - **防重与状态机**：承诺按承诺 ID 去重，语气按来源事件去重；状态机为 candidate → prepared → sent / cancelled / delivery_unknown / failed，超时或异步投递不会被当作成功。
 - **投递**：走 heartbeat 现有消息总线与 `allowed_chat_recipients` 检查；`send_tts`/`send_image` 等显式工具不自动触发。
 - **不判违约**：到期只生成提醒候选，不生成指责性文案；承诺不会因到期自动判"失约"。
+- **语气分流**：`mood_concern=low` 生成温和关心，`high` 生成“给空间”的低压力提示；两者都不会提及情绪检测或追问细节。
+
+## 伴侣状态（默认关闭）
+
+0.9.22 新增三项可选能力，全部默认关闭；关闭时不写任何派生状态、不注入新提示词，行为与 0.9.21 一致。
+
+| 配置 | 默认 | 作用 |
+|---|---|---|
+| `companion_mood_enabled` | `false` | 助手侧情绪状态，由关系事件驱动并随时间衰减 |
+| `companion_mood_half_life_hours` | `12` | 情绪衰减半衰期，范围 1–72 |
+| `relationship_stage_enabled` | `false` | 关系阶段、证据评估与主动联系门控 |
+| `narrative_enabled` | `false` | 关系里程碑（共同经历） |
+
+### 助手情绪
+
+- 状态保存在 `relationship_state` 的内部键 `ai_mood`，只记录 `valence`/`energy`/原因码与基线时间，**不保存用户原文**。
+- 事件来源：用户分享好消息、语气变冷、久未联系后回归、感谢/关心、主动联系是否被回应、阶段确认。纯情绪短句仍走规则路径，疑似台词/设定稿不调用模型。
+- 读取时按半衰期衰减，没有后台衰减任务；重启后按基线时间继续衰减。
+- 只在私聊固定块渲染一行状态与语气提示，且明确要求模型不要提及该状态、不要因此索取回应或制造愧疚。群聊/公开渠道不注入。
+- 不自动触发语音；用户明确要求语音时，情绪只影响 `send_tts` 的 `style`/`voice_request` 描述，provider 自定义预设会忽略该描述。不动态修改全局温度。
+
+### 关系阶段与保护模式
+
+- 阶段为 `acquaintance`（初识）、`familiar`（熟悉）、`close`（亲密）、`dependent_risk`（保护模式）。
+- **系统只写候选**：每日首次私聊入站或 owner 打开关系页时评估一次，写入 `relationship_stage_candidate`；阶段本身必须由 owner 在关系页确认。确认时校验候选时间戳，并发变化返回 409。
+- 证据包括活跃天数、消息数、共享记忆深度、里程碑数与感谢/提及计数；只统计 `realm=real`、私聊内容，不使用角色扮演数据。
+- 门控只收紧不放松：阶段可以降低主动联系上限、延长静默阈值与冷却，但不能突破 owner 配置变得更频繁。
+- `dependent_risk` 是保护态，不是更高亲密度：降低主动联系、禁用独占/排他话术、提示现实支持、不推进亲密话题。owner 可在关系页退出保护模式。
+- **危机边界**：自伤/自杀等表达不进入关系状态机，也不作为依赖信号；现有敏感分级仍会提高保护级别，危机干预不在本能力范围内。
+
+### 关系里程碑
+
+- 复用 `entries`：`layer=episodic`、`facet=关系里程碑`、`attributes.milestone_kind`，可选类型为 `first_meet`、`first_deep_talk`、`first_help`、`first_conflict_repair`、`anniversary`、`manual`。
+- 模型/规则生成的里程碑候选**强制 pending**，owner 在 review 中确认后才 active；owner 手动通过 `POST /api/memory/entries` 添加里程碑时自动补 `milestone_kind=manual`，默认为 active。
+- 固定块只注入最多 3 条 active 里程碑，并在基础预算内预留最多 60 tokens；pending 不出现。遗忘条目后自然消失。
+- 第一版不自动检测“争吵后和好”，该类型只允许 owner 手动记录。
+
+### 管理入口与限制
+
+- 设置页可开关三项能力并调整半衰期；关系页可查看当前阶段、候选、证据与助手状态，执行确认/拒绝/退出保护模式/重新评估/清除状态。
+- 新增 `POST /api/memory/relationship/stage` 与 `DELETE /api/memory/relationship`；删除只允许派生键（`ai_mood`/`relationship_evidence`/`relationship_stage*`），用户事实键不可删。
+- 关系状态在 schema v4 中主键为全局 `key`，默认且当前只支持 `legacy_unassigned` 单域。启用 `domain_routes` 的用户，关系状态/情绪/阶段仍只写 legacy，非 legacy 域不可见；真正多域需要重建主键，单独立项，不在当前能力范围。
 
 ## 多域路由
 
-store 层早已按 `domain_id` 隔离条目与关系状态；`domain_routes` 补上请求级路由：每条入站消息按渠道/会话解析一次域，写入（自动抽取、`memory` 工具）、检索（固定块 + 查询相关块）、关系状态读取与主动联系都使用同一个域。未配置路由时行为与之前完全一致（`legacy_unassigned`）。
+store 层按 `domain_id` 隔离条目与 persona；关系状态当前只支持 `legacy_unassigned` 单域（见上一节）。`domain_routes` 补上请求级路由：每条入站消息按渠道/会话解析一次域，写入（自动抽取、`memory` 工具）、检索（固定块 + 查询相关块）与主动联系都使用同一个域。未配置路由时行为与之前完全一致（`legacy_unassigned`）。
 
 - **域创建是 owner 操作**：`POST /api/memory/domains`（或 Dashboard「记忆域」区块）。路由引用的域不存在时仍按该域隔离（不会回退到全库视图），owner 可在 Dashboard 修复。
 - **persona 按域隔离（0.9.16）**：`personas` 表新增 `domain_id`；固定块优先取当前域的 active persona，该域没有时回退 `legacy_unassigned` 的全局默认 persona。不同域各自维护 active persona，激活一个域不会取消另一个域。群聊/公开会话的抽取跳过与 audience 规则不因域路由改变。

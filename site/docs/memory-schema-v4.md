@@ -30,6 +30,13 @@ v3, before this build accepts it.
 
 `entry_embeddings` is optional: older v4 databases open normally with the semantic channel disabled, and an explicit `picoclaw memory migrate` creates it idempotently (backup first). Only vectors matching the entry's current `content_hash` participate; vectors for other models stay isolated by the `model` column.
 
+## 0.9.22 companion state (schema stays v4)
+
+- No new table, column or `schema_version`. Derived state uses four internal `relationship_state` keys: `ai_mood`, `relationship_evidence`, `relationship_stage`, `relationship_stage_candidate`.
+- The primary keys stay `key` / `(key, valid_from)`, so companion state supports only the single `legacy_unassigned` domain. True multi-domain support requires rebuilding the primary key and is a separate project.
+- Relationship milestones reuse `entries` (`layer=episodic`, `facet=关系里程碑`, `attributes.milestone_kind`). Model/rule candidates remain pending until owner review.
+- The four companion settings are off by default; when disabled there is no derived write and no fixed-block injection.
+
 ## 0.7.25 ledger additions
 
 The main `memory.db` `schema_version` stays `4`. Do not add a v5 for these objects.

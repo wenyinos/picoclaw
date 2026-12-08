@@ -41,6 +41,10 @@ workspace/
   "proactive_topic_cooldown_days": 3,
   "semantic_retrieval_enabled": false,
   "embedding_model": "",
+  "companion_mood_enabled": false,
+  "companion_mood_half_life_hours": 12,
+  "relationship_stage_enabled": false,
+  "narrative_enabled": false,
   "domain_routes": [
     { "channel": "telegram", "chat_id": "42", "domain_id": "dom_lover" },
     { "channel": "qq", "domain_id": "dom_friends" }
@@ -61,6 +65,7 @@ workspace/
 - `proactive_daily_limit` / `proactive_topic_cooldown_days`: per-day proactive message cap (default 3) and per-topic cooldown (default 3 days). A silence greeting is naturally limited to one per channel per day; these limits apply to later triggers (commitment due, mood check).
 - `domain_routes`: maps a channel (or one specific `channel` + `chat_id`) to a memory domain. An exact channel+chat_id route wins over a channel-wide route; unmatched requests stay in the isolated `legacy_unassigned` domain. Domains must be created first via the dashboard or `POST /api/memory/domains` (owner action); the model can never supply or choose a domain.
 - `semantic_retrieval_enabled` (off by default): enables the semantic channel. It also needs `embedding_model` — a `model_list` name of an OpenAI-compatible model that exposes `/embeddings`. Query vectors use an LRU cache (128 entries, 10-minute TTL); failures fall back to the four lexical/temporal channels. Entry vectors are backfilled by a background worker every 5 minutes in batches of 16. Text is sent to that model's provider (an external API means memory text egress); vectors stay in the local main database.
+- Companion state (0.9.22, all off by default): `companion_mood_enabled` assistant mood, `companion_mood_half_life_hours` half-life (1–72, default 12), `relationship_stage_enabled` stage and gates, `narrative_enabled` relationship milestones. When disabled there is no derived write and no fixed-block injection; see “Companion state” below.
 
 ## Memory model
 
@@ -113,10 +118,52 @@ Proactive outreach is **off by default**. It requires both `memory.proactive_rec
 - **Deduplication and state machine**: commitments deduplicate by commitment ID, mood checks by source event. The state machine is candidate → prepared → sent / cancelled / delivery_unknown / failed; timeouts and async deliveries are never counted as success.
 - **Delivery**: uses the existing heartbeat message bus and `allowed_chat_recipients` checks; explicit tools such as `send_tts`/`send_image` are not triggered automatically.
 - **No breach verdicts**: a due date only produces a reminder candidate and never an accusatory message; commitments are not treated as "broken promises" automatically.
+- **Concern split**: `mood_concern=low` produces a gentle check-in; `high` produces a low-pressure "give space" prompt. Neither mentions mood detection or asks for details.
+
+## Companion state (off by default)
+
+0.9.22 adds three opt-in capabilities. All are off by default; when disabled, no derived state is written, no new prompt block is injected, and behaviour matches 0.9.21.
+
+| Setting | Default | Purpose |
+|---|---|---|
+| `companion_mood_enabled` | `false` | Assistant-side mood driven by relationship events and time decay |
+| `companion_mood_half_life_hours` | `12` | Mood decay half-life, range 1–72 |
+| `relationship_stage_enabled` | `false` | Relationship stage, evidence evaluation and proactive gates |
+| `narrative_enabled` | `false` | Relationship milestones (shared experiences) |
+
+### Assistant mood
+
+- State lives in the internal `relationship_state` key `ai_mood`. It stores `valence`, `energy`, a reason code and the baseline time, never the user's message text.
+- Events: good news, cold tone, returning after a long silence, thanks/affection, whether proactive outreach was answered, and stage confirmation. Bare mood lines keep the rule path; role-play/setting text never reaches the model.
+- Reads apply half-life decay. There is no background decay task; after a restart, decay continues from the stored baseline.
+- Only private chats receive one mood line plus a tone hint. The prompt explicitly says not to mention the state and not to demand a reply or create guilt. Group/public chats never receive it.
+- It never triggers voice automatically. When the user explicitly asks for voice, mood may shape the `style`/`voice_request` description for `send_tts`; a provider custom preset ignores it. The global temperature is not changed dynamically.
+
+### Relationship stage and protective mode
+
+- Stages: `acquaintance`, `familiar`, `close`, `dependent_risk` (protective mode).
+- **The system only writes candidates.** Evaluation runs on the first private inbound of the day or when the owner opens the relationship page, and writes `relationship_stage_candidate`. The stage itself requires owner confirmation. Confirmation checks the candidate timestamp; a concurrent change returns 409.
+- Evidence covers active days, message count, shared-memory depth, milestone count and thanks/mention counters. It only counts `realm=real` private-chat data, never role-play content.
+- Gates only tighten: a stage may lower the proactive daily cap, extend the silence threshold and cooldown, but cannot exceed owner settings to become more frequent.
+- `dependent_risk` is a protective state, not a higher intimacy level: fewer proactive messages, no possessive/exclusive wording, encouragement of real-world support, and no intimacy escalation. The owner can exit protective mode from the relationship page.
+- **Crisis boundary:** self-harm/suicide expressions do not enter the companion state machine and are not treated as dependency signals. Existing sensitivity classification still raises protection; crisis intervention is outside this capability.
+
+### Relationship milestones
+
+- Milestones reuse `entries`: `layer=episodic`, `facet=关系里程碑`, `attributes.milestone_kind`. Controlled kinds are `first_meet`, `first_deep_talk`, `first_help`, `first_conflict_repair`, `anniversary`, `manual`.
+- Model/rule-generated milestones are **always pending** until the owner confirms them in review. An owner adding a milestone through `POST /api/memory/entries` gets `milestone_kind=manual` automatically and the row is active.
+- The fixed block injects at most three active milestones within a reserve of up to 60 base tokens; pending rows never appear. Forgetting an entry removes it naturally.
+- The first version does not auto-detect "first reconciliation after a conflict"; that kind is owner-recorded only.
+
+### Management and limits
+
+- Settings can enable the three capabilities and set the half-life. The relationship page shows the current stage, candidate, evidence and assistant mood, and can confirm/reject/exit protective mode/re-evaluate/clear state.
+- New endpoints: `POST /api/memory/relationship/stage` and `DELETE /api/memory/relationship`. Deletion only accepts derived keys (`ai_mood`/`relationship_evidence`/`relationship_stage*`); user fact keys are rejected.
+- In schema v4 `relationship_state` has a global `key` primary key. The only supported mode is the single `legacy_unassigned` domain. With `domain_routes` enabled, relationship state/mood/stage still write to legacy and are not visible in other domains. True multi-domain support requires rebuilding the primary key, which is a separate project.
 
 ## Multi-domain routing
 
-The store has always isolated entries and relationship state by `domain_id`; `domain_routes` adds the request-level route: every inbound message resolves one domain from its channel/chat, and writes (auto-extraction, the `memory` tool), retrieval (fixed and query-relevant blocks), relationship state reads and proactive outreach all use that same domain. Without routes, behaviour is unchanged (`legacy_unassigned`).
+The store isolates entries and personas by `domain_id`; relationship state currently supports only the single `legacy_unassigned` domain (see the previous section). `domain_routes` adds the request-level route: every inbound message resolves one domain from its channel/chat, and writes (auto-extraction, the `memory` tool), retrieval (fixed and query-relevant blocks) and proactive outreach all use that same domain. Without routes, behaviour is unchanged (`legacy_unassigned`).
 
 - **Domain creation is an owner action**: `POST /api/memory/domains` (or the dashboard "Memory domains" block). If a routed domain does not exist, memory stays isolated under that domain (never a whole-database fallback) and the owner can repair it from the dashboard.
 - **Per-domain personas (0.9.16)**: `personas` gains `domain_id`. The fixed block prefers the current domain's active persona and falls back to the `legacy_unassigned` global default when the domain has none. Domains keep independent active personas; activating one does not deactivate another. Group/public extraction skips and audience rules are unchanged by routing.

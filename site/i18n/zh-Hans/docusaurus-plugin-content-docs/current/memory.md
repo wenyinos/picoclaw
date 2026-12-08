@@ -59,6 +59,10 @@ workspace/
 | `private_channel_exclusions` | `[]` | 默认所有渠道可读 `audience=private` 记忆；列出要排除的渠道。 |
 | `inject_fictional` | `false` | 角色扮演记忆是否可进入真实对话。 |
 | `episodic_retention_days` | `365` | episodic 条目的保留天数。`0` 表示保留。 |
+| `companion_mood_enabled` | `false` | 助手情绪状态，由关系事件驱动，读取时衰减。仅私聊注入。 |
+| `companion_mood_half_life_hours` | `12` | 情绪衰减半衰期，1–72。 |
+| `relationship_stage_enabled` | `false` | 关系阶段候选、owner 确认与主动联系门控。 |
+| `narrative_enabled` | `false` | 固定块中的关系里程碑（最多 3 条，仅 active）。 |
 | `ledger_path` | `memory/forget-ledger.db` | 独立遗忘账本路径。 |
 | `allowed_chat_recipients` | `[]` | 非空时，每次真实 Provider 调用都必须匹配 `provider` 或 `provider/model`。空列表是兼容模式，不是严格默认拒绝。 |
 | `llm_extraction_enabled` | `false` | 用模型做抽取，失败自动降级规则。模型输出按非可信数据处理：层白名单、仍需审核。 |
@@ -146,9 +150,28 @@ Prompt 注入使用更窄的检索路径：active 的 relationship、episodic、
 
 所有触发器共享每日上限与同话题冷却；群聊/公开渠道整体跳过。决策写入 `memory_recalls`（candidate → prepared → sent / cancelled / delivery_unknown / failed），重启不会重复发送，超时不会被当作成功。承诺到期只生成提醒候选，不判违约。
 
+## 伴侣状态（默认关闭）
+
+三项可选能力默认关闭；关闭时不写派生状态，固定提示块与之前一致。
+
+| 配置 | 默认 | 作用 |
+|---|---|---|
+| `companion_mood_enabled` | `false` | 助手侧情绪，由关系事件驱动并随时间衰减 |
+| `companion_mood_half_life_hours` | `12` | 情绪衰减半衰期，范围 1–72 |
+| `relationship_stage_enabled` | `false` | 关系阶段、证据评估与主动联系门控 |
+| `narrative_enabled` | `false` | 关系里程碑 |
+
+- 情绪保存在 `relationship_state` 内部键 `ai_mood`，只记录愉悦度、活跃度、原因码和基线时间，不保存消息正文；读取时按半衰期衰减，没有后台衰减任务。
+- 只在私聊固定块注入一行状态与语气提示，并明确禁止提及该状态或借此索取回复；群聊/公开渠道不注入。情绪不会自动触发语音，只在用户明确要求语音时影响 `style` 描述。
+- 关系阶段为初识、熟悉、亲密与 `dependent_risk`（保护模式）。系统只写候选，必须由 owner 在后台确认；阶段只能收紧主动联系上限、静默阈值与冷却。
+- `dependent_risk` 是保护态，不是更高亲密度：降低主动联系、禁用独占话术、鼓励现实支持。自伤/危机表达不进入该状态机。
+- 里程碑复用 `entries`（`layer=episodic`、`facet=关系里程碑`、`attributes.milestone_kind`）。模型/规则候选保持 pending，owner 复核后才 active；固定块最多注入 3 条，预留最多 60 tokens。
+- 设置页可开关四项能力；关系页展示阶段/候选/证据/情绪，并提供确认、拒绝、退出保护模式、重新评估与清除状态。新增 `POST /api/memory/relationship/stage` 与 `DELETE /api/memory/relationship`。
+- schema v4 的 `relationship_state` 主键仍是全局 `key`，当前只支持单 `legacy_unassigned` 域；启用 `domain_routes` 时伴侣状态仍写 legacy，非 legacy 域不可见。
+
 ## 记忆域
 
-条目与关系状态按 `domain_id` 隔离。`domain_routes` 为每条入站请求按渠道/会话解析一个域；自动抽取、`memory` 工具、固定块与查询相关检索、关系状态读取与主动联系都使用同一个域。没有配置路由时全部留在隔离的 `legacy_unassigned`，旧配置行为与之前完全一致。
+条目与 persona 按 `domain_id` 隔离；关系状态当前只支持单 `legacy_unassigned` 域。`domain_routes` 为每条入站请求按渠道/会话解析一个域；自动抽取、`memory` 工具、固定块与查询相关检索、主动联系都使用同一个域。没有配置路由时全部留在隔离的 `legacy_unassigned`，旧配置行为与之前完全一致。
 
 - 域创建是 owner 操作（`POST /api/memory/domains` 或 Dashboard）；模型不能提供或选择域。
 - persona 按记忆域隔离（`personas.domain_id`，0.9.16）：固定块优先取当前域 active persona，域无 active 时回退 `legacy_unassigned` 全局默认。

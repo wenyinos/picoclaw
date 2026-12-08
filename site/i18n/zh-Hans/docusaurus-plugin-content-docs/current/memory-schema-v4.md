@@ -26,6 +26,13 @@ PicoClaw 主库 Schema 为 **v4**。0.7.0 引入唯一的 `v3 → v4` 迁移段�
 
 `entry_embeddings` 为可选表：旧 v4 库正常打开、语义通道自动禁用，显式 `picoclaw memory migrate` 幂等建表（先备份）。只有与条目当前 `content_hash` 匹配的向量参与检索；其他模型的向量按 `model` 列隔离。
 
+## 0.9.22 伴侣状态（Schema 仍为 v4）
+
+- 不新增表、列或 `schema_version`。派生状态使用 `relationship_state` 的四个内部键：`ai_mood`、`relationship_evidence`、`relationship_stage`、`relationship_stage_candidate`。
+- 主键仍为 `key` / `(key, valid_from)`，因此伴侣状态只支持单 `legacy_unassigned` 域；真正多域需重建主键，单独立项。
+- 关系里程碑复用 `entries`（`layer=episodic`、`facet=关系里程碑`、`attributes.milestone_kind`）；模型/规则候选保持 pending，owner 复核后才 active。
+- 四个伴侣配置默认关闭；关闭时无派生写入与固定块注入。
+
 ## 0.7.25 账本增量
 
 主库 `memory.db` 的 `schema_version` 仍为 `4`，不要因此增加 v5。

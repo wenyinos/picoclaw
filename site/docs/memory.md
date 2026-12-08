@@ -66,6 +66,10 @@ defaults.
 | `private_channel_exclusions` | `[]` | Every channel reads `audience=private` memories by default; list the channels to opt out. |
 | `inject_fictional` | `false` | Whether role-play memories may enter real conversations. |
 | `episodic_retention_days` | `365` | Retention for episodic entries. `0` keeps them. |
+| `companion_mood_enabled` | `false` | Assistant mood state, event-driven and decayed on read. Private chats only. |
+| `companion_mood_half_life_hours` | `12` | Mood decay half-life, 1–72. |
+| `relationship_stage_enabled` | `false` | Stage candidates, owner confirmation and proactive gates. |
+| `narrative_enabled` | `false` | Relationship milestones in the fixed block (max three, active only). |
 | `ledger_path` | `memory/forget-ledger.db` | Independent forget ledger path. |
 | `allowed_chat_recipients` | `[]` | When non-empty, every actual provider call must match a listed `provider` or `provider/model`. An empty list is compatibility mode, not strict default-deny. |
 | `llm_extraction_enabled` | `false` | Uses the model for extraction with automatic fallback to rules. Model output stays untrusted: layers are whitelisted and review still applies. |
@@ -217,9 +221,28 @@ sent / cancelled / delivery_unknown / failed), so restarts cannot double-send an
 timeouts never look like success. A due commitment only produces a reminder
 candidate; it is never framed as a broken promise.
 
+## Companion state (off by default)
+
+Three opt-in capabilities are off by default. When disabled, no derived state is written and the fixed prompt block is unchanged.
+
+| Setting | Default | Purpose |
+|---|---|---|
+| `companion_mood_enabled` | `false` | Assistant-side mood driven by relationship events and time decay |
+| `companion_mood_half_life_hours` | `12` | Mood decay half-life, range 1–72 |
+| `relationship_stage_enabled` | `false` | Relationship stage, evidence evaluation and proactive gates |
+| `narrative_enabled` | `false` | Relationship milestones |
+
+- Mood lives in the internal `relationship_state` key `ai_mood`; it stores valence, energy, a reason code and a baseline time, never message text. Reads apply half-life decay; there is no background decay task.
+- Only private chats receive one mood line plus a tone hint. The prompt forbids mentioning the state or using it to demand a reply. Group/public chats never receive it. Mood never triggers voice; it only shapes the `style` description when the user explicitly asks for voice.
+- Relationship stages are `acquaintance`, `familiar`, `close`, `dependent_risk` (protective mode). The system only writes a candidate; the owner confirms it in the dashboard. Gates only tighten proactive caps, silence thresholds and cooldowns.
+- `dependent_risk` is a protective state, not higher intimacy: fewer proactive messages, no possessive wording, promotion of real-world support. Self-harm/crisis expressions never enter this state machine.
+- Milestones reuse `entries` (`layer=episodic`, `facet=关系里程碑`, `attributes.milestone_kind`). Model/rule candidates stay pending until owner review; only active rows enter the fixed block, up to three and within a 60-token reserve.
+- Settings page exposes the four settings; the relationship page shows stage/candidate/evidence/mood and supports confirm, reject, exit protective mode, re-evaluate and clear state. New endpoints: `POST /api/memory/relationship/stage`, `DELETE /api/memory/relationship`.
+- `relationship_state` keeps a global `key` primary key in schema v4, so only the single `legacy_unassigned` domain is supported. With `domain_routes` enabled, companion state still writes to legacy and is not visible in other domains.
+
 ## Memory domains
 
-Entries and relationship state are isolated by `domain_id`. `domain_routes` resolves one domain per inbound request from its channel/chat, and the same domain is used for auto-extraction, the `memory` tool, fixed and query-relevant retrieval, relationship reads and proactive outreach. Without routes everything stays in the isolated `legacy_unassigned` partition, so old configs behave exactly as before.
+Entries and personas are isolated by `domain_id`; relationship state currently supports only the single `legacy_unassigned` domain. `domain_routes` resolves one domain per inbound request from its channel/chat, and the same domain is used for auto-extraction, the `memory` tool, fixed and query-relevant retrieval and proactive outreach. Without routes everything stays in the isolated `legacy_unassigned` partition, so old configs behave exactly as before.
 
 - Domain creation is an owner action (`POST /api/memory/domains` or the dashboard); the model can never supply or choose a domain.
 - Personas are per-domain (`personas.domain_id`, 0.9.16): the fixed block prefers the
