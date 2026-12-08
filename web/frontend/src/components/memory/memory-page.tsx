@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import {
+  type CompanionMoodState,
   type MemoryChangePlan,
   type MemoryCluster,
   type MemoryCommitment,
@@ -26,6 +27,9 @@ import {
   type MemoryUpgradePreview,
   type MemoryUpgradeReport,
   type Persona,
+  type RelationshipEvidence,
+  type RelationshipStageCandidate,
+  type RelationshipStageValue,
   type RelationshipValue,
   memoryApi,
 } from "@/lib/memory-api"
@@ -1069,6 +1073,35 @@ function ReviewTab({
   )
 }
 
+const COMPANION_KEYS = new Set([
+  "ai_mood",
+  "relationship_evidence",
+  "relationship_stage",
+  "relationship_stage_candidate",
+])
+
+function parseRelationshipJSON<T>(raw?: string): T | null {
+  if (!raw) return null
+  try {
+    return JSON.parse(raw) as T
+  } catch {
+    return null
+  }
+}
+
+function relationshipStageKey(stage?: string): string {
+  switch (stage) {
+    case "familiar":
+      return "relationship.stage.familiar"
+    case "close":
+      return "relationship.stage.close"
+    case "dependent_risk":
+      return "relationship.stage.dependentRisk"
+    default:
+      return "relationship.stage.acquaintance"
+  }
+}
+
 function RelationshipTab({
   onError,
   onNotice,
@@ -1089,11 +1122,38 @@ function RelationshipTab({
   const [personaScope, setPersonaScope] = useState("user")
   const [personaDomain, setPersonaDomain] = useState("")
   const [domains, setDomains] = useState<MemoryDomain[]>([])
+  const [stage, setStage] = useState<RelationshipStageValue | null>(null)
+  const [candidate, setCandidate] =
+    useState<RelationshipStageCandidate | null>(null)
+  const [mood, setMood] = useState<CompanionMoodState | null>(null)
+  const [evidence, setEvidence] = useState<RelationshipEvidence | null>(null)
 
   const load = () => {
     memoryApi
       .relationship()
-      .then((r) => setValues(r.values || []))
+      .then((r) => {
+        const next = r.values || []
+        setValues(next)
+        const byKey = new Map(next.map((v) => [v.key, v.value]))
+        setStage(
+          parseRelationshipJSON<RelationshipStageValue>(
+            byKey.get("relationship_stage"),
+          ),
+        )
+        setCandidate(
+          parseRelationshipJSON<RelationshipStageCandidate>(
+            byKey.get("relationship_stage_candidate"),
+          ),
+        )
+        setMood(
+          parseRelationshipJSON<CompanionMoodState>(byKey.get("ai_mood")),
+        )
+        setEvidence(
+          parseRelationshipJSON<RelationshipEvidence>(
+            byKey.get("relationship_evidence"),
+          ),
+        )
+      })
       .catch((e: Error) => onError(e.message))
     memoryApi
       .domains()
@@ -1118,20 +1178,110 @@ function RelationshipTab({
 
   useEffect(load, [])
 
+  const updateStage = (action: Promise<unknown>) => {
+    action
+      .then(() => {
+        onNotice(mt("relationship.stageUpdated"))
+        load()
+      })
+      .catch((e: Error) => onError(e.message))
+  }
+  const userValues = values.filter((v) => !COMPANION_KEYS.has(v.key))
+
   return (
     <div className="grid gap-6 lg:grid-cols-2">
+      <div className="flex flex-col gap-3 rounded-lg border p-4 lg:col-span-2">
+        <h2 className="text-sm font-semibold">
+          {mt("relationship.stageTitle")}
+        </h2>
+        <p className="text-sm">
+          {mt("relationship.stageCurrent", {
+            stage: mt(relationshipStageKey(stage?.stage)),
+          })}
+        </p>
+        {stage?.stage === "dependent_risk" && (
+          <p className="text-xs text-amber-700">
+            {mt("relationship.protectiveHint")}
+          </p>
+        )}
+        {candidate && !candidate.rejected_at && (
+          <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
+            <p>
+              {mt("relationship.stageCandidate", {
+                stage: mt(relationshipStageKey(candidate.stage)),
+                score: Math.round(candidate.score),
+              })}
+            </p>
+            <div className="mt-2 flex gap-2">
+              <Button
+                onClick={() =>
+                  updateStage(memoryApi.confirmStage(candidate.evaluated_at))
+                }
+              >
+                {mt("relationship.stageConfirm")}
+              </Button>
+              <Button
+                onClick={() =>
+                  updateStage(memoryApi.rejectStage(candidate.evaluated_at))
+                }
+              >
+                {mt("relationship.stageReject")}
+              </Button>
+            </div>
+          </div>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => updateStage(memoryApi.evaluateStage())}>
+            {mt("relationship.stageEvaluate")}
+          </Button>
+          {stage?.stage === "dependent_risk" && (
+            <Button
+              onClick={() => updateStage(memoryApi.exitGuard("familiar"))}
+            >
+              {mt("relationship.exitGuard")}
+            </Button>
+          )}
+          {mood && (
+            <Button
+              onClick={() =>
+                updateStage(memoryApi.deleteRelationshipKey("ai_mood"))
+              }
+            >
+              {mt("relationship.clearMood")}
+            </Button>
+          )}
+        </div>
+        <div className="text-muted-foreground flex flex-wrap gap-3 text-xs">
+          {mood && (
+            <span>
+              {mt("relationship.moodLine", {
+                valence: mood.valence.toFixed(2),
+                energy: mood.energy.toFixed(2),
+              })}
+            </span>
+          )}
+          {evidence && (
+            <span>
+              {mt("relationship.evidenceLine", {
+                days: evidence.active_days,
+                messages: evidence.message_count,
+              })}
+            </span>
+          )}
+        </div>
+      </div>
       <div className="flex flex-col gap-3 rounded-lg border p-4">
         <h2 className="text-sm font-semibold">
           {mt("relationship.title")}
         </h2>
         <ul className="flex flex-col gap-2 text-sm">
-          {values.map((v) => (
+          {userValues.map((v) => (
             <li key={v.key} className="flex justify-between border-b pb-1">
               <span className="text-muted-foreground">{v.key}</span>
               <span>{v.value}</span>
             </li>
           ))}
-          {values.length === 0 && (
+          {userValues.length === 0 && (
             <li className="text-muted-foreground">
               {mt("relationship.empty")}
             </li>
@@ -2293,6 +2443,58 @@ function SettingsTab({
               update("proactive_topic_cooldown_days", Number(e.target.value))
             }
             className="mt-1"
+          />
+        </label>
+      </div>
+      <div className="rounded-lg border p-3 text-sm">
+        <div className="mb-1 font-medium">
+          {mt("settings.companionTitle")}
+        </div>
+        <p className="text-muted-foreground mb-2 text-xs">
+          {mt("settings.companionHint")}
+        </p>
+        <label className="flex items-center justify-between">
+          <span>{mt("settings.companionMood")}</span>
+          <input
+            type="checkbox"
+            checked={settings.companion_mood_enabled ?? false}
+            onChange={(e) =>
+              update("companion_mood_enabled", e.target.checked)
+            }
+          />
+        </label>
+        <label className="mt-2 block">
+          {mt("settings.companionMoodHalfLife")}
+          <Input
+            type="number"
+            min={1}
+            max={72}
+            value={settings.companion_mood_half_life_hours ?? 12}
+            onChange={(e) =>
+              update(
+                "companion_mood_half_life_hours",
+                Number(e.target.value),
+              )
+            }
+            className="mt-1"
+          />
+        </label>
+        <label className="mt-2 flex items-center justify-between">
+          <span>{mt("settings.relationshipStage")}</span>
+          <input
+            type="checkbox"
+            checked={settings.relationship_stage_enabled ?? false}
+            onChange={(e) =>
+              update("relationship_stage_enabled", e.target.checked)
+            }
+          />
+        </label>
+        <label className="mt-2 flex items-center justify-between">
+          <span>{mt("settings.narrative")}</span>
+          <input
+            type="checkbox"
+            checked={settings.narrative_enabled ?? false}
+            onChange={(e) => update("narrative_enabled", e.target.checked)}
           />
         </label>
       </div>

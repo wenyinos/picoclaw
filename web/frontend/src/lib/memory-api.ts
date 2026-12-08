@@ -243,6 +243,37 @@ export interface RelationshipValue {
   confidence: number
 }
 
+export interface RelationshipStageValue {
+  stage: string
+  since?: number
+  confidence?: number
+  confirmed_by?: string
+}
+
+export interface RelationshipStageCandidate {
+  stage: string
+  score: number
+  reasons?: string[]
+  evaluated_at: number
+  rejected_at?: number
+}
+
+export interface CompanionMoodState {
+  valence: number
+  energy: number
+  reason?: string
+  base_at: number
+}
+
+export interface RelationshipEvidence {
+  active_days: number
+  message_count: number
+  night_messages: number
+  thanks: number
+  ai_mentions: number
+  daily_count?: number
+}
+
 export interface Persona {
   id: string
   name: string
@@ -354,6 +385,10 @@ export interface MemorySettings {
   domain_routes?: MemoryDomainRoute[]
   allowed_chat_recipients?: string[]
   allow_tool_forwarding?: boolean
+  companion_mood_enabled?: boolean
+  companion_mood_half_life_hours?: number
+  relationship_stage_enabled?: boolean
+  narrative_enabled?: boolean
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -405,6 +440,52 @@ export const memoryApi = {
     request<{ status: string }>("/api/memory/relationship", {
       method: "PUT",
       body: JSON.stringify({ key, value, confidence }),
+    }),
+  confirmStage: (expectedEvaluatedAt: number) =>
+    request<{ stage: RelationshipStageValue }>(
+      "/api/memory/relationship/stage",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          action: "confirm",
+          expected_evaluated_at: expectedEvaluatedAt,
+        }),
+      },
+    ),
+  rejectStage: (expectedEvaluatedAt: number) =>
+    request<{ stage: RelationshipStageValue }>(
+      "/api/memory/relationship/stage",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          action: "reject",
+          expected_evaluated_at: expectedEvaluatedAt,
+        }),
+      },
+    ),
+  exitGuard: (targetStage: string) =>
+    request<{ stage: RelationshipStageValue }>(
+      "/api/memory/relationship/stage",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          action: "exit_guard",
+          target_stage: targetStage,
+        }),
+      },
+    ),
+  evaluateStage: () =>
+    request<{ candidate: RelationshipStageCandidate | null }>(
+      "/api/memory/relationship/stage",
+      {
+        method: "POST",
+        body: JSON.stringify({ action: "evaluate" }),
+      },
+    ),
+  deleteRelationshipKey: (key: string) =>
+    request<{ status: string }>("/api/memory/relationship", {
+      method: "DELETE",
+      body: JSON.stringify({ key }),
     }),
   persona: () =>
     request<{ personas: Persona[]; active: Persona | null }>(
