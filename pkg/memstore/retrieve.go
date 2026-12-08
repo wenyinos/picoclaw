@@ -433,17 +433,32 @@ func (s *Store) BuildFixedContextForDomain(
 	includeRelationship := chatKindAllowsPrivate(chatKind) &&
 		(channel == "" || channelIsPrivate(channel, privateChannels))
 	if includeRelationship {
-		if rel, err := s.GetRelationshipForContext(ctx, MemoryContext{DomainID: domainID}); err == nil && len(rel) > 0 {
-			var b strings.Builder
-			b.WriteString("## 关系状态")
+		if rel, err := s.GetRelationshipForContext(ctx, MemoryContext{DomainID: domainID}); err == nil {
+			var lines []string
 			for _, r := range rel {
+				// Internal companion state is rendered as prose below, never as
+				// raw JSON key/value pairs.
+				if isCompanionKey(r.Key) {
+					continue
+				}
 				if !audienceAllowedForChat(r.Audience, chatKind, channel, privateChannels) {
 					continue
 				}
-				b.WriteString("\n- " + r.Key + ": " + r.Value)
+				lines = append(lines, "- "+r.Key+": "+r.Value)
 			}
-			if b.Len() > len("## 关系状态") {
-				parts = append(parts, b.String())
+			if s.companionMoodEnabled.Load() {
+				if mood, err := s.GetCompanionMood(ctx, domainID); err == nil {
+					lines = append(lines, "- 助手状态："+renderCompanionMoodLine(mood))
+				}
+			}
+			if s.relationshipStageEnabled.Load() {
+				if st, err := s.GetRelationshipStage(ctx, domainID); err == nil {
+					lines = append(lines, "- 关系阶段："+stageLabel(st.Stage))
+					lines = append(lines, "- 互动尺度："+stageHint(st.Stage))
+				}
+			}
+			if len(lines) > 0 {
+				parts = append(parts, "## 关系状态\n"+strings.Join(lines, "\n"))
 			}
 		}
 	}
@@ -478,7 +493,39 @@ func (s *Store) BuildFixedContextForDomain(
 	if baseBudget < 100 {
 		baseBudget = 100
 	}
-	base := trimToBudget(parts, baseBudget, "# Memory\n\n")
+	// Milestones get a bounded reserve inside the base share. They cannot take
+	// boundary budget, and tiny budgets skip them entirely.
+	milestoneReserve := 0
+	if s.narrativeEnabled.Load() {
+		milestoneReserve = baseBudget / 6
+		if milestoneReserve > 60 {
+			milestoneReserve = 60
+		}
+		if milestoneReserve < 20 {
+			milestoneReserve = 0
+		}
+	}
+	trimBudget := baseBudget - milestoneReserve
+	if trimBudget < 100 {
+		trimBudget = baseBudget
+		milestoneReserve = 0
+	}
+	base := trimToBudget(parts, trimBudget, "# Memory\n\n")
+	milestoneBlock := ""
+	if milestoneReserve > 0 {
+		var tokens, cut int
+		milestoneBlock, tokens, cut = s.renderMilestones(
+			ctx, domainID, channel, chatKind, privateChannels, injectFictional, milestoneReserve)
+		usage.MilestoneTokens = tokens
+		usage.MilestoneCut = cut
+	}
+	if milestoneBlock != "" {
+		if base == "" {
+			base = "# Memory\n\n" + milestoneBlock
+		} else {
+			base = base + "\n\n" + milestoneBlock
+		}
+	}
 	usage.BaseTokens = EstimateTokens(base)
 
 	boundaryBudget := budget - usage.BaseTokens
@@ -538,6 +585,64 @@ func (s *Store) BuildFixedContextForDomain(
 		return "# Memory\n\n" + boundaryText, usage
 	}
 	return base + "\n\n" + boundaryText, usage
+}
+
+// renderMilestones renders up to three active relationship milestones within
+// the reserve. Pending candidates are never injected.
+func (s *Store) renderMilestones(
+	ctx context.Context,
+	domainID, channel, chatKind string,
+	privateChannels []string,
+	injectFictional bool,
+	budget int,
+) (string, int, int) {
+	if budget <= 0 {
+		return "", 0, 0
+	}
+	entries, err := s.List(ctx, SearchOptions{
+		Status: StatusActive, Layer: LayerEpisodic, Facet: FacetMilestone, Realm: RealmReal,
+		Limit: 3, DomainID: domainID, Channel: channel, ChatKindHint: chatKind,
+		PrivateChannelExclusions: privateChannels, ExcludeExpired: true,
+	})
+	if err != nil {
+		return "", 0, 0
+	}
+	var b strings.Builder
+	b.WriteString("## 共同经历")
+	used := EstimateTokens("## 共同经历")
+	cut := 0
+	added := 0
+	for _, e := range entries {
+		if e.Realm == RealmFictional && !injectFictional {
+			continue
+		}
+		if !audienceAllowedForChat(e.Audience, chatKind, channel, privateChannels) {
+			continue
+		}
+		ms := e.CreatedAt
+		if e.EventAt != nil {
+			ms = *e.EventAt
+		}
+		date := time.UnixMilli(ms).Format("2006-01-02")
+		kind := ""
+		if v, ok := e.Attributes["milestone_kind"].(string); ok {
+			kind = v
+		}
+		line := "\n- " + date + " " + milestoneKindLabel(kind) + "：" + strings.TrimSpace(e.Text)
+		cost := EstimateTokens(line)
+		if used+cost > budget {
+			cut++
+			continue
+		}
+		b.WriteString(line)
+		used += cost
+		added++
+	}
+	if added == 0 {
+		return "", 0, cut
+	}
+	block := b.String()
+	return block, EstimateTokens(block), cut
 }
 
 // BuildRetrievalContext renders the retrieval block for a private-chat caller.

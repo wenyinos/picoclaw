@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -306,6 +307,55 @@ func (svc *MemoryService) SetRelationshipState(ctx context.Context, mc MemoryCon
 		update.DomainID = mc.DomainID
 	}
 	return svc.store.SetRelationshipFull(svc.auditContext(ctx, mc), update)
+}
+
+// ConfirmRelationshipStage performs an owner-only stage action. The store
+// owns the single transaction; this wrapper enforces recovery, private/admin
+// context and the owner boundary before touching it.
+func (svc *MemoryService) ConfirmRelationshipStage(
+	ctx context.Context, mc MemoryContext,
+	expectedEvaluatedAt int64, action, targetStage string,
+) (RelationshipStage, error) {
+	if err := requireOwner(mc); err != nil {
+		return RelationshipStage{}, err
+	}
+	mc, err := svc.authorizeWrite(ctx, mc, "")
+	if err != nil {
+		return RelationshipStage{}, err
+	}
+	return svc.store.ConfirmRelationshipStage(
+		svc.auditContext(ctx, mc), mc.DomainID, expectedEvaluatedAt, action, targetStage, time.Now())
+}
+
+// EvaluateRelationshipStage recomputes and persists one stage proposal. It is
+// owner-triggered from the dashboard, never a model action.
+func (svc *MemoryService) EvaluateRelationshipStage(
+	ctx context.Context, mc MemoryContext,
+) (*RelationshipStageCandidate, error) {
+	if err := requireOwner(mc); err != nil {
+		return nil, err
+	}
+	mc, err := svc.authorizeWrite(ctx, mc, "")
+	if err != nil {
+		return nil, err
+	}
+	return svc.store.EvaluateRelationshipStage(
+		svc.auditContext(ctx, mc), mc.DomainID, time.Now())
+}
+
+// RemoveCompanionKey deletes one derived companion key after the owner check.
+func (svc *MemoryService) RemoveCompanionKey(
+	ctx context.Context, mc MemoryContext, key string,
+) error {
+	if err := requireOwner(mc); err != nil {
+		return err
+	}
+	mc, err := svc.authorizeWrite(ctx, mc, "")
+	if err != nil {
+		return err
+	}
+	return svc.store.RemoveCompanionKey(
+		svc.auditContext(ctx, mc), mc.DomainID, key, time.Now())
 }
 
 // Forget executes or previews a permanent erase. Owner approval is the

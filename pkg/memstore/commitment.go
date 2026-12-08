@@ -293,7 +293,8 @@ func (s *Store) MarkRecallStatus(ctx context.Context, id, status string) error {
 }
 
 // RecordRecallFeedback stores the user's reaction. Correction and forget
-// feedback must still go through the governance entry points.
+// feedback must still go through the governance entry points. The write is
+// idempotent per recall: repeated inbound scans cannot duplicate a reaction.
 func (s *Store) RecordRecallFeedback(ctx context.Context, recallID, feedback string) error {
 	if strings.TrimSpace(feedback) == "" {
 		return fmt.Errorf("memstore: empty feedback")
@@ -301,9 +302,56 @@ func (s *Store) RecordRecallFeedback(ctx context.Context, recallID, feedback str
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, err := s.db.ExecContext(ctx,
-		`INSERT INTO memory_recall_feedback(recall_id,feedback,created_at) VALUES(?,?,?)`,
-		recallID, strings.TrimSpace(feedback), s.now()); err != nil {
+		`INSERT INTO memory_recall_feedback(recall_id,feedback,created_at)
+		 SELECT r.id, ?, ? FROM memory_recalls r
+		 WHERE r.id=? AND NOT EXISTS (
+		   SELECT 1 FROM memory_recall_feedback f WHERE f.recall_id=r.id)`,
+		strings.TrimSpace(feedback), s.now(), recallID); err != nil {
 		return err
 	}
 	return s.bumpRevisionLocked(ctx)
+}
+
+// ListSentRecallsWithoutFeedback returns delivered recalls that still have no
+// recorded reaction. Callers decide whether an entry counts as answered
+// (within 48h) or ignored (older), and must not treat "sent" as success by
+// itself.
+func (s *Store) ListSentRecallsWithoutFeedback(ctx context.Context, domainID string, sinceMS int64, limit int) ([]Recall, error) {
+	if strings.TrimSpace(domainID) == "" {
+		domainID = DomainLegacyUnassigned
+	}
+	if limit <= 0 || limit > 50 {
+		limit = 5
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT r.id,r.domain_id,r.topic,r.entry_ids,r.target_ref,r.dedup_key,
+		        r.status,r.trigger_kind,r.scheduled_at,r.sent_at,r.created_at
+		 FROM memory_recalls r
+		 WHERE r.domain_id=? AND r.status=? AND r.sent_at IS NOT NULL AND r.sent_at>=?
+		   AND NOT EXISTS (SELECT 1 FROM memory_recall_feedback f WHERE f.recall_id=r.id)
+		 ORDER BY r.sent_at ASC LIMIT ?`,
+		domainID, RecallSent, sinceMS, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Recall{}
+	for rows.Next() {
+		var r Recall
+		var scheduled, sent sql.NullInt64
+		if err := rows.Scan(&r.ID, &r.DomainID, &r.Topic, &r.EntryIDs, &r.TargetRef,
+			&r.DedupKey, &r.Status, &r.TriggerKind, &scheduled, &sent, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+		if scheduled.Valid {
+			v := scheduled.Int64
+			r.ScheduledAt = &v
+		}
+		if sent.Valid {
+			v := sent.Int64
+			r.SentAt = &v
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
