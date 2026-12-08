@@ -157,6 +157,7 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 	action = strings.ToLower(strings.TrimSpace(action))
 	store, err := memstore.OpenForWorkspace(t.workspace, memstore.Config{
 		Enabled: true, DBPath: t.dbPath, ReviewRequired: t.reviewRequired,
+		CompanionMoodHalfLifeHours: 12,
 	})
 	if err != nil {
 		return ErrorResult(fmt.Sprintf("memory store unavailable: %v", err))
@@ -176,10 +177,11 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 		Purpose:    "chat",
 	}
 	svc := memstore.NewMemoryService(store, memstore.Config{
-		Enabled:                  true,
-		DBPath:                   t.dbPath,
-		ReviewRequired:           t.reviewRequired,
-		PrivateChannelExclusions: append([]string(nil), t.privateExclusions...),
+		Enabled:                    true,
+		DBPath:                     t.dbPath,
+		ReviewRequired:             t.reviewRequired,
+		PrivateChannelExclusions:   append([]string(nil), t.privateExclusions...),
+		CompanionMoodHalfLifeHours: 12,
 	})
 	recordOrigin := func(action, text string) (string, error) {
 		nativeID := toolshared.ToolMessageID(ctx)

@@ -184,3 +184,29 @@ func TestRunExtractionJobs_CreatesMoodRecall(t *testing.T) {
 		t.Fatalf("recall = %+v", recalls[0])
 	}
 }
+
+func TestParseLLMExtractionResponse_MilestoneAndFlexibleEmotion(t *testing.T) {
+	raw := `{"candidates":[{"text":"第一次深夜长谈","layer":"episodic","milestone_kind":"first_deep_talk","milestone_at":"1765000000000"}],"mood_concern":"none","user_valence":"0.7","user_arousal":0.8}`
+	res, err := parseLLMExtractionResponse(raw)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if res.UserValence != 0.7 || res.UserArousal != 0.8 {
+		t.Fatalf("emotion = %v/%v", res.UserValence, res.UserArousal)
+	}
+	if len(res.Candidates) != 1 || res.Candidates[0].MilestoneKind != "first_deep_talk" {
+		t.Fatalf("candidates = %+v", res.Candidates)
+	}
+	if res.Candidates[0].MilestoneAt == nil || *res.Candidates[0].MilestoneAt != 1765000000000 {
+		t.Fatalf("milestone_at = %+v", res.Candidates[0].MilestoneAt)
+	}
+
+	// A malformed optional field must not invalidate the whole response.
+	res, err = parseLLMExtractionResponse(`{"candidates":[],"user_valence":"abc","user_arousal":null}`)
+	if err != nil {
+		t.Fatalf("malformed optional field killed parse: %v", err)
+	}
+	if res.UserValence != 0 || res.UserArousal != 0 {
+		t.Fatalf("malformed optional values = %v/%v", res.UserValence, res.UserArousal)
+	}
+}

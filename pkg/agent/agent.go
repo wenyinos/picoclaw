@@ -551,6 +551,11 @@ func (al *AgentLoop) runAgentLoop(
 	opts.DomainID = resolveDomainRoute(al.GetConfig().Memory.DomainRoutes,
 		opts.Dispatch.Channel(), opts.Dispatch.ChatID())
 
+	// Capture the previous inbound time before RecordLastChannel refreshes the
+	// state timestamp, then let the opt-in companion state follow this turn.
+	previousSeen := al.LastSeenAt()
+	al.recordCompanionInbound(opts, previousSeen)
+
 	// Record last channel for heartbeat notifications (skip internal channels and cli)
 	if opts.Dispatch.Channel() != "" &&
 		opts.Dispatch.ChatID() != "" &&

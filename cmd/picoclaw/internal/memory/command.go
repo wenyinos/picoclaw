@@ -311,14 +311,18 @@ func openStore() (*memstore.Store, *config.Config, error) {
 		return nil, nil, err
 	}
 	store, err := memstore.OpenForWorkspace(cfg.Agents.Defaults.Workspace, memstore.Config{
-		Enabled:                  cfg.Memory.Enabled,
-		DBPath:                   cfg.Memory.DBPath,
-		BudgetTokens:             cfg.Memory.BudgetTokens,
-		AutoExtract:              cfg.Memory.AutoExtract,
-		PrivateChannelExclusions: cfg.Memory.PrivateChannelExclusions,
-		InjectFictional:          cfg.Memory.InjectFictional,
-		ReviewRequired:           cfg.Memory.ReviewRequired,
-		EpisodicRetentionDays:    cfg.Memory.EpisodicRetentionDays,
+		Enabled:                    cfg.Memory.Enabled,
+		DBPath:                     cfg.Memory.DBPath,
+		BudgetTokens:               cfg.Memory.BudgetTokens,
+		AutoExtract:                cfg.Memory.AutoExtract,
+		PrivateChannelExclusions:   cfg.Memory.PrivateChannelExclusions,
+		InjectFictional:            cfg.Memory.InjectFictional,
+		ReviewRequired:             cfg.Memory.ReviewRequired,
+		EpisodicRetentionDays:      cfg.Memory.EpisodicRetentionDays,
+		CompanionMoodEnabled:       cfg.Memory.CompanionMoodEnabled,
+		CompanionMoodHalfLifeHours: cfg.Memory.EffectiveCompanionMoodHalfLifeHours(),
+		RelationshipStageEnabled:   cfg.Memory.RelationshipStageEnabled,
+		NarrativeEnabled:           cfg.Memory.NarrativeEnabled,
 	})
 	if err != nil {
 		return nil, nil, err

@@ -97,13 +97,36 @@ func (al *AgentLoop) runExtractionJobs(parent context.Context) {
 					llmResult.Candidates, modelID, extractionPromptVersion,
 					time.UnixMilli(eventAt), al.cfg.Memory.ReviewRequired)
 				usedLLM = err == nil
+				if err == nil && al.cfg.Memory.CompanionMoodEnabled {
+					event := memstore.CompanionMoodEvent{At: time.UnixMilli(eventAt)}
+					switch {
+					case llmResult.UserValence >= 0.35:
+						event.Reason = memstore.MoodReasonGoodNews
+						event.ValenceDelta = llmResult.UserValence * 0.5
+						if event.ValenceDelta > 0.4 {
+							event.ValenceDelta = 0.4
+						}
+						event.EnergyDelta = 0.1
+					case llmResult.UserValence <= -0.35:
+						event.Reason = memstore.MoodReasonCold
+						event.ValenceDelta = -0.3
+						event.EnergyDelta = -0.1
+					}
+					if event.Reason != "" {
+						if moodErr := store.RecordCompanionMood(ctx, payload.DomainID, event); moodErr != nil {
+							logger.DebugCF("memory", "llm mood event failed", map[string]any{
+								"reason": event.Reason, "error": moodErr.Error(),
+							})
+						}
+					}
+				}
 				if err == nil && llmResult.MoodConcern != "none" && al.cfg.Memory.ProactiveRecallEnabled {
 					// The mood signal rides on the extraction call; it only creates
 					// a recall candidate, never a message. Dedup key is the origin
 					// event so one message cannot spawn repeated check-ins.
 					if _, recallErr := store.CreateRecall(ctx, memstore.Recall{
 						DomainID:    payload.DomainID,
-						Topic:       "mood_check",
+						Topic:       moodRecallTopic(llmResult.MoodConcern),
 						DedupKey:    "mood:" + payload.OriginEventID,
 						TriggerKind: "mood_check",
 					}); recallErr != nil {

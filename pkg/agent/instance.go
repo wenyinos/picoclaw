@@ -198,15 +198,19 @@ func NewAgentInstance(
 
 	if cfg.Memory.Enabled {
 		memCfg := memstore.Config{
-			Enabled:                  cfg.Memory.Enabled,
-			DBPath:                   cfg.Memory.DBPath,
-			BudgetTokens:             cfg.Memory.BudgetTokens,
-			AutoExtract:              cfg.Memory.AutoExtract,
-			ExtractModel:             cfg.Memory.ExtractModel,
-			PrivateChannelExclusions: append([]string(nil), cfg.Memory.PrivateChannelExclusions...),
-			InjectFictional:          cfg.Memory.InjectFictional,
-			ReviewRequired:           cfg.Memory.ReviewRequired,
-			EpisodicRetentionDays:    cfg.Memory.EpisodicRetentionDays,
+			Enabled:                    cfg.Memory.Enabled,
+			DBPath:                     cfg.Memory.DBPath,
+			BudgetTokens:               cfg.Memory.BudgetTokens,
+			AutoExtract:                cfg.Memory.AutoExtract,
+			ExtractModel:               cfg.Memory.ExtractModel,
+			PrivateChannelExclusions:   append([]string(nil), cfg.Memory.PrivateChannelExclusions...),
+			InjectFictional:            cfg.Memory.InjectFictional,
+			ReviewRequired:             cfg.Memory.ReviewRequired,
+			EpisodicRetentionDays:      cfg.Memory.EpisodicRetentionDays,
+			CompanionMoodEnabled:       cfg.Memory.CompanionMoodEnabled,
+			CompanionMoodHalfLifeHours: cfg.Memory.EffectiveCompanionMoodHalfLifeHours(),
+			RelationshipStageEnabled:   cfg.Memory.RelationshipStageEnabled,
+			NarrativeEnabled:           cfg.Memory.NarrativeEnabled,
 		}
 		if memStore, err := memstore.OpenForWorkspace(workspace, memCfg); err != nil {
 			logger.WarnCF("agent", "Long-term memory unavailable; continuing without it",

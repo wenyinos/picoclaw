@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,6 +32,10 @@ const (
 type llmExtractionResult struct {
 	Candidates  []memstore.LLMCandidate
 	MoodConcern string // none|low|high
+	// UserValence/UserArousal describe the user's expressed emotion in this
+	// message. They are clamped host-side and never stored as raw text.
+	UserValence float64 // [-1,1]
+	UserArousal float64 // [0,1]
 }
 
 // extractWithLLM asks the configured extraction model for structured
@@ -107,7 +112,7 @@ func buildExtractionMessages(text string) []providers.Message {
 	system := `You extract durable memories from one user message for a personal AI companion's long-term memory.
 
 Return ONLY a JSON object with this exact shape:
-{"candidates":[{"text":"...","subject":"user|ai","predicate":"...","facet":"...","layer":"profile|episodic","importance":0.0,"confidence":0.0}],"mood_concern":"none|low|high"}
+{"candidates":[{"text":"...","subject":"user|ai","predicate":"...","facet":"...","layer":"profile|episodic","importance":0.0,"confidence":0.0,"milestone_kind":"first_meet|first_deep_talk|first_help|first_conflict_repair|anniversary","milestone_at":0}],"mood_concern":"none|low|high","user_valence":0.0,"user_arousal":0.0}
 
 Rules:
 - Only extract facts the user explicitly states about themselves, preferences, relationships, plans, or important dated events.
@@ -116,8 +121,11 @@ Rules:
 - Do not extract small talk, temporary moods, or one-off reactions as candidates.
 - layer must be "profile" (stable facts/preferences) or "episodic" (dated events/experiences).
 - importance and confidence are numbers in [0,1].
-- At most 5 candidates. If nothing is worth remembering, return {"candidates":[],"mood_concern":"none"}.
-- mood_concern: "low" or "high" only when the message clearly signals the user is upset, distressed or unusually low; otherwise "none". Do not explain the mood.`
+- At most 5 candidates. If nothing is worth remembering, return {"candidates":[],"mood_concern":"none","user_valence":0,"user_arousal":0}.
+- mood_concern: "low" or "high" only when the message clearly signals the user is upset, distressed or unusually low; otherwise "none". Do not explain the mood.
+- milestone_kind is optional. Use it only when the user explicitly describes a first or shared experience (first meeting, first late-night talk, first time asking for help, first reconciliation, anniversary). Set layer to "episodic" for that candidate. Never invent a milestone.
+- milestone_at is optional Unix milliseconds for that experience; use 0 when unknown.
+- user_valence is the user's expressed emotion in [-1,1] (negative to positive); user_arousal is intensity in [0,1]. Use 0 when unsure. Do not infer personality or judge the user.`
 	return []providers.Message{
 		{Role: "system", Content: system},
 		{Role: "user", Content: "Extract memories from this message:\n\n" + text},
@@ -136,33 +144,88 @@ func parseLLMExtractionResponse(content string) (*llmExtractionResult, error) {
 	}
 	var envelope struct {
 		Candidates []struct {
-			Text       string  `json:"text"`
-			Subject    string  `json:"subject"`
-			Predicate  string  `json:"predicate"`
-			Facet      string  `json:"facet"`
-			Layer      string  `json:"layer"`
-			Importance float64 `json:"importance"`
-			Confidence float64 `json:"confidence"`
+			Text          string        `json:"text"`
+			Subject       string        `json:"subject"`
+			Predicate     string        `json:"predicate"`
+			Facet         string        `json:"facet"`
+			Layer         string        `json:"layer"`
+			Importance    float64       `json:"importance"`
+			Confidence    float64       `json:"confidence"`
+			MilestoneKind string        `json:"milestone_kind"`
+			MilestoneAt   flexibleFloat `json:"milestone_at"`
 		} `json:"candidates"`
-		MoodConcern string `json:"mood_concern"`
+		MoodConcern string        `json:"mood_concern"`
+		UserValence flexibleFloat `json:"user_valence"`
+		UserArousal flexibleFloat `json:"user_arousal"`
 	}
 	if err := json.Unmarshal([]byte(raw), &envelope); err != nil {
 		return nil, fmt.Errorf("parse extraction json: %w", err)
 	}
-	result := &llmExtractionResult{MoodConcern: normalizeMoodConcern(envelope.MoodConcern)}
+	result := &llmExtractionResult{
+		MoodConcern: normalizeMoodConcern(envelope.MoodConcern),
+		UserValence: clampAgentSigned(float64(envelope.UserValence)),
+		UserArousal: clampAgentUnit(float64(envelope.UserArousal)),
+	}
 	for _, c := range envelope.Candidates {
+		var milestoneAt *int64
+		if c.MilestoneAt > 0 {
+			v := int64(c.MilestoneAt)
+			milestoneAt = &v
+		}
 		result.Candidates = append(result.Candidates, memstore.LLMCandidate{
-			Text:       strings.TrimSpace(c.Text),
-			Subject:    strings.TrimSpace(c.Subject),
-			Predicate:  strings.TrimSpace(c.Predicate),
-			Facet:      strings.TrimSpace(c.Facet),
-			Layer:      strings.TrimSpace(c.Layer),
-			Importance: c.Importance,
-			Confidence: c.Confidence,
+			Text:          strings.TrimSpace(c.Text),
+			Subject:       strings.TrimSpace(c.Subject),
+			Predicate:     strings.TrimSpace(c.Predicate),
+			Facet:         strings.TrimSpace(c.Facet),
+			Layer:         strings.TrimSpace(c.Layer),
+			Importance:    c.Importance,
+			Confidence:    c.Confidence,
+			MilestoneKind: strings.TrimSpace(c.MilestoneKind),
+			MilestoneAt:   milestoneAt,
 		})
 	}
 	result.Candidates = trimCandidates(result.Candidates)
 	return result, nil
+}
+
+// flexibleFloat keeps one optional numeric field from invalidating the whole
+// extraction response: strings, nulls and malformed values fall back to zero.
+type flexibleFloat float64
+
+func (f *flexibleFloat) UnmarshalJSON(data []byte) error {
+	raw := strings.TrimSpace(string(data))
+	if raw == "" || raw == "null" {
+		*f = 0
+		return nil
+	}
+	raw = strings.Trim(raw, `"`)
+	v, err := strconv.ParseFloat(raw, 64)
+	if err != nil {
+		*f = 0
+		return nil
+	}
+	*f = flexibleFloat(v)
+	return nil
+}
+
+func clampAgentSigned(v float64) float64 {
+	if v < -1 {
+		return -1
+	}
+	if v > 1 {
+		return 1
+	}
+	return v
+}
+
+func clampAgentUnit(v float64) float64 {
+	if v < 0 {
+		return 0
+	}
+	if v > 1 {
+		return 1
+	}
+	return v
 }
 
 func trimCandidates(in []memstore.LLMCandidate) []memstore.LLMCandidate {

@@ -295,3 +295,44 @@ func TestProactiveRecallProvider_TopicCooldown(t *testing.T) {
 		t.Fatalf("topic cooldown must suppress the same topic, got %q", section)
 	}
 }
+
+func TestProactiveRecallProvider_MoodHighGivesSpace(t *testing.T) {
+	al, cfg, _, _, cleanup := newTestAgentLoop(t)
+	defer cleanup()
+	cfg.Memory = config.MemoryConfig{Enabled: true, ProactiveRecallEnabled: true, ProactiveSilenceHours: 72}
+	seedState(t, al, cfg.Agents.Defaults.Workspace, "telegram:42", "direct", time.Now().Add(-time.Hour))
+
+	store, err := memstore.OpenForWorkspace(cfg.Agents.Defaults.Workspace, memstore.Config{Enabled: true})
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	if _, err := store.CreateRecall(context.Background(), memstore.Recall{
+		Topic: "mood_check:high", TriggerKind: "mood_check", DedupKey: "mood:oe_high",
+	}); err != nil {
+		t.Fatalf("create recall: %v", err)
+	}
+	section, _ := al.ProactiveRecallProvider()(context.Background())
+	if !strings.Contains(section, "give space") {
+		t.Fatalf("expected high-concern section, got %q", section)
+	}
+	if strings.Contains(section, "gentle check-in") {
+		t.Fatalf("high concern must not reuse the gentle prompt: %q", section)
+	}
+}
+
+func TestMoodLevelFromTopicCompatibility(t *testing.T) {
+	cases := map[string]string{
+		"mood_check":      "low",
+		"mood_check:low":  "low",
+		"mood_check:high": "high",
+		"silence":         "",
+	}
+	for topic, want := range cases {
+		if got := moodLevelFromTopic(topic); got != want {
+			t.Fatalf("moodLevelFromTopic(%q) = %q, want %q", topic, got, want)
+		}
+	}
+	if moodRecallTopic("HIGH") != "mood_check:high" || moodRecallTopic("") != "mood_check:low" {
+		t.Fatalf("moodRecallTopic mapping drifted")
+	}
+}

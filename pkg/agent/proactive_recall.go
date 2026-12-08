@@ -60,17 +60,26 @@ func (al *AgentLoop) ProactiveRecallProvider() heartbeat.ProactiveProvider {
 		if channel, chatID, ok := strings.Cut(lastChannel, ":"); ok {
 			domainID = resolveDomainRoute(cfg.Memory.DomainRoutes, channel, chatID)
 		}
+		gate := resolveProactiveGate(ctx, cfg, store, domainID)
 		now := time.Now()
 		recalls, err := store.ListRecalls(ctx, domainID, 200)
 		if err != nil {
 			return "", nil
 		}
-		if proactiveDailyBudgetExhausted(recalls, now, cfg.Memory.ProactiveDailyLimit) {
+		dailyLimit := cfg.Memory.ProactiveDailyLimit
+		if gate.Enabled && gate.MaxDailyProactive > 0 &&
+			(dailyLimit <= 0 || dailyLimit > gate.MaxDailyProactive) {
+			dailyLimit = gate.MaxDailyProactive
+		}
+		if proactiveDailyBudgetExhausted(recalls, now, dailyLimit) {
 			return "", nil
 		}
 		cooldown := cfg.Memory.ProactiveTopicCooldownDays
 		if cooldown <= 0 {
 			cooldown = 3
+		}
+		if gate.Enabled && gate.MinCooldownDays > cooldown {
+			cooldown = gate.MinCooldownDays
 		}
 
 		// 1. Due commitments (confirmed, due, not yet recalled).
@@ -86,7 +95,7 @@ func (al *AgentLoop) ProactiveRecallProvider() heartbeat.ProactiveProvider {
 			return section, settle
 		}
 		// 4. Silence greeting (lowest priority).
-		return al.silenceProactive(ctx, store, cfg, lastChannel, domainID, now, recalls, cooldown)
+		return al.silenceProactive(ctx, store, cfg, lastChannel, domainID, now, recalls, cooldown, gate.MinSilenceHours)
 	}
 }
 
@@ -180,6 +189,10 @@ func moodProactive(
 		if r.Status != memstore.RecallCandidate || r.TriggerKind != "mood_check" {
 			continue
 		}
+		level := moodLevelFromTopic(r.Topic)
+		if level == "" {
+			continue
+		}
 		if r.ScheduledAt != nil && *r.ScheduledAt > now.UnixMilli() {
 			continue
 		}
@@ -195,9 +208,48 @@ Rules:
 - Never mention that a mood was detected or analysed.
 - Do not ask "what is wrong"; offer presence, not interrogation.
 - If nothing feels right, respond ONLY with: HEARTBEAT_OK`
+		if level == "high" {
+			section = `## Proactive check: give space
+
+A recent message suggested the user may be going through something intense.
+Consider one short, low-pressure message that gives them room — or stay silent.
+Rules:
+- Never mention mood detection or analysis.
+- Do not ask for details or demand a reply.
+- Do not frame their silence as a problem.
+- If nothing feels right, respond ONLY with: HEARTBEAT_OK`
+		}
 		return section, recallSettler(store, r.ID)
 	}
 	return "", nil
+}
+
+// moodLevelFromTopic keeps compatibility with pre-0.9.22 recalls that stored
+// the bare "mood_check" topic: those are treated as low concern.
+func moodLevelFromTopic(topic string) string {
+	topic = strings.TrimSpace(topic)
+	if topic == "mood_check" {
+		return "low"
+	}
+	if !strings.HasPrefix(topic, "mood_check:") {
+		return ""
+	}
+	switch strings.TrimPrefix(topic, "mood_check:") {
+	case "high":
+		return "high"
+	case "low":
+		return "low"
+	}
+	return ""
+}
+
+// moodRecallTopic persists the concern level on the recall topic, because the
+// recall table has no level column.
+func moodRecallTopic(level string) string {
+	if strings.EqualFold(strings.TrimSpace(level), "high") {
+		return "mood_check:high"
+	}
+	return "mood_check:low"
 }
 
 // silenceProactive keeps the original silence greeting as the last candidate.
@@ -209,12 +261,16 @@ func (al *AgentLoop) silenceProactive(
 	now time.Time,
 	recalls []memstore.Recall,
 	cooldownDays int,
+	minSilenceHours int,
 ) (string, func(heartbeat.ProactiveOutcome)) {
 	lastSeen := al.LastSeenAt()
 	if lastSeen.IsZero() {
 		return "", nil
 	}
 	hours := cfg.Memory.EffectiveProactiveSilenceHours()
+	if minSilenceHours > hours {
+		hours = minSilenceHours
+	}
 	idle := time.Since(lastSeen)
 	if idle < time.Duration(hours)*time.Hour {
 		return "", nil
@@ -297,6 +353,32 @@ func proactiveDailyBudgetExhausted(recalls []memstore.Recall, now time.Time, lim
 		}
 	}
 	return sent >= limit
+}
+
+// proactiveGate is the stage-specific tightening applied on top of the owner
+// config. Disabled means the 0.9.21 behaviour is untouched.
+type proactiveGate struct {
+	Enabled           bool
+	MaxDailyProactive int
+	MinSilenceHours   int
+	MinCooldownDays   int
+}
+
+func resolveProactiveGate(ctx context.Context, cfg *config.Config, store *memstore.Store, domainID string) proactiveGate {
+	if cfg == nil || !cfg.Memory.RelationshipStageEnabled || store == nil {
+		return proactiveGate{}
+	}
+	st, err := store.GetRelationshipStage(ctx, domainID)
+	if err != nil {
+		st = memstore.RelationshipStage{Stage: memstore.StageAcquaintance}
+	}
+	g := memstore.StageGate(st.Stage)
+	return proactiveGate{
+		Enabled:           true,
+		MaxDailyProactive: g.MaxDailyProactive,
+		MinSilenceHours:   g.MinSilenceHours,
+		MinCooldownDays:   g.MinCooldownDays,
+	}
 }
 
 // proactiveChatAllowed reports whether a chat type may receive private
