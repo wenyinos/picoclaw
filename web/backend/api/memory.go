@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -49,6 +50,8 @@ func (h *Handler) registerMemoryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/memory/review/{id}/resolve", h.handleMemoryResolveReview)
 	mux.HandleFunc("GET /api/memory/relationship", h.handleMemoryRelationship)
 	mux.HandleFunc("PUT /api/memory/relationship", h.handleMemoryUpdateRelationship)
+	mux.HandleFunc("POST /api/memory/relationship/stage", h.handleMemoryRelationshipStage)
+	mux.HandleFunc("DELETE /api/memory/relationship", h.handleMemoryDeleteRelationship)
 	mux.HandleFunc("GET /api/memory/persona", h.handleMemoryPersona)
 	mux.HandleFunc("PUT /api/memory/persona", h.handleMemoryUpdatePersona)
 	mux.HandleFunc("GET /api/memory/settings", h.handleMemorySettings)
@@ -73,14 +76,18 @@ func (h *Handler) memoryStore() (*memstore.Store, *config.Config, error) {
 		return nil, nil, err
 	}
 	store, err := memstore.OpenForWorkspace(cfg.Agents.Defaults.Workspace, memstore.Config{
-		Enabled:                  cfg.Memory.Enabled,
-		DBPath:                   cfg.Memory.DBPath,
-		BudgetTokens:             cfg.Memory.BudgetTokens,
-		AutoExtract:              cfg.Memory.AutoExtract,
-		PrivateChannelExclusions: cfg.Memory.PrivateChannelExclusions,
-		InjectFictional:          cfg.Memory.InjectFictional,
-		ReviewRequired:           cfg.Memory.ReviewRequired,
-		EpisodicRetentionDays:    cfg.Memory.EpisodicRetentionDays,
+		Enabled:                    cfg.Memory.Enabled,
+		DBPath:                     cfg.Memory.DBPath,
+		BudgetTokens:               cfg.Memory.BudgetTokens,
+		AutoExtract:                cfg.Memory.AutoExtract,
+		PrivateChannelExclusions:   cfg.Memory.PrivateChannelExclusions,
+		InjectFictional:            cfg.Memory.InjectFictional,
+		ReviewRequired:             cfg.Memory.ReviewRequired,
+		EpisodicRetentionDays:      cfg.Memory.EpisodicRetentionDays,
+		CompanionMoodEnabled:       cfg.Memory.CompanionMoodEnabled,
+		CompanionMoodHalfLifeHours: cfg.Memory.EffectiveCompanionMoodHalfLifeHours(),
+		RelationshipStageEnabled:   cfg.Memory.RelationshipStageEnabled,
+		NarrativeEnabled:           cfg.Memory.NarrativeEnabled,
 	})
 	if err != nil {
 		return nil, nil, err
@@ -235,7 +242,25 @@ func (h *Handler) handleMemoryAddEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	svc := memstore.NewMemoryService(store, memstore.DefaultConfig(""))
-	res, err := svc.Add(r.Context(), dashboardMemoryContext(), dto.addInput())
+	in := dto.addInput()
+	if in.Facet == memstore.FacetMilestone {
+		if in.Layer == "" {
+			in.Layer = memstore.LayerEpisodic
+		}
+		if in.Attributes == nil {
+			in.Attributes = map[string]any{}
+		}
+		if _, ok := in.Attributes["milestone_kind"]; !ok {
+			in.Attributes["milestone_kind"] = memstore.MilestoneKindManual
+		}
+		if in.Importance == 0 {
+			in.Importance = 0.9
+		}
+		if in.Audience == "" {
+			in.Audience = "private"
+		}
+	}
+	res, err := svc.Add(r.Context(), dashboardMemoryContext(), in)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -794,14 +819,18 @@ func (h *Handler) handleMemoryApprovePlan(w http.ResponseWriter, r *http.Request
 // memoryConfigFrom converts the loaded app config into a memstore config.
 func memoryConfigFrom(cfg *config.Config) memstore.Config {
 	return memstore.Config{
-		Enabled:                  cfg.Memory.Enabled,
-		DBPath:                   cfg.Memory.DBPath,
-		BudgetTokens:             cfg.Memory.BudgetTokens,
-		AutoExtract:              cfg.Memory.AutoExtract,
-		PrivateChannelExclusions: cfg.Memory.PrivateChannelExclusions,
-		InjectFictional:          cfg.Memory.InjectFictional,
-		ReviewRequired:           cfg.Memory.ReviewRequired,
-		EpisodicRetentionDays:    cfg.Memory.EpisodicRetentionDays,
+		Enabled:                    cfg.Memory.Enabled,
+		DBPath:                     cfg.Memory.DBPath,
+		BudgetTokens:               cfg.Memory.BudgetTokens,
+		AutoExtract:                cfg.Memory.AutoExtract,
+		PrivateChannelExclusions:   cfg.Memory.PrivateChannelExclusions,
+		InjectFictional:            cfg.Memory.InjectFictional,
+		ReviewRequired:             cfg.Memory.ReviewRequired,
+		EpisodicRetentionDays:      cfg.Memory.EpisodicRetentionDays,
+		CompanionMoodEnabled:       cfg.Memory.CompanionMoodEnabled,
+		CompanionMoodHalfLifeHours: cfg.Memory.EffectiveCompanionMoodHalfLifeHours(),
+		RelationshipStageEnabled:   cfg.Memory.RelationshipStageEnabled,
+		NarrativeEnabled:           cfg.Memory.NarrativeEnabled,
 	}
 }
 
@@ -898,6 +927,82 @@ func (h *Handler) handleMemoryUpdateRelationship(w http.ResponseWriter, r *http.
 		Key: body.Key, Value: body.Value, Confidence: body.Confidence,
 		DomainID: memstore.DomainLegacyUnassigned, Realm: memstore.RealmReal, Audience: "private",
 	}); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	// A direct owner stage edit supersedes any pending candidate.
+	if body.Key == memstore.RelationshipKeyStage {
+		if err := svc.RemoveCompanionKey(r.Context(), dashboardMemoryContext(),
+			memstore.RelationshipKeyStageCandidate); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// handleMemoryRelationshipStage performs the owner-only stage actions:
+// confirm/reject a candidate, exit the protective stage, or recompute one.
+func (h *Handler) handleMemoryRelationshipStage(w http.ResponseWriter, r *http.Request) {
+	store, cfg, err := h.memoryStore()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	body, err := decodeBody[struct {
+		Action              string `json:"action"`
+		TargetStage         string `json:"target_stage"`
+		ExpectedEvaluatedAt int64  `json:"expected_evaluated_at"`
+	}](r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	svc := memstore.NewMemoryService(store, memoryConfigFrom(cfg))
+	if strings.EqualFold(strings.TrimSpace(body.Action), "evaluate") {
+		cand, err := svc.EvaluateRelationshipStage(r.Context(), dashboardMemoryContext())
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"candidate": cand})
+		return
+	}
+	st, err := svc.ConfirmRelationshipStage(r.Context(), dashboardMemoryContext(),
+		body.ExpectedEvaluatedAt, body.Action, body.TargetStage)
+	if err != nil {
+		switch {
+		case errors.Is(err, memstore.ErrStageCandidateConflict):
+			writeError(w, http.StatusConflict, err.Error())
+		case errors.Is(err, memstore.ErrStageActionInvalid):
+			writeError(w, http.StatusBadRequest, err.Error())
+		case errors.Is(err, memstore.ErrOwnerApprovalRequired):
+			writeError(w, http.StatusForbidden, err.Error())
+		default:
+			writeError(w, http.StatusBadRequest, err.Error())
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"stage": st})
+}
+
+// handleMemoryDeleteRelationship removes one derived companion key. User facts
+// such as user_name/birthday are rejected by the store whitelist.
+func (h *Handler) handleMemoryDeleteRelationship(w http.ResponseWriter, r *http.Request) {
+	store, cfg, err := h.memoryStore()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	body, err := decodeBody[struct {
+		Key string `json:"key"`
+	}](r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	svc := memstore.NewMemoryService(store, memoryConfigFrom(cfg))
+	if err := svc.RemoveCompanionKey(r.Context(), dashboardMemoryContext(), body.Key); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
