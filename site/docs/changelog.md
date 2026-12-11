@@ -5,7 +5,27 @@ title: Changelog
 
 # Changelog
 
-## 0.9.30 — current stable
+## 0.9.31 — current stable
+
+### Voice Studio provider
+
+- Third TTS provider for Aliyun LingQue: an origin-only Base URL maps to the single
+  `/v1/tts/synthesize` endpoint with Bearer auth; paths are rejected.
+- Default model `cosyvoice-v3-flash`; requests fix `format=mp3`, `sample_rate=24000`,
+  `volume=50`, `rate=1.0` and `pitch=1.0`.
+- Returned audio URLs are downloaded, size-limited, validated as MP3 and stored in
+  MediaStore before delivery.
+- `preset` and `style` modes; style instructions come from a custom preset or
+  auto-generation through `voice_request`.
+
+### Voice IDs and cloning
+
+- 31 built-in platform system voices (UUID) plus arbitrary cloned voice IDs.
+- Cloning stays in the Voice Studio console: PicoClaw does not upload reference audio
+  and does not call the clone API. The Voice page explains this next to the voice field.
+- No new required config; API keys still go to `.security.yml` only.
+
+## 0.9.30 — previous stable
 
 ### Companion state (opt-in)
 

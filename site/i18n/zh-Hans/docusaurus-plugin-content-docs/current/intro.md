@@ -9,7 +9,7 @@ slug: /
 
 PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记本、家庭服务器或小板上，接入你常用的聊天应用，执行工具，并维护一个属于你的 workspace。
 
-本站文档对应 **`wenyinos/picoclaw` fork** 的 **0.9.30** 版本。上游项目为 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。
+本站文档对应 **`wenyinos/picoclaw` fork** 的 **0.9.31** 版本。上游项目为 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。
 
 ## 这个分支的重点
 
@@ -25,7 +25,13 @@ PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记
 | 🖥️ **陪伴控制台** | `/memory` 提供总览、搜索、复核、关系/人设编辑、设置、迁移、修复以及 0.7.26 升级向导。 |
 | 📦 **可迁移 workspace** | 相对路径、成对迁移 `memory.db` + `forget-ledger.db`，不写入机器相关绝对路径。 |
 
-## 0.9.30 新特性
+## 0.9.31 新特性
+
+- **Voice Studio 渠道** —— 阿里云伶鹊作为第三个 TTS Provider。Base URL 只填平台原点，映射到唯一 `/v1/tts/synthesize`，使用 Bearer 认证；返回音频会立即下载并校验真实 MP3。
+- **平台音色 ID** —— 内置 31 个系统音色；克隆音色在 Voice Studio 控制台创建，用音色 ID（UUID）引用。PicoClaw 不上传参考音频，也不调用克隆 API。
+- **预置与风格模式** —— 风格指令来自自定义预设或按 `voice_request` 自动生成；请求固定 MP3、24 kHz、volume 50、rate 1.0、pitch 1.0。记忆 Schema 仍为 v4，旧 `config.json` 可直接加载。
+
+## 0.9.30 保留能力
 
 - **伴侣状态（可选，默认关闭）** —— 助手情绪由关系事件驱动并按半衰期衰减；关系阶段由 owner 确认后生效；关系里程碑进入固定块。无 Schema 变更；`dependent_risk` 是保护模式，不是更高亲密度。
 - **知乎内容与工具** —— 站内搜索、热榜、直答、知识库列表/检索/上传与 PDF/PPT 小工具；五个工具复用现有 `tools.web.zhihu_search.access_secret`，知识库与小工具仅私聊可用。
@@ -60,7 +66,7 @@ PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记
 - **聊天通道** —— Telegram、Discord、Slack、飞书/Lark、企业微信、微信、QQ、钉钉、LINE、IRC、MQTT、VK、DeltaChat、WhatsApp（bridge 或原生）以及 Pico WebSocket UI。
 - **模型 Provider** —— 40 个 Provider ID，支持 OpenAI 兼容端点、Anthropic、Gemini、Bedrock、Azure、本地运行时与 fallback 链。
 - **工具** —— 文件、Shell、网页搜索/抓取、消息、媒体、MCP、Skills、Cron、Heartbeat、Hooks 与异步子代理。
-- **语音** —— MiMo 与 Qwen-Audio-TTS Provider、基于意图的语音回复、自定义/自动来源、MP3 输出、渠道级手动开启和音频缓存自动清理。
+- **语音** —— MiMo、Qwen-Audio-TTS 与 Voice Studio Provider、基于意图的语音回复、自定义/自动来源、MP3 输出、渠道级手动开启和音频缓存自动清理。
 - **入口** —— CLI（`onboard`、`agent`、`gateway`）、桌面 launcher、Docker 与 Android/Termux。
 
 ## 从这里开始

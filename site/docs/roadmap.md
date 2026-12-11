@@ -5,12 +5,15 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 0.9.30 from what is explicitly not wired. A
+This page separates what is shipped in 0.9.31 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
 capability added since 0.9.15 is opt-in and off by default.
 
-## Shipped in 0.9.30
+## Shipped in 0.9.31
 
+- **Voice Studio provider**: Aliyun LingQue as the third TTS provider with an
+  origin-only Base URL mapped to the single `/v1/tts/synthesize` endpoint, 31 built-in
+  platform voice IDs, `preset`/`style` modes and MP3 download validation.
 - **Companion state (opt-in, default off)**: assistant mood with half-life decay,
   owner-confirmed relationship stages and relationship milestones in the fixed block;
   `dependent_risk` is a protective mode, not a closer stage.
@@ -151,9 +154,10 @@ capability added since 0.9.15 is opt-in and off by default.
 ## Reserved but not wired
 
 The following exist as configuration fields, tables or APIs, but are not active
-production capabilities in 0.9.30:
+production capabilities in 0.9.31:
 
-- Voice cloning, Qwen3-TTS and Qwen inline voice design.
+- Reference-audio voice cloning inside PicoClaw (Voice Studio clones are created in its
+  console and referenced by voice ID), Qwen3-TTS and Qwen inline voice design.
 - Automatic voice conversion of every assistant reply and automatic long-audio
   splitting.
 - Full persistent `MemoryUseManifest`.

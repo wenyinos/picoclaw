@@ -1,5 +1,32 @@
 # 变更日志
 
+## v0.9.31
+
+### 新增
+
+- Voice Studio（阿里云伶鹊）语音合成渠道：后台「语音」页新增第三个 Provider；Base URL 只接受平台原点并确定性映射到唯一原生 Endpoint `/v1/tts/synthesize`，Bearer API Key 认证，带路径的 Base URL 拒绝。
+- 默认模型 `cosyvoice-v3-flash`；请求固定 `format=mp3`、`sample_rate=24000`、`volume=50`、`rate=1.0`、`pitch=1.0`；返回音频 URL 后立即下载、校验真实 MP3 并写入 MediaStore。
+- 支持 `preset` 与 `style` 模式；style 指令来源支持 `custom` 预设与 `auto` 生成（按 `voice_request` 请求文本模型生成一句话），custom 为空时保存与检测失败。
+- 内置 31 个平台系统音色（UUID）作为下拉候选，音色框支持手填克隆音色 ID；后台「检测配置」支持 Voice Studio。
+
+### 工程
+
+- 新增 `pkg/audio/tts/voice_studio.go`；`voice-studio` 注册到 Provider preset、`NewProviderFromProfile`、Base URL 校验与 API 保存/检测。
+- Qwen 与 Voice Studio 共用音频 URL 下载函数（`downloadTTSAudio`），统一 SSRF 基础校验、重定向限制、60 秒超时与 20 MB 上限。
+- `config/config.example.json`、语音指南、TTS 包 README、频道/工具文档与站点中英文页面同步补充 Voice Studio。
+- 五种后台语言（en / zh / pt-BR / bn-IN / cs）新增 Voice Studio 渠道与音色克隆说明；主库 Schema 仍为 v4，配置 Schema 仍为 v3。
+
+### 边界
+
+- PicoClaw 不上传参考音频、不调用平台克隆 API；克隆音色需先在 Voice Studio 控制台创建，再把音色 ID（UUID）填入「默认音色」。
+- 固定采样率、音量、语速与音高不在后台暴露；不支持 Qwen3-TTS、Qwen 内联音色设计、每条回复自动语音与长音频自动拆分。
+- 仍不新增语音专用密钥字段，API Key 继续写入 `.security.yml`。
+
+### 验证
+
+- `go build -tags 'stdjson' ./...`、`go test -tags 'stdjson' ./pkg/audio/tts ./web/backend/api ./pkg/config -count=1 -timeout=180s`、前端 `pnpm run lint` + `pnpm run build`、`make lint-docs`、`cd site && npm run build` 均通过。
+- 新增 httptest 覆盖：origin → `/v1/tts/synthesize` 映射、Bearer 认证、固定请求参数、克隆音色 ID、音频 URL 下载与 MP3 校验、自定义指令校验、API 保存与带路径 Base URL 拒绝。
+
 ## v0.9.30
 
 ### 新增

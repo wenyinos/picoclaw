@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '0.9.30',
+    value: '0.9.31',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -34,31 +34,31 @@ const stats = [
 const releaseHighlights = [
   {
     number: '01',
-    titleId: 'release.companion.title',
-    title: 'Companion state',
-    bodyId: 'release.companion.body',
-    body: 'Assistant mood decays by half-life and is driven by relationship events, relationship stages apply only after owner confirmation, and milestones enter the fixed block. Off by default, with no schema change.',
+    titleId: 'release.voice-studio.title',
+    title: 'Voice Studio provider',
+    bodyId: 'release.voice-studio.body',
+    body: 'A third voice provider with its native non-streaming protocol: the origin-only Base URL maps to a single /v1/tts/synthesize endpoint with Bearer auth, and the returned audio URL is downloaded and validated as MP3 before delivery.',
   },
   {
     number: '02',
-    titleId: 'release.zhihu.content.title',
-    title: 'Zhihu content and tools',
-    bodyId: 'release.zhihu.content.body',
-    body: 'On-site search, hot list, Zhida, knowledge-base list/search/upload and PDF/PPT tasks share the existing Zhihu Access Secret. Knowledge base and small tools are private-chat only.',
+    titleId: 'release.voice-id.title',
+    title: 'Platform voice IDs',
+    bodyId: 'release.voice-id.body',
+    body: '31 built-in system voices plus any cloned voice ID (UUID). Voice cloning stays in the Voice Studio console; PicoClaw does not upload reference audio and never calls the clone API.',
   },
   {
     number: '03',
-    titleId: 'release.toolscope.title',
-    title: 'Per-tool chat scope',
-    bodyId: 'release.toolscope.body',
-    body: 'Every tool card now has separate Private and Group switches. exec, run_program, skills, MCP, zhihu_knowledge and zhihu_tools are locked to private chats and enforced at the central tool registry.',
+    titleId: 'release.voice-modes.title',
+    title: 'Preset and style modes',
+    bodyId: 'release.voice-modes.body',
+    body: 'Style instructions come from a custom preset or auto-generation through voice_request. Requests fix format=mp3, sample_rate=24000, volume=50, rate=1.0 and pitch=1.0.',
   },
   {
     number: '04',
-    titleId: 'release.tooldefaults.title',
-    title: 'Tool defaults refreshed',
-    bodyId: 'release.tooldefaults.body',
-    body: 'All tools default on except the hardware tools i2c, spi and serial. Existing config.json files still load, and new optional chat_scope blocks let you choose per-tool visibility.',
+    titleId: 'release.voice-compat.title',
+    title: 'Config stays compatible',
+    bodyId: 'release.voice-compat.body',
+    body: 'voice.tts.providers gains an optional voice-studio profile; API keys still go to .security.yml only. Existing config.json files load, the memory schema stays v4, and five dashboard locales are updated.',
   },
 ];
 
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 0.9.30: opt-in companion state, Zhihu content and small tools, and per-tool private/group chat switches."
+      description="PicoClaw 0.9.31: the Voice Studio (Aliyun LingQue) voice provider with platform voice IDs and preset/style modes."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v0.9.30 · Current stable</Translate>
+            <Translate id="homepage.badge">v0.9.31 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,13 +251,14 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 0.9.30</Translate>
+                <Translate id="release.title">New in 0.9.31</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  0.9.30 adds opt-in companion state driven by relationship events,
-                  five Zhihu content and small tools, and per-tool Private/Group
-                  switches. The memory schema stays v4 and existing config.json
+                  0.9.31 adds the Voice Studio (Aliyun LingQue) provider with a
+                  native non-streaming protocol, platform and cloned voice IDs,
+                  and preset/style modes. Voice cloning stays in the platform
+                  console; the memory schema stays v4 and existing config.json
                   files still load.
                 </Translate>
               </p>
@@ -365,7 +366,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 0.9.30 release. The upstream project is sipeed/picoclaw.
+                the 0.9.31 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

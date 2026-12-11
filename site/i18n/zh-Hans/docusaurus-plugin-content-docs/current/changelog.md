@@ -5,7 +5,22 @@ title: 更新日志
 
 # 更新日志
 
-## 0.9.30 —— 当前稳定版
+## 0.9.31 —— 当前稳定版
+
+### Voice Studio 渠道
+
+- 阿里云伶鹊第三个 TTS Provider：Base URL 只填平台原点，确定性映射到唯一 `/v1/tts/synthesize`，Bearer 认证；带路径的 Base URL 拒绝。
+- 默认模型 `cosyvoice-v3-flash`；请求固定 `format=mp3`、`sample_rate=24000`、`volume=50`、`rate=1.0`、`pitch=1.0`。
+- 返回的音频 URL 会立即下载、限制大小、校验真实 MP3，写入 MediaStore 后再投递。
+- 支持 `preset` 与 `style` 模式；风格指令来自自定义预设或按 `voice_request` 自动生成。
+
+### 音色与克隆
+
+- 内置 31 个平台系统音色（UUID），也支持任意克隆音色 ID。
+- 克隆仍在 Voice Studio 控制台完成：PicoClaw 不上传参考音频，也不调用克隆 API；语音页在音色字段旁给出了说明。
+- 无新增必填配置；API Key 仍只写入 `.security.yml`。
+
+## 0.9.30 —— 上一稳定版
 
 ### 伴侣状态（可选）
 

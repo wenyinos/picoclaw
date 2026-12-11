@@ -1,6 +1,6 @@
 {
   "homepage.badge": {
-    "message": "v0.9.30 · 当前稳定版"
+    "message": "v0.9.31 · 当前稳定版"
   },
   "homepage.title": {
     "message": "PicoClaw"
@@ -30,34 +30,34 @@
     "message": "版本重点"
   },
   "release.title": {
-    "message": "0.9.30 新特性"
+    "message": "0.9.31 新特性"
   },
   "release.subtitle": {
-    "message": "0.9.30 新增由关系事件驱动的可选伴侣状态、五个知乎内容与小工具，以及每个工具的私聊/群聊双开关；记忆 Schema 仍为 v4，旧 config.json 可直接加载。"
+    "message": "0.9.31 新增 Voice Studio（阿里云伶鹊）语音 Provider：原生非流式协议、平台音色与克隆音色 ID、preset/style 两种模式；音色克隆仍在平台控制台完成，记忆 Schema 仍为 v4，旧 config.json 可直接加载。"
   },
-  "release.companion.title": {
-    "message": "伴侣状态"
+  "release.voice-studio.title": {
+    "message": "Voice Studio 渠道"
   },
-  "release.companion.body": {
-    "message": "助手情绪按半衰期衰减并由关系事件驱动；关系阶段需 owner 确认后生效；关系里程碑进入固定块。全部默认关闭，无 Schema 变更。"
+  "release.voice-studio.body": {
+    "message": "第三个语音 Provider 使用原生非流式协议：只填平台原点的 Base URL 映射到唯一 `/v1/tts/synthesize`，Bearer 认证；返回的音频 URL 立即下载并校验真实 MP3 后再投递。"
   },
-  "release.zhihu.content.title": {
-    "message": "知乎内容与小工具"
+  "release.voice-id.title": {
+    "message": "平台音色 ID"
   },
-  "release.zhihu.content.body": {
-    "message": "站内搜索、热榜、直答、知识库列表/检索/上传与 PDF/PPT 小工具复用现有知乎 Access Secret；知识库与小工具仅私聊可用。"
+  "release.voice-id.body": {
+    "message": "内置 31 个系统音色，也支持任意克隆音色 ID（UUID）。克隆仍在 Voice Studio 控制台完成；PicoClaw 不上传参考音频，也不调用克隆 API。"
   },
-  "release.toolscope.title": {
-    "message": "工具聊天范围"
+  "release.voice-modes.title": {
+    "message": "预置与风格模式"
   },
-  "release.toolscope.body": {
-    "message": "每个工具卡片都有独立的私聊/群聊开关；exec、run_program、skills、MCP、zhihu_knowledge 与 zhihu_tools 锁定为仅私聊，并在统一工具入口强制执行。"
+  "release.voice-modes.body": {
+    "message": "风格指令来自自定义预设，或按 voice_request 自动生成。请求固定 format=mp3、sample_rate=24000、volume=50、rate=1.0、pitch=1.0。"
   },
-  "release.tooldefaults.title": {
-    "message": "工具默认值调整"
+  "release.voice-compat.title": {
+    "message": "配置保持兼容"
   },
-  "release.tooldefaults.body": {
-    "message": "除硬件工具 i2c、spi、serial 外全部默认开启；旧 config.json 仍可加载，并可用新增的可选 chat_scope 为每个工具选择私聊/群聊可见性。"
+  "release.voice-compat.body": {
+    "message": "`voice.tts.providers` 新增可选的 `voice-studio` 档案；API Key 仍只写入 `.security.yml`。旧 config.json 可直接加载，记忆 Schema 仍为 v4，五种后台语言已同步。"
   },
   "release.telegram.title": {
     "message": "Telegram 原生语音"
@@ -237,7 +237,7 @@
     "message": "项目链接"
   },
   "community.body": {
-    "message": "本站文档对应 wenyinos/picoclaw fork 与 0.9.30 版本；上游项目为 sipeed/picoclaw。"
+    "message": "本站文档对应 wenyinos/picoclaw fork 与 0.9.31 版本；上游项目为 sipeed/picoclaw。"
   },
   "community.issues": {
     "message": "问题反馈"
