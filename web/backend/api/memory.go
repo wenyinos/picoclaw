@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,7 +10,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/sipeed/picoclaw/pkg/agent"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/memstore"
 )
@@ -56,6 +59,7 @@ func (h *Handler) registerMemoryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/memory/persona", h.handleMemoryUpdatePersona)
 	mux.HandleFunc("GET /api/memory/settings", h.handleMemorySettings)
 	mux.HandleFunc("PUT /api/memory/settings", h.handleMemoryUpdateSettings)
+	mux.HandleFunc("POST /api/memory/embeddings/backfill", h.handleMemoryEmbeddingBackfill)
 	mux.HandleFunc("POST /api/memory/compact", h.handleMemoryCompact)
 	mux.HandleFunc("POST /api/memory/repair/preview", h.handleMemoryRepairPreview)
 	mux.HandleFunc("POST /api/memory/repair/apply", h.handleMemoryRepairApply)
@@ -1155,6 +1159,38 @@ func (h *Handler) handleMemoryUpdateSettings(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	writeJSON(w, http.StatusOK, body)
+}
+
+// handleMemoryEmbeddingBackfill manually indexes pending memories. It refuses
+// to run when the optional entry_embeddings table is missing.
+func (h *Handler) handleMemoryEmbeddingBackfill(w http.ResponseWriter, r *http.Request) {
+	if !h.embeddingBackfillMu.TryLock() {
+		writeError(w, http.StatusConflict, "embedding backfill is already running")
+		return
+	}
+	defer h.embeddingBackfillMu.Unlock()
+
+	_, cfg, err := h.memoryStore()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
+	defer cancel()
+	report, err := agent.BackfillEmbeddingVectors(ctx, cfg, 0)
+	if err != nil {
+		switch {
+		case errors.Is(err, agent.ErrMemoryDisabled),
+			errors.Is(err, agent.ErrEmbeddingModelNotConfigured),
+			errors.Is(err, agent.ErrEmbeddingProviderUnavailable),
+			errors.Is(err, agent.ErrEmbeddingTableMissing):
+			writeError(w, http.StatusBadRequest, err.Error())
+		default:
+			writeError(w, http.StatusInternalServerError, err.Error())
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, report)
 }
 
 func (h *Handler) handleMemoryCompact(w http.ResponseWriter, r *http.Request) {

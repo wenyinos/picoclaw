@@ -339,6 +339,14 @@ func validateConfig(cfg *config.Config) []string {
 		errs = append(errs, fmt.Sprintf("gateway.port %d is out of valid range (1-65535)", cfg.Gateway.Port))
 	}
 
+	// Max parallel turns: 0 and 1 both mean sequential processing.
+	if cfg.Agents.Defaults.MaxParallelTurns < 0 || cfg.Agents.Defaults.MaxParallelTurns > 8 {
+		errs = append(errs, fmt.Sprintf(
+			"agents.defaults.max_parallel_turns %d is out of valid range (0-8)",
+			cfg.Agents.Defaults.MaxParallelTurns,
+		))
+	}
+
 	for name, bc := range cfg.Channels {
 		streaming, ok := channelStreamingConfig(bc)
 		if !ok {

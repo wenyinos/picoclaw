@@ -1501,3 +1501,20 @@ func TestApplyConfigSecretsFromMap_ChannelNotDecodedYet(t *testing.T) {
 		t.Fatalf("telegram token = %q, want %q", got, "lazy-decoded-token")
 	}
 }
+
+func TestValidateConfigMaxParallelTurns(t *testing.T) {
+	cfg := config.DefaultConfig()
+	for _, value := range []int{0, 1, 8} {
+		cfg.Agents.Defaults.MaxParallelTurns = value
+		if errs := validateConfig(cfg); len(errs) != 0 {
+			t.Fatalf("max_parallel_turns=%d rejected: %v", value, errs)
+		}
+	}
+	for _, value := range []int{-1, 9} {
+		cfg.Agents.Defaults.MaxParallelTurns = value
+		errs := validateConfig(cfg)
+		if len(errs) == 0 || !strings.Contains(errs[0], "max_parallel_turns") {
+			t.Fatalf("max_parallel_turns=%d: errors = %v, want range error", value, errs)
+		}
+	}
+}

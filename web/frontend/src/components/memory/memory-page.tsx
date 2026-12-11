@@ -2082,6 +2082,7 @@ function SettingsTab({
   const [domains, setDomains] = useState<MemoryDomain[]>([])
   const [newDomain, setNewDomain] = useState("")
   const [pendingMigrations, setPendingMigrations] = useState<string[]>([])
+  const [backfilling, setBackfilling] = useState(false)
 
   const reloadMigrationStatus = () =>
     memoryApi
@@ -2143,6 +2144,23 @@ function SettingsTab({
         onNotice(mt("settings.migrationDone"))
       })
       .catch((e: Error) => onError(e.message))
+  }
+
+  const runEmbeddingBackfill = () => {
+    if (backfilling) return
+    setBackfilling(true)
+    memoryApi
+      .backfillEmbeddings()
+      .then((result) => {
+        onNotice(
+          mt("settings.embeddingBackfillDone", {
+            processed: result.processed,
+            remaining: result.remaining,
+          }),
+        )
+      })
+      .catch((e: Error) => onError(e.message))
+      .finally(() => setBackfilling(false))
   }
 
   const createDomain = () => {
@@ -2384,6 +2402,24 @@ function SettingsTab({
             ))}
           </select>
         </label>
+        <div className="mt-3 rounded-md border p-2">
+          <p className="text-muted-foreground text-xs">
+            {mt("settings.embeddingBackfillHint")}
+          </p>
+          <Button
+            className="mt-2"
+            onClick={runEmbeddingBackfill}
+            disabled={
+              backfilling ||
+              !settings.embedding_model ||
+              pendingMigrations.includes("entry_embeddings")
+            }
+          >
+            {backfilling
+              ? mt("settings.embeddingBackfillRunning")
+              : mt("settings.embeddingBackfill")}
+          </Button>
+        </div>
         {pendingMigrations.length > 0 && (
           <div className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2">
             <p className="text-xs">

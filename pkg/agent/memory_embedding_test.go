@@ -2,15 +2,20 @@ package agent
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/memstore"
 )
 
 func TestQueryEmbeddingCache_PutGetEvict(t *testing.T) {
@@ -36,12 +41,18 @@ func TestQueryEmbeddingVector_Disabled(t *testing.T) {
 
 func TestQueryEmbeddingVector_WithProviderCaches(t *testing.T) {
 	var calls atomic.Int64
+	var gotModel atomic.Value
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/embeddings" {
 			http.NotFound(w, r)
 			return
 		}
 		calls.Add(1)
+		var body struct {
+			Model string `json:"model"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		gotModel.Store(body.Model)
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"data": []map[string]any{
 				{"index": 0, "embedding": []float32{0.5, -0.25, 0.75}},
@@ -65,8 +76,11 @@ func TestQueryEmbeddingVector_WithProviderCaches(t *testing.T) {
 	if !ok {
 		t.Fatal("expected a query vector")
 	}
-	if model != "embed-test" || len(vector) != 3 {
+	if model != "text-embedding-3-small" || len(vector) != 3 {
 		t.Fatalf("vector/model = %v/%q", vector, model)
+	}
+	if got, _ := gotModel.Load().(string); got != "text-embedding-3-small" {
+		t.Fatalf("request model = %q, want resolved model ID", got)
 	}
 	if _, _, ok := queryEmbeddingVector(context.Background(), cfg, cache, "我害怕黑暗"); !ok {
 		t.Fatal("second call must hit the cache")
@@ -98,5 +112,127 @@ func TestQueryEmbeddingCache_TTL(t *testing.T) {
 	c.mu.Unlock()
 	if _, ok := c.get("k"); ok {
 		t.Fatal("expired entries must miss")
+	}
+}
+
+func TestBackfillEmbeddingVectors_UsesResolvedModelAndIndexesAll(t *testing.T) {
+	var requests atomic.Int64
+	var mu sync.Mutex
+	var requestModels []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/embeddings" {
+			http.NotFound(w, r)
+			return
+		}
+		requests.Add(1)
+		var body struct {
+			Model string   `json:"model"`
+			Input []string `json:"input"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		requestModels = append(requestModels, body.Model)
+		mu.Unlock()
+		data := make([]map[string]any, len(body.Input))
+		for i := range body.Input {
+			data[i] = map[string]any{"index": i, "embedding": []float32{1, 0, 0}}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+	}))
+	defer server.Close()
+
+	workspace := t.TempDir()
+	cfg := &config.Config{
+		Agents: config.AgentsConfig{Defaults: config.AgentDefaults{Workspace: workspace}},
+		Memory: config.MemoryConfig{
+			Enabled: true, SemanticRetrievalEnabled: true, EmbeddingModel: "embed-alias",
+		},
+		ModelList: []*config.ModelConfig{{
+			ModelName: "embed-alias", Provider: "openai", Model: "Qwen/Qwen3-Embedding-8B",
+			APIBase: server.URL, APIKeys: config.SimpleSecureStrings("test-key"),
+		}},
+	}
+	store, err := memstore.OpenForWorkspace(workspace, memstoreConfigFrom(cfg.Memory))
+	if err != nil {
+		t.Fatalf("OpenForWorkspace: %v", err)
+	}
+	texts := []string{
+		"用户喜欢冰美式",
+		"用户对花生过敏",
+		"用户计划去日本旅行",
+		"用户养了一只猫",
+		"用户喜欢听爵士乐",
+	}
+	for _, text := range texts {
+		if _, err := store.Add(context.Background(), memstore.AddInput{
+			Text: text, Layer: memstore.LayerEpisodic,
+		}); err != nil {
+			t.Fatalf("Add: %v", err)
+		}
+	}
+
+	report, err := BackfillEmbeddingVectors(context.Background(), cfg, 0)
+	if err != nil {
+		t.Fatalf("BackfillEmbeddingVectors: %v", err)
+	}
+	if report.Model != "Qwen/Qwen3-Embedding-8B" {
+		t.Fatalf("report model = %q", report.Model)
+	}
+	if report.Processed != 5 || report.Remaining != 0 {
+		t.Fatalf("report = %+v, want processed 5, remaining 0", report)
+	}
+	if requests.Load() != 1 {
+		t.Fatalf("embedding requests = %d, want 1 batch", requests.Load())
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, model := range requestModels {
+		if model != "Qwen/Qwen3-Embedding-8B" {
+			t.Fatalf("request model = %q, want resolved model ID", model)
+		}
+	}
+}
+
+func TestBackfillEmbeddingVectors_TableMissingDoesNotRun(t *testing.T) {
+	var requests atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": []any{}})
+	}))
+	defer server.Close()
+
+	workspace := t.TempDir()
+	dbPath := filepath.Join(workspace, "memory", "memory.db")
+	store, err := memstore.Open(dbPath)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	store.Close()
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("sql.Open: %v", err)
+	}
+	if _, err := db.Exec(`DROP TRIGGER IF EXISTS entry_embeddings_ad`); err != nil {
+		t.Fatalf("drop trigger: %v", err)
+	}
+	if _, err := db.Exec(`DROP TABLE IF EXISTS entry_embeddings`); err != nil {
+		t.Fatalf("drop table: %v", err)
+	}
+	db.Close()
+
+	cfg := &config.Config{
+		Agents: config.AgentsConfig{Defaults: config.AgentDefaults{Workspace: workspace}},
+		Memory: config.MemoryConfig{Enabled: true, EmbeddingModel: "embed-test"},
+		ModelList: []*config.ModelConfig{{
+			ModelName: "embed-test", Provider: "openai", Model: "text-embedding-3-small",
+			APIBase: server.URL, APIKeys: config.SimpleSecureStrings("test-key"),
+		}},
+	}
+	_, err = BackfillEmbeddingVectors(context.Background(), cfg, 0)
+	if !errors.Is(err, ErrEmbeddingTableMissing) {
+		t.Fatalf("error = %v, want ErrEmbeddingTableMissing", err)
+	}
+	if requests.Load() != 0 {
+		t.Fatalf("embedding API called %d times, want 0 when table is missing", requests.Load())
 	}
 }

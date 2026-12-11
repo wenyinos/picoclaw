@@ -28,6 +28,8 @@ type Handler struct {
 	weixinFlows map[string]*weixinFlow
 	wecomMu     sync.Mutex
 	wecomFlows  map[string]*wecomFlow
+	// embeddingBackfillMu keeps manual vector indexing single-flight.
+	embeddingBackfillMu sync.Mutex
 }
 
 // NewHandler creates an instance of the API handler.

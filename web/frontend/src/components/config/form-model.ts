@@ -19,6 +19,7 @@ export interface CoreConfigForm {
   temperature: string
   contextWindow: string
   maxToolIterations: string
+  maxParallelTurns: string
   summarizeMessageThreshold: string
   summarizeTokenPercent: string
   turnProfile: TurnProfileForm
@@ -131,6 +132,7 @@ export const EMPTY_FORM: CoreConfigForm = {
   temperature: "",
   contextWindow: "",
   maxToolIterations: "50",
+  maxParallelTurns: "1",
   summarizeMessageThreshold: "20",
   summarizeTokenPercent: "75",
   turnProfile: {
@@ -200,6 +202,14 @@ function asNumberString(value: unknown, fallback: string): string {
     return value
   }
   return fallback
+}
+
+function normalizeMaxParallelTurns(value: unknown): string {
+  const parsed = Number(asNumberString(value, EMPTY_FORM.maxParallelTurns))
+  if (!Number.isFinite(parsed) || parsed < 1) {
+    return EMPTY_FORM.maxParallelTurns
+  }
+  return String(Math.min(8, Math.floor(parsed)))
 }
 
 function toMCPServerType(value: unknown): MCPServerType {
@@ -371,6 +381,7 @@ export function buildFormFromConfig(config: unknown): CoreConfigForm {
       defaults.max_tool_iterations,
       EMPTY_FORM.maxToolIterations,
     ),
+    maxParallelTurns: normalizeMaxParallelTurns(defaults.max_parallel_turns),
     summarizeMessageThreshold: asNumberString(
       defaults.summarize_message_threshold,
       EMPTY_FORM.summarizeMessageThreshold,

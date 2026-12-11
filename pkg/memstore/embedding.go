@@ -75,6 +75,26 @@ func (s *Store) PendingEmbeddingEntries(ctx context.Context, model string, limit
 	return out, rows.Err()
 }
 
+// CountPendingEmbeddingEntries counts active entries whose vector for the
+// model is missing or stale. It is used by the manual backfill report.
+func (s *Store) CountPendingEmbeddingEntries(ctx context.Context, model string) (int, error) {
+	model = strings.TrimSpace(model)
+	if model == "" || !s.embeddingTableExists(ctx) {
+		return 0, nil
+	}
+	var count int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*)
+		 FROM entries e
+		 LEFT JOIN entry_embeddings ee ON ee.entry_id=e.id AND ee.model=?
+		 WHERE e.status='active'
+		   AND (ee.entry_id IS NULL OR ee.content_hash<>e.content_hash)`, model).Scan(&count)
+	if err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+
 // UpsertEntryEmbeddings stores vectors for one model in a single transaction.
 // Rows are keyed by (entry_id, model): switching models keeps old vectors
 // isolated instead of overwriting them, and a corrected entry's new hash

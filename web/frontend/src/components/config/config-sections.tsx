@@ -240,6 +240,30 @@ export function AgentDefaultsSection({
       </Field>
 
       <Field
+        label={t("pages.config.max_parallel_turns")}
+        hint={t("pages.config.max_parallel_turns_hint")}
+        layout="setting-row"
+      >
+        <Select
+          value={form.maxParallelTurns}
+          onValueChange={(value) => onFieldChange("maxParallelTurns", value)}
+        >
+          <SelectTrigger className="h-9">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {Array.from({ length: 8 }, (_, index) => String(index + 1)).map(
+              (value) => (
+                <SelectItem key={value} value={value}>
+                  {value}
+                </SelectItem>
+              ),
+            )}
+          </SelectContent>
+        </Select>
+      </Field>
+
+      <Field
         label={t("pages.config.summarize_threshold")}
         hint={t("pages.config.summarize_threshold_hint")}
         layout="setting-row"

@@ -4,6 +4,8 @@ package agent
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +28,17 @@ const (
 	embeddingQueryTimeout = 5 * time.Second
 	// embeddingBackfillTimeout bounds one backfill batch.
 	embeddingBackfillTimeout = 60 * time.Second
+)
+
+var (
+	// ErrEmbeddingTableMissing is returned when semantic indexing is requested
+	// before the optional entry_embeddings table has been created.
+	ErrEmbeddingTableMissing = errors.New(
+		"entry_embeddings table is missing; run `picoclaw memory migrate` first")
+	ErrEmbeddingModelNotConfigured  = errors.New("memory.embedding_model is not configured")
+	ErrEmbeddingProviderUnavailable = errors.New(
+		"embedding provider is unavailable; check that memory.embedding_model points to an OpenAI-compatible model in model_list")
+	ErrMemoryDisabled = errors.New("memory is disabled")
 )
 
 type embeddingCacheEntry struct {
@@ -94,52 +107,54 @@ func queryEmbeddingVector(ctx context.Context, cfg *config.Config, cache *queryE
 	if vector, ok := cache.get(cacheKey); ok {
 		return vector, model, true
 	}
-	provider, ok := embeddingProviderForConfig(cfg, model)
+	provider, effectiveModel, ok := embeddingProviderForConfig(cfg, model)
 	if !ok {
 		return nil, "", false
 	}
 	callCtx, cancel := context.WithTimeout(ctx, embeddingQueryTimeout)
 	defer cancel()
-	vectors, err := provider.Embed(callCtx, []string{query}, model)
+	vectors, err := provider.Embed(callCtx, []string{query}, effectiveModel)
 	if err != nil || len(vectors) != 1 || len(vectors[0]) == 0 {
 		if err != nil {
 			logger.DebugCF("memory", "query embedding failed; lexical fallback", map[string]any{
-				"model": model, "error": err.Error(),
+				"model": effectiveModel, "error": err.Error(),
 			})
 		}
 		return nil, "", false
 	}
 	cache.put(cacheKey, vectors[0])
-	return vectors[0], model, true
+	return vectors[0], effectiveModel, true
 }
 
 // embeddingProviderForConfig resolves a model_list entry into a provider that
 // supports the OpenAI-compatible /embeddings endpoint. Non-compatible
-// protocols fail the type assertion and disable the channel gracefully.
-func embeddingProviderForConfig(cfg *config.Config, model string) (providers.EmbeddingProvider, bool) {
+// protocols fail the type assertion and disable the channel gracefully. The
+// returned model ID is the value that must be sent to /embeddings (aliases in
+// memory.embedding_model are resolved through model_list first).
+func embeddingProviderForConfig(cfg *config.Config, model string) (providers.EmbeddingProvider, string, bool) {
 	workspace := strings.TrimSpace(cfg.Agents.Defaults.Workspace)
 	if workspace == "" {
-		return nil, false
+		return nil, "", false
 	}
 	resolved := resolveModelCandidates(cfg, cfg.Agents.Defaults.Provider, model, nil)
 	if len(resolved) == 0 {
 		logger.DebugCF("memory", "embedding model not found in model_list", map[string]any{"model": model})
-		return nil, false
+		return nil, "", false
 	}
 	modelCfg, err := resolvedCandidateModelConfig(cfg, resolved[0], workspace)
 	if err != nil {
-		return nil, false
+		return nil, "", false
 	}
-	provider, _, err := providers.CreateProviderFromConfig(modelCfg)
+	provider, modelID, err := providers.CreateProviderFromConfig(modelCfg)
 	if err != nil {
-		return nil, false
+		return nil, "", false
 	}
 	embedder, ok := provider.(providers.EmbeddingProvider)
 	if !ok {
 		logger.DebugCF("memory", "provider does not support embeddings", map[string]any{"model": model})
-		return nil, false
+		return nil, "", false
 	}
-	return embedder, true
+	return embedder, modelID, true
 }
 
 // runEmbeddingJobs backfills and refreshes vectors in small batches. It is
@@ -154,58 +169,95 @@ func (al *AgentLoop) runEmbeddingJobs(parent context.Context) {
 	if cfg == nil || !cfg.Memory.Enabled || !cfg.Memory.SemanticRetrievalEnabled {
 		return
 	}
-	model := strings.TrimSpace(cfg.Memory.EmbeddingModel)
-	if model == "" {
+	ctx, cancel := context.WithTimeout(parent, embeddingBackfillTimeout)
+	defer cancel()
+	report, err := BackfillEmbeddingVectors(ctx, cfg, 1)
+	if err != nil {
+		if !errors.Is(err, ErrEmbeddingTableMissing) {
+			logger.DebugCF("memory", "embedding backfill failed", map[string]any{
+				"error": err.Error(),
+			})
+		}
 		return
+	}
+	if report.Processed > 0 {
+		logger.DebugCF("memory", "embedding backfill stored", map[string]any{
+			"model": report.Model, "count": report.Processed,
+		})
+	}
+}
+
+// EmbeddingBackfillReport summarizes one manual backfill invocation.
+type EmbeddingBackfillReport struct {
+	Model     string `json:"model"`
+	Processed int    `json:"processed"`
+	Remaining int    `json:"remaining"`
+}
+
+// BackfillEmbeddingVectors indexes pending memories for the configured
+// embedding model. maxBatches <= 0 drains all pending entries; one batch is
+// embeddingBatchSize entries. It refuses to run when the optional
+// entry_embeddings table is missing.
+func BackfillEmbeddingVectors(ctx context.Context, cfg *config.Config, maxBatches int) (EmbeddingBackfillReport, error) {
+	var report EmbeddingBackfillReport
+	if cfg == nil || !cfg.Memory.Enabled {
+		return report, ErrMemoryDisabled
 	}
 	workspace := strings.TrimSpace(cfg.Agents.Defaults.Workspace)
 	if workspace == "" {
-		return
+		return report, ErrEmbeddingProviderUnavailable
 	}
 	store, err := memstore.OpenForWorkspace(workspace, memstoreConfigFrom(cfg.Memory))
 	if err != nil {
-		return
+		return report, err
 	}
-	if !store.HasEmbeddingTable(parent) {
-		return
+	if !store.HasEmbeddingTable(ctx) {
+		return report, ErrEmbeddingTableMissing
 	}
-	provider, ok := embeddingProviderForConfig(cfg, model)
+	configuredModel := strings.TrimSpace(cfg.Memory.EmbeddingModel)
+	if configuredModel == "" {
+		return report, ErrEmbeddingModelNotConfigured
+	}
+	provider, model, ok := embeddingProviderForConfig(cfg, configuredModel)
 	if !ok {
-		return
+		return report, ErrEmbeddingProviderUnavailable
 	}
-	ctx, cancel := context.WithTimeout(parent, embeddingBackfillTimeout)
-	defer cancel()
-	pending, err := store.PendingEmbeddingEntries(ctx, model, embeddingBatchSize)
-	if err != nil || len(pending) == 0 {
-		return
+	report.Model = model
+	for batch := 0; maxBatches <= 0 || batch < maxBatches; batch++ {
+		pending, err := store.PendingEmbeddingEntries(ctx, model, embeddingBatchSize)
+		if err != nil {
+			return report, err
+		}
+		if len(pending) == 0 {
+			break
+		}
+		texts := make([]string, 0, len(pending))
+		for _, p := range pending {
+			texts = append(texts, p.Text)
+		}
+		vectors, err := provider.Embed(ctx, texts, model)
+		if err != nil {
+			return report, err
+		}
+		if len(vectors) != len(pending) {
+			return report, fmt.Errorf(
+				"embedding endpoint returned %d vectors for %d inputs", len(vectors), len(pending))
+		}
+		rows := make([]memstore.EntryEmbedding, 0, len(pending))
+		for i, p := range pending {
+			rows = append(rows, memstore.EntryEmbedding{
+				EntryID: p.EntryID, Vector: vectors[i], ContentHash: p.ContentHash,
+			})
+		}
+		if err := store.UpsertEntryEmbeddings(ctx, model, rows); err != nil {
+			return report, err
+		}
+		report.Processed += len(rows)
 	}
-	texts := make([]string, 0, len(pending))
-	for _, p := range pending {
-		texts = append(texts, p.Text)
-	}
-	vectors, err := provider.Embed(ctx, texts, model)
+	remaining, err := store.CountPendingEmbeddingEntries(ctx, model)
 	if err != nil {
-		logger.DebugCF("memory", "embedding backfill failed", map[string]any{
-			"model": model, "count": len(pending), "error": err.Error(),
-		})
-		return
+		return report, err
 	}
-	if len(vectors) != len(pending) {
-		return
-	}
-	rows := make([]memstore.EntryEmbedding, 0, len(pending))
-	for i, p := range pending {
-		rows = append(rows, memstore.EntryEmbedding{
-			EntryID: p.EntryID, Vector: vectors[i], ContentHash: p.ContentHash,
-		})
-	}
-	if err := store.UpsertEntryEmbeddings(ctx, model, rows); err != nil {
-		logger.DebugCF("memory", "embedding backfill write failed", map[string]any{
-			"count": len(rows), "error": err.Error(),
-		})
-		return
-	}
-	logger.DebugCF("memory", "embedding backfill stored", map[string]any{
-		"model": model, "count": len(rows),
-	})
+	report.Remaining = remaining
+	return report, nil
 }

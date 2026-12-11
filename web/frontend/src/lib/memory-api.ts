@@ -391,6 +391,12 @@ export interface MemorySettings {
   narrative_enabled?: boolean
 }
 
+export interface EmbeddingBackfillResult {
+  model: string
+  processed: number
+  remaining: number
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
@@ -523,6 +529,10 @@ export const memoryApi = {
       body: JSON.stringify(payload),
     })
   },
+  backfillEmbeddings: () =>
+    request<EmbeddingBackfillResult>("/api/memory/embeddings/backfill", {
+      method: "POST",
+    }),
   repairPreview: (filter: MemoryRepairFilter) =>
     request<MemoryRepairPreview>("/api/memory/repair/preview", {
       method: "POST",
