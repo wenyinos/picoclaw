@@ -22,7 +22,8 @@ For day-to-day model management, Web UI is recommended. Use manual JSON editing 
       "restrict_to_workspace": true,
       "model_name": "gpt-5.4",
       "max_tokens": 32768,
-      "max_tool_iterations": 50
+      "max_tool_iterations": 50,
+      "max_parallel_turns": 1
     }
   },
   "model_list": [
@@ -338,6 +339,7 @@ For day-to-day model management, Web UI is recommended. Use manual JSON editing 
 | `max_tokens` | int | 32768 | Maximum tokens per response |
 | `temperature` | float | — | LLM temperature (omit to use provider default) |
 | `max_tool_iterations` | int | 50 | Maximum tool call iterations per request |
+| `max_parallel_turns` | int | 1 | Maximum concurrent session turns (1 = sequential, max 8; same-session messages stay serialized) |
 | `max_media_size` | int | 20971520 | Maximum media file size in bytes (default 20MB) |
 | `image_model` | string | — | Model name for image generation |
 | `image_model_fallbacks` | array | [] | Fallback image models |

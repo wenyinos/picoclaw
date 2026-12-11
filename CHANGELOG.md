@@ -1,5 +1,34 @@
 # 变更日志
 
+## v0.9.32
+
+### 新增
+
+- 后台「配置 → 智能体」新增「最大并行会话数」下拉框（1–8，默认 1）：1 = 串行，2–8 = 不同会话并行；同一会话始终串行，会话内新消息进入 steering 队列。保存到 `agents.defaults.max_parallel_turns`，修改后需重启 Gateway。
+- 记忆「设置 → 语义检索」新增「创建索引」按钮，调用 `POST /api/memory/embeddings/backfill` 手动为全部待回填记忆生成向量（每批 16 条），返回 `model`/`processed`/`remaining`；后台 worker 的 5 分钟渐进回填保持不变。
+- 手动回填单飞：重复点击返回 409；迁移未完成时前端按钮禁用。
+
+### 修复
+
+- `memory.embedding_model` 支持 `model_list` 的 `model_name` 别名：解析出真实模型 ID 后用于 `/embeddings` 请求、查询向量与 `entry_embeddings.model` 键，修复别名被直接发送给 Provider 导致请求失败的问题；旧别名向量按 model 隔离并由回填重建。
+
+### 工程
+
+- `pkg/agent` 新增导出 `BackfillEmbeddingVectors` 与回填报告；`pkg/memstore` 新增待回填计数；后台配置校验新增 `max_parallel_turns` 0–8 范围检查。
+- 手动回填在调用 Embedding API 前检查 `entry_embeddings` 表：表不存在时返回明确 400 错误且不执行。
+- `config/config.example.json`、配置指南、记忆指南、站点配置参考与记忆页中英文文档同步；五种后台语言（en / zh / pt-BR / bn-IN / cs）文案同步更新。
+- 主库 Schema 仍为 v4，配置 Schema 仍为 v3，无数据库迁移。
+
+### 边界
+
+- 手动回填会把记忆正文发送到所配置的 Embedding Provider，属于显式 opt-in；向量只存本地主库。
+- 最大并行会话数修改后需重启 Gateway 生效；单进程仍受 LLM Provider、渠道限流与 CPU 等资源约束。
+
+### 验证
+
+- `go build -tags 'stdjson' ./...`、`go test -tags 'stdjson' ./pkg/agent ./pkg/memstore ./web/backend/api -count=1 -timeout=600s`、前端 `pnpm run lint` + `pnpm run build`、`make lint-docs`、`cd site && npm run build` 均通过。
+- 新增测试覆盖：`max_parallel_turns` 范围校验、别名解析为真实模型 ID、全量回填计数、`entry_embeddings` 缺表时不调用 Embedding API。
+
 ## v0.9.31
 
 ### 新增

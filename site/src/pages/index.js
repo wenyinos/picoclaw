@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '0.9.31',
+    value: '0.9.32',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -34,31 +34,31 @@ const stats = [
 const releaseHighlights = [
   {
     number: '01',
-    titleId: 'release.voice-studio.title',
-    title: 'Voice Studio provider',
-    bodyId: 'release.voice-studio.body',
-    body: 'A third voice provider with its native non-streaming protocol: the origin-only Base URL maps to a single /v1/tts/synthesize endpoint with Bearer auth, and the returned audio URL is downloaded and validated as MP3 before delivery.',
+    titleId: 'release.parallel.title',
+    title: 'Max parallel turns',
+    bodyId: 'release.parallel.body',
+    body: 'A dashboard setting for 1–8 concurrent session turns. 1 keeps every turn sequential; 2–8 let different sessions run in parallel while same-session messages stay serialized. Saved as agents.defaults.max_parallel_turns and applied after a gateway restart.',
   },
   {
     number: '02',
-    titleId: 'release.voice-id.title',
-    title: 'Platform voice IDs',
-    bodyId: 'release.voice-id.body',
-    body: 'Platform voice IDs (UUID) for system or cloned voices, entered from the Voice Studio console. No fixed list is shipped; cloning stays in the console; PicoClaw does not upload reference audio and never calls the clone API.',
+    titleId: 'release.index.title',
+    title: 'Create index on demand',
+    bodyId: 'release.index.body',
+    body: 'Memory settings adds a Create index button that calls POST /api/memory/embeddings/backfill, processes pending semantic vectors in batches of 16 and reports model, processed and remaining counts.',
   },
   {
     number: '03',
-    titleId: 'release.voice-modes.title',
-    title: 'Preset and style modes',
-    bodyId: 'release.voice-modes.body',
-    body: 'Style instructions come from a custom preset or auto-generation through voice_request. Requests fix format=mp3, sample_rate=24000, volume=50, rate=1.0 and pitch=1.0.',
+    titleId: 'release.guard.title',
+    title: 'Missing table, no call',
+    bodyId: 'release.guard.body',
+    body: 'Manual backfill checks entry_embeddings first. When the optional table is missing it returns a clear error and never calls the embedding API; the dashboard keeps the button disabled until the migration runs.',
   },
   {
     number: '04',
-    titleId: 'release.voice-compat.title',
-    title: 'Config stays compatible',
-    bodyId: 'release.voice-compat.body',
-    body: 'voice.tts.providers gains an optional voice-studio profile; API keys still go to .security.yml only. Existing config.json files load, the memory schema stays v4, and five dashboard locales are updated.',
+    titleId: 'release.alias.title',
+    title: 'Alias-safe embeddings',
+    bodyId: 'release.alias.body',
+    body: 'memory.embedding_model accepts a model_list model_name alias and resolves it to the real provider model ID for /embeddings requests and local vector keys. The memory schema stays v4 and existing config.json files still load.',
   },
 ];
 
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 0.9.31: the Voice Studio (Aliyun LingQue) voice provider with platform voice IDs and preset/style modes."
+      description="PicoClaw 0.9.32: dashboard Max Parallel Turns, manual semantic index backfill and alias-safe embedding models."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v0.9.31 · Current stable</Translate>
+            <Translate id="homepage.badge">v0.9.32 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,15 +251,14 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 0.9.31</Translate>
+                <Translate id="release.title">New in 0.9.32</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  0.9.31 adds the Voice Studio (Aliyun LingQue) provider with a
-                  native non-streaming protocol, platform and cloned voice IDs,
-                  and preset/style modes. Voice cloning stays in the platform
-                  console; the memory schema stays v4 and existing config.json
-                  files still load.
+                  0.9.32 adds dashboard Max Parallel Turns (1–8), a manual Create
+                  index backfill for semantic vectors with a missing-table guard,
+                  and alias-safe embedding model resolution. The memory schema
+                  stays v4 and existing config.json files still load.
                 </Translate>
               </p>
             </div>
@@ -366,7 +365,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 0.9.31 release. The upstream project is sipeed/picoclaw.
+                the 0.9.32 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

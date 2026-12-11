@@ -64,7 +64,7 @@ workspace/
 - `proactive_silence_hours`：静默阈值，默认 72 小时。最近一条真实用户消息距今超过该阈值才会生成一次静默问候候选；内部渠道与 CLI 不计入活动时间。
 - `proactive_daily_limit` / `proactive_topic_cooldown_days`：每日主动消息上限（默认 3）与同话题冷却（默认 3 天）；静默问候天然每渠道每日最多一次，这两个上限在后续触发器（承诺到期、语气问候）中生效。
 - `domain_routes`：把渠道（`channel`）或单个会话（`channel` + `chat_id`）映射到记忆域。精确 `channel+chat_id` 优先于渠道级；未匹配的请求留在隔离的 `legacy_unassigned` 域。域必须先用 Dashboard 或 `POST /api/memory/domains` 创建（owner 操作）；模型不能提供或选择域。
-- `semantic_retrieval_enabled`（默认关闭）：开启语义检索通道。需要同时配置 `embedding_model`（`model_list` 中的 OpenAI 兼容模型名，须支持 `/embeddings` 端点）。查询向量走 LRU 缓存（128 条、TTL 10 分钟），失败自动退回四通道词面/时间检索；条目向量由后台 worker 每 5 分钟批量回填（每批 16 条）。文本会发送到该模型配置的 Provider（外部 API 即外发记忆正文），向量只存本地主库。
+- `semantic_retrieval_enabled`（默认关闭）：开启语义检索通道。需要同时配置 `embedding_model`（`model_list` 中的 OpenAI 兼容模型名，须支持 `/embeddings` 端点）。查询向量走 LRU 缓存（128 条、TTL 10 分钟），失败自动退回四通道词面/时间检索；条目向量由后台 worker 每 5 分钟批量回填（每批 16 条）。后台「创建索引」按钮可手动触发全量回填；`entry_embeddings` 表不存在时不会执行并提示先迁移。文本会发送到该模型配置的 Provider（外部 API 即外发记忆正文），向量只存本地主库。
 - 伴侣状态（0.9.30，全部默认关闭）：`companion_mood_enabled` 助手情绪、`companion_mood_half_life_hours` 半衰期（1–72，默认 12）、`relationship_stage_enabled` 关系阶段与门控、`narrative_enabled` 关系里程碑。关闭时无派生写入、无固定块注入；详见下文「伴侣状态」。
 
 ## 记忆分类

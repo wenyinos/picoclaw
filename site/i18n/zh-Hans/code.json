@@ -1,6 +1,6 @@
 {
   "homepage.badge": {
-    "message": "v0.9.31 · 当前稳定版"
+    "message": "v0.9.32 · 当前稳定版"
   },
   "homepage.title": {
     "message": "PicoClaw"
@@ -30,10 +30,34 @@
     "message": "版本重点"
   },
   "release.title": {
-    "message": "0.9.31 新特性"
+    "message": "0.9.32 新特性"
   },
   "release.subtitle": {
-    "message": "0.9.31 新增 Voice Studio（阿里云伶鹊）语音 Provider：原生非流式协议、平台音色与克隆音色 ID、preset/style 两种模式；音色克隆仍在平台控制台完成，记忆 Schema 仍为 v4，旧 config.json 可直接加载。"
+    "message": "0.9.32 新增后台「最大并行会话数」（1–8）、带缺表保护的「创建索引」手动语义向量回填，以及 Embedding 模型别名解析。记忆 Schema 仍为 v4，旧 config.json 可直接加载。"
+  },
+  "release.parallel.title": {
+    "message": "最大并行会话数"
+  },
+  "release.parallel.body": {
+    "message": "后台设置支持 1–8 个并行会话 turn：1 为全串行，2–8 允许不同会话并行，同一会话的消息仍串行。保存到 `agents.defaults.max_parallel_turns`，重启 Gateway 后生效。"
+  },
+  "release.index.title": {
+    "message": "手动创建索引"
+  },
+  "release.index.body": {
+    "message": "记忆设置页新增「创建索引」按钮，调用 `POST /api/memory/embeddings/backfill`，按每批 16 条处理待回填语义向量，并返回模型、已处理与剩余数量。"
+  },
+  "release.guard.title": {
+    "message": "缺表不执行"
+  },
+  "release.guard.body": {
+    "message": "手动回填先检查 `entry_embeddings`：可选表不存在时返回明确错误，不调用 Embedding API；迁移完成前后台按钮保持禁用。"
+  },
+  "release.alias.title": {
+    "message": "Embedding 别名安全"
+  },
+  "release.alias.body": {
+    "message": "`memory.embedding_model` 支持 `model_list` 的 `model_name` 别名，并解析为真实 Provider 模型 ID，用于 `/embeddings` 请求与本地向量键；记忆 Schema 仍为 v4，旧 config.json 可直接加载。"
   },
   "release.voice-studio.title": {
     "message": "Voice Studio 渠道"
@@ -237,7 +261,7 @@
     "message": "项目链接"
   },
   "community.body": {
-    "message": "本站文档对应 wenyinos/picoclaw fork 与 0.9.31 版本；上游项目为 sipeed/picoclaw。"
+    "message": "本站文档对应 wenyinos/picoclaw fork 与 0.9.32 版本；上游项目为 sipeed/picoclaw。"
   },
   "community.issues": {
     "message": "问题反馈"

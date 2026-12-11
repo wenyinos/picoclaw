@@ -22,7 +22,8 @@ title: 完整配置参考
       "restrict_to_workspace": true,
       "model_name": "gpt-5.4",
       "max_tokens": 32768,
-      "max_tool_iterations": 50
+      "max_tool_iterations": 50,
+      "max_parallel_turns": 1
     }
   },
   "model_list": [
@@ -338,6 +339,7 @@ title: 完整配置参考
 | `max_tokens` | int | 32768 | 每次响应最大 token 数 |
 | `temperature` | float | — | LLM 温度（省略则使用提供商默认值） |
 | `max_tool_iterations` | int | 50 | 每次请求最多工具调用次数 |
+| `max_parallel_turns` | int | 1 | 最大并行会话轮次（1 = 串行，最大 8；同一会话始终串行） |
 | `max_media_size` | int | 20971520 | 最大媒体文件大小（字节），默认 20MB |
 | `image_model` | string | — | 图片生成使用的模型名 |
 | `image_model_fallbacks` | array | [] | 图片生成备用模型 |

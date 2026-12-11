@@ -5,7 +5,32 @@ title: Changelog
 
 # Changelog
 
-## 0.9.31 — current stable
+## 0.9.32 — current stable
+
+### Session concurrency
+
+- Dashboard **Config → Agent** adds **Max Parallel Turns** (1–8, default 1). `1` is
+  sequential; `2–8` allows different sessions to run in parallel, while messages from
+  the same session remain serialized. Saved as `agents.defaults.max_parallel_turns`;
+  a gateway restart applies it.
+- API validation rejects values outside 0–8 (`0` remains compatible and means sequential).
+
+### Manual semantic index
+
+- Memory settings adds a **Create index** button that calls
+  `POST /api/memory/embeddings/backfill` and processes all pending vectors in batches
+  of 16, returning `model`, `processed` and `remaining`.
+- The endpoint checks `entry_embeddings` first: when the optional table is missing it
+  returns a clear error and does not call the embedding API. The button stays disabled
+  until the optional migration runs; concurrent clicks return 409.
+
+### Fixes
+
+- `memory.embedding_model` aliases from `model_list` are resolved to the real provider
+  model ID for the `/embeddings` request and for the local vector key, fixing alias
+  requests that previously failed at the provider.
+
+## 0.9.31 — previous stable
 
 ### Voice Studio provider
 
@@ -25,7 +50,7 @@ title: Changelog
   and does not call the clone API. The Voice page explains this next to the voice field.
 - No new required config; API keys still go to `.security.yml` only.
 
-## 0.9.30 — previous stable
+## 0.9.30 — earlier stable
 
 ### Companion state (opt-in)
 

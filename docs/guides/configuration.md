@@ -1141,7 +1141,7 @@ This keeps the runtime lightweight while making new OpenAI-compatible backends m
 
 > **Note**: The `providers` format is deprecated. Use the new `model_list` format with `.security.yml` for better security.
 >
-> **`max_parallel_turns`**: Controls concurrent processing of messages from different sessions. `1` (default) = sequential; `>1` = parallel. Messages from the same session are always serialized. See [Steering docs](../architecture/steering.md) for details.
+> **`max_parallel_turns`**: Controls concurrent processing of messages from different sessions. `1` (default) = sequential; `2–8` = parallel (also configurable in the dashboard under **Config → Agent → Max Parallel Turns**). Messages from the same session are always serialized. See [Steering docs](../architecture/steering.md) for details.
 
 </details>
 

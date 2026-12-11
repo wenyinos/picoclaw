@@ -5,7 +5,23 @@ title: 更新日志
 
 # 更新日志
 
-## 0.9.31 —— 当前稳定版
+## 0.9.32 —— 当前稳定版
+
+### 会话并行
+
+- 后台「配置 → 智能体」新增「最大并行会话数」（1–8，默认 1）：`1` 为串行；`2–8` 允许不同会话并行，同一会话的消息仍串行。保存到 `agents.defaults.max_parallel_turns`，修改后需重启 Gateway。
+- API 保存校验 0–8（`0` 兼容旧配置，等同串行），超出范围拒绝。
+
+### 手动语义索引
+
+- 记忆设置页新增「创建索引」按钮，调用 `POST /api/memory/embeddings/backfill`，按每批 16 条处理全部待回填向量，返回 `model`、`processed` 与 `remaining`。
+- 接口先检查 `entry_embeddings`：可选表不存在时返回明确错误且不调用 Embedding API；迁移完成前按钮保持禁用，重复点击返回 409。
+
+### 修复
+
+- `memory.embedding_model` 的 `model_list` 别名会解析为真实 Provider 模型 ID，用于 `/embeddings` 请求与本地向量键，修复此前别名请求被 Provider 拒绝的问题。
+
+## 0.9.31 —— 上一稳定版
 
 ### Voice Studio 渠道
 
@@ -20,7 +36,7 @@ title: 更新日志
 - 克隆仍在 Voice Studio 控制台完成：PicoClaw 不上传参考音频，也不调用克隆 API；语音页在音色字段旁给出了说明。
 - 无新增必填配置；API Key 仍只写入 `.security.yml`。
 
-## 0.9.30 —— 上一稳定版
+## 0.9.30 —— 更早版本
 
 ### 伴侣状态（可选）
 

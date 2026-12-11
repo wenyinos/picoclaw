@@ -9,7 +9,7 @@ slug: /memory
 
 PicoClaw 把长期事实保存在本地 SQLite 数据库，而不是自由格式的 `MEMORY.md`。数据库是唯一运行时来源。`MEMORY.md` 只是 `picoclaw memory render` 生成的可选导出，PicoClaw 运行时从不读取它，包括 `memory.enabled` 为 `false` 时。
 
-当前 Schema 为 **v4**。从 0.7.25 到 0.9.31 都不改变主库 Schema，只给独立遗忘账本增加表。
+当前 Schema 为 **v4**。从 0.7.25 到 0.9.32 都不改变主库 Schema，只给独立遗忘账本增加表。
 
 ## 目录结构
 
@@ -71,7 +71,7 @@ workspace/
 | `proactive_silence_hours` | `72` | 静默问候阈值（小时）。 |
 | `proactive_daily_limit` | `3` | 所有主动触发器共享的每日上限（本地自然日）。 |
 | `proactive_topic_cooldown_days` | `3` | 同话题冷却天数。 |
-| `semantic_retrieval_enabled` | `false` | 开启可选语义通道；还需配置 `embedding_model`。 |
+| `semantic_retrieval_enabled` | `false` | 开启可选语义通道；还需配置 `embedding_model`。后台「创建索引」按钮仅在 `entry_embeddings` 表存在时执行手动回填。 |
 | `embedding_model` | `""` | `model_list` 中支持 `/embeddings` 的 OpenAI 兼容模型名。向量存本地；文本发送给该 Provider。 |
 | `domain_routes` | `[]` | 把 `channel`（可指定单个 `chat_id`）映射到记忆域。精确匹配优先；未映射请求留在 `legacy_unassigned`。域由 owner 通过 `POST /api/memory/domains` 创建；模型不能选择域。 |
 

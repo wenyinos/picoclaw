@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PicoClaw Memory API
-  version: 0.9.30
+  version: 0.9.32
   description: |
     Owner-facing dashboard contract for the PicoClaw memory system. Owner
     authentication and CSRF protection are supplied by the surrounding
@@ -409,6 +409,23 @@ paths:
             schema: {type: object, additionalProperties: true}
       responses:
         "200": {description: Settings saved}
+  /memory/embeddings/backfill:
+    post:
+      summary: Manually backfill pending semantic vectors
+      description: Refuses to run when the optional entry_embeddings table is missing.
+      responses:
+        "200":
+          description: Backfill report
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  model: {type: string}
+                  processed: {type: integer}
+                  remaining: {type: integer}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "409": {$ref: "#/components/responses/Conflict"}
   /memory/compact:
     post:
       summary: Archive expired and low-value episodic entries

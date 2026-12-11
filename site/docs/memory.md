@@ -12,7 +12,7 @@ PicoClaw keeps long-term facts in a local SQLite database instead of a free-form
 regenerable export produced by `picoclaw memory render`; PicoClaw never reads it at
 runtime, including when `memory.enabled` is `false`.
 
-The current schema is **v4**. Schema v4 is unchanged from 0.7.25 through 0.9.31; those
+The current schema is **v4**. Schema v4 is unchanged from 0.7.25 through 0.9.32; those
 releases only add tables to the independent forget ledger.
 
 ## Directory layout
@@ -78,7 +78,7 @@ defaults.
 | `proactive_silence_hours` | `72` | Silence threshold for the quiet-outreach greeting. |
 | `proactive_daily_limit` | `3` | Per-local-day cap shared by all proactive triggers. |
 | `proactive_topic_cooldown_days` | `3` | Per-topic cooldown for proactive outreach. |
-| `semantic_retrieval_enabled` | `false` | Enables the optional semantic channel; also needs `embedding_model`. |
+| `semantic_retrieval_enabled` | `false` | Enables the optional semantic channel; also needs `embedding_model`. The dashboard **Create index** button runs a manual backfill only when `entry_embeddings` exists. |
 | `embedding_model` | `""` | `model_list` name of an OpenAI-compatible model exposing `/embeddings`. Vectors stay local; text is sent to that provider. |
 | `domain_routes` | `[]` | Maps `channel` (and optionally one `chat_id`) to a memory domain. Exact matches win; unrouted requests stay in `legacy_unassigned`. Domains are created by the owner via `POST /api/memory/domains`; the model cannot choose a domain. |
 
@@ -311,7 +311,7 @@ See [Schema v4 and migration](./memory-schema-v4.md) and
 
 ## Explicit boundaries
 
-The 0.9.31 build does not wire the full persistent `MemoryUseManifest`, temporary
+The 0.9.32 build does not wire the full persistent `MemoryUseManifest`, temporary
 no-memory sessions, MMR, or long-document chunking and time extraction. Model-based
 extraction, embeddings/vector retrieval, proactive outreach and domain routing
 (including per-domain personas) are implemented but opt-in and off by default;

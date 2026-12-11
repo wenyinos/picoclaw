@@ -9,7 +9,7 @@ slug: /
 
 PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记本、家庭服务器或小板上，接入你常用的聊天应用，执行工具，并维护一个属于你的 workspace。
 
-本站文档对应 **`wenyinos/picoclaw` fork** 的 **0.9.31** 版本。上游项目为 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。
+本站文档对应 **`wenyinos/picoclaw` fork** 的 **0.9.32** 版本。上游项目为 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。
 
 ## 这个分支的重点
 
@@ -25,7 +25,14 @@ PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记
 | 🖥️ **陪伴控制台** | `/memory` 提供总览、搜索、复核、关系/人设编辑、设置、迁移、修复以及 0.7.26 升级向导。 |
 | 📦 **可迁移 workspace** | 相对路径、成对迁移 `memory.db` + `forget-ledger.db`，不写入机器相关绝对路径。 |
 
-## 0.9.31 新特性
+## 0.9.32 新特性
+
+- **最大并行会话数** —— 后台配置页新增 `agents.defaults.max_parallel_turns`（1–8，默认 1）。`1` 为全串行；`2–8` 允许不同会话并行，同一会话的消息仍然串行。修改后需重启 Gateway。
+- **手动语义索引** —— 记忆设置页新增「创建索引」按钮，调用 `POST /api/memory/embeddings/backfill`，按每批 16 条处理待回填向量，返回模型、已处理数量与剩余数量。
+- **缺表保护** —— 手动回填先检查 `entry_embeddings` 表；表不存在时返回明确错误且不调用 Embedding API，后台按钮在可选迁移完成前保持禁用。
+- **Embedding 别名修复** —— `memory.embedding_model` 支持 `model_list` 的 `model_name` 别名，并解析为真实 Provider 模型 ID 用于 `/embeddings` 请求与本地向量键。
+
+## 0.9.31 保留能力
 
 - **Voice Studio 渠道** —— 阿里云伶鹊作为第三个 TTS Provider。Base URL 只填平台原点，映射到唯一 `/v1/tts/synthesize`，使用 Bearer 认证；返回音频会立即下载并校验真实 MP3。
 - **平台音色 ID** —— 音色 ID 来自 Voice Studio 控制台：系统音色或克隆音色均以 UUID 填入。PicoClaw 不内置固定列表，不上传参考音频，也不调用克隆 API。
