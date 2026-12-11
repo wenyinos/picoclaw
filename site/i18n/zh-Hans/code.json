@@ -1,6 +1,6 @@
 {
   "homepage.badge": {
-    "message": "v0.9.32 · 当前稳定版"
+    "message": "v0.9.33 · 当前稳定版"
   },
   "homepage.title": {
     "message": "PicoClaw"
@@ -30,10 +30,34 @@
     "message": "版本重点"
   },
   "release.title": {
-    "message": "0.9.32 新特性"
+    "message": "0.9.33 新特性"
   },
   "release.subtitle": {
-    "message": "0.9.32 新增后台「最大并行会话数」（1–8）、带缺表保护的「创建索引」手动语义向量回填，以及 Embedding 模型别名解析。记忆 Schema 仍为 v4，旧 config.json 可直接加载。"
+    "message": "0.9.33 重构记忆检索：长条目变为分块向量，短关键词查询使用 BM25、长句保持语义；可配置的语义/最终分下限与 MMR 阻止弱相关和重复结果占满 top-k。记忆 Schema 仍为 v4，旧 config.json 可直接加载。"
+  },
+  "release.chunks.title": {
+    "message": "分块语义索引"
+  },
+  "release.chunks.body": {
+    "message": "长条目按标题与段落切块写入可选表 `entry_embedding_chunks`。检索取同一 entry 的最佳块余弦，藏在三千字里的一句事实不再被整篇平均掉。"
+  },
+  "release.routing.title": {
+    "message": "查询感知分流"
+  },
+  "release.routing.body": {
+    "message": "短关键词查询以 FTS/BM25 与锚点为主，长句/疑问句以语义为主；正文中一次晚出现的命中不再得到满词面分，FTS BM25 进入最终排序。"
+  },
+  "release.floors.title": {
+    "message": "分数下限与空结果"
+  },
+  "release.floors.body": {
+    "message": "`semantic_min_similarity`（默认 0.40）过滤弱语义候选，`retrieval_min_score`（默认 0.12）丢弃弱最终结果；没有真实答案的查询可以返回空，而不是伪造 top-k。"
+  },
+  "release.mmr.title": {
+    "message": "MMR 与配额"
+  },
+  "release.mmr.body": {
+    "message": "MMR（λ=0.75）抑制近重复版本；`memory` 工具最多保留 2 条 profile；`inject_fictional=true` 时 real/work 与 fictional 交替合并，而不是在同一池无序混排。"
   },
   "release.parallel.title": {
     "message": "最大并行会话数"
@@ -261,7 +285,7 @@
     "message": "项目链接"
   },
   "community.body": {
-    "message": "本站文档对应 wenyinos/picoclaw fork 与 0.9.32 版本；上游项目为 sipeed/picoclaw。"
+    "message": "本站文档对应 wenyinos/picoclaw fork 与 0.9.33 版本；上游项目为 sipeed/picoclaw。"
   },
   "community.issues": {
     "message": "问题反馈"

@@ -17,9 +17,11 @@ v3, before this build accepts them.
 | Derived views | `memory_summary_evidence`, `memory_dependencies`, cluster/summary `generation` and domain columns |
 | Durable work | `memory_jobs`, `memory_change_plans` |
 | Companion | `memory_commitments`, `memory_recalls`, `memory_recall_feedback` |
-| Semantic retrieval (optional add-on) | `entry_embeddings` (composite key `entry_id, model`; `dim`, `vector` BLOB, `content_hash`); a delete trigger removes vectors in the same transaction as the entry |
+| Semantic retrieval (optional add-on) | `entry_embeddings` (whole-entry vectors; composite key `entry_id, model`; `dim`, `vector` BLOB, `content_hash`) and `entry_embedding_chunks` (segment vectors; composite key `entry_id, model, chunk_index`; `chunk_hash`, `content_hash`); delete triggers remove both in the same transaction as the entry |
 | Persona domains (0.9.16) | `personas.domain_id` + `ix_personas_domain`: per-domain personas. A required repair column — older databases fail closed until an explicit migrate adds it (existing rows default to `legacy_unassigned`) |
 | Forget safety | independent `memory/forget-ledger.db` with HMAC selectors and a recoverable target manifest |
+
+`entry_embeddings` and `entry_embedding_chunks` are optional v4 add-ons outside the required startup object checks: an older v4 database opens normally with the semantic channel disabled until an explicit `picoclaw memory migrate` creates them (idempotent, backup first). Only vectors whose `content_hash` matches the entry's current text participate; after an embedding-model change, old-model rows remain isolated by `model` and the backfill worker fills the new model. Chunk rows additionally carry `chunk_index` and `chunk_hash`; retrieval uses the best matching chunk per entry and falls back to the whole-entry vector for entries not yet chunked.
 
 ## 0.9.30 companion state (main schema stays v4)
 

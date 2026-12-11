@@ -5,7 +5,21 @@ title: 更新日志
 
 # 更新日志
 
-## 0.9.32 —— 当前稳定版
+## 0.9.33 —— 当前稳定版
+
+### 分块检索
+
+- 长条目按标题/段落切块写入可选表 `entry_embedding_chunks`；检索取同一 entry 的最佳块余弦。
+- 尚未分块的条目在渐进回填期间继续使用整条向量。
+- 「创建索引」返回 `chunks_processed`/`chunks_remaining`。
+
+### 查询分流与评分
+
+- 短关键词查询以 FTS/BM25 与锚点为主；长句/疑问句以语义为主。正文中一次晚出现的命中不再得到满词面分。
+- `semantic_min_similarity`（默认 0.40）与 `retrieval_min_score`（默认 0.12）过滤弱候选；无答案查询可返回空。
+- MMR（λ=0.75）、`memory` 工具 2 条 profile 上限与 realm 交替合并减少重复版本与短画像刷屏。
+
+## 0.9.32 —— 上一稳定版
 
 ### 会话并行
 
@@ -21,7 +35,7 @@ title: 更新日志
 
 - `memory.embedding_model` 的 `model_list` 别名会解析为真实 Provider 模型 ID，用于 `/embeddings` 请求与本地向量键，修复此前别名请求被 Provider 拒绝的问题。
 
-## 0.9.31 —— 上一稳定版
+## 0.9.31 —— 更早稳定版
 
 ### Voice Studio 渠道
 
@@ -36,7 +50,7 @@ title: 更新日志
 - 克隆仍在 Voice Studio 控制台完成：PicoClaw 不上传参考音频，也不调用克隆 API；语音页在音色字段旁给出了说明。
 - 无新增必填配置；API Key 仍只写入 `.security.yml`。
 
-## 0.9.30 —— 更早版本
+## 0.9.30 —— 较早版本
 
 ### 伴侣状态（可选）
 

@@ -5,18 +5,27 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 0.9.32 from what is explicitly not wired. A
+This page separates what is shipped in 0.9.33 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
 capability added since 0.9.15 is opt-in and off by default.
 
-## Shipped in 0.9.32
+## Shipped in 0.9.33
 
+- **Chunked semantic index**: long entries are split by headings/paragraphs into the
+  optional `entry_embedding_chunks` table; retrieval uses the best matching chunk per
+  entry, with whole-entry vectors as the gradual-backfill fallback.
+- **Query routing and score floors**: short keyword queries are lexical-first with
+  FTS/BM25 and anchors; long/interrogative queries are semantic-first.
+  `semantic_min_similarity` (0.40) and `retrieval_min_score` (0.12) reject weak
+  candidates, and no-answer queries can return empty.
+- **MMR and quotas**: MMR (λ=0.75), a two-profile cap for `memory` tool searches, and
+  real/fictional interleaving reduce duplicate and short-profile flooding.
 - **Max Parallel Turns**: dashboard setting `agents.defaults.max_parallel_turns` (1–8,
   default 1); `1` is sequential, `2–8` allows different sessions to run in parallel,
   and same-session messages stay serialized.
 - **Manual semantic index**: the memory settings page exposes a **Create index** button
-  that backfills pending `entry_embeddings` vectors in batches of 16 and reports
-  processed/remaining counts; it refuses to run when the optional table is missing.
+  that backfills pending whole-entry and chunk vectors and reports processed/remaining
+  plus chunk counts; it refuses to run when either optional table is missing.
 - **Embedding alias resolution**: `memory.embedding_model` aliases resolve to the real
   provider model ID for `/embeddings` requests and vector keys.
 - **Voice Studio provider**: Aliyun LingQue as the third TTS provider with an
@@ -162,7 +171,7 @@ capability added since 0.9.15 is opt-in and off by default.
 ## Reserved but not wired
 
 The following exist as configuration fields, tables or APIs, but are not active
-production capabilities in 0.9.32:
+production capabilities in 0.9.33:
 
 - Reference-audio voice cloning inside PicoClaw (Voice Studio clones are created in its
   console and referenced by voice ID), Qwen3-TTS and Qwen inline voice design.
@@ -170,9 +179,7 @@ production capabilities in 0.9.32:
   splitting.
 - Full persistent `MemoryUseManifest`.
 - Temporary no-memory sessions.
-- MMR and other diversity re-ranking.
-- Long-document chunking and event-time extraction beyond the deterministic time
-  parser.
+- Event-time extraction beyond the deterministic relative-time parser.
 - **Contextual group auto-reply**: group replies still use `mention_only`, `prefixes`,
   or the permissive "reply to every full group message" default. A recent-context
   buffer with a rule/model reply gate, per-group rate limits, quiet hours and

@@ -7,7 +7,7 @@ sidebar_label: Schema v4 and migration
 # Memory schema v4 and migration
 
 The main PicoClaw database schema is **v4**. PicoClaw 0.7.0 introduced the single
-`v3 → v4` migration segment. 0.7.25 through 0.9.32 do not change the main schema version;
+`v3 → v4` migration segment. 0.7.25 through 0.9.33 do not change the main schema version;
 they only add tables and columns to the independent `forget-ledger.db`.
 
 The old `v1 → v2 → v3` chain is intentionally gone. A v1 or v2 database is rejected
@@ -24,11 +24,11 @@ v3, before this build accepts it.
 | Derived views | `memory_summary_evidence`, `memory_dependencies`, cluster and summary `generation` and domain columns |
 | Durable work | `memory_jobs`, `memory_change_plans` |
 | Companion | `memory_commitments`, `memory_recalls`, `memory_recall_feedback` |
-| Semantic retrieval (optional add-on) | `entry_embeddings` (`entry_id, model` key, `dim`, `vector` BLOB, `content_hash`); a delete trigger removes vectors with the entry |
+| Semantic retrieval (optional add-on) | `entry_embeddings` (whole-entry vectors; `entry_id, model` key, `dim`, `vector` BLOB, `content_hash`) and `entry_embedding_chunks` (chunk vectors; `entry_id, model, chunk_index` key, `chunk_hash`, `content_hash`); delete triggers remove both with the entry |
 | Persona domains (0.9.16) | `personas.domain_id` + `ix_personas_domain`; a required repair column, so older databases fail closed until an explicit migrate adds it |
 | Forget safety | independent `memory/forget-ledger.db` with HMAC selectors and a recoverable target manifest |
 
-`entry_embeddings` is optional: older v4 databases open normally with the semantic channel disabled, and an explicit `picoclaw memory migrate` creates it idempotently (backup first). Only vectors matching the entry's current `content_hash` participate; vectors for other models stay isolated by the `model` column.
+`entry_embeddings` and `entry_embedding_chunks` are optional: older v4 databases open normally with the semantic channel disabled, and an explicit `picoclaw memory migrate` creates them idempotently (backup first). Only vectors matching the entry's current `content_hash` participate; vectors for other models stay isolated by the `model` column. Retrieval uses the best matching chunk per entry and falls back to the whole-entry vector until chunk backfill completes.
 
 ## 0.9.30 companion state (schema stays v4)
 

@@ -41,6 +41,8 @@ workspace/
   "proactive_topic_cooldown_days": 3,
   "semantic_retrieval_enabled": false,
   "embedding_model": "",
+  "semantic_min_similarity": 0.40,
+  "retrieval_min_score": 0.12,
   "companion_mood_enabled": false,
   "companion_mood_half_life_hours": 12,
   "relationship_stage_enabled": false,
@@ -64,7 +66,12 @@ workspace/
 - `proactive_silence_hours`：静默阈值，默认 72 小时。最近一条真实用户消息距今超过该阈值才会生成一次静默问候候选；内部渠道与 CLI 不计入活动时间。
 - `proactive_daily_limit` / `proactive_topic_cooldown_days`：每日主动消息上限（默认 3）与同话题冷却（默认 3 天）；静默问候天然每渠道每日最多一次，这两个上限在后续触发器（承诺到期、语气问候）中生效。
 - `domain_routes`：把渠道（`channel`）或单个会话（`channel` + `chat_id`）映射到记忆域。精确 `channel+chat_id` 优先于渠道级；未匹配的请求留在隔离的 `legacy_unassigned` 域。域必须先用 Dashboard 或 `POST /api/memory/domains` 创建（owner 操作）；模型不能提供或选择域。
-- `semantic_retrieval_enabled`（默认关闭）：开启语义检索通道。需要同时配置 `embedding_model`（`model_list` 中的 OpenAI 兼容模型名，须支持 `/embeddings` 端点）。查询向量走 LRU 缓存（128 条、TTL 10 分钟），失败自动退回四通道词面/时间检索；条目向量由后台 worker 每 5 分钟批量回填（每批 16 条）。后台「创建索引」按钮可手动触发全量回填；`entry_embeddings` 表不存在时不会执行并提示先迁移。文本会发送到该模型配置的 Provider（外部 API 即外发记忆正文），向量只存本地主库。
+- `semantic_retrieval_enabled`（默认关闭）：开启语义检索通道。需要同时配置 `embedding_model`（`model_list` 中的 OpenAI 兼容模型名，须支持 `/embeddings` 端点）。查询向量走 LRU 缓存（128 条、TTL 10 分钟），失败自动退回四通道词面/时间检索；条目向量由后台 worker 每 5 分钟分批回填。后台「创建索引」按钮可手动触发全量回填；`entry_embeddings` 或 `entry_embedding_chunks` 表不存在时不会执行并提示先迁移。文本会发送到该模型配置的 Provider（外部 API 即外发记忆正文），向量只存本地主库。
+- `semantic_min_similarity`（默认 `0.40`）：语义候选余弦低于该值时直接丢弃；范围 0–1，填 0 使用内置默认。
+- `retrieval_min_score`（默认 `0.12`）：最终得分低于该值的候选会被丢弃，因此没有真实答案的查询可以返回空结果，而不是强行给出 top-k。短关键词查询内部使用更高的 `0.20` 下限。范围 0–1，填 0 使用内置默认。
+- 长条目使用可选表 `entry_embedding_chunks` 做分块索引：每块建议 400–800 字符（最长 600，短段合并，单条最多 32 块），并带上首行标题。检索时同一 entry 取最佳块的余弦；尚未回填分块的条目继续使用旧的整条向量。
+- 关键词查询（≤6 字符）以 FTS/BM25 与锚点为主，语义只占低权重；长句/疑问句以语义为主。短查询没有词面命中时才允许高阈值语义兜底，避免短画像条目淹没关键词查询。
+- 排序后使用 MMR（λ=0.75）抑制近重复版本；`memory` 工具（`AllLayers`）最多保留 2 条 profile 结果；`inject_fictional=true` 时 real/work 与 fictional 交替合并，而不是在同一池里无序混排。
 - 伴侣状态（0.9.30，全部默认关闭）：`companion_mood_enabled` 助手情绪、`companion_mood_half_life_hours` 半衰期（1–72，默认 12）、`relationship_stage_enabled` 关系阶段与门控、`narrative_enabled` 关系里程碑。关闭时无派生写入、无固定块注入；详见下文「伴侣状态」。
 
 ## 记忆分类
@@ -200,9 +207,9 @@ FTS/LIKE 的 status/domain/realm/audience 过滤进入 SQL 后再应用候选上
 3. **LIKE**：一到两个汉字的短查询，以及 FTS 命中少于 5 条时的召回兜底。
 4. **时间通道**：相对时间短语转成区间，与 `event_at` 或 `valid_from/valid_to` 求重叠。
 5. **1-Hop**：从 Top 种子沿 related/caused/fulfilled/next_scene 扩展，目标节点重新做 status / realm / scope / audience 校验。
-6. **语义通道**（可选，`semantic_retrieval_enabled`）：查询与条目分别用 `embedding_model` 计算向量后按余弦相似度召回 top-20，再并入同一去重集合与层配额（relationship ≤2、其他 ≤6）。权限过滤（status/realm/audience/domain/layer）在 SQL 中与向量查询联动，先过滤后打分；只使用与条目当前正文 `content_hash` 匹配的向量，换模型后旧模型的向量按 `model` 列隔离、不参与检索，由回填 worker 逐批补齐新模型向量。提示词检索与 `memory` 工具的 search 都装配查询向量，并共享同一份 LRU 缓存（128 条、TTL 10 分钟）；工具路径的任何失败（无模型、超时、维度错误）自动退回四通道词面/时间检索。
+6. **语义通道**（可选，`semantic_retrieval_enabled`）：查询与条目分别用 `embedding_model` 计算向量后按余弦相似度召回 top-20，再并入同一去重集合与层配额（relationship ≤2、其他 ≤6）。可选分块表有数据时，entry 的语义分取最佳块余弦，而不是整篇平均；低于 `semantic_min_similarity` 的候选被丢弃，最终分低于 `retrieval_min_score` 的结果被丢弃，因此无答案查询可返回空。权限过滤（status/realm/audience/domain/layer）在 SQL 中与向量查询联动，先过滤后打分；只使用与条目当前正文 `content_hash` 匹配的向量，换模型后旧模型的向量按 `model` 列隔离、不参与检索，由回填 worker 逐批补齐新模型向量。提示词检索与 `memory` 工具的 search 都装配查询向量，并共享同一份 LRU 缓存（128 条、TTL 10 分钟）；工具路径的任何失败（无模型、超时、维度错误）自动退回四通道词面/时间检索。排序后通过 MMR 与 realm/profile 配额减少重复版本与短画像刷屏。
 
-语义通道依赖可选表 `entry_embeddings`：全新数据库自动创建；旧 v4 库需要显式运行 `picoclaw memory migrate` 才会建表（幂等、先备份），在此之前语义开关自动无效（其余检索不受影响）。语义检索**默认关闭**，未开启时不生成向量、不扫描；开启后检索为全向量扫描 + 余弦计算，万级条目内无感，十万级需评估主机内存（当前不做量化或近似索引）。忘记录入会通过删除触发器与条目同事务清除向量。仪表盘迁移页的 `optional_migrations` 会列出待创建的可选对象（当前为 `entry_embeddings`）；可选迁移不阻塞启动，也不计入 `needs_schema_migration`。/memory 设置页的「语义检索」区块在缺表时直接显示提示与「执行迁移」按钮，无需切换页面。
+语义通道依赖可选表 `entry_embeddings` 与 `entry_embedding_chunks`：全新数据库自动创建；旧 v4 库需要显式运行 `picoclaw memory migrate` 才会建表（幂等、先备份），在此之前语义开关自动无效（其余检索不受影响）。语义检索**默认关闭**，未开启时不生成向量、不扫描；开启后检索为全向量扫描 + 余弦计算，万级条目内无感，十万级需评估主机内存（当前不做量化或近似索引）。忘记录入会通过删除触发器与条目同事务清除向量。仪表盘迁移页的 `optional_migrations` 会列出待创建的可选对象（`entry_embeddings`、`entry_embedding_chunks`）；可选迁移不阻塞启动，也不计入 `needs_schema_migration`。/memory 设置页的「语义检索」区块在缺表时直接显示提示与「执行迁移」按钮，无需切换页面；「创建索引」会同时回填整条与分块向量，并返回 `chunks_processed`/`chunks_remaining`。
 
 固定块（基础内容 + boundary）最多使用总预算的 50%，其中基础内容再限制为固定块的 70%；`budget_tokens` 的剩余额度给检索。boundary 参与固定块预算，但第一条核心规则始终保留，即使它单独超限；裁剪与溢出通过 `FixedUsage.BoundaryCut/OverflowTokens/CoreOverflow` 暴露且为真实赋值。固定块耗尽预算时检索为 0，不再强制注入最低 200 token。过期条目在 Search、FTS/LIKE、时间、1-hop 和 capsule 中都在 SQL 过滤阶段排除。
 

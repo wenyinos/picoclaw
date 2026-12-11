@@ -1,5 +1,44 @@
 # 变更日志
 
+## v0.9.33
+
+### 新增
+
+- 长条目分块向量：新增可选表 `entry_embedding_chunks`，按标题/段落/空行切块（建议 400–800 字符、最多 32 块），检索时取同一 entry 的最佳块余弦，解决长文被整条向量平均的问题。
+- 查询类型分流：短关键词以 FTS/BM25 与锚点为主，长句/疑问句以语义为主；短查询无词面命中时只允许高阈值语义兜底。
+- 检索阈值：`memory.semantic_min_similarity`（默认 0.40）与 `memory.retrieval_min_score`（默认 0.12），弱候选被丢弃，无证据查询可返回空结果。
+- 后台记忆设置页新增「语义最低相似度」「最终分数下限」输入，五语言同步；手动「创建索引」同时回填整条与分块向量，并报告 `chunks_processed`/`chunks_remaining`。
+
+### 修复
+
+- 关键词评分不再把正文一次出现直接算作 1.0；facet/predicate/subject/标题保留高分，正文按词频、首次位置和长度计分。
+- FTS `bm25` 分值进入最终评分，LIKE 只作为短词/兜底通道；两字中文仍按设计走 LIKE。
+- 新增 MMR（λ=0.75）抑制 aftercare/设定稿等多版本条目占满结果；近重复去重阈值保持 0.85，pinned 不再完全绕过比较。
+- `memory` 工具（AllLayers）最多保留 2 条 profile；`inject_fictional=true` 时 real/work 与 fictional 交替合并。
+- 分块索引渐进回填：尚无分块的条目继续使用旧 `entry_embeddings` 向量，迁移期间不出现语义检索空窗。
+
+### 工程
+
+- 迁移新增 `entry_embedding_chunks` 可选对象（`CREATE TABLE/INDEX/TRIGGER IF NOT EXISTS`）；`OptionalMigrations` 与设置页迁移提示同步。
+- `pkg/memstore` 新增查询分类、关键词评分、MMR、realm/profile 配额、分块切分与 chunk 检索；`pkg/agent` 新增分块回填与报告字段。
+- 配置新增两个可选 float 字段，范围 0–1，缺省使用内置默认；旧 `config.json` 直接加载。
+- 主库 Schema 仍为 v4，配置 Schema 仍为 v3，无 v5。
+
+### 边界
+
+- 查询理解目前是规则版，不在热路径调用模型改写；未引入 cross-encoder rerank。
+- 完整分块检索需要显式执行一次 `picoclaw memory migrate`；不迁移仍可启动并使用旧整条向量。
+- 分块回填会增加一次性 Embedding API 成本；手动按钮每批最多 4 条分块处理，worker 每 5 分钟推进。
+- 语义检索仍会把记忆正文发送到所选 Embedding Provider，未开启时不生成或读取向量。
+
+### 验证
+
+- `go build -tags 'stdjson' ./...`
+- `go test -tags 'stdjson' ./pkg/memstore ./pkg/agent ./web/backend/api ./pkg/tools ./pkg/config -count=1 -timeout=600s`
+- 前端 `pnpm run lint` + `pnpm run build`
+- `make lint-docs`
+- `cd site && npm run build`
+
 ## v0.9.32
 
 ### 新增

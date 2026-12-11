@@ -3,7 +3,7 @@
 This directory contains the Docusaurus source for the documentation site published at
 [`https://wenyinos.github.io/picoclaw/`](https://wenyinos.github.io/picoclaw/).
 
-The site documents the `wenyinos/picoclaw` fork at release `0.9.32`. It started from the
+The site documents the `wenyinos/picoclaw` fork at release `0.9.33`. It started from the
 MIT-licensed upstream documentation site at
 [`sipeed/picoclaw_docs`](https://github.com/sipeed/picoclaw_docs) and keeps English and
 Simplified Chinese only. The Dashboard UI is localized separately in five languages
@@ -33,7 +33,7 @@ The static output is written to `site/build/` and deployed by the root
 
 - English pages live in `docs/`; Chinese translations live in
   `i18n/zh-Hans/docusaurus-plugin-content-docs/current/`.
-- Every published page must describe the current `0.9.32` code: configuration schema
+- Every published page must describe the current `0.9.33` code: configuration schema
   version 3, `channel_list`, SQLite memory schema v4, the explicit migration/repair
   paths, and the opt-in voice pipeline. Do not keep old `version: 2`, `channels`, or
   v1/v2 migration instructions.

@@ -6,7 +6,7 @@ sidebar_label: Schema v4 与迁移
 
 # 记忆 Schema v4 与迁移
 
-PicoClaw 主库 Schema 为 **v4**。0.7.0 引入唯一的 `v3 → v4` 迁移段。从 0.7.25 到 0.9.32 都不改变主库版本，只给独立 `forget-ledger.db` 增加表与列。
+PicoClaw 主库 Schema 为 **v4**。0.7.0 引入唯一的 `v3 → v4` 迁移段。从 0.7.25 到 0.9.33 都不改变主库版本，只给独立 `forget-ledger.db` 增加表与列。
 
 旧的 `v1 → v2 → v3` 链已移除。v1 或 v2 数据库会被明确拒绝，必须先用 0.6.x 构建打开一次升级到 v3。
 
@@ -20,11 +20,11 @@ PicoClaw 主库 Schema 为 **v4**。0.7.0 引入唯一的 `v3 → v4` 迁移段�
 | 派生视图 | `memory_summary_evidence`、`memory_dependencies`、cluster/summary 的 `generation` 与 domain 列 |
 | 持久任务 | `memory_jobs`、`memory_change_plans` |
 | 陪伴 | `memory_commitments`、`memory_recalls`、`memory_recall_feedback` |
-| 语义检索（可选增量） | `entry_embeddings`（`entry_id, model` 主键，`dim`、`vector` BLOB、`content_hash`）；删除触发器随条目清理向量 |
+| 语义检索（可选增量） | `entry_embeddings`（整条向量；`entry_id, model` 主键，`dim`、`vector` BLOB、`content_hash`）与 `entry_embedding_chunks`（分块向量；`entry_id, model, chunk_index` 主键，`chunk_hash`、`content_hash`）；两个删除触发器随条目清理向量 |
 | 人格域（0.9.16） | `personas.domain_id` + `ix_personas_domain`；required 修复列，旧库缺列时 fail-closed，显式 migrate 建列 |
 | 遗忘安全 | 独立 `memory/forget-ledger.db`，保存 HMAC 选择器与可恢复目标清单 |
 
-`entry_embeddings` 为可选表：旧 v4 库正常打开、语义通道自动禁用，显式 `picoclaw memory migrate` 幂等建表（先备份）。只有与条目当前 `content_hash` 匹配的向量参与检索；其他模型的向量按 `model` 列隔离。
+`entry_embeddings` 与 `entry_embedding_chunks` 为可选表：旧 v4 库正常打开、语义通道自动禁用，显式 `picoclaw memory migrate` 幂等建表（先备份）。只有与条目当前 `content_hash` 匹配的向量参与检索；其他模型的向量按 `model` 列隔离。检索取同一 entry 的最佳块余弦；分块回填完成前继续使用整条向量。
 
 ## 0.9.30 伴侣状态（Schema 仍为 v4）
 

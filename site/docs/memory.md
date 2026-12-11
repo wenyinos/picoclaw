@@ -12,7 +12,7 @@ PicoClaw keeps long-term facts in a local SQLite database instead of a free-form
 regenerable export produced by `picoclaw memory render`; PicoClaw never reads it at
 runtime, including when `memory.enabled` is `false`.
 
-The current schema is **v4**. Schema v4 is unchanged from 0.7.25 through 0.9.32; those
+The current schema is **v4**. Schema v4 is unchanged from 0.7.25 through 0.9.33; those
 releases only add tables to the independent forget ledger.
 
 ## Directory layout
@@ -48,7 +48,11 @@ For a portable workspace:
     "private_channel_exclusions": [],
     "inject_fictional": false,
     "review_required": true,
-    "episodic_retention_days": 365
+    "episodic_retention_days": 365,
+    "semantic_retrieval_enabled": false,
+    "embedding_model": "",
+    "semantic_min_similarity": 0.40,
+    "retrieval_min_score": 0.12
   }
 }
 ```
@@ -78,8 +82,10 @@ defaults.
 | `proactive_silence_hours` | `72` | Silence threshold for the quiet-outreach greeting. |
 | `proactive_daily_limit` | `3` | Per-local-day cap shared by all proactive triggers. |
 | `proactive_topic_cooldown_days` | `3` | Per-topic cooldown for proactive outreach. |
-| `semantic_retrieval_enabled` | `false` | Enables the optional semantic channel; also needs `embedding_model`. The dashboard **Create index** button runs a manual backfill only when `entry_embeddings` exists. |
+| `semantic_retrieval_enabled` | `false` | Enables the optional semantic channel; also needs `embedding_model`. The dashboard **Create index** button runs a manual backfill only when `entry_embeddings` and `entry_embedding_chunks` exist. |
 | `embedding_model` | `""` | `model_list` name of an OpenAI-compatible model exposing `/embeddings`. Vectors stay local; text is sent to that provider. |
+| `semantic_min_similarity` | `0.40` | Discards semantic candidates below this cosine. Range 0–1; zero keeps the default. |
+| `retrieval_min_score` | `0.12` | Drops final results below this score so no-answer queries can return empty. Range 0–1; zero keeps the default. |
 | `domain_routes` | `[]` | Maps `channel` (and optionally one `chat_id`) to a memory domain. Exact matches win; unrouted requests stay in `legacy_unassigned`. Domains are created by the owner via `POST /api/memory/domains`; the model cannot choose a domain. |
 
 The deprecated `private_channels` field is still accepted so old config files load, but
@@ -180,22 +186,27 @@ Hybrid retrieval shares one candidate set:
    targets are re-checked for status, realm, scope and audience.
 6. **Semantic** (optional) — query and entries are embedded with `embedding_model`
    and recalled by cosine similarity (top-20), then merged into the same dedupe set
-   and layer quotas. Permission filters run in SQL together with the vector query;
-   only vectors matching the entry's current `content_hash` participate, and vectors
-   for other models stay isolated. Query vectors use an LRU cache (128 entries,
-   10-minute TTL); any failure falls back to the lexical channels. Entry vectors are
-   backfilled every 5 minutes in batches of 16. Both prompt retrieval and the
-   `memory` tool search supply the query vector and share one LRU cache; any tool-path
-   failure falls back to the lexical/temporal channels.
+   and layer quotas. When the optional chunk table is populated, an entry's score is
+   the best matching chunk, not an average of the whole document. Candidates below
+   `semantic_min_similarity` are discarded and final results below
+   `retrieval_min_score` are dropped. Permission filters run in SQL together with the
+   vector query; only vectors matching the entry's current `content_hash` participate,
+   and vectors for other models stay isolated. Query vectors use an LRU cache (128
+   entries, 10-minute TTL); any failure falls back to the lexical channels. Both prompt
+   retrieval and the `memory` tool search supply the query vector and share one LRU
+   cache; any tool-path failure falls back to the lexical/temporal channels. MMR and
+   realm/profile quotas reduce duplicate variants and short-profile flooding.
 
-The semantic channel needs the optional `entry_embeddings` table. Fresh databases
-create it automatically; older v4 databases need an explicit `picoclaw memory
-migrate` (idempotent, backup first). Until then the switch has no effect and the other
-channels are unchanged. Forget removes vectors in the same transaction through a
-delete trigger. The dashboard migration page reports pending add-ons via
-`optional_migrations`; optional migrations never block startup. The settings tab's
-"Semantic retrieval" block shows the pending hint and a "Run migration" button
-inline.
+The semantic channel needs the optional `entry_embeddings` and
+`entry_embedding_chunks` tables. Fresh databases create both automatically; older v4
+databases need an explicit `picoclaw memory migrate` (idempotent, backup first). Until
+then the switch has no effect and the other channels are unchanged. Entries without
+chunk rows keep using their whole-entry vector during the gradual backfill. Forget
+removes vectors in the same transaction through delete triggers. The dashboard
+migration page reports pending add-ons via `optional_migrations`; optional migrations
+never block startup. The settings tab's "Semantic retrieval" block shows the pending
+hint and a "Run migration" button inline, and **Create index** reports
+`chunks_processed`/`chunks_remaining`.
 
 The fixed block (base content plus boundary) normally receives 50% of the total
 budget, and base content is capped at 70% of that fixed block. Boundaries participate
@@ -311,13 +322,14 @@ See [Schema v4 and migration](./memory-schema-v4.md) and
 
 ## Explicit boundaries
 
-The 0.9.32 build does not wire the full persistent `MemoryUseManifest`, temporary
-no-memory sessions, MMR, or long-document chunking and time extraction. Model-based
+The 0.9.33 build does not wire the full persistent `MemoryUseManifest`, temporary
+no-memory sessions, or event-time extraction beyond the deterministic relative-time
+parser. MMR and chunked retrieval are wired. Model-based
 extraction, embeddings/vector retrieval, proactive outreach and domain routing
 (including per-domain personas) are implemented but opt-in and off by default;
 presence of a field is not proof that the capability is enabled. Semantic retrieval
-is a full vector scan once enabled: negligible at ten-thousand scale, but evaluate
-host memory at hundred-thousand scale.
+scans whole-entry and chunk vectors once enabled: negligible at ten-thousand scale, but
+evaluate host memory at hundred-thousand scale.
 
 Long-term memory is not a security boundary by itself: a process with the same UID and
 filesystem access can bypass the application layer. Use host isolation and trusted

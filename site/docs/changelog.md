@@ -5,7 +5,26 @@ title: Changelog
 
 # Changelog
 
-## 0.9.32 — current stable
+## 0.9.33 — current stable
+
+### Chunked retrieval
+
+- Long entries are split by headings/paragraphs into the optional
+  `entry_embedding_chunks` table; retrieval uses the best matching chunk per entry.
+- Entries without chunks keep using whole-entry vectors during gradual backfill.
+- The manual **Create index** action reports `chunks_processed`/`chunks_remaining`.
+
+### Query routing and scores
+
+- Short keyword queries are lexical-first (FTS/BM25 plus anchors); long or
+  interrogative queries are semantic-first. A single late mention no longer gets a full
+  keyword score.
+- `semantic_min_similarity` (default 0.40) and `retrieval_min_score` (default 0.12)
+  filter weak candidates; no-answer queries can return empty.
+- MMR (λ=0.75), a two-profile cap for tool searches and realm interleaving reduce
+  duplicate and short-profile flooding.
+
+## 0.9.32 — previous stable
 
 ### Session concurrency
 
@@ -30,7 +49,7 @@ title: Changelog
   model ID for the `/embeddings` request and for the local vector key, fixing alias
   requests that previously failed at the provider.
 
-## 0.9.31 — previous stable
+## 0.9.31 — earlier stable
 
 ### Voice Studio provider
 
@@ -50,7 +69,7 @@ title: Changelog
   and does not call the clone API. The Voice page explains this next to the voice field.
 - No new required config; API keys still go to `.security.yml` only.
 
-## 0.9.30 — earlier stable
+## 0.9.30 — older stable
 
 ### Companion state (opt-in)
 

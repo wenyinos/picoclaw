@@ -15,11 +15,11 @@ v1/v2 数据库必须先用 0.6.x 打开一次升级到 v3，才能被当前版�
 | 派生视图 | `memory_summary_evidence`、`memory_dependencies`、簇/摘要的 `generation` 与域列 |
 | 持久任务 | `memory_jobs`、`memory_change_plans` |
 | 伴侣能力 | `memory_commitments`、`memory_recalls`、`memory_recall_feedback` |
-| 语义检索（可选增量） | `entry_embeddings`（`entry_id, model` 复合主键；`dim`、`vector` BLOB、`content_hash`）；删除触发器随条目同事务清理向量 |
+| 语义检索（可选增量） | `entry_embeddings`（整条向量；`entry_id, model` 复合主键；`dim`、`vector` BLOB、`content_hash`）与 `entry_embedding_chunks`（分块向量；`entry_id, model, chunk_index` 复合主键；`chunk_hash`、`content_hash`）；两个删除触发器随条目同事务清理向量 |
 | 人格（0.9.16） | `personas.domain_id` + `ix_personas_domain`：按记忆域隔离的人格；required 修复列，旧库缺列时 fail-closed，显式 migrate 建列（旧行回填 `legacy_unassigned`） |
 | 遗忘安全 | 独立 `memory/forget-ledger.db`（HMAC 选择器 + 可恢复目标清单） |
 
-`entry_embeddings` 是 v4 的可选增量表，不在启动缺对象检测的必选清单内：旧 v4 库缺失时 Open 正常、语义通道自动禁用，显式 `picoclaw memory migrate` 会创建（幂等，先备份）。只对与条目当前 `content_hash` 匹配的向量参与检索；换 embedding 模型后旧模型行按 `model` 隔离保留，由回填 worker 补齐新模型向量。
+`entry_embeddings` 与 `entry_embedding_chunks` 是 v4 的可选增量表，不在启动缺对象检测的必选清单内：旧 v4 库缺失时 Open 正常、语义通道自动禁用，显式 `picoclaw memory migrate` 会创建（幂等，先备份）。只对与条目当前 `content_hash` 匹配的向量参与检索；换 embedding 模型后旧模型行按 `model` 隔离保留，由回填 worker 补齐新模型向量。分块表额外记录 `chunk_index` 与 `chunk_hash`；检索取同一 entry 的最佳块余弦，尚未分块的条目继续使用整条向量。
 
 ## 0.9.30 伴侣状态（不改变 v4）
 

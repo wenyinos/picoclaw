@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '0.9.32',
+    value: '0.9.33',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -34,31 +34,31 @@ const stats = [
 const releaseHighlights = [
   {
     number: '01',
-    titleId: 'release.parallel.title',
-    title: 'Max parallel turns',
-    bodyId: 'release.parallel.body',
-    body: 'A dashboard setting for 1–8 concurrent session turns. 1 keeps every turn sequential; 2–8 let different sessions run in parallel while same-session messages stay serialized. Saved as agents.defaults.max_parallel_turns and applied after a gateway restart.',
+    titleId: 'release.chunks.title',
+    title: 'Chunked semantic index',
+    bodyId: 'release.chunks.body',
+    body: 'Long entries are split by headings and paragraphs into the optional entry_embedding_chunks table. Retrieval uses the best matching chunk per entry, so one buried fact is no longer averaged away by the rest of a 3,000-character memory.',
   },
   {
     number: '02',
-    titleId: 'release.index.title',
-    title: 'Create index on demand',
-    bodyId: 'release.index.body',
-    body: 'Memory settings adds a Create index button that calls POST /api/memory/embeddings/backfill, processes pending semantic vectors in batches of 16 and reports model, processed and remaining counts.',
+    titleId: 'release.routing.title',
+    title: 'Query-aware routing',
+    bodyId: 'release.routing.body',
+    body: 'Short keyword queries stay lexical-first with FTS/BM25 and anchors; long or interrogative queries stay semantic-first. A single late mention no longer receives a full keyword score, and FTS BM25 now enters final ranking.',
   },
   {
     number: '03',
-    titleId: 'release.guard.title',
-    title: 'Missing table, no call',
-    bodyId: 'release.guard.body',
-    body: 'Manual backfill checks entry_embeddings first. When the optional table is missing it returns a clear error and never calls the embedding API; the dashboard keeps the button disabled until the migration runs.',
+    titleId: 'release.floors.title',
+    title: 'Score floors, empty results',
+    bodyId: 'release.floors.body',
+    body: 'semantic_min_similarity (default 0.40) filters weak semantic candidates and retrieval_min_score (default 0.12) drops weak final results. A query with no real answer can return empty instead of a fabricated top-k.',
   },
   {
     number: '04',
-    titleId: 'release.alias.title',
-    title: 'Alias-safe embeddings',
-    bodyId: 'release.alias.body',
-    body: 'memory.embedding_model accepts a model_list model_name alias and resolves it to the real provider model ID for /embeddings requests and local vector keys. The memory schema stays v4 and existing config.json files still load.',
+    titleId: 'release.mmr.title',
+    title: 'MMR and quotas',
+    bodyId: 'release.mmr.body',
+    body: 'MMR (lambda 0.75) suppresses near-duplicate variants; memory tool searches cap profile rows at two; inject_fictional=true interleaves real/work and fictional results instead of mixing them in one unsorted pool.',
   },
 ];
 
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 0.9.32: dashboard Max Parallel Turns, manual semantic index backfill and alias-safe embedding models."
+      description="PicoClaw 0.9.33: chunked semantic memory retrieval, query-aware BM25 routing, score floors and MMR diversity."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v0.9.32 · Current stable</Translate>
+            <Translate id="homepage.badge">v0.9.33 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,14 +251,15 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 0.9.32</Translate>
+                <Translate id="release.title">New in 0.9.33</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  0.9.32 adds dashboard Max Parallel Turns (1–8), a manual Create
-                  index backfill for semantic vectors with a missing-table guard,
-                  and alias-safe embedding model resolution. The memory schema
-                  stays v4 and existing config.json files still load.
+                  0.9.33 rebuilds memory retrieval: long entries become chunk
+                  vectors, short keyword queries use BM25 while long questions stay
+                  semantic, and configurable similarity/final-score floors plus MMR
+                  stop weak or duplicate results from filling the top-k. The memory
+                  schema stays v4 and existing config.json files still load.
                 </Translate>
               </p>
             </div>
@@ -365,7 +366,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 0.9.32 release. The upstream project is sipeed/picoclaw.
+                the 0.9.33 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

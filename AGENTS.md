@@ -2,7 +2,7 @@
 
 本文件是 PicoClaw 仓库的工程规范，供人和 AI 代理共同遵守。与全局 `~/.zcode/AGENTS.md` 同时生效；冲突时以更具体、更严格的本文件为准。
 
-**本次核查基线：0.9.32，代码以本地 0.9.32 提交为准，主分支 `main`；主库 Schema v4，0.7.26 引入的「数据库修复」一次性升级向导仍保留且不改变主库版本。0.9.15 增加四项可选记忆能力（LLM 抽取、主动联系、语义检索、多域路由），全部默认关闭；0.9.16 补齐 memory 工具的语义检索与 persona 按域隔离；0.9.20 将 QQ 传输层替换为 GoQQBot v0.3.0（botgo 仅保留 dto/options 纯类型）；0.9.21 新增后台 Agent 全局温度设置（`agents.defaults.temperature`）与 `memory` search 的 `limit` 支持；0.9.30 新增默认关闭的伴侣状态（助手情绪、关系阶段、关系里程碑）、知乎站内搜索/热榜/直答/知识库/小工具（复用 `tools.web.zhihu_search.access_secret`），并把工具页改为私聊/群聊双开关（硬件默认关闭，skills/MCP 强制私聊）；0.9.31 新增 Voice Studio（阿里云伶鹊）语音渠道（平台原点映射 `/v1/tts/synthesize`、平台音色 ID（系统音色或克隆音色）、preset/style 模式，音色克隆在平台控制台完成，PicoClaw 不上传参考音频）；0.9.32 新增后台「最大并行会话数」（`agents.defaults.max_parallel_turns`，1–8）与记忆页「创建索引」手动语义索引回填（`entry_embeddings` 表缺失时拒绝执行），并修复 `memory.embedding_model` 别名解析为真实模型 ID。** 该基线用于说明实现状态，不是后续任务可以跳过源码核对的依据。
+**本次核查基线：0.9.33，代码以本地 0.9.33 提交为准，主分支 `main`；主库 Schema v4，0.7.26 引入的「数据库修复」一次性升级向导仍保留且不改变主库版本。0.9.15 增加四项可选记忆能力（LLM 抽取、主动联系、语义检索、多域路由），全部默认关闭；0.9.16 补齐 memory 工具的语义检索与 persona 按域隔离；0.9.20 将 QQ 传输层替换为 GoQQBot v0.3.0（botgo 仅保留 dto/options 纯类型）；0.9.21 新增后台 Agent 全局温度设置（`agents.defaults.temperature`）与 `memory` search 的 `limit` 支持；0.9.30 新增默认关闭的伴侣状态（助手情绪、关系阶段、关系里程碑）、知乎站内搜索/热榜/直答/知识库/小工具（复用 `tools.web.zhihu_search.access_secret`），并把工具页改为私聊/群聊双开关（硬件默认关闭，skills/MCP 强制私聊）；0.9.31 新增 Voice Studio（阿里云伶鹊）语音渠道（平台原点映射 `/v1/tts/synthesize`、平台音色 ID（系统音色或克隆音色）、preset/style 模式，音色克隆在平台控制台完成，PicoClaw 不上传参考音频）；0.9.32 新增后台「最大并行会话数」（`agents.defaults.max_parallel_turns`，1–8）与记忆页「创建索引」手动语义索引回填（`entry_embeddings` 表缺失时拒绝执行），并修复 `memory.embedding_model` 别名解析为真实模型 ID；0.9.33 重构长期记忆检索：可选分块表 `entry_embedding_chunks`、查询类型分流与 BM25、`semantic_min_similarity`/`retrieval_min_score` 下限、MMR 与 realm/profile 配额，以及规则版查询理解。** 该基线用于说明实现状态，不是后续任务可以跳过源码核对的依据。
 
 ## 0. 开始工作前
 
@@ -168,7 +168,7 @@ pnpm run format
 
 1. **只保留 v3 → v4 单段迁移。** 不得恢复 v1 → v2 → v3 旧迁移链；v1/v2 数据库必须明确拒绝，并提示先用 0.6.x 升级到 v3。
 2. **禁止在 `Open`/启动路径自动迁移或自愈业务 Schema。** 已有 v3 库或缺对象的 v4 库必须以故障关闭模式打开，受保护读写返回 `ErrMigrationRequired`。主入口是 `picoclaw memory migrate` 或仪表盘迁移页；`memory repair` 也能进入迁移维护路径，必须按显式数据变更对待。全新空库可直接初始化为 v4；未知/未来版本不得猜测修复。
-   - `entry_embeddings`（0.9.15 语义检索）是**可选增量表**，不在启动缺对象门禁内：旧 v4 库缺失时正常打开、语义通道自动禁用，显式 migrate（迁移页或设置页内联按钮）幂等创建，`MigrationStatus.OptionalMigrations` 负责提示；不得把它加入 `nonRepairableV4Tables` 或 `NeedsSchemaMigration` 的必需清单。
+   - `entry_embeddings`（0.9.15 语义检索）与 `entry_embedding_chunks`（0.9.33 分块语义检索）是**可选增量表**，不在启动缺对象门禁内：旧 v4 库缺失时正常打开、语义通道自动禁用，显式 migrate（迁移页或设置页内联按钮）幂等创建，`MigrationStatus.OptionalMigrations` 负责提示；不得把它们加入 `nonRepairableV4Tables` 或 `NeedsSchemaMigration` 的必需清单。
 3. **迁移顺序固定：** 只读预检 → `VACUUM INTO` 备份 → 单事务 DDL/数据转换 → 最后写 `schema_version=4`。重复执行必须幂等，第二次零变更。
 4. **迁移不得猜测归属。** 旧数据进入 `legacy_unassigned` 隔离域；`sources` 逐字段保留证据原文、模型、prompt 版本、置信度、确认标志与 `message_id`，缺失列才用显式默认值。
 5. **备份/恢复必须保全独立账本及 HMAC 身份。** `forget-ledger.db` 当前与 `memory.db` 同目录、权限 0600，但主库 `VACUUM INTO` 不会包含它。恢复旧主库必须使用最新有效账本，不能拿旧账本覆盖最新墓碑；身份缺失/损坏时应故障关闭，不得静默换新身份。主库与账本没有共同原子事务，恢复后必须用 `ledger-verify` 核对身份并重放未完成的删除义务。
@@ -210,6 +210,7 @@ pnpm run format
 - 空上下文不等于管理员：普通域感知查询/写入的无域兼容默认是 `legacy_unassigned`，不是所有低层 Store API 都自带该限制。敏感操作缺可信身份时拒绝，不能降级为全库视图或借管理接口扩大权限。
 - 多域路由（0.9.15）：`memory.domain_routes` 是 owner 配置，精确 `channel+chat_id` 优先于渠道级，未匹配落 `legacy_unassigned`；域由宿主从配置解析并写入请求上下文，模型不能提供或选择域。路由必须贯通抽取、`memory` 工具、固定块/检索、关系状态、persona 与主动联系。
 - persona 按域隔离（0.9.16）：`personas.domain_id` 是 required 修复列（缺列 fail-closed，显式 migrate 建列并回填 `legacy_unassigned`）；固定块优先取当前域 active persona，域无 active 时回退 legacy 全局默认；激活只影响同 `scope+domain`，不得跨域取消。`memory` 工具的 `search` 与提示词检索共享查询向量解析器与 LRU 缓存，语义失败必须降级四通道。
+- 0.9.33 检索契约：短关键词（≤6 字符）以 FTS/BM25 与锚点为主，长句/疑问句以语义为主；正文一次出现不得等价于满词面分，FTS `bm25` 必须进入最终评分。语义候选先过 `semantic_min_similarity`（默认 0.40），最终结果过 `retrieval_min_score`（默认 0.12，短关键词内部 0.20），无证据查询允许返回空。可选 `entry_embedding_chunks` 必须按标题/段落切块（≤600 字符、≤32 块），检索取 entry 最佳块余弦；未分块 entry 回退整条向量。排序后必须执行 MMR（λ=0.75）、`memory` 工具 profile 上限 2、`inject_fictional=true` 时 real/work 与 fictional 交替合并；pinned 可优先但不得绕过阈值与比较。
 
 ### 4.6 发送点与接收方
 
@@ -217,7 +218,7 @@ pnpm run format
 - 当前配置入口是 `memory.allowed_chat_recipients`：匹配不区分大小写的 `provider` 或 `provider/model`，空列表是兼容放行，**不是已经实现严格默认拒绝**；也不等同于数据库 processing grant 或 endpoint 级授权。
 - `budget_tokens=0` 不是关闭记忆的可靠方式：上下文装配会回落到默认固定预算，而现有 egress 检查又以正预算为条件。需要停用时使用明确的 enabled/权限控制并核对运行时是否生效。
 - **预算边界契约：** 固定块（persona/relationship/profile/boundary）先取总预算的 50%，基础内容再限制为固定块的 70%；boundary 参与固定块预算裁剪，但第一条核心规则即使超限也保留。`FixedUsage.BaseTokens/BoundaryTokens/TotalTokens/BoundaryCut/OverflowTokens/CoreOverflow` 必须真实赋值，不能用字段存在代替最终装配与账单一致性。
-- 0.9.15 起三项原“未接线”能力已实现但**全部默认关闭**：LLM 抽取（`llm_extraction_enabled`）、语义检索（`semantic_retrieval_enabled` + `embedding_model`，文本外发到所选 Provider）、主动联系（`proactive_recall_enabled`）。默认阶段摘要仍为本地规则；外部摘要、MMR 与完整 `MemoryUseManifest` 仍未接线。接入类能力必须保持独立用途/接收方许可、成本上限与故障降级，不得默认外发历史；语义检索必须继续按可用性降级回四通道词面/时间检索。
+- 0.9.15 起三项原“未接线”能力已实现但**全部默认关闭**：LLM 抽取（`llm_extraction_enabled`）、语义检索（`semantic_retrieval_enabled` + `embedding_model`，文本外发到所选 Provider）、主动联系（`proactive_recall_enabled`）。默认阶段摘要仍为本地规则；外部摘要与完整 `MemoryUseManifest` 仍未接线；0.9.33 起 MMR 已接入检索后处理。接入类能力必须保持独立用途/接收方许可、成本上限与故障降级，不得默认外发历史；语义检索必须继续按可用性降级回四通道词面/时间检索。
 - 主动联系（0.9.15）：heartbeat 每轮最多注入一条候选，优先级为承诺到期 → 计划候选 → 语气问候 → 静默问候；四类触发器共享每日上限（本地自然日）与 topic 冷却。发送前必须默认关闭、重检目标/授权/限频；群聊/公开渠道整体跳过；投递状态 fail-closed（sent/cancelled/delivery_unknown/failed）；到期只生成提醒候选，不自动判违约。
 
 ### 4.7 语音合成

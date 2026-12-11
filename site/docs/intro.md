@@ -11,7 +11,7 @@ PicoClaw is a self-hosted personal AI assistant written in Go. It runs on a lapt
 home server or a small board, connects to the chat apps you already use, executes
 tools, and keeps a workspace you own.
 
-This documentation follows the **`wenyinos/picoclaw` fork** at release **0.9.32**. The
+This documentation follows the **`wenyinos/picoclaw` fork** at release **0.9.33**. The
 upstream project is [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw).
 
 ## Why this fork
@@ -28,18 +28,34 @@ The 0.7 line turns the memory V4 foundation into a governed, fail-closed memory 
 | 🖥️ **Companion dashboard** | `/memory` provides overview, search, review, relationship/persona editing, settings, migration, repair and the 0.7.26 upgrade wizard. |
 | 📦 **Portable workspace** | Relative paths, `memory.db` + `forget-ledger.db` as a pair, no machine-specific absolute paths. |
 
-## What's new in 0.9.32
+## What's new in 0.9.33
+
+- **Chunked semantic index** — long entries are split by headings and paragraphs
+  into the optional `entry_embedding_chunks` table (roughly 400–800 runes, max 600,
+  up to 32 chunks). Retrieval uses the best matching chunk per entry instead of one
+  averaged whole-document vector.
+- **Query routing and BM25** — short keyword queries stay lexical-first and use
+  FTS/BM25 plus anchors; long or interrogative queries stay semantic-first. A single
+  mention buried in a long document no longer receives a full keyword score.
+- **Score floors** — `semantic_min_similarity` (default 0.40) filters weak semantic
+  candidates and `retrieval_min_score` (default 0.12) drops weak final results, so a
+  query with no answer can return empty instead of a fabricated top-k.
+- **MMR and quotas** — MMR suppresses near-duplicate variants; `memory` tool searches
+  cap profile rows at two; `inject_fictional=true` interleaves real/work and fictional
+  results instead of mixing them in one unsorted pool.
+
+## Retained from 0.9.32
 
 - **Max Parallel Turns** — the dashboard config page exposes
   `agents.defaults.max_parallel_turns` (1–8, default 1). `1` keeps every turn
   sequential; `2–8` lets different sessions run in parallel while same-session
   messages stay serialized. A gateway restart applies the change.
 - **Manual semantic index** — Memory settings now has a **Create index** button that
-  calls `POST /api/memory/embeddings/backfill` and processes pending vectors in batches
-  of 16, returning the model, processed count and remaining count.
-- **Missing-table guard** — the manual backfill first checks `entry_embeddings`; when
-  the table is missing it returns a clear error and never calls the embedding API, and
-  the dashboard button stays disabled until the optional migration runs.
+  calls `POST /api/memory/embeddings/backfill` and processes pending vectors, returning
+  the model, processed count and remaining count (plus chunk counts).
+- **Missing-table guard** — the manual backfill first checks `entry_embeddings` and
+  `entry_embedding_chunks`; when either is missing it returns a clear error and never
+  calls the embedding API, and the dashboard button stays disabled until migration.
 - **Embedding alias fix** — `memory.embedding_model` accepts a `model_list`
   `model_name` alias and resolves it to the real provider model ID for the
   `/embeddings` request and local vector keys.
