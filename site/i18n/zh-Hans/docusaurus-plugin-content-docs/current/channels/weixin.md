@@ -78,7 +78,7 @@ PicoClaw 会自动将微信的 context token 持久化到磁盘，使对话会�
 
 ## 语音回复
 
-微信个人号支持语音回复。先在后台「语音」页配置 MiMo 或 Qwen-Audio-TTS，再在微信渠道页开启「允许语音回复」，由模型调用 `send_tts`。
+微信个人号支持语音回复。先在后台「语音」页配置 MiMo、Qwen-Audio-TTS 或 Voice Studio，再在微信渠道页开启「允许语音回复」，由模型调用 `send_tts`。
 
 iLink 的 `voice_item` 只接受 SILK 编码，PicoClaw TTS 输出 MP3；实测 MP3 作为 `VoiceItem` 时接口返回成功但微信客户端不显示。因此当前实现把 TTS MP3 作为文件附件发送，确保用户能收到并播放。SILK 语音条留待后续接入编码器后再启用。开启语音不会把每条助手回复自动转成音频。
 

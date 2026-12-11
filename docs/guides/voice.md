@@ -1,10 +1,10 @@
 # Voice synthesis
 
-PicoClaw 0.9.30 keeps the global voice-synthesis page and per-channel voice authorization, and corrects Telegram delivery: MP3 output from `send_tts` is sent as a native voice note without transcoding. Voice remains explicit: enabling a channel does not convert every assistant reply into audio; the model invokes `send_tts`.
+PicoClaw 0.9.31 keeps the global voice-synthesis page and per-channel voice authorization, and corrects Telegram delivery: MP3 output from `send_tts` is sent as a native voice note without transcoding. Voice remains explicit: enabling a channel does not convert every assistant reply into audio; the model invokes `send_tts`.
 
 ## Configure a provider
 
-Open **Voice** in the dashboard. Both providers keep independent profiles, but only one is active at a time.
+Open **Voice** in the dashboard. Each provider keeps an independent profile, but only one is active at a time.
 
 Use **Test configuration** to make one short non-streaming synthesis with the values
 currently in the form. The test does not save the configuration or return the audio; it
@@ -56,7 +56,25 @@ Style mode supports two instruction sources:
 - `custom` (custom preset): uses the default style instruction for every style-mode request. Saving or testing fails when it is empty.
 - `auto` (auto-generate): ignores the backend preset. When the model calls `send_tts`, it passes a short `voice_request` and the text model generates a one-sentence style instruction.
 
-Both providers output MP3. Qwen returns an audio URL; PicoClaw downloads it immediately, validates the actual MP3 content, stores it through the media store, and only then sends it to channels.
+Qwen returns an audio URL; PicoClaw downloads it immediately, validates the actual MP3 content, stores it through the media store, and only then sends it to channels.
+
+### Voice Studio
+
+Voice Studio is the Aliyun LingQue platform. The adapter maps the configured origin to the single native endpoint `/v1/tts/synthesize` and sends `Authorization: Bearer <API key>`.
+
+| Field | Required | Notes |
+|---|---|---|
+| Base URL | yes | Platform origin only, for example `https://convai-platform.aliyuncs.com`; a base URL with a path is rejected |
+| Model | yes | Editable, for example `cosyvoice-v3-flash` |
+| Default voice | yes | Platform voice ID (UUID), for example `55150124-5f83-4587-8090-ee33e0f0545d` |
+| Instruction source | for style mode | `custom` (custom preset) or `auto` (auto-generate) |
+| API Key | yes | Write-only; stored in `.security.yml` |
+
+Voice cloning is not performed by PicoClaw. There is no reference-audio upload and no clone API call: create and save the cloned voice in the Voice Studio console, then paste its voice ID (UUID) into **Default voice**. The picker lists the platform system voices; typing a custom value also works for cloned voice IDs.
+
+Voice Studio supports `preset` and `style`. Requests always use `format=mp3` and `sample_rate=24000`; `volume=50`, `rate=1.0` and `pitch=1.0` are fixed defaults. The API returns an audio URL; PicoClaw downloads it immediately, validates the actual MP3 content, stores it through the media store, and only then sends it to channels.
+
+All three providers output MP3.
 
 ## Enable channels
 
@@ -131,6 +149,15 @@ A typical QQ configuration after manual opt-in:
           "default_instruction": "",
           "instruction_mode": "custom",
           "sample_rate": 24000
+        },
+        "voice-studio": {
+          "base_url": "https://convai-platform.aliyuncs.com",
+          "model": "cosyvoice-v3-flash",
+          "default_mode": "preset",
+          "default_voice": "55150124-5f83-4587-8090-ee33e0f0545d",
+          "default_instruction": "",
+          "instruction_mode": "custom",
+          "sample_rate": 24000
         }
       }
     }
@@ -154,7 +181,7 @@ The legacy `voice.tts_model_name` and `model_list` path remains supported when n
 
 ## Output and cleanup
 
-- Both providers use non-streaming MP3.
+- All three providers use non-streaming MP3.
 - Telegram uploads the MP3 directly through `SendVoice`; no audio transcoding is performed.
 - WeCom treats only AMR as voice; MP3 and other formats fall back to a file.
 - The QQ adapter parses MP3 duration for CBR and VBR files.
@@ -165,4 +192,4 @@ The legacy `voice.tts_model_name` and `model_list` path remains supported when n
 
 ## Boundaries
 
-Version 0.9.30 does not support voice cloning, Qwen3-TTS, Qwen inline voice design, automatic voice for every reply, or automatic splitting of long audio into multiple voice messages. Telegram sends MP3 voice notes directly; MP3 → AMR transcoding for native WeCom voice messages is out of scope. Explicit voice requests such as "讲个笑话" or "唱个歌" trigger `send_tts`, but that is not the same as converting every reply to voice.
+Version 0.9.31 does not support cloning a voice from an uploaded reference audio inside PicoClaw (Voice Studio clones must be created in its console and referenced by voice ID), Qwen3-TTS, Qwen inline voice design, automatic voice for every reply, or automatic splitting of long audio into multiple voice messages. Telegram sends MP3 voice notes directly; MP3 → AMR transcoding for native WeCom voice messages is out of scope. Explicit voice requests such as "讲个笑话" or "唱个歌" trigger `send_tts`, but that is not the same as converting every reply to voice.

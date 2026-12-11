@@ -48,11 +48,15 @@ func TestVoiceConfigAPI_DefaultsAndSaveWithoutKeyExposure(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &initial); err != nil {
 		t.Fatalf("decode GET: %v", err)
 	}
-	if !initial.Enabled || initial.Ready || len(initial.Presets) != 2 {
+	if !initial.Enabled || initial.Ready || len(initial.Presets) != 3 {
 		t.Fatalf("unexpected initial response: %+v", initial)
 	}
-	if initial.Providers["mimo"].APIKeySet || initial.Providers["qwen-audio-tts"].APIKeySet {
+	if initial.Providers["mimo"].APIKeySet || initial.Providers["qwen-audio-tts"].APIKeySet ||
+		initial.Providers["voice-studio"].APIKeySet {
 		t.Fatal("new config must not report API keys")
+	}
+	if len(initial.Providers["voice-studio"].SupportedModes) != 2 {
+		t.Fatalf("voice-studio modes = %v", initial.Providers["voice-studio"].SupportedModes)
 	}
 
 	const key = "sk-voice-api-test"
@@ -478,6 +482,65 @@ func TestVoiceConfigAPI_TestSynthesisWithoutSaving(t *testing.T) {
 	}
 	if cfg.Voice.TTS.ActiveProvider != "" || len(cfg.Voice.TTS.Providers) != 0 {
 		t.Fatalf("test endpoint must not save settings: %+v", cfg.Voice.TTS)
+	}
+}
+
+func TestVoiceConfigAPI_VoiceStudioOriginAndVoiceID(t *testing.T) {
+	handler, mux := newVoiceTestHandler(t)
+	const clonedVoice = "c0a1f5d2-1111-4bbb-9ccc-0123456789ab"
+	update := map[string]any{
+		"enabled":         true,
+		"active_provider": "voice-studio",
+		"providers": map[string]any{
+			"voice-studio": map[string]any{
+				"base_url":      "https://convai-platform.aliyuncs.com",
+				"model":         "cosyvoice-v3-flash",
+				"default_mode":  "style",
+				"default_voice": clonedVoice,
+				"api_key":       "key",
+			},
+		},
+		"media_cleanup": map[string]any{
+			"enabled":          true,
+			"max_age_minutes":  30,
+			"interval_minutes": 5,
+		},
+	}
+	body, _ := json.Marshal(update)
+	rec := performVoiceRequest(t, mux, http.MethodPut, string(body))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("custom instruction status = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "Voice Studio default instruction") {
+		t.Fatalf("error does not explain the missing instruction: %s", rec.Body.String())
+	}
+
+	update["providers"].(map[string]any)["voice-studio"].(map[string]any)["instruction_mode"] = "auto"
+	body, _ = json.Marshal(update)
+	rec = performVoiceRequest(t, mux, http.MethodPut, string(body))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	loaded, err := config.LoadConfig(handler.configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	profile := loaded.Voice.TTS.Providers["voice-studio"]
+	if profile.DefaultVoice != clonedVoice {
+		t.Fatalf("default_voice = %q", profile.DefaultVoice)
+	}
+	if profile.SampleRate != 24000 {
+		t.Fatalf("sample_rate = %d, want 24000", profile.SampleRate)
+	}
+
+	update["providers"].(map[string]any)["voice-studio"].(map[string]any)["base_url"] = "https://convai-platform.aliyuncs.com/v1/tts/synthesize"
+	body, _ = json.Marshal(update)
+	rec = performVoiceRequest(t, mux, http.MethodPut, string(body))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("path base URL status = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "must be an origin") {
+		t.Fatalf("error does not explain the origin contract: %s", rec.Body.String())
 	}
 }
 

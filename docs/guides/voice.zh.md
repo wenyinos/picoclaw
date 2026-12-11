@@ -1,10 +1,10 @@
 # 语音合成
 
-PicoClaw 0.9.30 保留全局语音合成配置页和渠道级语音授权，并修正 Telegram 的语音投递：`send_tts` 生成的 MP3 作为原生语音气泡发送，不需要转码。语音仍是显式能力：开启渠道语音不会把所有回复自动转成音频，只有模型调用 `send_tts` 工具时才合成。
+PicoClaw 0.9.31 保留全局语音合成配置页和渠道级语音授权，并修正 Telegram 的语音投递：`send_tts` 生成的 MP3 作为原生语音气泡发送，不需要转码。语音仍是显式能力：开启渠道语音不会把所有回复自动转成音频，只有模型调用 `send_tts` 工具时才合成。
 
 ## 配置服务渠道
 
-在后台打开“语音”。MiMo 与 Qwen-Audio-TTS 保存独立配置档案，但同时只有一个活动渠道。
+在后台打开“语音”。MiMo、Qwen-Audio-TTS 与 Voice Studio 保存独立配置档案，但同时只有一个活动渠道。
 
 “检测配置”会使用当前表单值发起一次最小非流式合成，不保存配置，也不返回音频；它用于确认
 Provider、凭据和 MP3 响应是否有效。保存后如果界面提示需要重启，可点击右上角
@@ -55,7 +55,25 @@ Qwen 支持 `preset` 和 `style`。它不支持 MiMo 的内联音色设计；Qwe
 - `custom`（自定义预设）：使用「默认风格指令」，所有风格模式请求固定使用该指令；为空时保存或配置检测会失败。
 - `auto`（自动生成预设）：忽略后台预设；模型调用 `send_tts` 时传入简短的 `voice_request`，由文本模型生成一句话风格指令。
 
-两个 Provider 都输出 MP3。Qwen 返回音频 URL；PicoClaw 会立即下载、校验真实 MP3 内容、写入 MediaStore，然后再交给渠道发送。
+Qwen 返回音频 URL；PicoClaw 会立即下载、校验真实 MP3 内容、写入 MediaStore，然后再交给渠道发送。
+
+### Voice Studio
+
+Voice Studio 是阿里云伶鹊平台。适配器把配置的平台原点映射为唯一原生 Endpoint `/v1/tts/synthesize`，并使用 `Authorization: Bearer <API Key>` 认证。
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| Base URL | 是 | 只填平台原点，例如 `https://convai-platform.aliyuncs.com`；带路径的 Base URL 会被拒绝 |
+| 模型 | 是 | 可编辑，例如 `cosyvoice-v3-flash` |
+| 默认音色 | 是 | 平台音色 ID（UUID），例如 `55150124-5f83-4587-8090-ee33e0f0545d` |
+| 指令来源 | 风格模式需要 | `custom`（自定义预设）或 `auto`（自动生成预设） |
+| API Key | 是 | 只写，保存在 `.security.yml` |
+
+PicoClaw 不执行音色克隆：没有参考音频上传，也不调用克隆 API。请先在 Voice Studio 控制台克隆并保存音色，再把音色 ID（UUID）填到“默认音色”。下拉列表是平台预置系统音色；克隆音色 ID 也可以直接输入。
+
+Voice Studio 支持 `preset` 和 `style`。请求固定使用 `format=mp3`、`sample_rate=24000`，`volume=50`、`rate=1.0`、`pitch=1.0` 为固定默认值。API 返回音频 URL；PicoClaw 会立即下载、校验真实 MP3 内容、写入 MediaStore，然后再交给渠道发送。
+
+三个 Provider 都输出 MP3。
 
 ## 开启渠道
 
@@ -129,6 +147,15 @@ Qwen 支持 `preset` 和 `style`。它不支持 MiMo 的内联音色设计；Qwe
           "default_instruction": "",
           "instruction_mode": "custom",
           "sample_rate": 24000
+        },
+        "voice-studio": {
+          "base_url": "https://convai-platform.aliyuncs.com",
+          "model": "cosyvoice-v3-flash",
+          "default_mode": "preset",
+          "default_voice": "55150124-5f83-4587-8090-ee33e0f0545d",
+          "default_instruction": "",
+          "instruction_mode": "custom",
+          "sample_rate": 24000
         }
       }
     }
@@ -152,7 +179,7 @@ API Key 不进入 `config.json`。后台通过现有安全机制写入权限受�
 
 ## 输出与缓存
 
-- 两个 Provider 均使用非流式 MP3。
+- 三个 Provider 均使用非流式 MP3。
 - Telegram 直接上传 MP3 并调用 `SendVoice`，不经过音频转码。
 - 企业微信只把 AMR 识别为语音；MP3 和其他格式降级为文件。
 - QQ 适配器解析 MP3 CBR/VBR 时长。
@@ -161,6 +188,6 @@ API Key 不进入 `config.json`。后台通过现有安全机制写入权限受�
 - TTS 音频保存在 `<workspace>/media`，不再写入系统临时目录。
 - 语音页提供「清理音频缓存」按钮，手动删除超过 1 分钟的 `tts-*.mp3`；只删普通文件，不跟随符号链接。
 
-## 0.9.30 边界
+## 0.9.31 边界
 
-0.9.30 不支持音色克隆、Qwen3-TTS、Qwen 内联音色设计、每条回复自动转语音，也不会自动把超长音频拆成多条语音。Telegram 直接发送 MP3 语音气泡；企业微信原生语音条所需的 MP3 → AMR 转码不在本次范围内。明确的语音请求（例如“讲个笑话”“唱个歌”）会触发 `send_tts`，但这不等同于全量自动语音。
+0.9.31 不支持在 PicoClaw 内上传参考音频做音色克隆（Voice Studio 的克隆音色需在平台控制台创建后填音色 ID）、Qwen3-TTS、Qwen 内联音色设计、每条回复自动转语音，也不会自动把超长音频拆成多条语音。Telegram 直接发送 MP3 语音气泡；企业微信原生语音条所需的 MP3 → AMR 转码不在本次范围内。明确的语音请求（例如“讲个笑话”“唱个歌”）会触发 `send_tts`，但这不等同于全量自动语音。

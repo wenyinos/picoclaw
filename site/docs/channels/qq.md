@@ -146,7 +146,7 @@ memory extraction. `GROUP_DEL_ROBOT` is log-only because the bot has already lef
 
 ## Voice replies
 
-Voice is disabled for every channel by default. Configure MiMo or Qwen-Audio-TTS on the
+Voice is disabled for every channel by default. Configure MiMo, Qwen-Audio-TTS or Voice Studio on the
 dashboard **Voice** page, then enable **Allow voice replies** on the QQ channel page.
 
 `send_tts` produces non-streaming MP3. Audio up to 60 seconds is sent as a QQ voice

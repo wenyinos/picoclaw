@@ -180,7 +180,7 @@ func (t *QwenTTSProvider) SynthesizeWithRequest(
 		return nil, fmt.Errorf("Qwen TTS response is missing output.audio.url")
 	}
 
-	audioBytes, err := downloadQwenAudio(ctx, audioURL)
+	audioBytes, err := downloadTTSAudio(ctx, audioURL)
 	if err != nil {
 		return nil, err
 	}
@@ -196,49 +196,52 @@ func (t *QwenTTSProvider) SynthesizeWithRequest(
 	}, nil
 }
 
-func downloadQwenAudio(ctx context.Context, rawURL string) ([]byte, error) {
+// downloadTTSAudio downloads and size-limits an audio URL returned by a
+// provider. Both Qwen-Audio-TTS and Voice Studio return a signed URL instead
+// of inline audio.
+func downloadTTSAudio(ctx context.Context, rawURL string) ([]byte, error) {
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
-		return nil, fmt.Errorf("invalid Qwen audio URL: %w", err)
+		return nil, fmt.Errorf("invalid TTS audio URL: %w", err)
 	}
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
-		return nil, fmt.Errorf("Qwen audio URL scheme must be http or https")
+		return nil, fmt.Errorf("TTS audio URL scheme must be http or https")
 	}
 	if parsed.Host == "" || parsed.User != nil {
-		return nil, fmt.Errorf("invalid Qwen audio URL")
+		return nil, fmt.Errorf("invalid TTS audio URL")
 	}
 
 	client := &http.Client{
 		Timeout: 60 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 5 {
-				return fmt.Errorf("too many Qwen audio redirects")
+				return fmt.Errorf("too many TTS audio redirects")
 			}
 			if req.URL.Scheme != "http" && req.URL.Scheme != "https" {
-				return fmt.Errorf("Qwen audio redirect scheme is not allowed")
+				return fmt.Errorf("TTS audio redirect scheme is not allowed")
 			}
 			if req.URL.Host == "" || req.URL.User != nil {
-				return fmt.Errorf("invalid Qwen audio redirect URL")
+				return fmt.Errorf("invalid TTS audio redirect URL")
 			}
 			return nil
 		},
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create Qwen audio download request: %w", err)
+		return nil, fmt.Errorf("failed to create TTS audio download request: %w", err)
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to download Qwen audio: %w", err)
+		return nil, fmt.Errorf("failed to download TTS audio: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		body, _ := readLimited(resp.Body, 2048)
-		return nil, fmt.Errorf("Qwen audio download failed (status %d): %s", resp.StatusCode, truncateDiagnostic(body))
+		return nil, fmt.Errorf("TTS audio download failed (status %d): %s", resp.StatusCode, truncateDiagnostic(body))
 	}
 	audio, err := readLimited(resp.Body, maxAudioBytes)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read Qwen audio: %w", err)
+		return nil, fmt.Errorf("failed to read TTS audio: %w", err)
 	}
 	return audio, nil
 }

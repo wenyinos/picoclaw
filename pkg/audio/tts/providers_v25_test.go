@@ -622,3 +622,168 @@ func TestResolveTTSDirectProviderTakesPrecedence(t *testing.T) {
 		t.Fatalf("provider type = %T", provider)
 	}
 }
+
+func TestProviderPresetsExposeVoiceStudioSystemVoices(t *testing.T) {
+	t.Parallel()
+	preset, ok := ProviderPresetByID(ProviderVoiceStudio)
+	if !ok {
+		t.Fatal("Voice Studio preset missing")
+	}
+	if preset.BaseURL != "https://convai-platform.aliyuncs.com" ||
+		preset.Model != "cosyvoice-v3-flash" {
+		t.Fatalf("Voice Studio preset = %+v", preset)
+	}
+	if len(preset.Voices) != 31 {
+		t.Fatalf("Voice Studio voices = %d, want 31 system voices", len(preset.Voices))
+	}
+	seen := make(map[string]bool, len(preset.Voices))
+	for _, voice := range preset.Voices {
+		seen[voice.ID] = true
+	}
+	for _, want := range []string{
+		"55150124-5f83-4587-8090-ee33e0f0545d",
+		"099f6205-8da3-4af5-b2c3-96961aa02bba",
+	} {
+		if !seen[want] {
+			t.Fatalf("Voice Studio preset is missing voice %q", want)
+		}
+	}
+}
+
+func TestResolveVoiceStudioEndpointOriginOnly(t *testing.T) {
+	t.Parallel()
+	endpoint, err := resolveVoiceStudioEndpoint("https://convai-platform.aliyuncs.com/")
+	if err != nil {
+		t.Fatalf("resolveVoiceStudioEndpoint: %v", err)
+	}
+	const want = "https://convai-platform.aliyuncs.com/v1/tts/synthesize"
+	if endpoint != want {
+		t.Fatalf("endpoint = %q, want %q", endpoint, want)
+	}
+	for _, invalid := range []string{
+		"https://convai-platform.aliyuncs.com/v1",
+		"https://convai-platform.aliyuncs.com/v1/tts/synthesize",
+		"ftp://convai-platform.aliyuncs.com",
+	} {
+		if _, err := resolveVoiceStudioEndpoint(invalid); err == nil {
+			t.Fatalf("expected invalid Voice Studio base URL %q", invalid)
+		}
+	}
+}
+
+func TestVoiceStudioProviderNativeProtocolAndClonedVoiceID(t *testing.T) {
+	t.Parallel()
+
+	const (
+		audioPayload = "ID3voice-studio-audio"
+		clonedVoice  = "c0a1f5d2-1111-4bbb-9ccc-0123456789ab"
+	)
+	var (
+		paths      []string
+		authHeader string
+		request    map[string]any
+	)
+	var testServer *httptest.Server
+	testServer = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		switch r.URL.Path {
+		case "/v1/tts/synthesize":
+			authHeader = r.Header.Get("Authorization")
+			_ = json.NewDecoder(r.Body).Decode(&request)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"output": map[string]any{
+					"audio": map[string]any{"url": testServer.URL + "/audio.mp3"},
+				},
+			})
+		case "/audio.mp3":
+			if r.Header.Get("Authorization") != "" {
+				t.Error("audio download must not carry Authorization")
+			}
+			_, _ = w.Write([]byte(audioPayload))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer testServer.Close()
+
+	profile := newVoiceProfile(
+		testServer.URL,
+		"cosyvoice-v3-flash",
+		"55150124-5f83-4587-8090-ee33e0f0545d",
+		"voice-studio-key",
+	)
+	profile.InstructionMode = InstructionModeAuto
+	provider, err := NewVoiceStudioTTSProviderFromConfig(profile)
+	if err != nil {
+		t.Fatalf("NewVoiceStudioTTSProviderFromConfig: %v", err)
+	}
+	result, err := provider.SynthesizeWithRequest(context.Background(), SynthesisRequest{
+		Mode:  ModeStyle,
+		Text:  "hello",
+		Voice: clonedVoice,
+		Style: "slow and warm",
+	})
+	if err != nil {
+		t.Fatalf("SynthesizeWithRequest: %v", err)
+	}
+	data, _ := io.ReadAll(result.Stream)
+	_ = result.Stream.Close()
+	if string(data) != audioPayload {
+		t.Fatalf("audio = %q", data)
+	}
+	if result.FileExt != ".mp3" || result.ContentType != "audio/mpeg" {
+		t.Fatalf("metadata = %q/%q", result.FileExt, result.ContentType)
+	}
+	if authHeader != "Bearer voice-studio-key" {
+		t.Fatalf("authorization = %q", authHeader)
+	}
+	if len(paths) != 2 || paths[0] != "/v1/tts/synthesize" || paths[1] != "/audio.mp3" {
+		t.Fatalf("paths = %#v", paths)
+	}
+	if request["model"] != "cosyvoice-v3-flash" {
+		t.Fatalf("model = %#v", request["model"])
+	}
+	input, ok := request["input"].(map[string]any)
+	if !ok {
+		t.Fatalf("input = %#v", request["input"])
+	}
+	if input["text"] != "hello" || input["voice"] != clonedVoice ||
+		input["format"] != "mp3" || input["sample_rate"] != float64(24000) ||
+		input["volume"] != float64(50) || input["rate"] != float64(1) ||
+		input["pitch"] != float64(1) || input["instruction"] != "slow and warm" {
+		t.Fatalf("input = %#v", input)
+	}
+	if _, exists := request["messages"]; exists {
+		t.Fatal("Voice Studio request must not include chat messages")
+	}
+}
+
+func TestVoiceStudioProviderCustomInstructionAndValidation(t *testing.T) {
+	t.Parallel()
+
+	profile := newVoiceProfile(
+		"https://convai-platform.aliyuncs.com",
+		"cosyvoice-v3-flash",
+		"55150124-5f83-4587-8090-ee33e0f0545d",
+		"key",
+	)
+	profile.DefaultMode = ModeStyle
+	profile.InstructionMode = InstructionModeCustom
+	if _, err := NewVoiceStudioTTSProviderFromConfig(profile); err == nil {
+		t.Fatal("expected empty custom instruction to be rejected")
+	}
+
+	profile.DefaultInstruction = "preset instruction"
+	provider, err := NewVoiceStudioTTSProviderFromConfig(profile)
+	if err != nil {
+		t.Fatalf("provider: %v", err)
+	}
+	if provider.VoiceInstructionMode() != InstructionModeCustom {
+		t.Fatalf("instruction mode = %q", provider.VoiceInstructionMode())
+	}
+
+	profile.DefaultVoice = ""
+	if _, err := NewVoiceStudioTTSProviderFromConfig(profile); err == nil {
+		t.Fatal("expected empty default voice to be rejected")
+	}
+}

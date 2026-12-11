@@ -2,10 +2,10 @@
 
 This package handles speech synthesis for PicoClaw.
 
-For the current setup, open the dashboard **Voice** page and configure either MiMo or
-Qwen-Audio-TTS. The direct `voice.tts` profiles support editable Base URL, model, voice
-and API key, channel-level authorization, MP3 output and automatic cache cleanup. See
-[Voice Synthesis](../../../docs/guides/voice.md).
+For the current setup, open the dashboard **Voice** page and configure MiMo,
+Qwen-Audio-TTS or Voice Studio. The direct `voice.tts` profiles support editable Base
+URL, model, voice and API key, channel-level authorization, MP3 output and automatic
+cache cleanup. See [Voice Synthesis](../../../docs/guides/voice.md).
 
 The legacy `model_list` flow remains supported:
 
@@ -19,6 +19,7 @@ The legacy `model_list` flow remains supported:
 | --- | --- |
 | MiMo | Direct Voice page profile with preset, style and design modes; MP3 output. |
 | Qwen-Audio-TTS | Direct Voice page profile using the native non-streaming SpeechSynthesizer protocol. |
+| Voice Studio | Direct Voice page profile for Aliyun LingQue; use platform voice IDs, including voices cloned in the Voice Studio console. |
 | OpenAI-compatible | Legacy `model_list` path for `/audio/speech` providers. |
 
 ## How TTS Configuration Works

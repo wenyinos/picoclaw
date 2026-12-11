@@ -210,7 +210,7 @@ If `voice.model_name` is not configured, PicoClaw will continue to fall back to 
 
 #### Voice Synthesis
 
-For the current MiMo and Qwen-Audio-TTS setup, use the dashboard **Voice** page and the
+For the current MiMo, Qwen-Audio-TTS and Voice Studio setup, use the dashboard **Voice** page and the
 [Voice Synthesis guide](voice.md). Those providers use independent protocols and editable
 Base URL/model/voice settings.
 

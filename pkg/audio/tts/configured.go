@@ -9,8 +9,9 @@ import (
 )
 
 const (
-	ProviderMimo      = "mimo"
-	ProviderQwenAudio = "qwen-audio-tts"
+	ProviderMimo        = "mimo"
+	ProviderQwenAudio   = "qwen-audio-tts"
+	ProviderVoiceStudio = "voice-studio"
 
 	ModePreset = "preset"
 	ModeStyle  = "style"
@@ -201,6 +202,45 @@ func qwenAudioVoiceOptions() []ProviderVoiceOption {
 	}
 }
 
+func voiceStudioVoiceOptions() []ProviderVoiceOption {
+	// Built-in Aliyun Voice Studio (LingQue) system voices. Cloned voices are
+	// not created here: the operator clones them in the Voice Studio console
+	// and pastes the resulting voice ID, so the picker stays editable.
+	return []ProviderVoiceOption{
+		{ID: "55150124-5f83-4587-8090-ee33e0f0545d", Label: "清脆营销女-小洁（慢速版）"},
+		{ID: "4038c58d-d325-4bef-892c-68499e393e9d", Label: "冷静干练女-小珂"},
+		{ID: "1753ca03-8c71-490c-a811-731412c37c15", Label: "专业自信顾问-翠翠"},
+		{ID: "503bb6eb-e91c-4e00-85a1-9524b9e1dcb1", Label: "温柔客服-小满"},
+		{ID: "f20ffc95-d902-4363-836b-ce44c5fcc83e", Label: "疏离催收男-京哥"},
+		{ID: "416d0e44-0b49-4921-a718-ff670d85cf86", Label: "川渝催收男-铮哥"},
+		{ID: "27f2c922-a097-4f6c-b3c7-aa4b673069c8", Label: "催收中年男-小川"},
+		{ID: "87e8af50-1342-43d3-9db5-7068fa51cd2f", Label: "疏离催收女-冰凌"},
+		{ID: "673055ba-bbbc-445b-9634-d8dde7ecedb0", Label: "凌厉催收女-小沛"},
+		{ID: "3da86165-af61-4a65-9a61-b6f7878490e8", Label: "严肃催收女-小北"},
+		{ID: "56f48fde-6982-4d21-8e83-f82794139a30", Label: "高冷催收女-小于"},
+		{ID: "a0bc6b5d-85a1-46b6-8428-3d4483be4e7a", Label: "成熟磁性营销男-志强"},
+		{ID: "bfc36756-17fa-42d8-8f0e-18a57757c70c", Label: "淡定营销女-诗礼"},
+		{ID: "0290e3f4-d878-4103-bb9a-218e0de7bb93", Label: "热情营销女-小琪"},
+		{ID: "1e0b4334-fc9c-48a5-8230-a7b94a2364e8", Label: "清脆营销女-小洁"},
+		{ID: "7012cc88-1e81-4b38-b0e8-044b0518c057", Label: "沉稳营销女-小卢"},
+		{ID: "d7e06d2a-0178-4a4c-995c-2569f0c9762d", Label: "沉稳营销女-小胡"},
+		{ID: "23667c13-58be-416e-8d9c-4450e58cbd19", Label: "伶俐营销女-小戴"},
+		{ID: "b2347bd7-d715-4001-ad52-4d68ee871000", Label: "中年营销女-董姐"},
+		{ID: "cafeb014-bb1d-4f58-91fb-1204727bb8e6", Label: "甜美营销女-小岳"},
+		{ID: "0f47287a-2bca-4c9d-907a-e152a71f2502", Label: "沉稳可信客服男-小明"},
+		{ID: "c89fbef2-33e1-4a12-8122-e25e26483e39", Label: "清朗温和客服男-阿朗"},
+		{ID: "e56d2fc6-3905-4aa5-8b4d-bbbed6476ba0", Label: "理性清晰客服男-阿朝"},
+		{ID: "6bdc2f29-975d-4837-b133-8a3df6dea983", Label: "开朗热情客服男-帆帆"},
+		{ID: "b3089a58-acbf-429c-95a5-bdae0df95522", Label: "温柔耐心客服女-lcly"},
+		{ID: "c685920e-3305-4f4a-b049-abccc55f0707", Label: "温柔干练客服女-lbfs"},
+		{ID: "97beb80c-f152-4895-a30e-733789e53dfa", Label: "柔和稳重客服女-红玉"},
+		{ID: "8a3d9efe-ea48-4415-94e4-0dc588c3f094", Label: "活泼清亮客服女-玲玲"},
+		{ID: "a14fa0ee-a121-4df1-86e9-532d470dab2c", Label: "嗲嗲气泡客服女-小樱"},
+		{ID: "c0520614-2a46-470e-8a3f-a69eea165204", Label: "温柔甜美客服女-小云"},
+		{ID: "099f6205-8da3-4af5-b2c3-96961aa02bba", Label: "温柔耐心客服女-小雅"},
+	}
+}
+
 func ProviderPresets() []ProviderPreset {
 	return []ProviderPreset{
 		{
@@ -220,6 +260,15 @@ func ProviderPresets() []ProviderPreset {
 			SampleRate:     24000,
 			SupportedModes: []string{ModePreset, ModeStyle},
 			Voices:         qwenAudioVoiceOptions(),
+		},
+		{
+			ID:             ProviderVoiceStudio,
+			BaseURL:        "https://convai-platform.aliyuncs.com",
+			Model:          "cosyvoice-v3-flash",
+			DefaultVoice:   "55150124-5f83-4587-8090-ee33e0f0545d",
+			SampleRate:     24000,
+			SupportedModes: []string{ModePreset, ModeStyle},
+			Voices:         voiceStudioVoiceOptions(),
 		},
 	}
 }
@@ -305,6 +354,22 @@ func resolveQwenEndpoint(raw string) (string, error) {
 	return u.String(), nil
 }
 
+// resolveVoiceStudioEndpoint maps the Voice Studio origin to its single
+// native TTS endpoint. The base URL must stay a bare origin; paths are not
+// guessed or treated as alternative endpoints.
+func resolveVoiceStudioEndpoint(raw string) (string, error) {
+	u, err := validateAbsoluteBaseURL(raw)
+	if err != nil {
+		return "", err
+	}
+	if path := strings.TrimRight(u.Path, "/"); path != "" {
+		return "", fmt.Errorf("Voice Studio base URL must be an origin without a path")
+	}
+	u.Path = "/v1/tts/synthesize"
+	u.RawPath = ""
+	return u.String(), nil
+}
+
 // ValidateProviderBaseURL validates the provider-specific base URL contract.
 func ValidateProviderBaseURL(providerID, raw string) error {
 	var err error
@@ -313,6 +378,8 @@ func ValidateProviderBaseURL(providerID, raw string) error {
 		_, err = resolveMimoEndpoint(raw)
 	case ProviderQwenAudio:
 		_, err = resolveQwenEndpoint(raw)
+	case ProviderVoiceStudio:
+		_, err = resolveVoiceStudioEndpoint(raw)
 	default:
 		return fmt.Errorf("unsupported voice tts provider %q", providerID)
 	}
@@ -365,7 +432,7 @@ func validateProviderProfile(providerID string, profile config.VoiceTTSProviderC
 			strings.TrimSpace(profile.VoiceDesign) == "" {
 			return fmt.Errorf("MiMo voice design description is required for custom-preset design mode")
 		}
-	case ProviderQwenAudio:
+	case ProviderQwenAudio, ProviderVoiceStudio:
 		instructionMode, err := normalizeInstructionMode(profile.InstructionMode)
 		if err != nil {
 			return err
@@ -373,7 +440,11 @@ func validateProviderProfile(providerID string, profile config.VoiceTTSProviderC
 		if mode == ModeStyle &&
 			instructionMode == InstructionModeCustom &&
 			strings.TrimSpace(profile.DefaultInstruction) == "" {
-			return fmt.Errorf("Qwen default instruction is required for custom-preset style mode")
+			name := "Qwen"
+			if providerID == ProviderVoiceStudio {
+				name = "Voice Studio"
+			}
+			return fmt.Errorf("%s default instruction is required for custom-preset style mode", name)
 		}
 	}
 	return nil

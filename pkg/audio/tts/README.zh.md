@@ -2,8 +2,8 @@
 
 这个目录负责 PicoClaw 的语音合成能力。
 
-当前推荐在后台“语音”页配置 MiMo 或 Qwen-Audio-TTS。新的 `voice.tts` 档案支持可编辑
-Base URL、模型、音色和 API Key，并接入渠道级授权、MP3 输出和缓存自动清理。详见
+当前推荐在后台“语音”页配置 MiMo、Qwen-Audio-TTS 或 Voice Studio。新的 `voice.tts`
+档案支持可编辑 Base URL、模型、音色和 API Key，并接入渠道级授权、MP3 输出和缓存自动清理。详见
 [语音合成指南](../../../docs/guides/voice.zh.md)。
 
 旧的 `model_list` 配置路径仍可用：
@@ -18,6 +18,7 @@ Base URL、模型、音色和 API Key，并接入渠道级授权、MP3 输出和
 | --- | --- |
 | MiMo | 后台直接配置，支持预置音色、风格指令和音色设计，输出 MP3。 |
 | Qwen-Audio-TTS | 后台直接配置，使用独立原生非流式 SpeechSynthesizer 协议。 |
+| Voice Studio | 后台直接配置阿里云伶鹊；使用平台音色 ID，包括在 Voice Studio 控制台克隆好的音色。 |
 | OpenAI 兼容 | 旧 `model_list` 路径，适用于 `/audio/speech` Provider。 |
 
 ## TTS 配置如何工作

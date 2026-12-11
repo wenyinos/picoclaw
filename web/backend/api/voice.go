@@ -295,7 +295,7 @@ func mergeVoiceProviderConfig(
 	profile.InstructionMode = strings.ToLower(strings.TrimSpace(requested.InstructionMode))
 	profile.OptimizeTextPreview = requested.OptimizeTextPreview
 	profile.SampleRate = requested.SampleRate
-	if providerID == tts.ProviderQwenAudio {
+	if providerID == tts.ProviderQwenAudio || providerID == tts.ProviderVoiceStudio {
 		profile.SampleRate = 24000
 	} else {
 		profile.SampleRate = 0
@@ -306,11 +306,15 @@ func mergeVoiceProviderConfig(
 		profile.VoiceDesign == "" {
 		return profile, fmt.Errorf("MiMo voice design description is required for custom-preset design mode")
 	}
-	if providerID == tts.ProviderQwenAudio &&
+	if (providerID == tts.ProviderQwenAudio || providerID == tts.ProviderVoiceStudio) &&
 		strings.EqualFold(profile.DefaultMode, tts.ModeStyle) &&
 		tts.EffectiveInstructionMode(profile.InstructionMode) == tts.InstructionModeCustom &&
 		profile.DefaultInstruction == "" {
-		return profile, fmt.Errorf("Qwen default instruction is required for custom-preset style mode")
+		label := "Qwen"
+		if providerID == tts.ProviderVoiceStudio {
+			label = "Voice Studio"
+		}
+		return profile, fmt.Errorf("%s default instruction is required for custom-preset style mode", label)
 	}
 	if requested.ClearAPIKey {
 		profile.APIKey = config.SecureString{}

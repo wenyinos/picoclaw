@@ -126,12 +126,16 @@ function needsCustomDesignDescription(provider: ProviderDraft): boolean {
   )
 }
 
+function supportsStyleInstruction(providerID: string): boolean {
+  return providerID === "qwen-audio-tts" || providerID === "voice-studio"
+}
+
 function needsCustomStyleInstruction(
   providerID: string,
   provider: ProviderDraft,
 ): boolean {
   return (
-    providerID === "qwen-audio-tts" &&
+    supportsStyleInstruction(providerID) &&
     provider.default_mode === "style" &&
     provider.instruction_mode !== "auto" &&
     provider.default_instruction.trim() === ""
@@ -454,7 +458,7 @@ export function VoicePage() {
                   <CardDescription>
                     {t(
                       "voice.globalDescription",
-                      "Configure MiMo or Qwen-Audio-TTS. Channel pages decide where voice is allowed.",
+                      "Configure MiMo, Qwen-Audio-TTS or Voice Studio. Channel pages decide where voice is allowed.",
                     )}
                   </CardDescription>
                 </CardHeader>
@@ -496,6 +500,9 @@ export function VoicePage() {
                         <SelectItem value="mimo">MiMo TTS</SelectItem>
                         <SelectItem value="qwen-audio-tts">
                           Qwen-Audio-TTS
+                        </SelectItem>
+                        <SelectItem value="voice-studio">
+                          Voice Studio
                         </SelectItem>
                       </SelectContent>
                     </Select>
@@ -557,6 +564,14 @@ export function VoicePage() {
                           />
                         )}
                       </div>
+                      {draft.active_provider === "voice-studio" && (
+                        <p className="text-muted-foreground text-xs md:col-span-2">
+                          {t(
+                            "voice.voiceStudioHint",
+                            "Voice cloning is not performed by PicoClaw. Clone the voice in the Voice Studio console, then paste its voice ID (UUID) into Default voice; the picker lists platform system voices. The Base URL must stay the platform origin without a path.",
+                          )}
+                        </p>
+                      )}
                       {draft.active_provider === "mimo" && (
                         <>
                           <div className="grid gap-2">
@@ -710,7 +725,7 @@ export function VoicePage() {
                             </div>
                           </>
                         )}
-                      {draft.active_provider === "qwen-audio-tts" &&
+                      {supportsStyleInstruction(draft.active_provider) &&
                         activeProvider.default_mode === "style" && (
                           <>
                             <div className="grid gap-2 md:col-span-2">
@@ -724,7 +739,7 @@ export function VoicePage() {
                                 value={activeProvider.instruction_mode}
                                 onValueChange={(value) =>
                                   updateProvider(
-                                    "qwen-audio-tts",
+                                    draft.active_provider,
                                     "instruction_mode",
                                     value,
                                   )
@@ -772,7 +787,7 @@ export function VoicePage() {
                                   value={activeProvider.default_instruction}
                                   onChange={(event) =>
                                     updateProvider(
-                                      "qwen-audio-tts",
+                                      draft.active_provider,
                                       "default_instruction",
                                       event.target.value,
                                     )

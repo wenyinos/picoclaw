@@ -644,7 +644,7 @@ Query mode uses the same `tools.web.tavily` and `tools.web.serpapi` providers as
 
 ### Send TTS
 
-The `send_tts` tool converts text to speech and sends MP3 audio to the current chat. Configure MiMo or Qwen-Audio-TTS on the dashboard **Voice** page, then enable **Allow voice replies** on each channel. The global tool is on by default; the per-channel voice switch still defaults to off.
+The `send_tts` tool converts text to speech and sends MP3 audio to the current chat. Configure MiMo, Qwen-Audio-TTS or Voice Studio on the dashboard **Voice** page, then enable **Allow voice replies** on each channel. The global tool is on by default; the per-channel voice switch still defaults to off.
 
 The tool is explicit: enabling voice does not automatically convert every assistant reply. Telegram sends the generated MP3 as a native voice note through `SendVoice`; WeCom voice messages accept AMR only, so MP3 is delivered as a file attachment. See [Voice Synthesis](./voice.md) for Base URL rules, supported modes and cache cleanup.
 
