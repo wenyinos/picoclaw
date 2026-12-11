@@ -66,11 +66,11 @@ Voice Studio is the Aliyun LingQue platform. The adapter maps the configured ori
 |---|---|---|
 | Base URL | yes | Platform origin only, for example `https://convai-platform.aliyuncs.com`; a base URL with a path is rejected |
 | Model | yes | Editable, for example `cosyvoice-v3-flash` |
-| Default voice | yes | Platform voice ID (UUID), for example `55150124-5f83-4587-8090-ee33e0f0545d` |
+| Default voice | yes | Platform voice ID (UUID) from the Voice Studio console, for example `a730c0de-c20e-4645-b7ec-a9668074104e`; a system voice or a cloned voice both work |
 | Instruction source | for style mode | `custom` (custom preset) or `auto` (auto-generate) |
 | API Key | yes | Write-only; stored in `.security.yml` |
 
-Voice cloning is not performed by PicoClaw. There is no reference-audio upload and no clone API call: create and save the cloned voice in the Voice Studio console, then paste its voice ID (UUID) into **Default voice**. The picker lists the platform system voices; typing a custom value also works for cloned voice IDs.
+PicoClaw does not perform voice cloning and ships no built-in voice list, because available Voice Studio voice IDs depend on the platform and account. Open the Voice Studio console, pick a system voice or clone a voice, then paste its voice ID (UUID) into **Default voice**.
 
 Voice Studio supports `preset` and `style`. Requests always use `format=mp3` and `sample_rate=24000`; `volume=50`, `rate=1.0` and `pitch=1.0` are fixed defaults. The API returns an audio URL; PicoClaw downloads it immediately, validates the actual MP3 content, stores it through the media store, and only then sends it to channels.
 
@@ -154,7 +154,7 @@ A typical QQ configuration after manual opt-in:
           "base_url": "https://convai-platform.aliyuncs.com",
           "model": "cosyvoice-v3-flash",
           "default_mode": "preset",
-          "default_voice": "55150124-5f83-4587-8090-ee33e0f0545d",
+          "default_voice": "",
           "default_instruction": "",
           "instruction_mode": "custom",
           "sample_rate": 24000

@@ -20,7 +20,7 @@ title: Changelog
 
 ### Voice IDs and cloning
 
-- 31 built-in platform system voices (UUID) plus arbitrary cloned voice IDs.
+- Platform voice IDs (UUID): system voices or cloned voices from the console; no built-in list.
 - Cloning stays in the Voice Studio console: PicoClaw does not upload reference audio
   and does not call the clone API. The Voice page explains this next to the voice field.
 - No new required config; API keys still go to `.security.yml` only.

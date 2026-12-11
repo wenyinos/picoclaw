@@ -65,11 +65,11 @@ Voice Studio 是阿里云伶鹊平台。适配器把配置的平台原点映射�
 |---|---|---|
 | Base URL | 是 | 只填平台原点，例如 `https://convai-platform.aliyuncs.com`；带路径的 Base URL 会被拒绝 |
 | 模型 | 是 | 可编辑，例如 `cosyvoice-v3-flash` |
-| 默认音色 | 是 | 平台音色 ID（UUID），例如 `55150124-5f83-4587-8090-ee33e0f0545d` |
+| 默认音色 | 是 | Voice Studio 控制台中的平台音色 ID（UUID），系统音色或克隆音色均可 |
 | 指令来源 | 风格模式需要 | `custom`（自定义预设）或 `auto`（自动生成预设） |
 | API Key | 是 | 只写，保存在 `.security.yml` |
 
-PicoClaw 不执行音色克隆：没有参考音频上传，也不调用克隆 API。请先在 Voice Studio 控制台克隆并保存音色，再把音色 ID（UUID）填到“默认音色”。下拉列表是平台预置系统音色；克隆音色 ID 也可以直接输入。
+PicoClaw 不执行音色克隆，也不内置音色列表，因为可用的 Voice Studio 音色 ID 取决于平台与账号。请先在 Voice Studio 控制台选择系统音色或克隆音色，再把音色 ID（UUID）填入「默认音色」。
 
 Voice Studio 支持 `preset` 和 `style`。请求固定使用 `format=mp3`、`sample_rate=24000`，`volume=50`、`rate=1.0`、`pitch=1.0` 为固定默认值。API 返回音频 URL；PicoClaw 会立即下载、校验真实 MP3 内容、写入 MediaStore，然后再交给渠道发送。
 
@@ -152,7 +152,7 @@ Voice Studio 支持 `preset` 和 `style`。请求固定使用 `format=mp3`、`sa
           "base_url": "https://convai-platform.aliyuncs.com",
           "model": "cosyvoice-v3-flash",
           "default_mode": "preset",
-          "default_voice": "55150124-5f83-4587-8090-ee33e0f0545d",
+          "default_voice": "",
           "default_instruction": "",
           "instruction_mode": "custom",
           "sample_rate": 24000

@@ -551,7 +551,7 @@
           "base_url": "https://convai-platform.aliyuncs.com",
           "model": "cosyvoice-v3-flash",
           "default_mode": "preset",
-          "default_voice": "55150124-5f83-4587-8090-ee33e0f0545d",
+          "default_voice": "",
           "default_instruction": "",
           "instruction_mode": "custom",
           "sample_rate": 24000

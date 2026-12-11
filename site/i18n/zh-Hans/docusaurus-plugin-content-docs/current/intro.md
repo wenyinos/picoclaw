@@ -28,7 +28,7 @@ PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记
 ## 0.9.31 新特性
 
 - **Voice Studio 渠道** —— 阿里云伶鹊作为第三个 TTS Provider。Base URL 只填平台原点，映射到唯一 `/v1/tts/synthesize`，使用 Bearer 认证；返回音频会立即下载并校验真实 MP3。
-- **平台音色 ID** —— 内置 31 个系统音色；克隆音色在 Voice Studio 控制台创建，用音色 ID（UUID）引用。PicoClaw 不上传参考音频，也不调用克隆 API。
+- **平台音色 ID** —— 音色 ID 来自 Voice Studio 控制台：系统音色或克隆音色均以 UUID 填入。PicoClaw 不内置固定列表，不上传参考音频，也不调用克隆 API。
 - **预置与风格模式** —— 风格指令来自自定义预设或按 `voice_request` 自动生成；请求固定 MP3、24 kHz、volume 50、rate 1.0、pitch 1.0。记忆 Schema 仍为 v4，旧 `config.json` 可直接加载。
 
 ## 0.9.30 保留能力

@@ -51,6 +51,7 @@ interface ProviderDraft {
   design_model: string
   default_mode: string
   default_voice: string
+  voice_source: "preset" | "custom"
   default_style: string
   voice_design: string
   voice_design_mode: string
@@ -94,13 +95,18 @@ function draftForProvider(
   preset: VoiceProviderPreset,
   profile: VoiceProviderConfig | undefined,
 ): ProviderDraft {
+  const voices = preset.voices || []
+  const defaultVoice = profile?.default_voice || preset.default_voice
   return {
     base_url: profile?.base_url || preset.base_url,
     model: profile?.model || preset.model,
     design_model: profile?.design_model || preset.design_model || "",
     default_mode:
       profile?.default_mode || preset.supported_modes[0] || "preset",
-    default_voice: profile?.default_voice || preset.default_voice,
+    default_voice: defaultVoice,
+    voice_source: voices.some((voice) => voice.id === defaultVoice)
+      ? "preset"
+      : "custom",
     default_style: profile?.default_style || "",
     voice_design: profile?.voice_design || "",
     voice_design_mode: profile?.voice_design_mode || "custom",
@@ -537,9 +543,77 @@ export function VoicePage() {
                           }
                         />
                       </div>
-                      <div className="grid gap-2">
+                      {activeProvider.voices.length > 0 && (
+                        <div className="grid gap-2">
+                          <Label>
+                            {t("voice.voiceSource", "Voice source")}
+                          </Label>
+                          <Select
+                            value={activeProvider.voice_source}
+                            onValueChange={(value) => {
+                              const source =
+                                value === "custom" ? "custom" : "preset"
+                              if (source === "preset") {
+                                const known = activeProvider.voices.some(
+                                  (voice) =>
+                                    voice.id === activeProvider.default_voice,
+                                )
+                                if (
+                                  !known &&
+                                  activeProvider.voices.length > 0
+                                ) {
+                                  updateProvider(
+                                    draft.active_provider,
+                                    "default_voice",
+                                    activeProvider.voices[0].id,
+                                  )
+                                }
+                              }
+                              updateProvider(
+                                draft.active_provider,
+                                "voice_source",
+                                source,
+                              )
+                            }}
+                          >
+                            <SelectTrigger className="w-full">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="preset">
+                                {t(
+                                  "voice.voiceSourcePreset",
+                                  "Platform voice list",
+                                )}
+                              </SelectItem>
+                              <SelectItem value="custom">
+                                {t(
+                                  "voice.voiceSourceCustom",
+                                  "Custom voice ID",
+                                )}
+                              </SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      )}
+                      <div className="grid gap-2 md:col-span-2">
                         <Label>{t("voice.voice", "Default voice")}</Label>
-                        {activeProvider.voices.length > 0 ? (
+                        {activeProvider.voice_source === "custom" ? (
+                          <Input
+                            value={activeProvider.default_voice}
+                            placeholder={t(
+                              "voice.customVoicePlaceholder",
+                              "Enter the platform voice ID (UUID)",
+                            )}
+                            onChange={(event) =>
+                              updateProvider(
+                                draft.active_provider,
+                                "default_voice",
+                                event.target.value,
+                              )
+                            }
+                          />
+                        ) : activeProvider.voices.length > 0 ? (
                           <VoiceCombobox
                             value={activeProvider.default_voice}
                             options={activeProvider.voices}

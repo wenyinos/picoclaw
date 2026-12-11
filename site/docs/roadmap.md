@@ -12,8 +12,8 @@ capability added since 0.9.15 is opt-in and off by default.
 ## Shipped in 0.9.31
 
 - **Voice Studio provider**: Aliyun LingQue as the third TTS provider with an
-  origin-only Base URL mapped to the single `/v1/tts/synthesize` endpoint, 31 built-in
-  platform voice IDs, `preset`/`style` modes and MP3 download validation.
+  origin-only Base URL mapped to the single `/v1/tts/synthesize` endpoint, platform
+  voice IDs entered from the console, `preset`/`style` modes and MP3 download validation.
 - **Companion state (opt-in, default off)**: assistant mood with half-life decay,
   owner-confirmed relationship stages and relationship milestones in the fixed block;
   `dependent_risk` is a protective mode, not a closer stage.

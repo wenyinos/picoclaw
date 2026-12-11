@@ -32,26 +32,15 @@ export function VoiceCombobox({
 }: VoiceComboboxProps) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState("")
   const selected = options.find((option) => option.id === value)
-  const custom = query.trim()
-  const canUseCustom =
-    custom !== "" && !options.some((option) => option.id === custom)
 
   const select = (next: string) => {
     onChange(next)
     setOpen(false)
-    setQuery("")
   }
 
   return (
-    <Popover
-      open={open}
-      onOpenChange={(nextOpen) => {
-        setOpen(nextOpen)
-        if (!nextOpen) setQuery("")
-      }}
-    >
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
           variant="outline"
@@ -71,12 +60,9 @@ export function VoiceCombobox({
         className="w-[--radix-popover-trigger-width] p-0"
         align="start"
       >
-        <Command onValueChange={setQuery}>
+        <Command>
           <CommandInput
-            placeholder={t(
-              "voice.searchVoice",
-              "Search or type a custom voice",
-            )}
+            placeholder={t("voice.searchVoice", "Search platform voices")}
           />
           <CommandList>
             <CommandEmpty>
@@ -107,17 +93,6 @@ export function VoiceCombobox({
                   />
                 </CommandItem>
               ))}
-              {canUseCustom && (
-                <CommandItem
-                  value={`custom:${custom}`}
-                  onSelect={() => select(custom)}
-                >
-                  {t("voice.useCustomVoice", {
-                    defaultValue: 'Use custom voice "{{voice}}"',
-                    voice: custom,
-                  })}
-                </CommandItem>
-              )}
             </CommandGroup>
           </CommandList>
         </Command>

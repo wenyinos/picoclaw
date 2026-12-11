@@ -44,7 +44,7 @@ const releaseHighlights = [
     titleId: 'release.voice-id.title',
     title: 'Platform voice IDs',
     bodyId: 'release.voice-id.body',
-    body: '31 built-in system voices plus any cloned voice ID (UUID). Voice cloning stays in the Voice Studio console; PicoClaw does not upload reference audio and never calls the clone API.',
+    body: 'Platform voice IDs (UUID) for system or cloned voices, entered from the Voice Studio console. No fixed list is shipped; cloning stays in the console; PicoClaw does not upload reference audio and never calls the clone API.',
   },
   {
     number: '03',

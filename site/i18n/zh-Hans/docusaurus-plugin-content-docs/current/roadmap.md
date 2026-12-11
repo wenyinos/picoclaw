@@ -9,7 +9,7 @@ title: 路线图与边界
 
 ## 0.9.31 已交付
 
-- **Voice Studio 渠道**：阿里云伶鹊第三个 TTS Provider，只填平台原点的 Base URL 映射到唯一 `/v1/tts/synthesize`，内置 31 个平台音色 ID，支持 `preset`/`style` 模式，返回音频会校验真实 MP3。
+- **Voice Studio 渠道**：阿里云伶鹊第三个 TTS Provider，只填平台原点的 Base URL 映射到唯一 `/v1/tts/synthesize`，平台音色 ID 由控制台提供，支持 `preset`/`style` 模式，返回音频会校验真实 MP3。
 - **伴侣状态（可选，默认关闭）**：助手情绪按半衰期衰减、关系阶段由 owner 确认、关系里程碑进入固定块；`dependent_risk` 是保护模式，不是更高亲密度。
 - **知乎内容与工具**：站内搜索、热榜、直答、知识库列表/检索/上传与 PDF/PPT 小工具，统一复用 `tools.web.zhihu_search.access_secret`；知识库与小工具仅私聊。
 - **工具聊天范围**：每个工具卡片有私聊/群聊双开关；除硬件外全部默认开启，`skills`、MCP、`exec`、`run_program`、`zhihu_knowledge`、`zhihu_tools` 强制仅私聊。

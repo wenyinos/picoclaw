@@ -25,13 +25,13 @@
 
 PicoClaw 是一个可以运行在笔记本、家庭服务器或十美元开发板上的自托管 AI 助手。它接入你现有的聊天应用和模型服务，能执行工具，并把数据保存在你自己的 workspace 里。
 
-**0.9.31 是当前稳定版本。** 本版本新增第三个语音 Provider **Voice Studio**（阿里云伶鹊）：平台原点 Base URL 确定性映射到 `/v1/tts/synthesize`，内置 31 个平台系统音色 UUID，支持 `preset` 与 `style` 模式；音色克隆仍在 Voice Studio 控制台完成，PicoClaw 不上传参考音频，只接收音色 ID（UUID）。0.9.30 的默认关闭伴侣状态（助手情绪、关系阶段、关系里程碑）、知乎站内搜索/热榜/直答/知识库/PDF-PPT 小工具与工具私聊/群聊双开关继续保留，以及 0.9.21 的后台温度设置与 `memory` search `limit`、0.9.20 的 GoQQBot QQ 传输层、0.9.16 的 memory 工具语义检索与按域 persona、0.9.15 的可选记忆能力、0.9.6 的知乎全网搜索与 workspace 文件策略、严格 bwrap 隔离、Go 1.27.4 运行时、API Key 认证、QQ 群路由与 `/cron` 定时任务页。
+**0.9.31 是当前稳定版本。** 本版本新增第三个语音 Provider **Voice Studio**（阿里云伶鹊）：平台原点 Base URL 确定性映射到 `/v1/tts/synthesize`，音色使用控制台提供的平台音色 ID（系统音色或克隆音色），支持 `preset` 与 `style` 模式；音色克隆仍在 Voice Studio 控制台完成，PicoClaw 不上传参考音频，只接收音色 ID（UUID）。0.9.30 的默认关闭伴侣状态（助手情绪、关系阶段、关系里程碑）、知乎站内搜索/热榜/直答/知识库/PDF-PPT 小工具与工具私聊/群聊双开关继续保留，以及 0.9.21 的后台温度设置与 `memory` search `limit`、0.9.20 的 GoQQBot QQ 传输层、0.9.16 的 memory 工具语义检索与按域 persona、0.9.15 的可选记忆能力、0.9.6 的知乎全网搜索与 workspace 文件策略、严格 bwrap 隔离、Go 1.27.4 运行时、API Key 认证、QQ 群路由与 `/cron` 定时任务页。
 
 ### 版本进度
 
 | 版本 | 状态 | 主要内容 |
 |---|---|---|
-| 0.9.31 | 当前稳定版 | Voice Studio（阿里云伶鹊）第三个语音 Provider：平台原点映射 `/v1/tts/synthesize`、31 个平台音色 ID、preset/style 模式、克隆音色按平台 ID 使用 |
+| 0.9.31 | 当前稳定版 | Voice Studio（阿里云伶鹊）第三个语音 Provider：平台原点映射 `/v1/tts/synthesize`、平台音色 ID（系统音色或克隆音色）、preset/style 模式 |
 | 0.9.30 | 已发布 | 默认关闭的伴侣状态（情绪/阶段/里程碑）、知乎站内搜索/热榜/直答/知识库/PDF-PPT 工具（统一密钥）、工具私聊/群聊双开关、除硬件外默认开启 |
 | 0.9.21 | 已发布 | 后台 Agent 全局温度设置、`memory` search 支持 `limit`、gofmt 全仓、0.9.20 QQ 部署验证 |
 | 0.9.20 | 已发布 | QQ 传输层替换为 GoQQBot v0.3.0（内置 token 刷新与 WS 重连），修复会话超时后的 4004 反复掉线 |

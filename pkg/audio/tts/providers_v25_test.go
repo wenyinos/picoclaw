@@ -623,7 +623,7 @@ func TestResolveTTSDirectProviderTakesPrecedence(t *testing.T) {
 	}
 }
 
-func TestProviderPresetsExposeVoiceStudioSystemVoices(t *testing.T) {
+func TestProviderPresetsExposeVoiceStudioPlatformDefaults(t *testing.T) {
 	t.Parallel()
 	preset, ok := ProviderPresetByID(ProviderVoiceStudio)
 	if !ok {
@@ -633,20 +633,13 @@ func TestProviderPresetsExposeVoiceStudioSystemVoices(t *testing.T) {
 		preset.Model != "cosyvoice-v3-flash" {
 		t.Fatalf("Voice Studio preset = %+v", preset)
 	}
-	if len(preset.Voices) != 31 {
-		t.Fatalf("Voice Studio voices = %d, want 31 system voices", len(preset.Voices))
+	// Voice IDs are account-specific: the provider ships no fixed UUID list,
+	// otherwise users pick voices that the platform rejects with 500.
+	if len(preset.Voices) != 0 {
+		t.Fatalf("Voice Studio voices = %d, want no built-in list", len(preset.Voices))
 	}
-	seen := make(map[string]bool, len(preset.Voices))
-	for _, voice := range preset.Voices {
-		seen[voice.ID] = true
-	}
-	for _, want := range []string{
-		"55150124-5f83-4587-8090-ee33e0f0545d",
-		"099f6205-8da3-4af5-b2c3-96961aa02bba",
-	} {
-		if !seen[want] {
-			t.Fatalf("Voice Studio preset is missing voice %q", want)
-		}
+	if preset.DefaultVoice != "" {
+		t.Fatalf("Voice Studio default voice = %q, want empty", preset.DefaultVoice)
 	}
 }
 

@@ -33,9 +33,9 @@ The 0.7 line turns the memory V4 foundation into a governed, fail-closed memory 
 - **Voice Studio provider** — Aliyun LingQue as the third TTS provider. The Base URL
   is the platform origin only and maps to the single `/v1/tts/synthesize` endpoint
   with Bearer auth; returned audio is downloaded and validated as MP3.
-- **Platform voice IDs** — 31 built-in system voices; cloned voices are created in
-  the Voice Studio console and referenced by voice ID (UUID). PicoClaw never uploads
-  reference audio and never calls the clone API.
+- **Platform voice IDs** — Voice IDs come from the Voice Studio console: system
+  voices or cloned voices, entered as a UUID. PicoClaw ships no fixed list, never
+  uploads reference audio and never calls the clone API.
 - **Preset and style modes** — style instructions come from a custom preset or
   auto-generation through `voice_request`; requests fix MP3 at 24 kHz with volume 50,
   rate 1.0 and pitch 1.0. The memory schema stays v4 and existing `config.json`

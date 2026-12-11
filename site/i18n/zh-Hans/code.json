@@ -45,7 +45,7 @@
     "message": "平台音色 ID"
   },
   "release.voice-id.body": {
-    "message": "内置 31 个系统音色，也支持任意克隆音色 ID（UUID）。克隆仍在 Voice Studio 控制台完成；PicoClaw 不上传参考音频，也不调用克隆 API。"
+    "message": "平台音色 ID（UUID）由 Voice Studio 控制台提供，系统音色或克隆音色均可；PicoClaw 不内置固定列表。克隆仍在控制台完成；不上传参考音频，也不调用克隆 API。"
   },
   "release.voice-modes.title": {
     "message": "预置与风格模式"

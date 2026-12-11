@@ -7,7 +7,7 @@
 - Voice Studio（阿里云伶鹊）语音合成渠道：后台「语音」页新增第三个 Provider；Base URL 只接受平台原点并确定性映射到唯一原生 Endpoint `/v1/tts/synthesize`，Bearer API Key 认证，带路径的 Base URL 拒绝。
 - 默认模型 `cosyvoice-v3-flash`；请求固定 `format=mp3`、`sample_rate=24000`、`volume=50`、`rate=1.0`、`pitch=1.0`；返回音频 URL 后立即下载、校验真实 MP3 并写入 MediaStore。
 - 支持 `preset` 与 `style` 模式；style 指令来源支持 `custom` 预设与 `auto` 生成（按 `voice_request` 请求文本模型生成一句话），custom 为空时保存与检测失败。
-- 内置 31 个平台系统音色（UUID）作为下拉候选，音色框支持手填克隆音色 ID；后台「检测配置」支持 Voice Studio。
+- 音色只使用平台音色 ID（UUID）：系统音色或控制台克隆音色均可；不内置固定 UUID 列表，避免账号下无效音色导致平台 500。后台「检测配置」支持 Voice Studio。
 
 ### 工程
 
