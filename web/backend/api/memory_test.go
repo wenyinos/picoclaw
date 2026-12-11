@@ -479,3 +479,38 @@ func TestMemoryEmbeddingBackfill_TableMissingDoesNotRun(t *testing.T) {
 		t.Fatalf("error does not mention missing table: %s", rec.Body.String())
 	}
 }
+
+func TestMemoryEmbeddingBackfill_ChunkTableMissingDoesNotRun(t *testing.T) {
+	h, cfgPath := newMemoryTestHandler(t)
+	cfg, err := config.LoadConfig(cfgPath)
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	dbPath := filepath.Join(cfg.Agents.Defaults.Workspace, "memory", "memory.db")
+	store, err := memstore.Open(dbPath)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	store.Close()
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("sql.Open: %v", err)
+	}
+	if _, err := db.Exec(`DROP TRIGGER IF EXISTS entry_embedding_chunks_ad`); err != nil {
+		t.Fatalf("drop trigger: %v", err)
+	}
+	if _, err := db.Exec(`DROP TABLE IF EXISTS entry_embedding_chunks`); err != nil {
+		t.Fatalf("drop table: %v", err)
+	}
+	db.Close()
+
+	mux := http.NewServeMux()
+	h.registerMemoryRoutes(mux)
+	rec := doJSON(t, mux, http.MethodPost, "/api/memory/embeddings/backfill", nil)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d, body=%s", rec.Code, http.StatusBadRequest, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "entry_embedding_chunks") {
+		t.Fatalf("error does not mention missing chunk table: %s", rec.Body.String())
+	}
+}

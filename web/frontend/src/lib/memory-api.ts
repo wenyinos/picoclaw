@@ -382,6 +382,8 @@ export interface MemorySettings {
   proactive_topic_cooldown_days?: number
   proactive_silence_hours?: number
   embedding_model?: string
+  semantic_min_similarity?: number
+  retrieval_min_score?: number
   domain_routes?: MemoryDomainRoute[]
   allowed_chat_recipients?: string[]
   allow_tool_forwarding?: boolean
@@ -395,6 +397,8 @@ export interface EmbeddingBackfillResult {
   model: string
   processed: number
   remaining: number
+  chunks_processed?: number
+  chunks_remaining?: number
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {

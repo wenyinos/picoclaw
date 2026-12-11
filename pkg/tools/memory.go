@@ -17,6 +17,8 @@ type MemoryTool struct {
 	reviewRequired    bool
 	privateExclusions []string
 	injectFictional   bool
+	semanticMin       float64
+	retrievalMin      float64
 	// queryVector is the optional semantic query resolver. nil keeps the tool
 	// on the lexical/temporal channels.
 	queryVector func(ctx context.Context, query string) ([]float32, string, bool)
@@ -39,6 +41,14 @@ func (t *MemoryTool) WithQueryVector(fn func(ctx context.Context, query string) 
 func (t *MemoryTool) WithChannels(privateExclusions []string, injectFictional bool) *MemoryTool {
 	t.privateExclusions = append([]string(nil), privateExclusions...)
 	t.injectFictional = injectFictional
+	return t
+}
+
+// WithRetrievalGuardrails sets the semantic and final-score floors used by the
+// memory tool search path.
+func (t *MemoryTool) WithRetrievalGuardrails(semanticMin, retrievalMin float64) *MemoryTool {
+	t.semanticMin = semanticMin
+	t.retrievalMin = retrievalMin
 	return t
 }
 
@@ -157,6 +167,7 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 	action = strings.ToLower(strings.TrimSpace(action))
 	store, err := memstore.OpenForWorkspace(t.workspace, memstore.Config{
 		Enabled: true, DBPath: t.dbPath, ReviewRequired: t.reviewRequired,
+		SemanticMinSimilarity: t.semanticMin, RetrievalMinScore: t.retrievalMin,
 		CompanionMoodHalfLifeHours: 12,
 	})
 	if err != nil {
@@ -181,6 +192,8 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 		DBPath:                     t.dbPath,
 		ReviewRequired:             t.reviewRequired,
 		PrivateChannelExclusions:   append([]string(nil), t.privateExclusions...),
+		SemanticMinSimilarity:      t.semanticMin,
+		RetrievalMinScore:          t.retrievalMin,
 		CompanionMoodHalfLifeHours: 12,
 	})
 	recordOrigin := func(action, text string) (string, error) {

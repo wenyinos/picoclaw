@@ -2402,6 +2402,40 @@ function SettingsTab({
             ))}
           </select>
         </label>
+        <label className="mt-2 block">
+          {mt("settings.semanticMinSimilarity")}
+          <Input
+            type="number"
+            min={0}
+            max={1}
+            step={0.01}
+            className="mt-1"
+            value={settings.semantic_min_similarity ?? 0.4}
+            onChange={(e) =>
+              update("semantic_min_similarity", Number(e.target.value))
+            }
+          />
+          <p className="text-muted-foreground mt-1 text-xs">
+            {mt("settings.semanticMinSimilarityHint")}
+          </p>
+        </label>
+        <label className="mt-2 block">
+          {mt("settings.retrievalMinScore")}
+          <Input
+            type="number"
+            min={0}
+            max={1}
+            step={0.01}
+            className="mt-1"
+            value={settings.retrieval_min_score ?? 0.12}
+            onChange={(e) =>
+              update("retrieval_min_score", Number(e.target.value))
+            }
+          />
+          <p className="text-muted-foreground mt-1 text-xs">
+            {mt("settings.retrievalMinScoreHint")}
+          </p>
+        </label>
         <div className="mt-3 rounded-md border p-2">
           <p className="text-muted-foreground text-xs">
             {mt("settings.embeddingBackfillHint")}
@@ -2412,7 +2446,8 @@ function SettingsTab({
             disabled={
               backfilling ||
               !settings.embedding_model ||
-              pendingMigrations.includes("entry_embeddings")
+              pendingMigrations.includes("entry_embeddings") ||
+              pendingMigrations.includes("entry_embedding_chunks")
             }
           >
             {backfilling

@@ -77,19 +77,23 @@ type MemoryConfig struct {
 	// V4 (schema 4) policy switches. All are opt-in: a missing field keeps the
 	// safe default, so an old config file never silently enables external
 	// processing or proactive delivery.
-	SensitivityCapture         string        `json:"sensitivity_capture,omitempty"` // off|explicit_only|on
-	LedgerPath                 string        `json:"ledger_path,omitempty"`
-	SummaryEnabled             bool          `json:"summary_enabled,omitempty"`
-	LLMExtractionEnabled       bool          `json:"llm_extraction_enabled,omitempty"`
-	SemanticRetrievalEnabled   bool          `json:"semantic_retrieval_enabled,omitempty"`
-	ProactiveRecallEnabled     bool          `json:"proactive_recall_enabled,omitempty"`
-	ProactiveDailyLimit        int           `json:"proactive_daily_limit,omitempty"`
-	ProactiveTopicCooldownDays int           `json:"proactive_topic_cooldown_days,omitempty"`
-	ProactiveSilenceHours      int           `json:"proactive_silence_hours,omitempty"`
-	EmbeddingModel             string        `json:"embedding_model,omitempty"`
-	DomainRoutes               []DomainRoute `json:"domain_routes,omitempty"`
-	AllowedChatRecipients      []string      `json:"allowed_chat_recipients,omitempty"`
-	AllowToolForwarding        bool          `json:"allow_tool_forwarding,omitempty"`
+	SensitivityCapture         string `json:"sensitivity_capture,omitempty"` // off|explicit_only|on
+	LedgerPath                 string `json:"ledger_path,omitempty"`
+	SummaryEnabled             bool   `json:"summary_enabled,omitempty"`
+	LLMExtractionEnabled       bool   `json:"llm_extraction_enabled,omitempty"`
+	SemanticRetrievalEnabled   bool   `json:"semantic_retrieval_enabled,omitempty"`
+	ProactiveRecallEnabled     bool   `json:"proactive_recall_enabled,omitempty"`
+	ProactiveDailyLimit        int    `json:"proactive_daily_limit,omitempty"`
+	ProactiveTopicCooldownDays int    `json:"proactive_topic_cooldown_days,omitempty"`
+	ProactiveSilenceHours      int    `json:"proactive_silence_hours,omitempty"`
+	EmbeddingModel             string `json:"embedding_model,omitempty"`
+	// Retrieval guardrails for the optional hybrid. Values are clamped to
+	// [0,1]; zero keeps the built-in defaults.
+	SemanticMinSimilarity float64       `json:"semantic_min_similarity,omitempty"`
+	RetrievalMinScore     float64       `json:"retrieval_min_score,omitempty"`
+	DomainRoutes          []DomainRoute `json:"domain_routes,omitempty"`
+	AllowedChatRecipients []string      `json:"allowed_chat_recipients,omitempty"`
+	AllowToolForwarding   bool          `json:"allow_tool_forwarding,omitempty"`
 
 	// Companion state (0.9.22+). All opt-in and off by default: an old config
 	// file keeps the previous behaviour, with no extra writes or prompt blocks.
@@ -106,6 +110,40 @@ func (c MemoryConfig) EffectiveCompanionMoodHalfLifeHours() int {
 		return 12
 	}
 	return c.CompanionMoodHalfLifeHours
+}
+
+const (
+	// DefaultSemanticMinSimilarity is the minimum cosine required for a
+	// semantic candidate. Embedding models differ, so deployments can override
+	// it; this value is the conservative built-in default.
+	DefaultSemanticMinSimilarity = 0.40
+	// DefaultRetrievalMinScore filters weak final candidates so a query with no
+	// real answer returns an empty result instead of a fabricated top-k.
+	DefaultRetrievalMinScore = 0.12
+)
+
+// EffectiveSemanticMinSimilarity returns the configured semantic floor,
+// clamped to [0,1], or the built-in default when unset.
+func (c MemoryConfig) EffectiveSemanticMinSimilarity() float64 {
+	if c.SemanticMinSimilarity <= 0 {
+		return DefaultSemanticMinSimilarity
+	}
+	if c.SemanticMinSimilarity > 1 {
+		return 1
+	}
+	return c.SemanticMinSimilarity
+}
+
+// EffectiveRetrievalMinScore returns the configured final-score floor,
+// clamped to [0,1], or the built-in default when unset.
+func (c MemoryConfig) EffectiveRetrievalMinScore() float64 {
+	if c.RetrievalMinScore <= 0 {
+		return DefaultRetrievalMinScore
+	}
+	if c.RetrievalMinScore > 1 {
+		return 1
+	}
+	return c.RetrievalMinScore
 }
 
 // EffectiveProactiveSilenceHours returns the configured silence threshold for

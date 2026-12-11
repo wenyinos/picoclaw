@@ -22,6 +22,8 @@ func memstoreConfigFrom(cfg config.MemoryConfig) memstore.Config {
 		InjectFictional:            cfg.InjectFictional,
 		ReviewRequired:             cfg.ReviewRequired,
 		EpisodicRetentionDays:      cfg.EpisodicRetentionDays,
+		SemanticMinSimilarity:      cfg.EffectiveSemanticMinSimilarity(),
+		RetrievalMinScore:          cfg.EffectiveRetrievalMinScore(),
 		CompanionMoodEnabled:       cfg.CompanionMoodEnabled,
 		CompanionMoodHalfLifeHours: cfg.EffectiveCompanionMoodHalfLifeHours(),
 		RelationshipStageEnabled:   cfg.RelationshipStageEnabled,

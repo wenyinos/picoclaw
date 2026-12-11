@@ -440,8 +440,10 @@ func (s *Store) migrateSchemaLocked(ctx context.Context) (int, string, error) {
 	fts := s.detectFTS(ctx)
 	// entry_embeddings is an optional add-on: its absence must not make an
 	// older v4 database fail closed, but an explicit migrate should create it.
+	// The chunk table is a second optional add-on with the same rule.
 	if plan.complete() && previous >= CurrentSchemaVersion && s.ftsCompleteLocked(ctx, fts) &&
-		s.tableExistsLocked(ctx, "entry_embeddings") {
+		s.tableExistsLocked(ctx, "entry_embeddings") &&
+		s.tableExistsLocked(ctx, "entry_embedding_chunks") {
 		return previous, "", nil
 	}
 
@@ -973,6 +975,23 @@ func v4Statements() []string {
 		`CREATE TRIGGER IF NOT EXISTS entry_embeddings_ad AFTER DELETE ON entries BEGIN
 			DELETE FROM entry_embeddings WHERE entry_id = old.id;
 		END`,
+		// entry_embedding_chunks is the optional segment-level add-on. Chunk
+		// vectors are derivatives of memory text, so the same delete trigger
+		// rule applies; the old whole-entry table remains as a fallback.
+		`CREATE TABLE IF NOT EXISTS entry_embedding_chunks (
+			entry_id     TEXT NOT NULL,
+			model        TEXT NOT NULL,
+			chunk_index  INTEGER NOT NULL,
+			chunk_hash   TEXT NOT NULL,
+			content_hash TEXT NOT NULL,
+			dim          INTEGER NOT NULL,
+			vector       BLOB NOT NULL,
+			created_at   INTEGER NOT NULL,
+			PRIMARY KEY (entry_id, model, chunk_index))`,
+		`CREATE INDEX IF NOT EXISTS ix_entry_embedding_chunks_model ON entry_embedding_chunks(model)`,
+		`CREATE TRIGGER IF NOT EXISTS entry_embedding_chunks_ad AFTER DELETE ON entries BEGIN
+			DELETE FROM entry_embedding_chunks WHERE entry_id = old.id;
+		END`,
 	}
 }
 
@@ -1020,6 +1039,9 @@ func (s *Store) MigrationStatus(ctx context.Context) (MigrationStatus, error) {
 	}
 	if !s.tableExistsLocked(ctx, "entry_embeddings") {
 		st.OptionalMigrations = append(st.OptionalMigrations, "entry_embeddings")
+	}
+	if !s.tableExistsLocked(ctx, "entry_embedding_chunks") {
+		st.OptionalMigrations = append(st.OptionalMigrations, "entry_embedding_chunks")
 	}
 	if s.tableExistsLocked(ctx, "memory_origin_events") {
 		st.OriginEvents, _ = s.countLocked(ctx, "memory_origin_events")

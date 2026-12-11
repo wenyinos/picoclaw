@@ -1055,6 +1055,8 @@ func (cb *ContextBuilder) BuildMessagesFromPrompt(req PromptBuildRequest) []prov
 				context.Background(), req.CurrentMessage, req.Channel, req.ChatKind, budget,
 				cb.longTermCfg.InjectFictional, cb.longTermCfg.PrivateChannelExclusions,
 				queryVec, embeddingModel, req.DomainID,
+				cb.longTermCfg.EffectiveSemanticMinSimilarity(),
+				cb.longTermCfg.EffectiveRetrievalMinScore(),
 			); retrieval != "" {
 				retrievalPart := PromptPart{
 					ID:      "context.memory.retrieval",

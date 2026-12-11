@@ -131,6 +131,12 @@ func (svc *MemoryService) Search(ctx context.Context, mc MemoryContext, opts Sea
 	opts.Channel = firstNonEmpty(opts.Channel, mc.Channel)
 	opts.ChatKindHint = mc.ChatKind
 	opts.ExcludeExpired = true
+	if opts.SemanticMinSimilarity <= 0 {
+		opts.SemanticMinSimilarity = svc.cfg.EffectiveSemanticMinSimilarity()
+	}
+	if opts.RetrievalMinScore <= 0 {
+		opts.RetrievalMinScore = svc.cfg.EffectiveRetrievalMinScore()
+	}
 	if len(opts.PrivateChannelExclusions) == 0 {
 		opts.PrivateChannelExclusions = svc.cfg.PrivateChannelExclusions
 	}

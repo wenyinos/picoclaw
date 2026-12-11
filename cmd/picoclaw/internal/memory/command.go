@@ -319,6 +319,8 @@ func openStore() (*memstore.Store, *config.Config, error) {
 		InjectFictional:            cfg.Memory.InjectFictional,
 		ReviewRequired:             cfg.Memory.ReviewRequired,
 		EpisodicRetentionDays:      cfg.Memory.EpisodicRetentionDays,
+		SemanticMinSimilarity:      cfg.Memory.EffectiveSemanticMinSimilarity(),
+		RetrievalMinScore:          cfg.Memory.EffectiveRetrievalMinScore(),
 		CompanionMoodEnabled:       cfg.Memory.CompanionMoodEnabled,
 		CompanionMoodHalfLifeHours: cfg.Memory.EffectiveCompanionMoodHalfLifeHours(),
 		RelationshipStageEnabled:   cfg.Memory.RelationshipStageEnabled,

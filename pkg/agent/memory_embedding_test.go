@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -181,8 +182,22 @@ func TestBackfillEmbeddingVectors_UsesResolvedModelAndIndexesAll(t *testing.T) {
 	if report.Processed != 5 || report.Remaining != 0 {
 		t.Fatalf("report = %+v, want processed 5, remaining 0", report)
 	}
-	if requests.Load() != 1 {
-		t.Fatalf("embedding requests = %d, want 1 batch", requests.Load())
+	if !store.HasEmbeddingChunkTable(context.Background()) {
+		t.Fatal("fresh database must create entry_embedding_chunks")
+	}
+	if report.ChunksProcessed < report.Processed {
+		t.Fatalf("report = %+v, chunks_processed must cover every entry", report)
+	}
+	remainingChunks, err := store.CountPendingEmbeddingChunks(
+		context.Background(), "Qwen/Qwen3-Embedding-8B")
+	if err != nil {
+		t.Fatalf("CountPendingEmbeddingChunks: %v", err)
+	}
+	if remainingChunks != 0 {
+		t.Fatalf("pending chunks after backfill = %d, want 0", remainingChunks)
+	}
+	if requests.Load() != 2 {
+		t.Fatalf("embedding requests = %d, want 2 chunk batches", requests.Load())
 	}
 	mu.Lock()
 	defer mu.Unlock()
@@ -234,5 +249,54 @@ func TestBackfillEmbeddingVectors_TableMissingDoesNotRun(t *testing.T) {
 	}
 	if requests.Load() != 0 {
 		t.Fatalf("embedding API called %d times, want 0 when table is missing", requests.Load())
+	}
+}
+
+func TestBackfillEmbeddingChunks_LongEntryProducesSegments(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Input []string `json:"input"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		data := make([]map[string]any, len(body.Input))
+		for i := range body.Input {
+			data[i] = map[string]any{"index": i, "embedding": []float32{1, 0, 0}}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+	}))
+	defer server.Close()
+
+	workspace := t.TempDir()
+	cfg := &config.Config{
+		Agents: config.AgentsConfig{Defaults: config.AgentDefaults{Workspace: workspace}},
+		Memory: config.MemoryConfig{
+			Enabled: true, SemanticRetrievalEnabled: true, EmbeddingModel: "embed-test",
+		},
+		ModelList: []*config.ModelConfig{{
+			ModelName: "embed-test", Provider: "openai", Model: "text-embedding-3-small",
+			APIBase: server.URL, APIKeys: config.SimpleSecureStrings("test-key"),
+		}},
+	}
+	store, err := memstore.OpenForWorkspace(workspace, memstoreConfigFrom(cfg.Memory))
+	if err != nil {
+		t.Fatalf("OpenForWorkspace: %v", err)
+	}
+	longText := "【长条目标题】\n" + strings.Repeat("开头内容。", 300) +
+		"\n\n一、中段\n" + strings.Repeat("中段内容。", 300) + "避孕药只出现一次。" +
+		"\n\n二、结尾\n" + strings.Repeat("结尾内容。", 300)
+	if _, err := store.Add(context.Background(), memstore.AddInput{
+		Text: longText, Layer: memstore.LayerEpisodic,
+	}); err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	report, err := BackfillEmbeddingVectors(context.Background(), cfg, 0)
+	if err != nil {
+		t.Fatalf("BackfillEmbeddingVectors: %v", err)
+	}
+	if report.Processed != 1 || report.ChunksProcessed < 2 {
+		t.Fatalf("report = %+v, want one entry and multiple chunks", report)
+	}
+	if report.Remaining != 0 || report.ChunksRemaining != 0 {
+		t.Fatalf("report = %+v, want no pending chunks", report)
 	}
 }

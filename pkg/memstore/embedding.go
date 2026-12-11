@@ -136,42 +136,106 @@ func (s *Store) UpsertEntryEmbeddings(ctx context.Context, model string, rows []
 	return tx.Commit()
 }
 
+// semanticHit is one entry-level semantic result. Vector is the entry vector,
+// or the best-matching chunk vector when chunk indexing is active.
+type semanticHit struct {
+	Score  float64
+	Vector []float32
+}
+
 // searchSemantic scores stored vectors against the query vector. The JOIN with
 // entries carries the full permission predicate, so visibility is enforced in
 // SQL before any scoring; stale vectors (content hash mismatch) never
-// participate. Cosine scores are returned for the top-K entries only.
+// participate. When the optional chunk table exists and has rows for this
+// model, entry scores use the best matching chunk instead of one averaged
+// whole-entry vector.
 func (s *Store) searchSemantic(
 	ctx context.Context,
 	queryVector []float32,
 	model string,
 	topK int,
+	minScore float64,
 	base string,
 	args []any,
-) (map[string]float64, error) {
+) (map[string]semanticHit, error) {
 	if len(queryVector) == 0 || strings.TrimSpace(model) == "" {
 		return nil, nil
 	}
-	if !s.embeddingTableExists(ctx) {
+	hasEntryTable := s.embeddingTableExists(ctx)
+	hasChunkTable := s.embeddingChunkTableExists(ctx)
+	if !hasEntryTable && !hasChunkTable {
 		return nil, nil
 	}
 	if topK <= 0 {
 		topK = 20
+	}
+	if minScore < 0 {
+		minScore = 0
+	}
+	if hasChunkTable && s.embeddingChunkRowsExist(ctx, model) {
+		hits, _, err := s.searchSemanticChunks(ctx, queryVector, model, topK, minScore, base, args)
+		if err != nil {
+			return nil, err
+		}
+		// Entries that do not have a current chunk set yet keep using their
+		// whole-entry vector during the gradual backfill. Once an entry has
+		// chunks, only chunk scores participate (the threshold is not bypassed).
+		if hasEntryTable {
+			fallback, err := s.searchSemanticEntryVectors(
+				ctx, queryVector, model, topK, minScore, base, args, true)
+			if err != nil {
+				return nil, err
+			}
+			for id, hit := range fallback {
+				if _, exists := hits[id]; !exists {
+					hits[id] = hit
+				}
+			}
+		}
+		return trimSemanticHits(hits, topK), nil
+	}
+	if !hasEntryTable {
+		return nil, nil
+	}
+	return s.searchSemanticEntryVectors(ctx, queryVector, model, topK, minScore, base, args, false)
+}
+
+// searchSemanticEntryVectors scores the original whole-entry vectors. When
+// onlyMissingChunks is true, entries that already have a current chunk set are
+// excluded so the chunk path remains authoritative for them.
+func (s *Store) searchSemanticEntryVectors(
+	ctx context.Context,
+	queryVector []float32,
+	model string,
+	topK int,
+	minScore float64,
+	base string,
+	args []any,
+	onlyMissingChunks bool,
+) (map[string]semanticHit, error) {
+	if !s.embeddingTableExists(ctx) {
+		return nil, nil
+	}
+	where := `ee.model=? AND ee.content_hash=e.content_hash AND ` + base
+	if onlyMissingChunks && s.embeddingChunkTableExists(ctx) {
+		where += ` AND NOT EXISTS (
+			SELECT 1 FROM entry_embedding_chunks c
+			WHERE c.entry_id=e.id AND c.model=ee.model AND c.content_hash=e.content_hash)`
 	}
 	qargs := append([]any{model}, args...)
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT ee.entry_id, ee.vector
 		 FROM entry_embeddings ee
 		 JOIN entries e ON e.id=ee.entry_id
-		 WHERE ee.model=? AND ee.content_hash=e.content_hash AND `+base, qargs...)
+		 WHERE `+where, qargs...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	type hit struct {
-		id    string
-		score float64
-	}
-	hits := []hit{}
+	hits := []struct {
+		id  string
+		hit semanticHit
+	}{}
 	for rows.Next() {
 		var id string
 		var blob []byte
@@ -180,23 +244,46 @@ func (s *Store) searchSemantic(
 		}
 		vec := decodeVector(blob)
 		score := cosineSimilarity(queryVector, vec)
-		if score <= 0 {
+		if score < minScore {
 			continue
 		}
-		hits = append(hits, hit{id: id, score: score})
+		hits = append(hits, struct {
+			id  string
+			hit semanticHit
+		}{id: id, hit: semanticHit{Score: score, Vector: vec}})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	sort.SliceStable(hits, func(i, j int) bool { return hits[i].score > hits[j].score })
+	sort.SliceStable(hits, func(i, j int) bool { return hits[i].hit.Score > hits[j].hit.Score })
 	if len(hits) > topK {
 		hits = hits[:topK]
 	}
-	out := make(map[string]float64, len(hits))
+	out := make(map[string]semanticHit, len(hits))
 	for _, h := range hits {
-		out[h.id] = h.score
+		out[h.id] = h.hit
 	}
 	return out, nil
+}
+
+func trimSemanticHits(in map[string]semanticHit, topK int) map[string]semanticHit {
+	if len(in) <= topK {
+		return in
+	}
+	type ranked struct {
+		id  string
+		hit semanticHit
+	}
+	items := make([]ranked, 0, len(in))
+	for id, hit := range in {
+		items = append(items, ranked{id: id, hit: hit})
+	}
+	sort.SliceStable(items, func(i, j int) bool { return items[i].hit.Score > items[j].hit.Score })
+	out := make(map[string]semanticHit, topK)
+	for _, item := range items[:topK] {
+		out[item.id] = item.hit
+	}
+	return out
 }
 
 // encodeVector renders a float32 vector as a little-endian BLOB.

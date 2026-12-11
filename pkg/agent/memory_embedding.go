@@ -20,6 +20,13 @@ const (
 	// embeddingBatchSize bounds one backfill pass; the 5-minute cleanup tick
 	// keeps provider cost naturally rate-limited.
 	embeddingBatchSize = 16
+	// embeddingChunkBatchEntries keeps one chunk-embedding request bounded:
+	// a long entry can produce many segments, so fewer entries per call avoids
+	// oversized provider requests.
+	embeddingChunkBatchEntries = 4
+	// embeddingChunkTextsPerRequest caps a single provider call; chunking can
+	// multiply one entry into dozens of texts.
+	embeddingChunkTextsPerRequest = 32
 	// embeddingCacheLimit and embeddingCacheTTL keep repeated queries cheap on
 	// the main chat path without growing unbounded.
 	embeddingCacheLimit = 128
@@ -35,6 +42,8 @@ var (
 	// before the optional entry_embeddings table has been created.
 	ErrEmbeddingTableMissing = errors.New(
 		"entry_embeddings table is missing; run `picoclaw memory migrate` first")
+	ErrEmbeddingChunkTableMissing = errors.New(
+		"entry_embedding_chunks table is missing; run `picoclaw memory migrate` first")
 	ErrEmbeddingModelNotConfigured  = errors.New("memory.embedding_model is not configured")
 	ErrEmbeddingProviderUnavailable = errors.New(
 		"embedding provider is unavailable; check that memory.embedding_model points to an OpenAI-compatible model in model_list")
@@ -189,15 +198,18 @@ func (al *AgentLoop) runEmbeddingJobs(parent context.Context) {
 
 // EmbeddingBackfillReport summarizes one manual backfill invocation.
 type EmbeddingBackfillReport struct {
-	Model     string `json:"model"`
-	Processed int    `json:"processed"`
-	Remaining int    `json:"remaining"`
+	Model           string `json:"model"`
+	Processed       int    `json:"processed"`
+	Remaining       int    `json:"remaining"`
+	ChunksProcessed int    `json:"chunks_processed,omitempty"`
+	ChunksRemaining int    `json:"chunks_remaining,omitempty"`
 }
 
 // BackfillEmbeddingVectors indexes pending memories for the configured
 // embedding model. maxBatches <= 0 drains all pending entries; one batch is
-// embeddingBatchSize entries. It refuses to run when the optional
-// entry_embeddings table is missing.
+// embeddingBatchSize entries. It refuses to run when entry_embeddings is
+// missing. When the optional chunk table exists, segment vectors are built and
+// the whole-entry table is left as the fallback.
 func BackfillEmbeddingVectors(ctx context.Context, cfg *config.Config, maxBatches int) (EmbeddingBackfillReport, error) {
 	var report EmbeddingBackfillReport
 	if cfg == nil || !cfg.Memory.Enabled {
@@ -221,6 +233,9 @@ func BackfillEmbeddingVectors(ctx context.Context, cfg *config.Config, maxBatche
 	provider, model, ok := embeddingProviderForConfig(cfg, configuredModel)
 	if !ok {
 		return report, ErrEmbeddingProviderUnavailable
+	}
+	if store.HasEmbeddingChunkTable(ctx) {
+		return backfillEmbeddingChunks(ctx, store, provider, model, maxBatches)
 	}
 	report.Model = model
 	for batch := 0; maxBatches <= 0 || batch < maxBatches; batch++ {
@@ -259,5 +274,90 @@ func BackfillEmbeddingVectors(ctx context.Context, cfg *config.Config, maxBatche
 		return report, err
 	}
 	report.Remaining = remaining
+	return report, nil
+}
+
+type chunkJob struct {
+	entryID     string
+	contentHash string
+	chunks      []string
+}
+
+func backfillEmbeddingChunks(
+	ctx context.Context,
+	store *memstore.Store,
+	provider interface {
+		Embed(context.Context, []string, string) ([][]float32, error)
+	},
+	model string,
+	maxBatches int,
+) (EmbeddingBackfillReport, error) {
+	report := EmbeddingBackfillReport{Model: model}
+	for batch := 0; maxBatches <= 0 || batch < maxBatches; batch++ {
+		pending, err := store.PendingEmbeddingChunks(ctx, model, embeddingChunkBatchEntries)
+		if err != nil {
+			return report, err
+		}
+		if len(pending) == 0 {
+			break
+		}
+		jobs := make([]chunkJob, 0, len(pending))
+		texts := make([]string, 0, len(pending)*4)
+		for _, p := range pending {
+			chunks := memstore.SplitTextForEmbedding(p.Text)
+			if len(chunks) == 0 {
+				chunks = []string{p.Text}
+			}
+			jobs = append(jobs, chunkJob{
+				entryID: p.EntryID, contentHash: p.ContentHash, chunks: chunks,
+			})
+			texts = append(texts, chunks...)
+		}
+		vectors := make([][]float32, 0, len(texts))
+		for start := 0; start < len(texts); start += embeddingChunkTextsPerRequest {
+			end := start + embeddingChunkTextsPerRequest
+			if end > len(texts) {
+				end = len(texts)
+			}
+			part, err := provider.Embed(ctx, texts[start:end], model)
+			if err != nil {
+				return report, err
+			}
+			if len(part) != end-start {
+				return report, fmt.Errorf(
+					"embedding endpoint returned %d vectors for %d chunk inputs",
+					len(part), end-start)
+			}
+			vectors = append(vectors, part...)
+		}
+		if len(vectors) != len(texts) {
+			return report, fmt.Errorf(
+				"embedding endpoint returned %d vectors for %d chunk inputs", len(vectors), len(texts))
+		}
+		pos := 0
+		for _, job := range jobs {
+			rows := make([]memstore.EntryEmbeddingChunk, 0, len(job.chunks))
+			for i, chunk := range job.chunks {
+				rows = append(rows, memstore.EntryEmbeddingChunk{
+					EntryID: job.entryID, ChunkIndex: i,
+					ChunkHash:   memstore.ContentHash(memstore.Normalize(chunk)),
+					ContentHash: job.contentHash, Vector: vectors[pos],
+				})
+				pos++
+			}
+			if err := store.UpsertEmbeddingChunks(
+				ctx, model, job.entryID, job.contentHash, rows); err != nil {
+				return report, err
+			}
+			report.ChunksProcessed += len(rows)
+		}
+		report.Processed += len(pending)
+	}
+	remaining, err := store.CountPendingEmbeddingChunks(ctx, model)
+	if err != nil {
+		return report, err
+	}
+	report.Remaining = remaining
+	report.ChunksRemaining = remaining
 	return report, nil
 }

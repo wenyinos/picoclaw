@@ -164,6 +164,9 @@ func NewAgentInstance(
 	if cfg.Memory.Enabled {
 		toolsRegistry.Register(tools.NewMemoryTool(workspace, cfg.Memory.DBPath, cfg.Memory.ReviewRequired).
 			WithChannels(cfg.Memory.PrivateChannelExclusions, cfg.Memory.InjectFictional).
+			WithRetrievalGuardrails(
+				cfg.Memory.EffectiveSemanticMinSimilarity(),
+				cfg.Memory.EffectiveRetrievalMinScore()).
 			WithQueryVector(func(ctx context.Context, query string) ([]float32, string, bool) {
 				return queryEmbeddingVector(ctx, cfg, embedCache, query)
 			}))
@@ -210,6 +213,8 @@ func NewAgentInstance(
 			InjectFictional:            cfg.Memory.InjectFictional,
 			ReviewRequired:             cfg.Memory.ReviewRequired,
 			EpisodicRetentionDays:      cfg.Memory.EpisodicRetentionDays,
+			SemanticMinSimilarity:      cfg.Memory.EffectiveSemanticMinSimilarity(),
+			RetrievalMinScore:          cfg.Memory.EffectiveRetrievalMinScore(),
 			CompanionMoodEnabled:       cfg.Memory.CompanionMoodEnabled,
 			CompanionMoodHalfLifeHours: cfg.Memory.EffectiveCompanionMoodHalfLifeHours(),
 			RelationshipStageEnabled:   cfg.Memory.RelationshipStageEnabled,

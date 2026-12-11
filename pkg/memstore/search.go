@@ -7,16 +7,6 @@ import (
 	"time"
 )
 
-func queryRelevance(queryNorm, textNorm string) float64 {
-	if queryNorm == "" || textNorm == "" {
-		return 0
-	}
-	if strings.Contains(textNorm, queryNorm) {
-		return 1
-	}
-	return Jaccard(queryNorm, textNorm)
-}
-
 // SearchEntries is the administrative/tool search path. Unlike Search, it is
 // not limited to episodic/procedural memories and does not apply audience
 // filtering unless the caller explicitly asks for an audience. This lets the

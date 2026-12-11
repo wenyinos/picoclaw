@@ -48,6 +48,7 @@ type scoredEntry struct {
 	score  float64
 	anchor float64
 	pinned bool
+	vector []float32
 }
 
 // retrieveCandidates merges the four retrieval channels. Permission filters
@@ -121,7 +122,8 @@ func (s *Store) retrieveCandidates(ctx context.Context, opts SearchOptions, admi
 	}
 	base := strings.Join(where, " AND ")
 
-	semanticScores := map[string]float64{}
+	semanticHits := map[string]semanticHit{}
+	ftsRanks := map[string]float64{}
 	byID := map[string]Entry{}
 	addEntry := func(e Entry) { byID[e.ID] = e }
 	temporalIDs := map[string]bool{}
@@ -147,6 +149,16 @@ func (s *Store) retrieveCandidates(ctx context.Context, opts SearchOptions, admi
 		return nil, err
 	}
 
+	profile := AnalyzeQuery(opts.Query)
+	minScore := opts.RetrievalMinScore
+	if minScore <= 0 {
+		minScore = DefaultRetrievalMinScore
+	}
+	semanticMin := opts.SemanticMinSimilarity
+	if semanticMin <= 0 {
+		semanticMin = DefaultSemanticMinSimilarity
+	}
+
 	if queryNorm != "" {
 		// Channel 2: FTS, only when the phrase has at least three runes.
 		match, likeTerms := buildFTSQuery(opts.Query)
@@ -156,6 +168,7 @@ func (s *Store) retrieveCandidates(ctx context.Context, opts SearchOptions, admi
 			if err == nil {
 				ftsHits = len(hits)
 				for _, hit := range hits {
+					ftsRanks[hit.EntryID] = hit.Rank
 					if _, ok := byID[hit.EntryID]; ok {
 						continue
 					}
@@ -208,52 +221,90 @@ func (s *Store) retrieveCandidates(ctx context.Context, opts SearchOptions, admi
 				}
 			}
 		}
+		// Classify before the semantic call: a short keyword query that already has
+		// lexical evidence stays lexical-first, while a short query with no hit
+		// may use semantic fallback only above a high floor (metaphor rescue).
+		hasLexical := len(ftsRanks) > 0
+		if !hasLexical && queryNorm != "" {
+			for _, e := range byID {
+				if keywordScore(e, queryNorm) >= 0.20 {
+					hasLexical = true
+					break
+				}
+			}
+		}
+		if profile.Mode == QueryModeKeyword {
+			if !hasLexical {
+				profile.Mode = QueryModeHybrid
+				if semanticMin < 0.55 {
+					semanticMin = 0.55
+				}
+			} else if minScore < 0.20 {
+				minScore = 0.20
+			}
+		}
+
 		// Channel 5: semantic similarity. Optional: only when the caller
 		// supplied a query vector and model. Permission filters run in SQL via
 		// the shared base predicate, and stale vectors never participate.
 		if len(opts.QueryVector) > 0 && strings.TrimSpace(opts.EmbeddingModel) != "" {
-			scores, err := s.searchSemantic(ctx, opts.QueryVector, opts.EmbeddingModel, 20, base, args)
-			if err == nil && len(scores) > 0 {
-				for id := range scores {
+			hits, err := s.searchSemantic(
+				ctx, opts.QueryVector, opts.EmbeddingModel, 20, semanticMin, base, args)
+			if err == nil {
+				for id, hit := range hits {
 					if _, ok := byID[id]; !ok {
 						if e, err := s.loadOne(ctx, id, base, args); err == nil {
 							addEntry(*e)
 						}
 					}
+					semanticHits[id] = hit
 				}
-				semanticScores = scores
 			}
 		}
 	}
 
 	now := time.Now().UnixMilli()
+	weights := weightsForMode(profile.Mode)
+	var maxFTSRank float64
+	for _, rank := range ftsRanks {
+		if rank > maxFTSRank {
+			maxFTSRank = rank
+		}
+	}
 	scored := make([]scoredEntry, 0, len(byID))
 	for _, e := range byID {
 		anchor := anchorBoost(e, queryNorm)
-		pinned := e.PinnedCore && anchor >= 1.0
 		score := 0.0
 		if queryNorm == "" {
 			score = e.Importance*0.6 + recencyScore(entryTime(e), now)*0.2 + e.EmotionalWeight*0.2
 		} else {
-			sim := queryRelevance(queryNorm, e.Normalized)
-			// A long text that mentions the anchor once yields a tiny Jaccard
-			// score, so the facet/predicate match must be a max, not a
-			// fallback only when similarity is exactly zero.
-			if facetSim := queryRelevance(queryNorm, Normalize(e.Predicate+" "+e.Facet)); facetSim > sim {
-				sim = facetSim
+			ks := keywordScore(e, queryNorm)
+			lexical := ks
+			if rank := ftsRanks[e.ID]; rank > 0 && maxFTSRank > 0 {
+				ftsNorm := rank / (rank + maxFTSRank)
+				lexical = 0.55*ftsNorm + 0.45*ks
 			}
-			semanticSim := semanticScores[e.ID]
-			if sim <= 0 && anchor <= 0 && !temporalIDs[e.ID] && semanticSim <= 0 {
+			semanticSim := semanticHits[e.ID].Score
+			if lexical <= 0 && anchor <= 0 && !temporalIDs[e.ID] && semanticSim <= 0 {
 				continue
 			}
 			timeBoost := 0.0
 			if temporalIDs[e.ID] {
-				timeBoost = 0.25
+				timeBoost = weights.Time
 			}
-			score = sim*0.50 + anchor*0.15 + timeBoost + semanticSim*0.35 + e.Importance*0.20 +
-				recencyScore(entryTime(e), now)*0.10 + e.EmotionalWeight*0.05
+			score = lexical*weights.Lexical + anchor*weights.Anchor +
+				semanticSim*weights.Semantic + e.Importance*weights.Importance +
+				recencyScore(entryTime(e), now)*weights.Recency +
+				e.EmotionalWeight*weights.Emotional + timeBoost
 		}
-		scored = append(scored, scoredEntry{entry: e, score: score, anchor: anchor, pinned: pinned})
+		if !admin && queryNorm != "" && score < minScore {
+			continue
+		}
+		pinned := e.PinnedCore && anchor >= 1.0
+		scored = append(scored, scoredEntry{
+			entry: e, score: score, anchor: anchor, pinned: pinned,
+			vector: semanticHits[e.ID].Vector,
+		})
 	}
 
 	sort.SliceStable(scored, func(i, j int) bool {
@@ -268,7 +319,15 @@ func (s *Store) retrieveCandidates(ctx context.Context, opts SearchOptions, admi
 		}
 		return scored[i].entry.ID < scored[j].entry.ID
 	})
-	return dedupeScored(scored), nil
+	scored = dedupeScored(scored)
+	scored = applyMMR(scored, 0.75)
+	if !admin && opts.IncludeFic {
+		scored = interleaveRealms(scored)
+	}
+	if !admin && opts.AllLayers {
+		scored = limitProfileResults(scored, 2)
+	}
+	return scored, nil
 }
 
 func (s *Store) loadOne(ctx context.Context, id, base string, args []any) (*Entry, error) {
@@ -343,31 +402,25 @@ func entryTime(e Entry) int64 {
 }
 
 // dedupeScored keeps the best item per (realm, subject, predicate, facet) and
-// per near-identical text. Pinned entries are never dropped.
+// per near-identical text. Pinned entries are never dropped, but they now
+// participate in comparisons so a non-pinned duplicate can still be removed.
 func dedupeScored(in []scoredEntry) []scoredEntry {
 	out := make([]scoredEntry, 0, len(in))
 	keys := map[string]bool{}
 	for _, item := range in {
-		if item.pinned {
-			out = append(out, item)
-			continue
-		}
 		key := item.entry.Realm + "\x00" + item.entry.Subject + "\x00" +
 			item.entry.Predicate + "\x00" + item.entry.Facet
-		if item.entry.Facet != "" && keys[key] {
+		if item.entry.Facet != "" && keys[key] && !item.pinned {
 			continue
 		}
 		dup := false
 		for _, kept := range out {
-			if kept.pinned {
-				continue
-			}
 			if Jaccard(item.entry.Normalized, kept.entry.Normalized) >= 0.85 {
 				dup = true
 				break
 			}
 		}
-		if dup {
+		if dup && !item.pinned {
 			continue
 		}
 		if item.entry.Facet != "" {
@@ -668,7 +721,7 @@ func (s *Store) BuildRetrievalContextFor(
 	privateChannels []string,
 ) string {
 	return s.BuildRetrievalContextForWithEmbedding(ctx, query, channel, chatKind, budget,
-		injectFictional, privateChannels, nil, "", "")
+		injectFictional, privateChannels, nil, "", "", 0, 0)
 }
 
 // BuildRetrievalContextForWithEmbedding is BuildRetrievalContextFor plus an
@@ -683,6 +736,7 @@ func (s *Store) BuildRetrievalContextForWithEmbedding(
 	queryVector []float32,
 	embeddingModel string,
 	domainID string,
+	semanticMinSimilarity, retrievalMinScore float64,
 ) string {
 	if s == nil || strings.TrimSpace(query) == "" || budget <= 0 {
 		return ""
@@ -698,6 +752,8 @@ func (s *Store) BuildRetrievalContextForWithEmbedding(
 		ExcludeExpired:           true,
 		QueryVector:              queryVector,
 		EmbeddingModel:           embeddingModel,
+		SemanticMinSimilarity:    semanticMinSimilarity,
+		RetrievalMinScore:        retrievalMinScore,
 	}
 	entries, err := s.Search(ctx, opts)
 	if err != nil {

@@ -107,12 +107,42 @@ type Config struct {
 	InjectFictional          bool
 	ReviewRequired           bool
 	EpisodicRetentionDays    int
+	// Retrieval guardrails. Zero falls back to the memstore defaults.
+	SemanticMinSimilarity float64
+	RetrievalMinScore     float64
 	// Companion state stays opt-in. Zero values keep the 0.9.21 behaviour:
 	// no mood writes, no stage gate, no milestone block.
 	CompanionMoodEnabled       bool
 	CompanionMoodHalfLifeHours int
 	RelationshipStageEnabled   bool
 	NarrativeEnabled           bool
+}
+
+const (
+	DefaultSemanticMinSimilarity = 0.40
+	DefaultRetrievalMinScore     = 0.12
+)
+
+// EffectiveSemanticMinSimilarity clamps the configured semantic floor.
+func (c Config) EffectiveSemanticMinSimilarity() float64 {
+	if c.SemanticMinSimilarity <= 0 {
+		return DefaultSemanticMinSimilarity
+	}
+	if c.SemanticMinSimilarity > 1 {
+		return 1
+	}
+	return c.SemanticMinSimilarity
+}
+
+// EffectiveRetrievalMinScore clamps the final-score floor.
+func (c Config) EffectiveRetrievalMinScore() float64 {
+	if c.RetrievalMinScore <= 0 {
+		return DefaultRetrievalMinScore
+	}
+	if c.RetrievalMinScore > 1 {
+		return 1
+	}
+	return c.RetrievalMinScore
 }
 
 // DefaultConfig mirrors config defaults for callers without a config file.
@@ -125,6 +155,8 @@ func DefaultConfig(workspace string) Config {
 		InjectFictional:            false,
 		ReviewRequired:             true,
 		EpisodicRetentionDays:      365,
+		SemanticMinSimilarity:      DefaultSemanticMinSimilarity,
+		RetrievalMinScore:          DefaultRetrievalMinScore,
 		CompanionMoodHalfLifeHours: 12,
 	}
 }
@@ -410,6 +442,11 @@ type SearchOptions struct {
 	// EmbeddingModel selects which stored vectors participate in the semantic
 	// channel. Vectors for other models are ignored.
 	EmbeddingModel string
+	// SemanticMinSimilarity filters weak semantic hits before scoring.
+	SemanticMinSimilarity float64
+	// RetrievalMinScore drops weak final candidates so no-answer queries can
+	// return an empty result.
+	RetrievalMinScore float64
 }
 
 // Overview is the dashboard payload.

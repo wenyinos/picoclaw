@@ -88,6 +88,8 @@ func (h *Handler) memoryStore() (*memstore.Store, *config.Config, error) {
 		InjectFictional:            cfg.Memory.InjectFictional,
 		ReviewRequired:             cfg.Memory.ReviewRequired,
 		EpisodicRetentionDays:      cfg.Memory.EpisodicRetentionDays,
+		SemanticMinSimilarity:      cfg.Memory.EffectiveSemanticMinSimilarity(),
+		RetrievalMinScore:          cfg.Memory.EffectiveRetrievalMinScore(),
 		CompanionMoodEnabled:       cfg.Memory.CompanionMoodEnabled,
 		CompanionMoodHalfLifeHours: cfg.Memory.EffectiveCompanionMoodHalfLifeHours(),
 		RelationshipStageEnabled:   cfg.Memory.RelationshipStageEnabled,
@@ -831,6 +833,8 @@ func memoryConfigFrom(cfg *config.Config) memstore.Config {
 		InjectFictional:            cfg.Memory.InjectFictional,
 		ReviewRequired:             cfg.Memory.ReviewRequired,
 		EpisodicRetentionDays:      cfg.Memory.EpisodicRetentionDays,
+		SemanticMinSimilarity:      cfg.Memory.EffectiveSemanticMinSimilarity(),
+		RetrievalMinScore:          cfg.Memory.EffectiveRetrievalMinScore(),
 		CompanionMoodEnabled:       cfg.Memory.CompanionMoodEnabled,
 		CompanionMoodHalfLifeHours: cfg.Memory.EffectiveCompanionMoodHalfLifeHours(),
 		RelationshipStageEnabled:   cfg.Memory.RelationshipStageEnabled,
@@ -1170,9 +1174,17 @@ func (h *Handler) handleMemoryEmbeddingBackfill(w http.ResponseWriter, r *http.R
 	}
 	defer h.embeddingBackfillMu.Unlock()
 
-	_, cfg, err := h.memoryStore()
+	store, cfg, err := h.memoryStore()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !store.HasEmbeddingTable(r.Context()) {
+		writeError(w, http.StatusBadRequest, agent.ErrEmbeddingTableMissing.Error())
+		return
+	}
+	if !store.HasEmbeddingChunkTable(r.Context()) {
+		writeError(w, http.StatusBadRequest, agent.ErrEmbeddingChunkTableMissing.Error())
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
@@ -1183,7 +1195,8 @@ func (h *Handler) handleMemoryEmbeddingBackfill(w http.ResponseWriter, r *http.R
 		case errors.Is(err, agent.ErrMemoryDisabled),
 			errors.Is(err, agent.ErrEmbeddingModelNotConfigured),
 			errors.Is(err, agent.ErrEmbeddingProviderUnavailable),
-			errors.Is(err, agent.ErrEmbeddingTableMissing):
+			errors.Is(err, agent.ErrEmbeddingTableMissing),
+			errors.Is(err, agent.ErrEmbeddingChunkTableMissing):
 			writeError(w, http.StatusBadRequest, err.Error())
 		default:
 			writeError(w, http.StatusInternalServerError, err.Error())
