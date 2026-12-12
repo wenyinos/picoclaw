@@ -4,7 +4,7 @@
 
 ## 💬 Chat Apps
 
-Talk to your picoclaw through Telegram, Discord, WhatsApp, QQ, DingTalk, LINE, WeCom, Feishu, Slack, IRC, OneBot, MQTT, MaixCam, or Pico (native protocol)
+Talk to your picoclaw through Telegram, Discord, WhatsApp, QQ, DingTalk, LINE, WeCom, WeCom App, Feishu, Slack, Matrix, Email, iMessage, IRC, OneBot, MQTT, MaixCam, or Pico (native protocol)
 
 > **Note**: Channels that rely on HTTP callbacks share a single Gateway HTTP server (`gateway.host`:`gateway.port`, default `127.0.0.1:18790`). Socket/stream-based channels such as Feishu, DingTalk, and WeCom do not rely on the shared webhook server for inbound delivery.
 
@@ -19,12 +19,37 @@ Talk to your picoclaw through Telegram, Discord, WhatsApp, QQ, DingTalk, LINE, W
 | **DingTalk**         | ⭐⭐ Medium        | Stream mode (no public IP needed), enterprise         | [Docs](../channels/dingtalk/README.md)                                                                          |
 | **LINE**             | ⭐⭐⭐ Advanced    | HTTPS Webhook required                                | [Docs](../channels/line/README.md)                                                                              |
 | **WeCom (企业微信)** | ⭐⭐⭐ Advanced    | Official AI Bot over WebSocket, streaming + media     | [Docs](../channels/wecom/README.md) |
+| **WeCom App (自建应用)** | ⭐⭐⭐ Advanced | HTTP callback + AES, media, Markdown | [Docs](../channels/wecom/README-wecom-app.md) |
 | **Feishu (飞书)**    | ⭐⭐⭐ Advanced    | Enterprise collaboration, feature-rich                | [Docs](../channels/feishu/README.md)                                                                            |
+| **Matrix**           | ⭐⭐ Medium        | CS API long polling, threads, media, optional E2EE    | [Docs](../channels/matrix/README.md)                                                                            |
+| **Email**            | ⭐⭐ Medium        | IMAP polling + SMTP replies, attachments              | [Docs](../channels/email/README.md)                                                                             |
+| **iMessage**         | ⭐⭐ Medium        | macOS Messages.app or an external bridge command      | [Docs](../channels/imessage/README.md)                                                                          |
 | **IRC**              | ⭐⭐ Medium        | Server + TLS configuration                            | [Docs](#irc)                                                                                                     |
 | **OneBot**           | ⭐⭐ Medium        | NapCat/Go-CQHTTP compatible, community ecosystem      | [Docs](../channels/onebot/README.md)                                                                            |
 | **MQTT**             | ⭐ Easy            | Any MQTT client via broker pub/sub                    | [Docs](../channels/mqtt/README.md)                                                                              |
 | **MaixCam**          | ⭐ Easy            | Hardware integration channel for Sipeed AI cameras    | [Docs](../channels/maixcam/README.md)                                                                           |
 | **Pico**             | ⭐ Easy            | Native PicoClaw protocol channel                      |                                                                                                                  |
+
+## Shared IM capabilities
+
+These features are optional and default to the previous behavior.
+
+| Feature | Where | Default |
+| --- | --- | --- |
+| Group archive + `group_history` / `group_file` tools | `tools.group_history.enabled`, `tools.group_file.enabled`; Telegram, Discord, Slack, Feishu, QQ, WhatsApp groups only | Off |
+| Bulk group-context injection | `tools.group_history.inject_into_context` (bounded by `inject_recent_messages` / `inject_max_chars`) | Off |
+| Queue vs steer | Per-channel `message_mode`: `steer` (inject at the next step) or `queue` (run after the current task) | Steer |
+| Context enhancement | Per-channel `context_enhancement.group` / `.private` with field selection and guidance text | Off |
+| Proactive delivery | `proactive_delivery.enabled`; stable `bot_id` + `target_id` send API (`/api/proactive/send`) and dashboard target management | Off |
+| Inbound image policy | `tools.image_input`: source size, count per message, model-copy size and total budget | On with safe limits |
+| Tool approvals | `tools.approval` enables chat approval for selected tools; Discord shows Approve/Reject buttons, other channels use text | Off |
+| Bot commands | `/new`, `/status`, `/version`, `/model`, `/reasoning`, `/compact`, `/session`, `/workspace`, `/history`, `/steer`, `/batch`, `/send`, `/cancel`, `/menu`, `/delivery` | Available where the runtime supports them |
+
+Group history is never read automatically unless `inject_into_context` is enabled. Archived text is treated as untrusted reference data, and the model cannot choose another group's identity.
+
+## Multiple bot instances
+
+Any channel type can be instantiated more than once by adding another entry under `channel_list` with a unique key and the same `type`. Each instance has its own credentials, access rules, session namespace and runtime state. The dashboard channel page offers **Add bot** (and **Delete instance** for non-built-in entries); the gateway reloads instances on config reload.
 
 <a id="telegram"></a>
 <details>

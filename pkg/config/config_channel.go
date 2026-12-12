@@ -40,6 +40,14 @@ const (
 	ChannelTeamsWebHook   = "teams_webhook"
 	ChannelMQTT           = "mqtt"
 	ChannelSlackWebHook   = "slack_webhook"
+	// ChannelWeComApp is the WeCom self-built application (HTTP callback).
+	ChannelWeComApp = "wecom_app"
+	// ChannelEmail is the IMAP/SMTP email channel.
+	ChannelEmail = "email"
+	// ChannelIMessage is the macOS Messages.app channel. It is compiled and
+	// configurable on every platform; the runtime reports unavailable when the
+	// local Messages bridge is absent.
+	ChannelIMessage = "imessage"
 )
 
 func initChannel() {
@@ -231,8 +239,63 @@ type Channel struct {
 	Typing             TypingConfig        `json:"typing,omitempty"        yaml:"-"`
 	Placeholder        PlaceholderConfig   `json:"placeholder,omitempty"   yaml:"-"`
 	VoiceEnabled       bool                `json:"voice_enabled,omitempty" yaml:"-"`
-	Settings           RawNode             `json:"settings,omitzero"       yaml:"settings,omitempty"`
+	// MessageMode controls what happens when a new message arrives while the
+	// same chat still has an active turn: "steer" (default, inject at the next
+	// model step) or "queue" (wait for the current turn, then run).
+	MessageMode string `json:"message_mode,omitempty" yaml:"-"`
+	// ContextEnhancement optionally prepends platform source metadata and a
+	// scene-specific guidance prompt to inbound user messages.
+	ContextEnhancement *ContextEnhancementConfig `json:"context_enhancement,omitempty" yaml:"-"`
+	Settings           RawNode                   `json:"settings,omitzero"       yaml:"settings,omitempty"`
 	extend             any
+}
+
+// MessageModeQueue and MessageModeSteer are the supported busy-message modes.
+const (
+	MessageModeQueue = "queue"
+	MessageModeSteer = "steer"
+)
+
+// EffectiveMessageMode returns the normalized busy-message mode. Empty or
+// unknown values keep the historical steering behavior.
+func (b *Channel) EffectiveMessageMode() string {
+	if b != nil && strings.EqualFold(strings.TrimSpace(b.MessageMode), MessageModeQueue) {
+		return MessageModeQueue
+	}
+	return MessageModeSteer
+}
+
+// ContextEnhancementConfig configures the optional IM source block. Group and
+// private chats are configured independently, matching the dsh-im split.
+type ContextEnhancementConfig struct {
+	Group   ContextEnhancementScene `json:"group,omitempty"   yaml:"-"`
+	Private ContextEnhancementScene `json:"private,omitempty" yaml:"-"`
+}
+
+// ContextEnhancementScene is one chat-scene configuration.
+type ContextEnhancementScene struct {
+	Enabled bool     `json:"enabled"           yaml:"-"`
+	Fields  []string `json:"fields,omitempty"  yaml:"-"`
+	Prompt  string   `json:"prompt,omitempty"  yaml:"-"`
+}
+
+// ContextEnhancementFields lists the supported source fields.
+var ContextEnhancementFields = []string{
+	"channel", "conversationType", "senderId", "senderName",
+	"conversationTitle", "chatId", "threadId", "botId",
+}
+
+// Scene returns the configuration for the given chat kind ("group" or
+// anything else for private).
+func (c *ContextEnhancementConfig) Scene(chatType string) ContextEnhancementScene {
+	if c == nil {
+		return ContextEnhancementScene{}
+	}
+	if strings.EqualFold(strings.TrimSpace(chatType), "group") ||
+		strings.EqualFold(strings.TrimSpace(chatType), "channel") {
+		return c.Group
+	}
+	return c.Private
 }
 
 // MarshalJSON implements json.Marshaler for Channel.
@@ -684,6 +747,9 @@ var channelSettingsFactory = map[string]any{
 	ChannelTeamsWebHook:   (TeamsWebhookSettings{}),
 	ChannelMQTT:           (MQTTSettings{}),
 	ChannelSlackWebHook:   (SlackWebhookSettings{}),
+	ChannelWeComApp:       (WeComAppSettings{}),
+	ChannelEmail:          (EmailSettings{}),
+	ChannelIMessage:       (IMessageSettings{}),
 }
 
 // RegisterChannelSettings registers a settings struct prototype for a custom

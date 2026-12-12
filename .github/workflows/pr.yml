@@ -23,13 +23,13 @@ jobs:
         uses: golangci/golangci-lint-action@v9
         with:
           version: v2.10.1
-          args: --build-tags=stdjson
+          args: --build-tags=stdjson,goolm
 
   vuln_check:
     name: Security Check
     runs-on: ubuntu-latest
     env:
-      GOFLAGS: -tags=stdjson
+      GOFLAGS: -tags=stdjson,goolm
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -63,7 +63,7 @@ jobs:
         run: go generate ./...
 
       - name: Run go test
-        run: go test -tags stdjson ./...
+        run: go test -tags stdjson,goolm ./...
 
   integration:
     name: Integration Tests

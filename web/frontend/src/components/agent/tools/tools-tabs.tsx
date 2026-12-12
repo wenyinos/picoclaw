@@ -24,6 +24,21 @@ const tabs: Array<{
     translationKey: "pages.agent.tools.web_search.title",
     defaultLabel: "Web Search",
   },
+  {
+    key: "group-history",
+    translationKey: "pages.agent.tools.group_history.tab",
+    defaultLabel: "Group History",
+  },
+  {
+    key: "proactive",
+    translationKey: "pages.agent.tools.proactive.tab",
+    defaultLabel: "Proactive Delivery",
+  },
+  {
+    key: "approval",
+    translationKey: "pages.agent.tools.approval.tab",
+    defaultLabel: "Approvals",
+  },
 ]
 
 export function ToolsTabs({ activeTab, onChange }: ToolsTabsProps) {

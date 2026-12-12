@@ -5,7 +5,44 @@ title: Changelog
 
 # Changelog
 
-## 0.9.35 — current stable
+## 1.0.0 — current stable
+
+1.0.0 adds the full dsh-im IM capability surface without changing the main
+schema (v4) or config schema (v3). Existing `config.json` files load unchanged;
+new capabilities are opt-in.
+
+### Channels and shared capabilities
+
+- New channels: WeCom App (`wecom_app`), Email (`email`), Matrix (`matrix`,
+  goolm text E2EE) and iMessage (`imessage`, all platforms, text plus image/file
+  attachments).
+- Optional group history for Telegram, Discord, Slack, Feishu, QQ and WhatsApp
+  with `group_history` / `group_file`; optional bounded context injection is a
+  separate switch and defaults off.
+- Per-channel `message_mode=steer|queue`, persisted queues and a one-time
+  restart notice for interrupted turns.
+- Proactive delivery targets, authenticated `/api/proactive/send`, dashboard
+  management and `/delivery` session sync.
+- `tools.approval` with Discord Approve/Reject buttons (requester-only) and a
+  text fallback; context enhancement and inbound image limits.
+- Expanded bot commands: `/new`, `/status`, `/version`, `/model`, `/reasoning`,
+  `/compact`, `/session`, `/workspace`, `/history`, `/steer`, `/batch`, `/send`,
+  `/cancel`, `/menu`, `/delivery`.
+
+### Platform updates
+
+- Feishu live COT/cards/threads/merged-forward, DingTalk AI Card/media, QQ
+  native menu, Slack/Discord streaming, WhatsApp native modes, WeChat quota
+  queue, and a dashboard that can add/delete channel instances.
+
+### Upgrade
+
+- No database migration; schema stays v4. Keep using `picoclaw memory migrate`
+  only for an older v4 database that still lacks `personas.domain_id`.
+- Matrix E2EE needs the default `goolm` build tag; encrypted rooms support
+  text/notice only and reject encrypted media.
+
+## 0.9.35 — previous stable
 
 ### Retrieval quality
 

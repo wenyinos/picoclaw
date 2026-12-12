@@ -36,6 +36,7 @@ PicoClaw 通过 [QQ 开放平台](https://q.qq.com/) Bot API v2 接入 QQ 群聊
 | `app_id` | string | — | QQ 机器人 AppID |
 | `app_secret` | string | — | QQ 机器人 AppSecret |
 | `send_markdown` | bool | `false` | 使用 Markdown 消息而不是纯文本 |
+| `menu_keyboard` | bool | `false` | 用原生 QQ 键盘响应 `/menu`，按钮点击会执行对应命令。 |
 | `receive_all_group_messages` | bool | `false` | 接收 `GROUP_MESSAGE_CREATE`（群内所有消息）；需先在 QQ 平台开启“接收所有消息” |
 | `notify_group_events` | bool | `false` | 把群/好友生命周期事件通知到会话；不会触发记忆抽取 |
 | `allowed_groups` | array | `[]` | 可选的 QQ 群 OpenID 白名单；留空允许所有群。其他群的消息与定时任务会被忽略 |

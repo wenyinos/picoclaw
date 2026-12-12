@@ -172,3 +172,7 @@ WebSocket and webhook modes are mutually exclusive.
 
 QQ channels (Guild), channel/role/permission management, group management write APIs,
 group/C2C reactions and message history are not integrated.
+
+## Native menu
+
+Set `menu_keyboard: true` in the QQ channel settings to answer `/menu` with a native QQ keyboard. Buttons send their command text back through the interaction callback, so normal command permissions still apply.

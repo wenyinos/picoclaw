@@ -4,10 +4,15 @@
 package dingtalk
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/open-dingtalk/dingtalk-stream-sdk-go/chatbot"
 	"github.com/open-dingtalk/dingtalk-stream-sdk-go/client"
@@ -33,6 +38,10 @@ type DingTalkChannel struct {
 	cancel       context.CancelFunc
 	// Map to store session webhooks for each chat
 	sessionWebhooks sync.Map // chatID -> sessionWebhook
+	// api drives access-token, media, AI card and robot message calls.
+	api *apiClient
+	// now is injectable so streaming throttle tests do not have to sleep.
+	now func() time.Time
 }
 
 // NewDingTalkChannel creates a new DingTalk channel instance
@@ -59,6 +68,8 @@ func NewDingTalkChannel(
 		config:       cfg,
 		clientID:     cfg.ClientID,
 		clientSecret: cfg.ClientSecret.String(),
+		api:          newAPIClient(cfg.ClientID, cfg.ClientSecret.String()),
+		now:          time.Now,
 	}, nil
 }
 
@@ -107,30 +118,110 @@ func (c *DingTalkChannel) Stop(ctx context.Context) error {
 	return nil
 }
 
-// Send sends a message to DingTalk via the chatbot reply API
+// Send sends a message to DingTalk via the chatbot reply API.
+//
+// Markdown is attempted first (session webhook, then robot API as a fallback)
+// and plain text is used when the platform rejects markdown. Long content is
+// split so every chunk stays below the configured message limit.
 func (c *DingTalkChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]string, error) {
 	if !c.IsRunning() {
 		return nil, channels.ErrNotRunning
 	}
 
-	// Get session webhook from storage
-	sessionWebhookRaw, ok := c.sessionWebhooks.Load(msg.ChatID)
-	if !ok {
-		return nil, fmt.Errorf("no session_webhook found for chat %s, cannot send message", msg.ChatID)
+	content := msg.Content
+	if strings.TrimSpace(content) == "" {
+		return nil, nil
 	}
 
-	sessionWebhook, ok := sessionWebhookRaw.(string)
-	if !ok {
-		return nil, fmt.Errorf("invalid session_webhook type for chat %s", msg.ChatID)
+	chunks := channels.SplitMessage(content, c.MaxMessageLength())
+	if len(chunks) == 0 {
+		chunks = []string{content}
 	}
 
 	logger.DebugCF("dingtalk", "Sending message", map[string]any{
 		"chat_id": msg.ChatID,
-		"preview": utils.Truncate(msg.Content, 100),
+		"chunks":  len(chunks),
+		"preview": utils.Truncate(content, 100),
 	})
 
-	// Use the session webhook to send the reply
-	return nil, c.SendDirectReply(ctx, sessionWebhook, msg.Content)
+	for _, chunk := range chunks {
+		if err := c.sendChunk(ctx, msg, chunk); err != nil {
+			return nil, err
+		}
+	}
+	return nil, nil
+}
+
+// sendChunk delivers one already-split message chunk. It prefers the session
+// webhook captured from the inbound event and falls back to the robot API when
+// no webhook is available (for example after a restart).
+func (c *DingTalkChannel) sendChunk(ctx context.Context, msg bus.OutboundMessage, chunk string) error {
+	if webhook, ok := c.sessionWebhook(msg.ChatID); ok {
+		return c.SendDirectReply(ctx, webhook, chunk)
+	}
+
+	if c.robotConfigured() {
+		chatType := c.chatTypeFor(msg.ChatID, msg.Context.ChatType)
+		markdownErr := c.sendRobotMarkdown(ctx, msg.ChatID, chatType, chunk)
+		if markdownErr == nil {
+			return nil
+		}
+		textErr := c.sendRobotText(ctx, msg.ChatID, chatType, chunk)
+		if textErr != nil {
+			return fmt.Errorf(
+				"dingtalk send: robot markdown failed (%v), text failed (%v): %w",
+				markdownErr,
+				textErr,
+				channels.ErrTemporary,
+			)
+		}
+		return nil
+	}
+
+	return fmt.Errorf("no session_webhook or robot_code found for chat %s, cannot send message", msg.ChatID)
+}
+
+func (c *DingTalkChannel) sessionWebhook(chatID string) (string, bool) {
+	raw, ok := c.sessionWebhooks.Load(chatID)
+	if !ok {
+		return "", false
+	}
+	webhook, ok := raw.(string)
+	if !ok || strings.TrimSpace(webhook) == "" {
+		return "", false
+	}
+	return webhook, true
+}
+
+func (c *DingTalkChannel) robotConfigured() bool {
+	return c != nil && c.config != nil && strings.TrimSpace(c.config.RobotCode) != ""
+}
+
+// chatTypeFor resolves group/direct for robot calls. Inbound events normally
+// set ChatType; the conversation-id prefix is only a best-effort fallback.
+func (c *DingTalkChannel) chatTypeFor(chatID, contextChatType string) string {
+	chatType := strings.ToLower(strings.TrimSpace(contextChatType))
+	switch chatType {
+	case "group", "direct":
+		return chatType
+	}
+	if strings.HasPrefix(strings.TrimSpace(chatID), "cid") {
+		return "group"
+	}
+	return "direct"
+}
+
+func (c *DingTalkChannel) sendRobotMarkdown(ctx context.Context, chatID, chatType, content string) error {
+	return c.api.sendRobotMessage(ctx, c.config.RobotCode, chatID, chatType, "sampleMarkdown", map[string]any{
+		"title": "PicoClaw",
+		"text":  content,
+	})
+}
+
+func (c *DingTalkChannel) sendRobotText(ctx context.Context, chatID, chatType, content string) error {
+	return c.api.sendRobotMessage(ctx, c.config.RobotCode, chatID, chatType, "sampleText", map[string]any{
+		"content": content,
+	})
 }
 
 // onChatBotMessageReceived implements the IChatBotMessageHandler function signature
@@ -252,25 +343,80 @@ func (c *DingTalkChannel) onChatBotMessageReceived(
 	return nil, nil
 }
 
-// SendDirectReply sends a direct reply using the session webhook
+// SendDirectReply sends a direct reply using the session webhook. Markdown is
+// attempted first and plain text is used when markdown delivery fails.
 func (c *DingTalkChannel) SendDirectReply(ctx context.Context, sessionWebhook, content string) error {
-	replier := chatbot.NewChatbotReplier()
-
-	// Convert string content to []byte for the API
-	contentBytes := []byte(content)
-	titleBytes := []byte("PicoClaw")
-
-	// Send markdown formatted reply
-	err := replier.SimpleReplyMarkdown(
-		ctx,
-		sessionWebhook,
-		titleBytes,
-		contentBytes,
-	)
-	if err != nil {
-		return fmt.Errorf("dingtalk send: %w", channels.ErrTemporary)
+	markdownErr := c.sendWebhookMarkdown(ctx, sessionWebhook, content)
+	if markdownErr == nil {
+		return nil
 	}
 
+	if textErr := c.sendWebhookText(ctx, sessionWebhook, content); textErr != nil {
+		return fmt.Errorf(
+			"dingtalk send: markdown failed (%v), text failed (%v): %w",
+			markdownErr,
+			textErr,
+			channels.ErrTemporary,
+		)
+	}
+	return nil
+}
+
+// sendWebhookMarkdown delivers markdown without the plain-text fallback. Media
+// delivery uses it to detect whether markdown image references are supported.
+func (c *DingTalkChannel) sendWebhookMarkdown(ctx context.Context, sessionWebhook, content string) error {
+	return c.postWebhook(ctx, sessionWebhook, map[string]any{
+		"msgtype": "markdown",
+		"markdown": map[string]string{
+			"title": dingTalkCardTitle,
+			"text":  content,
+		},
+	})
+}
+
+func (c *DingTalkChannel) sendWebhookText(ctx context.Context, sessionWebhook, content string) error {
+	return c.postWebhook(ctx, sessionWebhook, map[string]any{
+		"msgtype": "text",
+		"text":    map[string]string{"content": content},
+	})
+}
+
+// postWebhook posts a session webhook payload and treats a non-zero errcode as
+// a failure even when the HTTP status is 200.
+func (c *DingTalkChannel) postWebhook(ctx context.Context, sessionWebhook string, payload map[string]any) error {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("dingtalk webhook: encode request: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, sessionWebhook, bytes.NewReader(body))
+	if err != nil {
+		return fmt.Errorf("dingtalk webhook: create request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "*/*")
+
+	resp, err := c.api.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("dingtalk webhook: %w", err)
+	}
+	defer resp.Body.Close()
+
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return fmt.Errorf("dingtalk webhook: read response: %w", err)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("dingtalk webhook: HTTP %d: %s", resp.StatusCode, truncateBody(respBody))
+	}
+
+	var decoded struct {
+		ErrCode int    `json:"errcode"`
+		ErrMsg  string `json:"errmsg"`
+	}
+	if err := json.Unmarshal(respBody, &decoded); err == nil && decoded.ErrCode != 0 {
+		return fmt.Errorf("dingtalk webhook: errcode=%d errmsg=%s", decoded.ErrCode, decoded.ErrMsg)
+	}
 	return nil
 }
 

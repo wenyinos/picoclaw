@@ -142,3 +142,24 @@ Telegram 风格的 `/command@botname` 也会被解析为对应命令。
 这些 CLI 命令与聊天命令是两套入口：CLI 通过终端执行，聊天命令通过 Telegram/Feishu/微信等 channel 消息触发。
 
 CLI 命令的详细文档请参阅 [CLI 命令与参数](/docs/configuration/cli-parameters)。
+
+## IM 会话命令（1.0.0）
+
+以下命令在运行时支持时可直接在 IM 聊天中使用。
+
+| 命令 | 用途 |
+| --- | --- |
+| `/new [标题]` | 为当前聊天开启新会话。 |
+| `/status` | 显示版本、模型、会话、工作区与任务状态。 |
+| `/version` | 显示当前 PicoClaw 版本。 |
+| `/model [名称]` | 列出或切换当前会话模型。 |
+| `/reasoning` | 显示当前模型；本运行时不提供独立推理等级。 |
+| `/compact` | 请求压缩上下文。 |
+| `/session [id]` | 列出会话或把当前聊天绑定到指定会话。 |
+| `/workspace [名称]` | 列出或切换 Agent 工作区。 |
+| `/history [1-5]` | 显示会话最近消息。 |
+| `/steer <内容>` | 向运行中的任务追加指令。 |
+| `/batch`、`/send`、`/cancel` | 在私聊中收集最多 10 条文本并提交或丢弃。 |
+| `/menu` | 显示命令菜单（QQ 开启后使用原生键盘）。 |
+| `/delivery bind <bot_id> <target_id>` | 把当前会话绑定到主动投递目标。 |
+| `/approval &lt;id&gt; approve / reject` | 处理待审批请求（通常由 Discord 按钮触发）。 |

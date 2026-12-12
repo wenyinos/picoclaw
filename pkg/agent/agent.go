@@ -22,8 +22,10 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/constants"
 	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
+	"github.com/sipeed/picoclaw/pkg/grouphistory"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/media"
+	"github.com/sipeed/picoclaw/pkg/proactive"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/routing"
 	"github.com/sipeed/picoclaw/pkg/session"
@@ -53,12 +55,19 @@ type AgentLoop struct {
 	fallback          *providers.FallbackChain
 	channelManager    interfaces.ChannelManager
 	mediaStore        media.MediaStore
+	groupHistory      *grouphistory.Store
+	proactiveSync     *proactive.SessionSync
+	turnJournal       *turnJournalStore
 	transcriber       asr.Transcriber
 	cmdRegistry       *commands.Registry
 	mcp               mcpRuntime
 	evolution         *evolutionBridge
 	hookRuntime       hookRuntime
 	steering          *steeringQueue
+	pendingInbound    *busyQueue
+	chatBindings      *chatBindingStore
+	batchInput        *batchInputStore
+	pendingApprovals  *approvalStore
 	pendingQuestions  sync.Map
 	pendingSkills     sync.Map
 	pendingStops      sync.Map
@@ -92,6 +101,7 @@ type AgentLoop struct {
 type processOptions struct {
 	Dispatch                DispatchRequest // Normalized routed request boundary for this turn
 	SessionKey              string          // Session identifier for history/context
+	BaseSessionKey          string          // Deterministic route key before per-chat overrides
 	SessionAliases          []string        // Compatibility aliases for the session key
 	Channel                 string          // Target channel for tool execution
 	ChatID                  string          // Target chat ID for tool execution
@@ -159,6 +169,7 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 	}
 	al.runRecoveryPreflight(ctx)
 	al.cleanupOnce.Do(func() { go al.runForgetCleanup(ctx) })
+	go al.restorePendingInbound(ctx)
 
 	idleTicker := time.NewTicker(100 * time.Millisecond)
 	defer idleTicker.Stop()
@@ -174,6 +185,12 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 		case msg, ok := <-al.bus.InboundChan():
 			if !ok {
 				return nil
+			}
+
+			// Approval decisions must bypass the session queue: the active turn
+			// is blocked waiting for them.
+			if al.tryHandleApprovalCommand(msg) || al.tryHandleApprovalText(msg) {
+				continue
 			}
 
 			// Resolve the session key for this message
@@ -202,6 +219,26 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 				}
 
 				msg = al.prepareInboundMessageForAgent(ctx, msg)
+
+				// Queue mode keeps the message intact and runs it as a new
+				// turn after the active one; steering remains the default.
+				if al.busyMessageMode(msg.Channel) == config.MessageModeQueue &&
+					isBusyQueueEligible(msg.Content) {
+					if al.enqueuePendingInbound(sessionKey, msg) {
+						receipt := "Queued. I'll handle this message after the current task finishes."
+						if !isSilentStopRequest(msg) {
+							al.PublishResponseIfNeeded(
+								ctx, msg.Channel, msg.ChatID, sessionKey, receipt,
+							)
+						}
+						continue
+					}
+					logger.WarnCF("agent", "Busy queue full; falling back to steering", map[string]any{
+						"channel":     msg.Channel,
+						"chat_id":     msg.ChatID,
+						"session_key": sessionKey,
+					})
+				}
 
 				// Another turn is already active (or reserved) for this session — enqueue
 				if err := al.enqueueSteeringMessage(sessionKey, agentID, providers.Message{
@@ -274,10 +311,14 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 					}
 				}()
 				defer func() { <-al.workerSem }() // Release slot
+				defer al.drainPendingInbound(sessionKey)
 
 				if al.channelManager != nil {
 					defer al.channelManager.InvokeTypingStop(m.Channel, m.ChatID)
 				}
+
+				al.markTurnStart(m, sessionKey)
+				defer al.markTurnEnd(sessionKey)
 
 				if al.takePendingStop(sessionKey) {
 					al.releaseSessionTurnState(sessionKey, nil)

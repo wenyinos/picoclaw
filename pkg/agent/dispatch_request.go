@@ -104,6 +104,9 @@ func normalizeProcessOptions(opts processOptions) processOptions {
 
 	// Keep legacy mirrors populated while the rest of the runtime migrates.
 	opts.SessionKey = opts.Dispatch.SessionKey
+	if opts.BaseSessionKey == "" {
+		opts.BaseSessionKey = opts.Dispatch.SessionKey
+	}
 	opts.SessionAliases = append([]string(nil), opts.Dispatch.SessionAliases...)
 	opts.UserMessage = opts.Dispatch.UserMessage
 	opts.Media = append([]string(nil), opts.Dispatch.Media...)

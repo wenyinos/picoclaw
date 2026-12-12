@@ -13,6 +13,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/grouphistory"
 	"github.com/sipeed/picoclaw/pkg/identity"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/media"
@@ -300,6 +301,11 @@ func (c *BaseChannel) HandleMessageWithContext(
 		MediaScope: scope,
 	}
 	msg = bus.NormalizeInboundMessage(msg)
+
+	// The group archive is a passive, owner-controlled local record. Recording
+	// never triggers a reply and is a no-op for private chats and channels
+	// outside the declared capture set.
+	grouphistory.CaptureInbound(c.name, msg, c.mediaStore)
 
 	// Auto-trigger typing indicator, message reaction, and placeholder before publishing.
 	// Each capability is independent — all three may fire for the same message.

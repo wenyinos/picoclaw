@@ -39,7 +39,15 @@ const (
 	typingResend  = 8 * time.Second
 	typingSeconds = 10
 	bytesPerMiB   = 1024 * 1024
+
+	qqToolProgressInterval = 1500 * time.Millisecond
+	qqDefaultTextChunkSize = 2000
 )
+
+// qqToolProgressEnabled is off by default: QQ groups get noisy quickly and
+// every progress message consumes the passive reply window. Keep this as a
+// package var so tests can opt in without adding a config field.
+var qqToolProgressEnabled = false
 
 type qqAPI interface {
 	WS(ctx context.Context, params map[string]string, body string) (*dto.WebsocketAP, error)
@@ -81,6 +89,10 @@ type QQChannel struct {
 	dedup   map[string]time.Time
 	muDedup sync.Mutex
 
+	// Throttles tool progress messages per chat.
+	toolProgressMu sync.Mutex
+	toolProgressAt map[string]time.Time
+
 	// done is closed on Stop to shut down the dedup janitor.
 	done     chan struct{}
 	stopOnce sync.Once
@@ -94,11 +106,12 @@ func NewQQChannel(bc *config.Channel, cfg *config.QQSettings, messageBus *bus.Me
 	)
 
 	return &QQChannel{
-		BaseChannel: base,
-		bc:          bc,
-		config:      cfg,
-		dedup:       make(map[string]time.Time),
-		done:        make(chan struct{}),
+		BaseChannel:    base,
+		bc:             bc,
+		config:         cfg,
+		dedup:          make(map[string]time.Time),
+		toolProgressAt: make(map[string]time.Time),
+		done:           make(chan struct{}),
 	}, nil
 }
 
@@ -286,6 +299,19 @@ func (c *QQChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]string
 
 	chatKind := c.getChatKind(chatID)
 
+	if isQQToolFeedback(msg) {
+		if !qqToolProgressEnabled {
+			return nil, nil
+		}
+		if !c.allowToolProgress(chatID) {
+			return nil, nil
+		}
+		msg.Content = qqToolProgressText(msg.Content)
+		if strings.TrimSpace(msg.Content) == "" {
+			return nil, nil
+		}
+	}
+
 	// Build message with content.
 	msgToCreate := &dto.MessageToCreate{
 		Content: msg.Content,
@@ -293,7 +319,8 @@ func (c *QQChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]string
 	}
 
 	// Use Markdown message type if enabled in config.
-	if c.config.SendMarkdown {
+	useMarkdown := c.config.SendMarkdown
+	if useMarkdown {
 		msgToCreate.MsgType = dto.MarkdownMsg
 		msgToCreate.Markdown = &dto.Markdown{
 			Content: msg.Content,
@@ -305,14 +332,7 @@ func (c *QQChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]string
 	c.applyPassiveReplyMetadata(chatID, msgToCreate)
 
 	// Sanitize URLs in group messages to avoid QQ's URL blacklist rejection.
-	if chatKind == "group" {
-		if msgToCreate.Content != "" {
-			msgToCreate.Content = sanitizeURLs(msgToCreate.Content)
-		}
-		if msgToCreate.Markdown != nil && msgToCreate.Markdown.Content != "" {
-			msgToCreate.Markdown.Content = sanitizeURLs(msgToCreate.Markdown.Content)
-		}
-	}
+	c.sanitizeQQOutboundURLs(chatKind, msgToCreate)
 
 	// Route to group or C2C.
 	var (
@@ -325,6 +345,14 @@ func (c *QQChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]string
 		sentMsg, err = c.api.PostC2CMessage(ctx, chatID, msgToCreate)
 	}
 
+	if err != nil && useMarkdown {
+		logger.WarnCF("qq", "Markdown send rejected, falling back to plain text", map[string]any{
+			"chat_id":   chatID,
+			"chat_kind": chatKind,
+			"error":     err.Error(),
+		})
+		return c.sendPlainTextFallback(ctx, chatKind, chatID, msg.Content)
+	}
 	if err != nil {
 		logger.ErrorCF("qq", "Failed to send message", map[string]any{
 			"chat_id":   chatID,
@@ -338,6 +366,136 @@ func (c *QQChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]string
 		return nil, nil
 	}
 	return []string{sentMsg.ID}, nil
+}
+
+func (c *QQChannel) sanitizeQQOutboundURLs(chatKind string, msg *dto.MessageToCreate) {
+	if chatKind != "group" {
+		return
+	}
+	if msg.Content != "" {
+		msg.Content = sanitizeURLs(msg.Content)
+	}
+	if msg.Markdown != nil && msg.Markdown.Content != "" {
+		msg.Markdown.Content = sanitizeURLs(msg.Markdown.Content)
+	}
+}
+
+// sendPlainTextFallback sends the Markdown-rejected content as one or more
+// plain-text messages, preserving passive-reply metadata per chunk.
+func (c *QQChannel) sendPlainTextFallback(
+	ctx context.Context,
+	chatKind, chatID, content string,
+) ([]string, error) {
+	limit := qqDefaultTextChunkSize
+	if c.config != nil && c.config.MaxMessageLength > 0 {
+		limit = c.config.MaxMessageLength
+	}
+
+	var ids []string
+	for _, chunk := range splitQQText(content, limit) {
+		msg := &dto.MessageToCreate{
+			Content: chunk,
+			MsgType: dto.TextMsg,
+		}
+		c.applyPassiveReplyMetadata(chatID, msg)
+		c.sanitizeQQOutboundURLs(chatKind, msg)
+
+		var (
+			sent *dto.Message
+			err  error
+		)
+		if chatKind == "group" {
+			sent, err = c.api.PostGroupMessage(ctx, chatID, msg)
+		} else {
+			sent, err = c.api.PostC2CMessage(ctx, chatID, msg)
+		}
+		if err != nil {
+			logger.ErrorCF("qq", "Plain-text fallback failed", map[string]any{
+				"chat_id":   chatID,
+				"chat_kind": chatKind,
+				"error":     err.Error(),
+			})
+			return nil, fmt.Errorf("qq send: %w", channels.ErrTemporary)
+		}
+		if sent != nil && sent.ID != "" {
+			ids = append(ids, sent.ID)
+		}
+	}
+	return ids, nil
+}
+
+func isQQToolFeedback(msg bus.OutboundMessage) bool {
+	if len(msg.Context.Raw) == 0 {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(msg.Context.Raw["message_kind"]), "tool_feedback")
+}
+
+// qqToolProgressText keeps only the first line of tool feedback so groups see
+// a compact "🔧 tool" indicator instead of full arguments.
+func qqToolProgressText(content string) string {
+	line := strings.TrimSpace(content)
+	if idx := strings.IndexAny(line, "\r\n"); idx >= 0 {
+		line = strings.TrimSpace(line[:idx])
+	}
+	if line == "" {
+		return ""
+	}
+	if !strings.HasPrefix(line, "🔧") {
+		line = "🔧 " + line
+	}
+	return line
+}
+
+func (c *QQChannel) allowToolProgress(chatID string) bool {
+	c.toolProgressMu.Lock()
+	defer c.toolProgressMu.Unlock()
+
+	now := time.Now()
+	if c.toolProgressAt == nil {
+		c.toolProgressAt = make(map[string]time.Time)
+	}
+	if last, ok := c.toolProgressAt[chatID]; ok && now.Sub(last) < qqToolProgressInterval {
+		return false
+	}
+	c.toolProgressAt[chatID] = now
+	return true
+}
+
+// splitQQText splits content on rune boundaries, preferring newlines so long
+// fallback replies stay readable.
+func splitQQText(content string, limit int) []string {
+	content = strings.TrimSpace(content)
+	if content == "" {
+		return nil
+	}
+	if limit <= 0 {
+		return []string{content}
+	}
+	runes := []rune(content)
+	if len(runes) <= limit {
+		return []string{content}
+	}
+
+	var chunks []string
+	for len(runes) > limit {
+		cut := limit
+		for i := limit - 1; i > limit/2; i-- {
+			if runes[i] == '\n' {
+				cut = i + 1
+				break
+			}
+		}
+		chunk := strings.TrimRight(string(runes[:cut]), "\n")
+		if strings.TrimSpace(chunk) != "" {
+			chunks = append(chunks, chunk)
+		}
+		runes = runes[cut:]
+	}
+	if rest := strings.TrimSpace(string(runes)); rest != "" {
+		chunks = append(chunks, rest)
+	}
+	return chunks
 }
 
 // StartTyping implements channels.TypingCapable.

@@ -311,30 +311,54 @@ func (c *SlackChannel) handleEventsAPI(event socketmode.Event) {
 }
 
 func (c *SlackChannel) handleMessageEvent(ev *slackevents.MessageEvent) {
-	if ev.User == c.botUserID || ev.User == "" {
-		return
-	}
-	if ev.BotID != "" {
-		return
-	}
-	if ev.SubType != "" && ev.SubType != "file_share" {
+	if ev.User != "" && ev.User == c.botUserID {
 		return
 	}
 
-	// check allowlist to avoid downloading attachments for rejected users
+	// Bot/app messages are dropped by default. They are only published when the
+	// channel and sender both appear in the configured two-key allowlists.
+	isBotMessage := isSlackBotMessageEvent(ev)
+	if isBotMessage {
+		if !c.botMessageAllowed(ev) {
+			logger.DebugCF("slack", "Bot message rejected by allowlist", map[string]any{
+				"bot_id":  ev.BotID,
+				"channel": ev.Channel,
+			})
+			return
+		}
+	} else {
+		if ev.User == "" {
+			return
+		}
+		if ev.SubType != "" && ev.SubType != "file_share" {
+			return
+		}
+	}
+
+	senderID := ev.User
+	if isBotMessage {
+		if botSenderID := slackBotMessageSenderID(ev); botSenderID != "" {
+			senderID = botSenderID
+		}
+	}
+	if senderID == "" {
+		senderID = slackBotMessageSenderID(ev)
+	}
+
+	// Human messages go through the owner allowlist; bot messages are gated by
+	// the explicit bot allowlist above.
 	sender := bus.SenderInfo{
 		Platform:    "slack",
-		PlatformID:  ev.User,
-		CanonicalID: identity.BuildCanonicalID("slack", ev.User),
+		PlatformID:  senderID,
+		CanonicalID: identity.BuildCanonicalID("slack", senderID),
 	}
-	if !c.IsAllowedSender(sender) {
+	if !isBotMessage && !c.IsAllowedSender(sender) {
 		logger.DebugCF("slack", "Message rejected by allowlist", map[string]any{
 			"user_id": ev.User,
 		})
 		return
 	}
 
-	senderID := ev.User
 	channelID := ev.Channel
 	threadTS := ev.ThreadTimeStamp
 	messageTS := ev.TimeStamp
@@ -350,11 +374,15 @@ func (c *SlackChannel) handleMessageEvent(ev *slackevents.MessageEvent) {
 	})
 
 	content := ev.Text
+	if content == "" && ev.Message != nil {
+		content = ev.Message.Text
+	}
 	content = c.stripBotMention(content)
 
-	// In non-DM channels, apply group trigger filtering
+	// In non-DM channels, apply group trigger filtering. Explicitly allowlisted
+	// bot messages are treated as intentional mentions.
 	if !strings.HasPrefix(channelID, "D") {
-		respond, cleaned := c.ShouldRespondInGroup(false, content)
+		respond, cleaned := c.ShouldRespondInGroup(isBotMessage, content)
 		if !respond {
 			return
 		}
@@ -431,6 +459,85 @@ func (c *SlackChannel) handleMessageEvent(ev *slackevents.MessageEvent) {
 	}
 
 	c.HandleInboundContext(c.ctx, chatID, content, mediaPaths, inboundCtx, sender)
+}
+
+func isSlackBotMessageEvent(ev *slackevents.MessageEvent) bool {
+	if ev == nil {
+		return false
+	}
+	if ev.SubType == "bot_message" || ev.BotID != "" {
+		return true
+	}
+	if ev.Message != nil {
+		if ev.Message.SubType == "bot_message" || ev.Message.BotID != "" {
+			return true
+		}
+		if ev.Message.BotProfile != nil && ev.Message.BotProfile.AppID != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func slackBotMessageSenderID(ev *slackevents.MessageEvent) string {
+	if ev == nil {
+		return ""
+	}
+	if ev.BotID != "" {
+		return ev.BotID
+	}
+	if ev.Message != nil {
+		if ev.Message.BotID != "" {
+			return ev.Message.BotID
+		}
+		if ev.Message.BotProfile != nil {
+			return ev.Message.BotProfile.AppID
+		}
+	}
+	return ""
+}
+
+func slackListContains(values []string, want string) bool {
+	want = strings.TrimSpace(want)
+	if want == "" {
+		return false
+	}
+	for _, value := range values {
+		if strings.EqualFold(strings.TrimSpace(value), want) {
+			return true
+		}
+	}
+	return false
+}
+
+// slackBotMessageAllowed reports whether a bot/app message matches both the
+// channel and sender allowlists. Empty lists keep the historical default drop.
+func slackBotMessageAllowed(
+	ev *slackevents.MessageEvent,
+	channelID string,
+	channels []string,
+	senders []string,
+) bool {
+	if len(channels) == 0 || len(senders) == 0 {
+		return false
+	}
+	if !slackListContains(channels, channelID) {
+		return false
+	}
+	sender := slackBotMessageSenderID(ev)
+	return slackListContains(senders, sender)
+}
+
+func (c *SlackChannel) botMessageAllowed(ev *slackevents.MessageEvent) bool {
+	if c.config == nil {
+		return false
+	}
+	return slackBotMessageAllowed(
+		ev,
+		ev.Channel,
+		[]string(c.config.BotMessageChannels),
+		[]string(c.config.BotMessageSenders),
+	)
 }
 
 func (c *SlackChannel) handleAppMention(ev *slackevents.AppMentionEvent) {

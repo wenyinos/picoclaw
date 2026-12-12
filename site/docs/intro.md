@@ -11,7 +11,7 @@ PicoClaw is a self-hosted personal AI assistant written in Go. It runs on a lapt
 home server or a small board, connects to the chat apps you already use, executes
 tools, and keeps a workspace you own.
 
-This documentation follows the **`wenyinos/picoclaw` fork** at release **0.9.35**. The
+This documentation follows the **`wenyinos/picoclaw` fork** at release **1.0.0**. The
 upstream project is [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw).
 
 ## Why this fork
@@ -28,7 +28,31 @@ The 0.7 line turns the memory V4 foundation into a governed, fail-closed memory 
 | 🖥️ **Companion dashboard** | `/memory` provides overview, search, review, relationship/persona editing, settings, Database maintenance and the 0.7.26 upgrade wizard. |
 | 📦 **Portable workspace** | Relative paths, `memory.db` + `forget-ledger.db` as a pair, no machine-specific absolute paths. |
 
-## What's new in 0.9.35
+## What's new in 1.0.0
+
+1.0.0 adds the full dsh-im IM capability surface while keeping schema v4 and
+config schema v3. Existing configs load unchanged; new features are opt-in.
+
+- **New channels** — WeCom App (`wecom_app`), Email (`email`), Matrix
+  (`matrix`, including goolm text E2EE) and iMessage (`imessage`, all platforms,
+  text plus image/file attachments).
+- **Group history** — optional per-group archive for Telegram, Discord, Slack,
+  Feishu, QQ and WhatsApp, with `group_history` / `group_file` tools. Optional
+  bounded context injection is a separate switch and is off by default.
+- **Queue and recovery** — per-channel `message_mode=steer|queue`; queued
+  messages persist across restarts, and an interrupted in-flight turn produces
+  one restart notice instead of being replayed.
+- **Proactive delivery** — stable `bot_id + target_id` targets, authenticated
+  `/api/proactive/send`, dashboard management and `/delivery` session sync.
+- **Approvals** — `tools.approval` gates selected tools; Discord renders
+  Approve/Reject buttons with requester-only checks and a text fallback.
+- **Context and images** — per-channel source blocks/guidance and inbound image
+  size/count/model-copy limits.
+- **Platform updates** — Feishu live COT/cards/threads/merged-forward, DingTalk
+  AI Card/media, QQ native menu, Slack/Discord streaming, WhatsApp native modes,
+  WeChat quota queue, and a multi-instance dashboard.
+
+## 0.9.35 retained
 
 - **Evidence-gated retrieval** — entries without lexical, anchor, temporal or
   meaningful semantic evidence no longer pass on importance/recency alone. No-answer

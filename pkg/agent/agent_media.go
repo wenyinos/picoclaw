@@ -62,10 +62,16 @@ func resolveMediaRefs(
 	store media.MediaStore,
 	maxSize int,
 	currentTurnStart int,
+	policies ...imageInputPolicy,
 ) []providers.Message {
 	if store == nil {
 		return messages
 	}
+	policy := defaultImageInputPolicy()
+	if len(policies) > 0 {
+		policy = policies[0]
+	}
+	budget := &imageBudget{}
 	currentTurnStart = normalizeCurrentTurnStart(messages, currentTurnStart)
 
 	result := make([]providers.Message, 0, len(messages))
@@ -125,7 +131,7 @@ func resolveMediaRefs(
 			pathTags = append(pathTags, buildPathTag(mime, localPath))
 
 			if m.Role == "tool" && idx >= currentTurnStart && strings.HasPrefix(mime, "image/") {
-				dataURL := encodeImageToDataURL(localPath, mime, info, maxSize)
+				dataURL := encodeImageToDataURL(localPath, mime, info, maxSize, policy, budget)
 				if dataURL != "" {
 					pendingToolImages = append(pendingToolImages, dataURL)
 				}
@@ -149,8 +155,46 @@ func resolveMediaRefs(
 }
 
 // encodeImageToDataURL base64-encodes an image file into a data URL.
-// Returns empty string if the file exceeds maxSize or encoding fails.
-func encodeImageToDataURL(localPath, mime string, info os.FileInfo, maxSize int) string {
+// When the image policy is enabled, the model copy is bounded by per-image,
+// per-turn and total byte limits and may be downscaled/re-encoded as JPEG.
+// Returns empty string when the image must be skipped.
+func encodeImageToDataURL(
+	localPath, mime string,
+	info os.FileInfo,
+	maxSize int,
+	policy imageInputPolicy,
+	budget *imageBudget,
+) string {
+	if policy.enabled {
+		if budget != nil && policy.maxPerTurn > 0 && budget.count >= policy.maxPerTurn {
+			logger.WarnCF("agent", "Image limit reached for this turn, skipping", map[string]any{
+				"path": localPath,
+				"max":  policy.maxPerTurn,
+			})
+			return ""
+		}
+		data, outMime, ok := policy.prepare(localPath, mime, info, maxSize)
+		if !ok || len(data) == 0 {
+			logger.WarnCF("agent", "Image skipped by input policy", map[string]any{
+				"path": localPath,
+				"size": info.Size(),
+			})
+			return ""
+		}
+		if budget != nil && policy.maxTotal > 0 && budget.bytes+int64(len(data)) > policy.maxTotal {
+			logger.WarnCF("agent", "Total image budget reached, skipping", map[string]any{
+				"path": localPath,
+				"max":  policy.maxTotal,
+			})
+			return ""
+		}
+		if budget != nil {
+			budget.count++
+			budget.bytes += int64(len(data))
+		}
+		return "data:" + outMime + ";base64," + base64.StdEncoding.EncodeToString(data)
+	}
+
 	if info.Size() > int64(maxSize) {
 		logger.WarnCF("agent", "Media file too large, skipping", map[string]any{
 			"path":     localPath,

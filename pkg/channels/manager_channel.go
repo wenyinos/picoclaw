@@ -76,6 +76,21 @@ func hiddenValues(key string, value map[string]any, ch *config.Channel) {
 		if settings, ok := v.(*config.WeComSettings); ok {
 			value["secret"] = settings.Secret.String()
 		}
+	case "wecom_app":
+		if settings, ok := v.(*config.WeComAppSettings); ok {
+			value["secret"] = settings.Secret.String()
+			value["token"] = settings.Token.String()
+			value["encoding_aes_key"] = settings.EncodingAESKey.String()
+		}
+	case "email":
+		if settings, ok := v.(*config.EmailSettings); ok {
+			value["password"] = settings.Password.String()
+		}
+	case "matrix":
+		if settings, ok := v.(*config.MatrixSettings); ok {
+			value["access_token"] = settings.AccessToken.String()
+			value["password"] = settings.Password.String()
+		}
 	case "dingtalk":
 		if settings, ok := v.(*config.DingTalkSettings); ok {
 			value["secret"] = settings.ClientSecret.String()

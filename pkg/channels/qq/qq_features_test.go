@@ -547,3 +547,45 @@ func TestQQGroupAttachments_PreferVoiceWavURL(t *testing.T) {
 		t.Fatalf("ContentType = %q", attachments[0].ContentType)
 	}
 }
+
+func TestTryHandleMenuCommand_SendsNativeKeyboard(t *testing.T) {
+	ch, messageBus := newTestQQChannel(t, &config.QQSettings{MenuKeyboard: true})
+	api := &fakeQQAPI{}
+	ch.api = api
+	ch.SetRunning(true)
+	ch.chatType.Store("group-1", "group")
+
+	if !ch.tryHandleMenuCommand(context.Background(), "group-1", "/menu") {
+		t.Fatal("tryHandleMenuCommand returned false")
+	}
+	if len(api.groupMessages) != 1 {
+		t.Fatalf("groupMessages = %d, want 1", len(api.groupMessages))
+	}
+	created, ok := api.groupMessages[0].(*dto.MessageToCreate)
+	if !ok || created.Keyboard == nil || created.Keyboard.Content == nil {
+		t.Fatalf("keyboard payload = %#v", api.groupMessages[0])
+	}
+	rows := created.Keyboard.Content.Rows
+	if len(rows) != 2 || len(rows[0].Buttons) != 3 || len(rows[1].Buttons) != 3 {
+		t.Fatalf("rows = %#v", rows)
+	}
+	if got := rows[0].Buttons[0].Action.Data; got != "/status" {
+		t.Fatalf("first button data = %q, want /status", got)
+	}
+	if got := rows[0].Buttons[0].Action.Type; got != keyboard.ActionTypeCallback {
+		t.Fatalf("first button action = %v, want callback", got)
+	}
+
+	select {
+	case <-messageBus.InboundChan():
+		t.Fatal("menu command must not be dispatched to the agent")
+	default:
+	}
+}
+
+func TestTryHandleMenuCommand_DisabledFallsThrough(t *testing.T) {
+	ch, _ := newTestQQChannel(t, &config.QQSettings{MenuKeyboard: false})
+	if ch.tryHandleMenuCommand(context.Background(), "group-1", "/menu") {
+		t.Fatal("disabled menu must return false")
+	}
+}

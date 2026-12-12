@@ -175,6 +175,9 @@ func (c *QQChannel) handleC2CMessageData(data *qqC2CMessageData) error {
 		MessageID: data.ID,
 		Raw:       metadata,
 	}
+	if len(mediaPaths) == 0 && c.tryHandleMenuCommand(c.ctx, senderID, content) {
+		return nil
+	}
 	c.HandleInboundContext(c.ctx, senderID, content, mediaPaths, inboundCtx, sender)
 	return nil
 }

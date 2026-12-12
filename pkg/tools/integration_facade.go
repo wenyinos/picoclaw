@@ -5,6 +5,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/audio/tts"
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/grouphistory"
 	"github.com/sipeed/picoclaw/pkg/media"
 	"github.com/sipeed/picoclaw/pkg/skills"
 	integrationtools "github.com/sipeed/picoclaw/pkg/tools/integration"
@@ -16,6 +17,8 @@ type (
 	MCPManager              = integrationtools.MCPManager
 	MCPTool                 = integrationtools.MCPTool
 	FindSkillsTool          = integrationtools.FindSkillsTool
+	GroupFileTool           = integrationtools.GroupFileTool
+	GroupHistoryTool        = integrationtools.GroupHistoryTool
 	InstallSkillTool        = integrationtools.InstallSkillTool
 	MessageTool             = integrationtools.MessageTool
 	QuestionTool            = integrationtools.QuestionTool
@@ -70,6 +73,14 @@ func NewSendTTSTool(provider tts.TTSProvider, store media.MediaStore) *SendTTSTo
 
 func NewTodoTool() *TodoTool {
 	return integrationtools.NewTodoTool()
+}
+
+func NewGroupHistoryTool(store *grouphistory.Store) *GroupHistoryTool {
+	return integrationtools.NewGroupHistoryTool(store)
+}
+
+func NewGroupFileTool(store *grouphistory.Store, workspace string) *GroupFileTool {
+	return integrationtools.NewGroupFileTool(store, workspace)
 }
 
 func NewSendImageTool(

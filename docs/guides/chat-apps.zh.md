@@ -4,7 +4,7 @@
 
 ## 💬 聊天应用集成 (Chat Apps)
 
-PicoClaw 支持多种聊天平台，使您的 Agent 能够连接到任何地方，包括 Telegram、Discord、WhatsApp、微信、QQ、钉钉、LINE、企业微信、飞书、Slack、IRC、OneBot、MQTT、MaixCam 等。
+PicoClaw 支持多种聊天平台，使您的 Agent 能够连接到任何地方，包括 Telegram、Discord、WhatsApp、微信、QQ、钉钉、LINE、企业微信、企业微信应用、飞书、Slack、Matrix、邮件、iMessage、IRC、OneBot、MQTT、MaixCam 等。
 
 > **注意**: 依赖 HTTP 回调的渠道共用同一个 Gateway HTTP 服务器（`gateway.host`:`gateway.port`，默认 `127.0.0.1:18790`），无需为每个渠道单独配置端口。飞书、钉钉、企业微信这类 Socket/Stream 模式渠道不依赖共享 webhook 服务器来接收入站消息。
 
@@ -21,14 +21,39 @@ PicoClaw 支持多种聊天平台，使您的 Agent 能够连接到任何地方�
 | **钉钉 (DingTalk)**  | ⭐⭐ 中等   | Stream 模式无需公网，企业办公首选         | [查看文档](../channels/dingtalk/README.zh.md)                                                                 |
 | **LINE**             | ⭐⭐⭐ 较难 | 需要 HTTPS Webhook                        | [查看文档](../channels/line/README.zh.md)                                                                     |
 | **企业微信 (WeCom)** | ⭐⭐⭐ 较难 | 官方 AI Bot WebSocket 接入，支持流式回复和媒体消息 | [查看文档](../channels/wecom/README.zh.md) |
+| **企业微信应用**     | ⭐⭐⭐ 较难 | HTTP 回调 + AES，支持媒体、Markdown | [查看文档](../channels/wecom/README-wecom-app.zh.md) |
 | **飞书 (Feishu)**    | ⭐⭐⭐ 较难 | 企业级协作，功能丰富                      | [查看文档](../channels/feishu/README.zh.md)                                                                   |
+| **Matrix**           | ⭐⭐ 中等   | CS API 长轮询、线程、媒体、可选 E2EE      | [查看文档](../channels/matrix/README.zh.md)                                                                    |
+| **邮件 (Email)**     | ⭐⭐ 中等   | IMAP 轮询 + SMTP 回复，支持附件           | [查看文档](../channels/email/README.zh.md)                                                                     |
+| **iMessage**         | ⭐⭐ 中等   | macOS Messages.app 或外部桥命令           | [查看文档](../channels/imessage/README.zh.md)                                                                  |
 | **IRC**              | ⭐⭐ 中等   | 服务器 + TLS 配置                         | [查看文档](#irc) |
 | **OneBot**           | ⭐⭐ 中等   | 兼容 NapCat/Go-CQHTTP，社区生态丰富       | [查看文档](../channels/onebot/README.zh.md)                                                                   |
 | **MQTT**             | ⭐ 简单     | 任意 MQTT 客户端通过 Broker 收发消息      | [查看文档](../channels/mqtt/README.zh.md)                                                                     |
 | **MaixCam**          | ⭐ 简单     | 专为 AI 摄像头设计的硬件集成通道          | [查看文档](../channels/maixcam/README.zh.md)                                                                  |
 | **Pico**             | ⭐ 简单     | PicoClaw 原生协议通道                     |                                                                                                               |
 
+### 共享 IM 能力
+
+以下能力均为可选，默认保持原有行为：
+
+| 能力 | 配置入口 | 默认 |
+| --- | --- | --- |
+| 群历史归档 + `group_history` / `group_file` 工具 | `tools.group_history.enabled`、`tools.group_file.enabled`；仅 Telegram、Discord、Slack、飞书、QQ、WhatsApp 群聊 | 关闭 |
+| 群历史批量注入上下文 | `tools.group_history.inject_into_context`（受 `inject_recent_messages` / `inject_max_chars` 限制） | 关闭 |
+| 排队 / 插话 | 每个渠道的 `message_mode`：`steer`（下一步注入）或 `queue`（当前任务结束后执行） | 插话 |
+| 上下文增强 | 每个渠道的 `context_enhancement.group` / `.private`，可选字段与增强提示词 | 关闭 |
+| 主动投递 | `proactive_delivery.enabled`；稳定的 `bot_id` + `target_id` 发送接口与控制台目标管理 | 关闭 |
+| 入站图片策略 | `tools.image_input`：原图大小、单条数量、模型副本大小与总量 | 开启（安全上限） |
+| 工具审批 | `tools.approval` 为指定工具启用聊天内审批；Discord 使用批准/拒绝按钮，其他渠道文字回退 | 关闭 |
+| 机器人命令 | `/new`、`/status`、`/version`、`/model`、`/reasoning`、`/compact`、`/session`、`/workspace`、`/history`、`/steer`、`/batch`、`/send`、`/cancel`、`/menu`、`/delivery` | 按运行时能力提供 |
+
+群历史只有在启用 `inject_into_context` 时才会自动注入；归档正文按不可信引用数据处理，模型不能选择其他群的群标识。
+
 ---
+
+## 多个机器人实例
+
+同一渠道类型可以在 `channel_list` 下添加多个不同 key 的条目，并复用相同的 `type`。每个实例拥有独立的凭据、访问规则、会话命名空间与运行状态。控制台渠道页提供「新增机器人」，非内置实例提供「删除实例」；配置重载后 gateway 会重新加载实例。
 
 <a id="telegram"></a>
 <details>

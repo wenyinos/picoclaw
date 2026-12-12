@@ -180,6 +180,7 @@ func (c *FeishuChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]st
 		}
 	}
 	trackedMsgID, hasTrackedMsg := c.currentToolFeedbackMessage(msg.ChatID)
+	sendOpts := c.outboundSendOptions(msg)
 
 	// Build interactive card with markdown content
 	sendContent := msg.Content
@@ -189,7 +190,7 @@ func (c *FeishuChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]st
 	cardContent, err := buildMarkdownCard(sendContent)
 	if err != nil {
 		// If card build fails, fall back to plain text
-		msgID, sendErr := c.sendText(ctx, msg.ChatID, sendContent)
+		msgID, sendErr := c.sendTextWithOptions(ctx, msg.ChatID, sendContent, sendOpts)
 		if sendErr != nil {
 			return nil, sendErr
 		}
@@ -202,7 +203,7 @@ func (c *FeishuChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]st
 	}
 
 	// First attempt: try sending as interactive card
-	msgID, err := c.sendCard(ctx, msg.ChatID, cardContent)
+	msgID, err := c.sendCardWithOptions(ctx, msg.ChatID, cardContent, sendOpts)
 	if err == nil {
 		if isToolFeedback {
 			c.RecordToolFeedbackMessage(msg.ChatID, msgID, msg.Content)
@@ -224,7 +225,7 @@ func (c *FeishuChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]st
 		})
 
 		// Second attempt: fall back to plain text message
-		msgID, textErr := c.sendText(ctx, msg.ChatID, sendContent)
+		msgID, textErr := c.sendTextWithOptions(ctx, msg.ChatID, sendContent, sendOpts)
 		if textErr == nil {
 			if isToolFeedback {
 				c.RecordToolFeedbackMessage(msg.ChatID, msgID, msg.Content)
@@ -665,6 +666,10 @@ func (c *FeishuChannel) handleMessageReceive(ctx context.Context, event *larkim.
 		content = cleaned
 	}
 
+	if c.tryHandleMenuCommand(ctx, chatID, content) {
+		return nil
+	}
+
 	if replyTargetID(message) != "" || stringValue(message.ThreadId) != "" {
 		content, mediaRefs = c.prependReplyContext(ctx, message, chatID, content, mediaRefs)
 	}
@@ -798,6 +803,15 @@ func extractContent(messageType, rawContent string) string {
 			return name
 		}
 		return ""
+
+	case msgTypeMergeForward:
+		// Merged-forward content embeds child messages; expand the readable
+		// ones into quoted reference material instead of passing raw JSON.
+		parsed, err := parseMergeForward(rawContent)
+		if err != nil {
+			return "[merged forward message: unavailable]"
+		}
+		return parsed
 
 	default:
 		return rawContent
@@ -1071,67 +1085,158 @@ func appendMediaTags(content, messageType string, mediaRefs []string) string {
 	return content + " " + tag
 }
 
-// sendCard sends an interactive card message to a chat.
-func (c *FeishuChannel) sendCard(ctx context.Context, chatID, cardContent string) (string, error) {
+// feishuSendOptions controls whether an outbound message is delivered as a
+// normal chat message or as a threaded reply.
+type feishuSendOptions struct {
+	replyToMessageID string
+	replyInThread    bool
+}
+
+// outboundSendOptions resolves the reply-in-thread behavior for an outbound
+// message. Only group chats are threaded; private chats keep the plain send.
+func (c *FeishuChannel) outboundSendOptions(msg bus.OutboundMessage) feishuSendOptions {
+	if c.config == nil || !c.config.ReplyInThread {
+		return feishuSendOptions{}
+	}
+	chatType := strings.TrimSpace(msg.Context.ChatType)
+	if chatType == "" && msg.Context.Raw != nil {
+		chatType = strings.TrimSpace(msg.Context.Raw["chat_type"])
+	}
+	if !strings.EqualFold(chatType, "group") {
+		return feishuSendOptions{}
+	}
+	target := threadReplyTarget(msg)
+	if target == "" {
+		return feishuSendOptions{}
+	}
+	return feishuSendOptions{replyToMessageID: target, replyInThread: true}
+}
+
+// threadReplyTarget keeps the inbound message ID as the thread root. Feishu
+// automatically continues an existing thread when the replied message already
+// belongs to one, so the current inbound message is the correct reply target.
+func threadReplyTarget(msg bus.OutboundMessage) string {
+	if messageID := strings.TrimSpace(msg.Context.MessageID); messageID != "" {
+		return messageID
+	}
+	if msg.Context.Raw != nil {
+		if rootID := strings.TrimSpace(msg.Context.Raw["root_id"]); rootID != "" {
+			return rootID
+		}
+	}
+	return strings.TrimSpace(msg.ReplyToMessageID)
+}
+
+// createMessage sends a message with the given msg_type, either as a normal
+// chat message or as a threaded reply.
+func (c *FeishuChannel) createMessage(
+	ctx context.Context,
+	chatID, msgType, content string,
+	opts feishuSendOptions,
+) (string, error) {
+	if opts.replyToMessageID != "" {
+		body := larkim.NewReplyMessageReqBodyBuilder().
+			Content(content).
+			MsgType(msgType).
+			ReplyInThread(opts.replyInThread).
+			Build()
+		req := larkim.NewReplyMessageReqBuilder().
+			MessageId(opts.replyToMessageID).
+			Body(body).
+			Build()
+
+		resp, err := c.client.Im.V1.Message.Reply(ctx, req)
+		if err != nil {
+			return "", fmt.Errorf("feishu reply message: %w", channels.ErrTemporary)
+		}
+		if !resp.Success() {
+			c.invalidateTokenOnAuthError(resp.Code)
+			return "", fmt.Errorf(
+				"feishu reply api error (code=%d msg=%s): %w",
+				resp.Code,
+				resp.Msg,
+				channels.ErrTemporary,
+			)
+		}
+		if resp.Data != nil && resp.Data.MessageId != nil {
+			return *resp.Data.MessageId, nil
+		}
+		return "", nil
+	}
+
 	req := larkim.NewCreateMessageReqBuilder().
 		ReceiveIdType(larkim.CreateMessageV1ReceiveIDTypeChatId).
 		Body(larkim.NewCreateMessageReqBodyBuilder().
 			ReceiveId(chatID).
-			MsgType(larkim.MsgTypeInteractive).
-			Content(cardContent).
+			MsgType(msgType).
+			Content(content).
 			Build()).
 		Build()
 
 	resp, err := c.client.Im.V1.Message.Create(ctx, req)
 	if err != nil {
-		return "", fmt.Errorf("feishu send card: %w", channels.ErrTemporary)
+		return "", fmt.Errorf("feishu send message: %w", channels.ErrTemporary)
 	}
-
 	if !resp.Success() {
 		c.invalidateTokenOnAuthError(resp.Code)
-		return "", fmt.Errorf("feishu api error (code=%d msg=%s): %w", resp.Code, resp.Msg, channels.ErrTemporary)
+		return "", fmt.Errorf(
+			"feishu api error (code=%d msg=%s): %w",
+			resp.Code,
+			resp.Msg,
+			channels.ErrTemporary,
+		)
 	}
-
-	logger.DebugCF("feishu", "Feishu card message sent", map[string]any{
-		"chat_id": chatID,
-	})
-
 	if resp.Data != nil && resp.Data.MessageId != nil {
 		return *resp.Data.MessageId, nil
 	}
 	return "", nil
 }
 
-// sendText sends a plain text message to a chat (fallback when card fails).
-func (c *FeishuChannel) sendText(ctx context.Context, chatID, text string) (string, error) {
-	content, _ := json.Marshal(map[string]string{"text": text})
+// sendCard sends an interactive card message to a chat.
+func (c *FeishuChannel) sendCard(ctx context.Context, chatID, cardContent string) (string, error) {
+	return c.sendCardWithOptions(ctx, chatID, cardContent, feishuSendOptions{})
+}
 
-	req := larkim.NewCreateMessageReqBuilder().
-		ReceiveIdType(larkim.CreateMessageV1ReceiveIDTypeChatId).
-		Body(larkim.NewCreateMessageReqBodyBuilder().
-			ReceiveId(chatID).
-			MsgType(larkim.MsgTypeText).
-			Content(string(content)).
-			Build()).
-		Build()
-
-	resp, err := c.client.Im.V1.Message.Create(ctx, req)
+func (c *FeishuChannel) sendCardWithOptions(
+	ctx context.Context,
+	chatID, cardContent string,
+	opts feishuSendOptions,
+) (string, error) {
+	msgID, err := c.createMessage(ctx, chatID, larkim.MsgTypeInteractive, cardContent, opts)
 	if err != nil {
-		return "", fmt.Errorf("feishu send text: %w", channels.ErrTemporary)
+		return "", err
 	}
 
-	if !resp.Success() {
-		return "", fmt.Errorf("feishu text api error (code=%d msg=%s): %w", resp.Code, resp.Msg, channels.ErrTemporary)
+	logger.DebugCF("feishu", "Feishu card message sent", map[string]any{
+		"chat_id":         chatID,
+		"reply_to":        opts.replyToMessageID,
+		"reply_in_thread": opts.replyInThread,
+	})
+	return msgID, nil
+}
+
+// sendText sends a plain text message to a chat (fallback when card fails).
+func (c *FeishuChannel) sendText(ctx context.Context, chatID, text string) (string, error) {
+	return c.sendTextWithOptions(ctx, chatID, text, feishuSendOptions{})
+}
+
+func (c *FeishuChannel) sendTextWithOptions(
+	ctx context.Context,
+	chatID, text string,
+	opts feishuSendOptions,
+) (string, error) {
+	content, _ := json.Marshal(map[string]string{"text": text})
+	msgID, err := c.createMessage(ctx, chatID, larkim.MsgTypeText, string(content), opts)
+	if err != nil {
+		return "", err
 	}
 
 	logger.DebugCF("feishu", "Feishu text message sent (fallback)", map[string]any{
-		"chat_id": chatID,
+		"chat_id":         chatID,
+		"reply_to":        opts.replyToMessageID,
+		"reply_in_thread": opts.replyInThread,
 	})
-
-	if resp.Data != nil && resp.Data.MessageId != nil {
-		return *resp.Data.MessageId, nil
-	}
-	return "", nil
+	return msgID, nil
 }
 
 // sendImage uploads an image and sends it as a message.

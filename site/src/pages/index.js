@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '0.9.35',
+    value: '1.0.0',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -35,30 +35,30 @@ const releaseHighlights = [
   {
     number: '01',
     titleId: 'release.chunks.title',
-    title: 'Evidence-gated retrieval',
+    title: 'Four new IM channels',
     bodyId: 'release.chunks.body',
-    body: 'A result now needs lexical, anchor, temporal or meaningful semantic evidence. Importance and recency can no longer force an unrelated entry into the top-k; no-answer queries can return empty.',
+    body: 'WeCom App (HTTP callback + AES), Email (IMAP/SMTP), Matrix (CS API with goolm text E2EE) and iMessage (all platforms, text plus image/file attachments). Existing channels keep their previous behavior.',
   },
   {
     number: '02',
     titleId: 'release.routing.title',
-    title: 'Temporal quantity search',
+    title: 'Group history, opt-in',
     bodyId: 'release.routing.body',
-    body: 'Queries such as 几天, 多少天, 多久 and 7天 get a temporal profile. An entry that states an explicit duration outranks one that only mentions the topic; short keyword queries keep a calibrated 0.15 final-score floor.',
+    body: 'Telegram, Discord, Slack, Feishu, QQ and WhatsApp groups can archive messages and files locally. group_history and group_file answer on demand; bulk prompt injection is a separate, bounded, default-off switch.',
   },
   {
     number: '03',
     titleId: 'release.floors.title',
-    title: 'Chunk snippets, honest fallback',
+    title: 'Queue, delivery and approvals',
     bodyId: 'release.floors.body',
-    body: 'semantic_min_similarity now defaults to 0.50. A semantic hit returns the best matching chunk with its entry ID, while whole-entry vectors are only a lower-weighted fallback for entries without chunks.',
+    body: 'Per-channel steer/queue mode persists across restarts and reports interrupted turns once. Stable bot_id + target_id proactive delivery, session sync, and Discord Approve/Reject tool approvals with text fallback are included.',
   },
   {
     number: '04',
     titleId: 'release.mmr.title',
-    title: 'Clearer memory dashboard',
+    title: 'Native depth and multi-bot',
     bodyId: 'release.mmr.body',
-    body: 'Database migration and repair are merged into Database maintenance, every memory tab explains its purpose, and a Restart Gateway button appears after settings are saved when the gateway requires a restart.',
+    body: 'Feishu live COT, DingTalk AI Card, QQ native menu, Slack/Discord streaming, WhatsApp native modes and a WeChat quota queue join a dashboard that can add and delete channel instances.',
   },
 ];
 
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 0.9.35: evidence-gated memory retrieval, temporal quantity search, chunk snippets, calibrated score floors and a clearer memory dashboard."
+      description="PicoClaw 1.0.0: full dsh-im IM parity with WeCom App, Email, Matrix E2EE, iMessage attachments, group history, proactive delivery, approvals, native platform features and a multi-instance dashboard."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v0.9.35 · Current stable</Translate>
+            <Translate id="homepage.badge">v1.0.0 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,16 +251,15 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 0.9.35</Translate>
+                <Translate id="release.title">New in 1.0.0</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  0.9.35 hardens memory retrieval after 0.9.33: evidence-gated
-                  scoring, a 0.50 semantic floor, temporal duration matching,
-                  chunk snippets and profile/realm ordering. The memory dashboard
-                  also gains a unified Database maintenance entry and a top-right
-                  restart button. The schema stays v4 and existing config.json
-                  files still load.
+                  1.0.0 completes the dsh-im IM surface while keeping schema v4
+                  and config schema v3. New channels, group history, queue
+                  persistence, proactive delivery, Discord approvals, context
+                  enhancement and native platform updates are opt-in; existing
+                  config.json files still load.
                 </Translate>
               </p>
             </div>
@@ -367,7 +366,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 0.9.35 release. The upstream project is sipeed/picoclaw.
+                the 1.0.0 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

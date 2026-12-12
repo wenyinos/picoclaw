@@ -4,11 +4,23 @@
 > acts and stays private — one Go binary, a portable workspace, and a governed SQLite
 > memory system.
 
-This page separates what ships in **0.9.30** from what is explicitly not wired. A
+This page separates what ships in **1.0.0** from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
 capability added since 0.9.15 is opt-in and off by default.
 
-## Shipped in 0.9.30
+## Shipped in 1.0.0
+
+- **Full dsh-im IM parity**: WeCom App, Email, Matrix (goolm text E2EE),
+  iMessage (all platforms, text and attachments), group history,
+  queue/steer persistence, proactive delivery, context enhancement, inbound
+  image limits, Discord approval buttons, multi-instance dashboard and an
+  expanded bot command set.
+- **Native updates**: Feishu live COT/cards/threads/merged-forward, DingTalk AI
+  Card/media, QQ native menu, Slack/Discord streaming, WhatsApp native modes and
+  a WeChat quota queue.
+- Main schema remains v4, config schema v3; new capabilities are opt-in.
+
+## Shipped in 0.9.30 (retained)
 
 ### Companion state and Zhihu tools (0.9.30)
 
@@ -96,10 +108,32 @@ capability added since 0.9.15 is opt-in and off by default.
 - Bilingual Docusaurus documentation site at
   [wenyinos.github.io/picoclaw](https://wenyinos.github.io/picoclaw/).
 
+## IM channel parity follow-ups
+
+1.0.0 ships the WeCom App, Email, Matrix (goolm text E2EE), iMessage
+attachments, Feishu live COT, DingTalk AI Card/media, QQ native menu,
+Slack/Discord/Telegram streaming, WhatsApp native modes, WeChat quota queue,
+group history, queue/steer persistence, proactive delivery, context
+enhancement, multi-instance dashboard and Discord Approve/Reject approval
+buttons with text fallback.
+
+Follow-ups reserved for a later release:
+
+- Matrix encryption UX: interactive device verification, key backup/SSSS,
+  cross-signing management, and encrypted media upload/download. Current E2EE
+  covers encrypted text/notice rooms only and rejects encrypted media.
+- Real-account acceptance for Feishu live COT, DingTalk AI Card, Slack streaming,
+  Discord approval buttons, WhatsApp native, WeCom App, Email, iMessage and
+  Matrix E2EE. All current tests use httptest/mock transports.
+- IM approval for channels other than Discord uses the text fallback; native
+  buttons for Telegram/Slack/QQ/Feishu remain optional follow-ups.
+- Office Connector is explicitly out of the IM parity scope: it is an AI Office
+  cloud connector, not an instant-messaging channel.
+
 ## Reserved but not wired
 
 The following exist as configuration fields, tables or APIs, but are not active
-production capabilities in 0.9.30:
+production capabilities in 1.0.0:
 
 - Voice cloning, Qwen3-TTS and Qwen inline voice design.
 - Automatic voice conversion of every assistant reply and automatic long-audio

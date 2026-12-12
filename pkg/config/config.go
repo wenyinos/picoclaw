@@ -50,6 +50,9 @@ type Config struct {
 	Devices   DevicesConfig   `json:"devices"             yaml:"-"`
 	Voice     VoiceConfig     `json:"voice"               yaml:"voice"`
 	Memory    MemoryConfig    `json:"memory,omitempty"    yaml:"-"`
+	// ProactiveDelivery exposes a stable botId+targetId outbound API and the
+	// optional web-session mirror. Disabled by default.
+	ProactiveDelivery ProactiveDeliveryConfig `json:"proactive_delivery,omitempty" yaml:"-"`
 	// BuildInfo contains build-time version information
 	BuildInfo BuildInfo `json:"build_info,omitempty" yaml:"-"`
 
@@ -649,6 +652,13 @@ type WhatsAppSettings struct {
 	BridgeURL        string `json:"bridge_url"         yaml:"-" env:"PICOCLAW_CHANNELS_WHATSAPP_BRIDGE_URL"`
 	UseNative        bool   `json:"use_native"         yaml:"-" env:"PICOCLAW_CHANNELS_WHATSAPP_USE_NATIVE"`
 	SessionStorePath string `json:"session_store_path" yaml:"-" env:"PICOCLAW_CHANNELS_WHATSAPP_SESSION_STORE_PATH"`
+	// Mode is self|contacts|open for the native implementation. The bridge
+	// implementation keeps its existing behavior.
+	Mode                string              `json:"mode,omitempty"                yaml:"-" env:"PICOCLAW_CHANNELS_WHATSAPP_MODE"`
+	Contacts            FlexibleStringSlice `json:"contacts,omitempty"            yaml:"-" env:"PICOCLAW_CHANNELS_WHATSAPP_CONTACTS"`
+	EditStreaming       bool                `json:"edit_streaming,omitempty"      yaml:"-" env:"PICOCLAW_CHANNELS_WHATSAPP_EDIT_STREAMING"`
+	RememberBotMessages bool                `json:"remember_bot_messages,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_WHATSAPP_REMEMBER_BOT_MESSAGES"`
+	MaxAttachmentBytes  int64               `json:"max_attachment_bytes,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_WHATSAPP_MAX_ATTACHMENT_BYTES"`
 }
 
 type TelegramSettings struct {
@@ -668,12 +678,22 @@ type FeishuSettings struct {
 	VerificationToken   SecureString        `json:"verification_token,omitzero" yaml:"verification_token,omitempty" env:"PICOCLAW_CHANNELS_FEISHU_VERIFICATION_TOKEN"`
 	RandomReactionEmoji FlexibleStringSlice `json:"random_reaction_emoji"       yaml:"-"                            env:"PICOCLAW_CHANNELS_FEISHU_RANDOM_REACTION_EMOJI"`
 	IsLark              bool                `json:"is_lark"                     yaml:"-"                            env:"PICOCLAW_CHANNELS_FEISHU_IS_LARK"`
+	Streaming           StreamingConfig     `json:"streaming,omitzero"          yaml:"-"`
+	// StepPushMode selects how task progress is shown: messages, card, live.
+	StepPushMode  string `json:"step_push_mode,omitempty"   yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_STEP_PUSH_MODE"`
+	ReplyInThread bool   `json:"reply_in_thread,omitempty"  yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_REPLY_IN_THREAD"`
+	CardMenu      bool   `json:"card_menu,omitempty"        yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_CARD_MENU"`
+	VoiceEnabled  bool   `json:"voice_enabled,omitempty"    yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_VOICE_ENABLED"`
+	VoiceModel    string `json:"voice_model,omitempty"      yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_VOICE_MODEL"`
+	VoiceTTSModel string `json:"voice_tts_model,omitempty"  yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_VOICE_TTS_MODEL"`
 }
 
 type DiscordSettings struct {
-	Token       SecureString `json:"token,omitzero" yaml:"token,omitempty" env:"PICOCLAW_CHANNELS_DISCORD_TOKEN"`
-	Proxy       string       `json:"proxy"          yaml:"-"               env:"PICOCLAW_CHANNELS_DISCORD_PROXY"`
-	MentionOnly bool         `json:"mention_only"   yaml:"-"               env:"PICOCLAW_CHANNELS_DISCORD_MENTION_ONLY"`
+	Token       SecureString    `json:"token,omitzero" yaml:"token,omitempty" env:"PICOCLAW_CHANNELS_DISCORD_TOKEN"`
+	Proxy       string          `json:"proxy"          yaml:"-"               env:"PICOCLAW_CHANNELS_DISCORD_PROXY"`
+	MentionOnly bool            `json:"mention_only"   yaml:"-"               env:"PICOCLAW_CHANNELS_DISCORD_MENTION_ONLY"`
+	AutoThread  bool            `json:"auto_thread,omitempty" yaml:"-"         env:"PICOCLAW_CHANNELS_DISCORD_AUTO_THREAD"`
+	Streaming   StreamingConfig `json:"streaming,omitzero"    yaml:"-"`
 }
 
 type MaixCamSettings struct {
@@ -687,6 +707,7 @@ type QQSettings struct {
 	MaxMessageLength        int                 `json:"max_message_length"          yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_MAX_MESSAGE_LENGTH"`
 	MaxBase64FileSizeMiB    int64               `json:"max_base64_file_size_mib"    yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_MAX_BASE64_FILE_SIZE_MIB"`
 	SendMarkdown            bool                `json:"send_markdown"               yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_SEND_MARKDOWN"`
+	MenuKeyboard            bool                `json:"menu_keyboard"               yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_MENU_KEYBOARD"`
 	ReceiveAllGroupMessages bool                `json:"receive_all_group_messages"  yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_RECEIVE_ALL_GROUP_MESSAGES"`
 	NotifyGroupEvents       bool                `json:"notify_group_events"         yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_NOTIFY_GROUP_EVENTS"`
 	AllowedGroups           FlexibleStringSlice `json:"allowed_groups,omitempty" yaml:"-"                 env:"PICOCLAW_CHANNELS_QQ_ALLOWED_GROUPS"`
@@ -743,24 +764,91 @@ func (c *QQSettings) IsGroupAllowed(groupID string) bool {
 type DingTalkSettings struct {
 	ClientID     string       `json:"client_id"              yaml:"-"                       env:"PICOCLAW_CHANNELS_DINGTALK_CLIENT_ID"`
 	ClientSecret SecureString `json:"client_secret,omitzero" yaml:"client_secret,omitempty" env:"PICOCLAW_CHANNELS_DINGTALK_CLIENT_SECRET"`
+	RobotCode    string       `json:"robot_code,omitempty"   yaml:"-"                       env:"PICOCLAW_CHANNELS_DINGTALK_ROBOT_CODE"`
+	// CardTemplateID enables AI Card streaming. Empty falls back to markdown /
+	// plain text messages.
+	CardTemplateID string          `json:"card_template_id,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_DINGTALK_CARD_TEMPLATE_ID"`
+	Streaming      StreamingConfig `json:"streaming,omitzero"         yaml:"-"`
 }
 
 type SlackSettings struct {
 	BotToken SecureString `json:"bot_token,omitzero" yaml:"bot_token,omitempty" env:"PICOCLAW_CHANNELS_SLACK_BOT_TOKEN"`
 	AppToken SecureString `json:"app_token,omitzero" yaml:"app_token,omitempty" env:"PICOCLAW_CHANNELS_SLACK_APP_TOKEN"`
+	// BotMessageChannels and BotMessageSenders form a two-key allowlist for
+	// bot/app messages. Both must match; empty keeps the default filter.
+	BotMessageChannels FlexibleStringSlice `json:"bot_message_channels,omitempty" yaml:"-"`
+	BotMessageSenders  FlexibleStringSlice `json:"bot_message_senders,omitempty"  yaml:"-"`
+	Streaming          StreamingConfig     `json:"streaming,omitzero"             yaml:"-"`
 }
 
-// MatrixSettings is retained only so older config.json files continue to load.
-// The Matrix channel and its mautrix dependency were removed.
+// MatrixSettings configures the Matrix CS API channel. Older PicoClaw
+// releases temporarily removed the channel; the fields are kept stable so a
+// pre-removal config.json still loads unchanged.
 type MatrixSettings struct {
 	Homeserver         string       `json:"homeserver"                     yaml:"-"`
 	UserID             string       `json:"user_id"                        yaml:"-"`
 	AccessToken        SecureString `json:"access_token,omitzero"          yaml:"access_token,omitempty"`
+	Password           SecureString `json:"password,omitzero"              yaml:"password,omitempty"`
 	DeviceID           string       `json:"device_id,omitempty"            yaml:"-"`
 	JoinOnInvite       bool         `json:"join_on_invite"                 yaml:"-"`
 	MessageFormat      string       `json:"message_format,omitempty"       yaml:"-"`
 	CryptoDatabasePath string       `json:"crypto_database_path,omitempty" yaml:"-"`
 	CryptoPassphrase   string       `json:"crypto_passphrase,omitempty"    yaml:"-"`
+	// E2EEMode is off|optional|required. Optional tries to start the crypto
+	// engine and skips encrypted events when unavailable; required refuses to
+	// connect without it.
+	E2EEMode           string `json:"e2ee_mode,omitempty"          yaml:"-"`
+	ThreadsMode        string `json:"threads_mode,omitempty"       yaml:"-"`
+	TriggerOnReply     string `json:"trigger_on_reply,omitempty"   yaml:"-"`
+	SyncStorePath      string `json:"sync_store_path,omitempty"    yaml:"-"`
+	MaxAttachmentBytes int64  `json:"max_attachment_bytes,omitempty" yaml:"-"`
+}
+
+// WeComAppSettings configures a WeCom self-built application. Messages arrive
+// over an HTTP callback and replies use the WeCom message API.
+type WeComAppSettings struct {
+	CorpID              string          `json:"corp_id"                        yaml:"-"                            env:"PICOCLAW_CHANNELS_WECOM_APP_CORP_ID"`
+	AgentID             string          `json:"agent_id"                       yaml:"-"                            env:"PICOCLAW_CHANNELS_WECOM_APP_AGENT_ID"`
+	Secret              SecureString    `json:"secret,omitzero"                yaml:"secret,omitempty"             env:"PICOCLAW_CHANNELS_WECOM_APP_SECRET"`
+	Token               SecureString    `json:"token,omitzero"                 yaml:"token,omitempty"              env:"PICOCLAW_CHANNELS_WECOM_APP_TOKEN"`
+	EncodingAESKey      SecureString    `json:"encoding_aes_key,omitzero"      yaml:"encoding_aes_key,omitempty"   env:"PICOCLAW_CHANNELS_WECOM_APP_ENCODING_AES_KEY"`
+	Proxy               string          `json:"proxy,omitempty"                yaml:"-"                            env:"PICOCLAW_CHANNELS_WECOM_APP_PROXY"`
+	WebhookPath         string          `json:"webhook_path,omitempty"         yaml:"-"                            env:"PICOCLAW_CHANNELS_WECOM_APP_WEBHOOK_PATH"`
+	APIBaseURL          string          `json:"api_base_url,omitempty"         yaml:"-"                            env:"PICOCLAW_CHANNELS_WECOM_APP_API_BASE_URL"`
+	Streaming           StreamingConfig `json:"streaming,omitzero"             yaml:"-"`
+	SendThinkingMessage bool            `json:"send_thinking_message"          yaml:"-"                            env:"PICOCLAW_CHANNELS_WECOM_APP_SEND_THINKING_MESSAGE"`
+	MaxAttachmentBytes  int64           `json:"max_attachment_bytes,omitempty" yaml:"-"`
+}
+
+// EmailSettings configures the IMAP/SMTP email channel.
+type EmailSettings struct {
+	IMAPHost           string       `json:"imap_host"                     yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_IMAP_HOST"`
+	IMAPPort           int          `json:"imap_port"                     yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_IMAP_PORT"`
+	IMAPTLS            bool         `json:"imap_tls"                      yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_IMAP_TLS"`
+	IMAPStartTLS       bool         `json:"imap_starttls"                 yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_IMAP_STARTTLS"`
+	SMTPHost           string       `json:"smtp_host"                     yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_SMTP_HOST"`
+	SMTPPort           int          `json:"smtp_port"                     yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_SMTP_PORT"`
+	SMTPSsl            bool         `json:"smtp_ssl"                      yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_SMTP_SSL"`
+	SMTPStartTLS       bool         `json:"smtp_starttls"                 yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_SMTP_STARTTLS"`
+	Username           string       `json:"username"                      yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_USERNAME"`
+	Password           SecureString `json:"password,omitzero"            yaml:"password,omitempty" env:"PICOCLAW_CHANNELS_EMAIL_PASSWORD"`
+	From               string       `json:"from,omitempty"                yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_FROM"`
+	Folder             string       `json:"folder,omitempty"              yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_FOLDER"`
+	PollIntervalSecs   int          `json:"poll_interval_secs,omitempty"  yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_POLL_INTERVAL_SECS"`
+	SubjectPrefix      string       `json:"subject_prefix,omitempty"      yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_SUBJECT_PREFIX"`
+	MaxAttachmentBytes int64        `json:"max_attachment_bytes,omitempty" yaml:"-"                 env:"PICOCLAW_CHANNELS_EMAIL_MAX_ATTACHMENT_BYTES"`
+}
+
+// IMessageSettings configures the Messages.app channel. The channel is built
+// into every platform; macOS talks to Messages.app directly, while other
+// platforms can point BridgeCommand at a compatible local bridge executable.
+type IMessageSettings struct {
+	Service            string `json:"service,omitempty"              yaml:"-" env:"PICOCLAW_CHANNELS_IMESSAGE_SERVICE"`
+	PollIntervalSecs   int    `json:"poll_interval_secs,omitempty"   yaml:"-" env:"PICOCLAW_CHANNELS_IMESSAGE_POLL_INTERVAL_SECS"`
+	DatabasePath       string `json:"database_path,omitempty"        yaml:"-" env:"PICOCLAW_CHANNELS_IMESSAGE_DATABASE_PATH"`
+	FromAddress        string `json:"from_address,omitempty"         yaml:"-" env:"PICOCLAW_CHANNELS_IMESSAGE_FROM_ADDRESS"`
+	BridgeCommand      string `json:"bridge_command,omitempty"       yaml:"-" env:"PICOCLAW_CHANNELS_IMESSAGE_BRIDGE_COMMAND"`
+	MaxAttachmentBytes int64  `json:"max_attachment_bytes,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_IMESSAGE_MAX_ATTACHMENT_BYTES"`
 }
 
 // DeltaChatSettings configures the Delta Chat channel. Delta Chat is an
@@ -1504,6 +1592,10 @@ type ToolsConfig struct {
 	DownloadFile    ToolConfig         `json:"download_file"     yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_DOWNLOAD_FILE_"`
 	EditFile        ToolConfig         `json:"edit_file"         yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_EDIT_FILE_"`
 	FindSkills      ToolConfig         `json:"find_skills"       yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_FIND_SKILLS_"`
+	GroupHistory    GroupHistoryConfig `json:"group_history"     yaml:"-"`
+	GroupFile       ToolConfig         `json:"group_file"        yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_GROUP_FILE_"`
+	Approval        ApprovalConfig     `json:"approval"          yaml:"-"`
+	ImageInput      ImageInputConfig   `json:"image_input"       yaml:"-"`
 	I2C             ToolConfig         `json:"i2c"               yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_I2C_"`
 	InstallSkill    ToolConfig         `json:"install_skill"     yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_INSTALL_SKILL_"`
 	ListDir         ToolConfig         `json:"list_dir"          yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_LIST_DIR_"`
@@ -1529,6 +1621,172 @@ type ToolsConfig struct {
 	Todo            ToolConfig         `json:"todo"              yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_TODO_"`
 	WebFetch        ToolConfig         `json:"web_fetch"         yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_WEB_FETCH_"`
 	WriteFile       ToolConfig         `json:"write_file"        yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_WRITE_FILE_"`
+}
+
+// ApprovalConfig routes approval prompts for selected tools to the active IM
+// chat. It is opt-in and defaults to disabled.
+type ApprovalConfig struct {
+	Enabled        bool     `json:"enabled"                   yaml:"-"`
+	Tools          []string `json:"tools,omitempty"           yaml:"-"`
+	TimeoutSeconds int      `json:"timeout_seconds,omitempty" yaml:"-"`
+}
+
+// EffectiveTimeoutSeconds returns a bounded approval timeout.
+func (c ApprovalConfig) EffectiveTimeoutSeconds() int {
+	if c.TimeoutSeconds <= 0 {
+		return 60
+	}
+	if c.TimeoutSeconds > 600 {
+		return 600
+	}
+	return c.TimeoutSeconds
+}
+
+// Requires returns true when the tool is configured for IM approval.
+func (c ApprovalConfig) Requires(tool string) bool {
+	if !c.Enabled {
+		return false
+	}
+	tool = strings.ToLower(strings.TrimSpace(tool))
+	if len(c.Tools) == 0 {
+		return false
+	}
+	for _, candidate := range c.Tools {
+		if strings.EqualFold(strings.TrimSpace(candidate), tool) {
+			return true
+		}
+	}
+	return false
+}
+
+// GroupHistoryConfig controls the local IM group archive. The archive keeps
+// messages and attachment metadata in a dedicated SQLite database and copies
+// files under the workspace; it never touches the long-term memory schema.
+type GroupHistoryConfig struct {
+	ToolConfig
+	RetentionDays int    `json:"retention_days,omitempty" yaml:"-"`
+	MaxFileBytes  int64  `json:"max_file_bytes,omitempty"  yaml:"-"`
+	DBPath        string `json:"db_path,omitempty"         yaml:"-"`
+	// InjectIntoContext optionally prepends a bounded recent-message block to
+	// group prompts. It is off by default; enabling it is independent from the
+	// archive and query tools.
+	InjectIntoContext    bool `json:"inject_into_context,omitempty"    yaml:"-"`
+	InjectRecentMessages int  `json:"inject_recent_messages,omitempty" yaml:"-"`
+	InjectMaxChars       int  `json:"inject_max_chars,omitempty"       yaml:"-"`
+}
+
+// DefaultGroupHistoryRetentionDays is the rolling retention window.
+const DefaultGroupHistoryRetentionDays = 14
+
+// DefaultGroupHistoryMaxFileBytes is the per-file archive cap (100 MiB).
+const DefaultGroupHistoryMaxFileBytes int64 = 100 << 20
+
+// EffectiveRetentionDays returns a positive retention window.
+func (c GroupHistoryConfig) EffectiveRetentionDays() int {
+	if c.RetentionDays <= 0 {
+		return DefaultGroupHistoryRetentionDays
+	}
+	return c.RetentionDays
+}
+
+// EffectiveMaxFileBytes returns the per-file archive cap.
+func (c GroupHistoryConfig) EffectiveMaxFileBytes() int64 {
+	if c.MaxFileBytes <= 0 {
+		return DefaultGroupHistoryMaxFileBytes
+	}
+	return c.MaxFileBytes
+}
+
+// EffectiveInjectRecentMessages returns the bounded context window size.
+func (c GroupHistoryConfig) EffectiveInjectRecentMessages() int {
+	if c.InjectRecentMessages <= 0 {
+		return 20
+	}
+	if c.InjectRecentMessages > 100 {
+		return 100
+	}
+	return c.InjectRecentMessages
+}
+
+// EffectiveInjectMaxChars returns the context block character budget.
+func (c GroupHistoryConfig) EffectiveInjectMaxChars() int {
+	if c.InjectMaxChars <= 0 {
+		return 4000
+	}
+	if c.InjectMaxChars > 20000 {
+		return 20000
+	}
+	return c.InjectMaxChars
+}
+
+// ImageInputConfig limits and downscales inbound images before they reach the
+// model. The original files stay in the media store; only the model copy is
+// compressed. A nil Enabled keeps the feature on for upgraded configs.
+type ImageInputConfig struct {
+	Enabled             *bool `json:"enabled,omitempty"               yaml:"-"`
+	MaxSourceBytes      int64 `json:"max_source_bytes,omitempty"      yaml:"-"`
+	MaxImagesPerMessage int   `json:"max_images_per_message,omitempty" yaml:"-"`
+	MaxModelImageBytes  int64 `json:"max_model_image_bytes,omitempty" yaml:"-"`
+	MaxTotalModelBytes  int64 `json:"max_total_model_bytes,omitempty" yaml:"-"`
+}
+
+const (
+	DefaultImageMaxSourceBytes     int64 = 30 << 20
+	DefaultImageMaxPerMessage            = 20
+	DefaultImageMaxModelBytes      int64 = 5 << 20
+	DefaultImageMaxTotalModelBytes int64 = 20 << 20
+)
+
+// IsEnabled reports whether the model-side image policy is active.
+func (c ImageInputConfig) IsEnabled() bool {
+	return c.Enabled == nil || *c.Enabled
+}
+
+func (c ImageInputConfig) EffectiveMaxSourceBytes() int64 {
+	if c.MaxSourceBytes <= 0 {
+		return DefaultImageMaxSourceBytes
+	}
+	return c.MaxSourceBytes
+}
+
+func (c ImageInputConfig) EffectiveMaxImagesPerMessage() int {
+	if c.MaxImagesPerMessage <= 0 {
+		return DefaultImageMaxPerMessage
+	}
+	return c.MaxImagesPerMessage
+}
+
+func (c ImageInputConfig) EffectiveMaxModelImageBytes() int64 {
+	if c.MaxModelImageBytes <= 0 {
+		return DefaultImageMaxModelBytes
+	}
+	return c.MaxModelImageBytes
+}
+
+func (c ImageInputConfig) EffectiveMaxTotalModelBytes() int64 {
+	if c.MaxTotalModelBytes <= 0 {
+		return DefaultImageMaxTotalModelBytes
+	}
+	return c.MaxTotalModelBytes
+}
+
+// ProactiveDeliveryConfig controls the stable botId+targetId outbound API and
+// optional mirroring of web/CLI session text back to a bound private chat.
+type ProactiveDeliveryConfig struct {
+	Enabled             bool   `json:"enabled"                        yaml:"-"`
+	TargetsPath         string `json:"targets_path,omitempty"         yaml:"-"`
+	AllowHTTP           bool   `json:"allow_http"                     yaml:"-"`
+	MirrorUserInput     bool   `json:"mirror_user_input"              yaml:"-"`
+	DeliverModelAnswers bool   `json:"deliver_model_answers"          yaml:"-"`
+	MaxTargets          int    `json:"max_targets,omitempty"          yaml:"-"`
+}
+
+// EffectiveMaxTargets returns the target registry cap.
+func (c ProactiveDeliveryConfig) EffectiveMaxTargets() int {
+	if c.MaxTargets <= 0 {
+		return 200
+	}
+	return c.MaxTargets
 }
 
 // IsFilterSensitiveDataEnabled returns true if sensitive data filtering is enabled
@@ -2404,6 +2662,10 @@ func (t *ToolsConfig) toolConfigFor(name string) (*ToolConfig, bool) {
 		return &t.SendImage, true
 	case "send_tts":
 		return &t.SendTTS, true
+	case "group_history":
+		return &t.GroupHistory.ToolConfig, true
+	case "group_file":
+		return &t.GroupFile, true
 	case "message":
 		return &t.Message.ToolConfig, true
 	case "question":
@@ -2512,6 +2774,10 @@ func (t *ToolsConfig) IsToolEnabled(name string) bool {
 		return t.SendImage.Enabled
 	case "send_tts":
 		return t.SendTTS.Enabled
+	case "group_history":
+		return t.GroupHistory.Enabled
+	case "group_file":
+		return t.GroupFile.Enabled
 	case "zhihu_knowledge":
 		return t.ZhihuKnowledge.Enabled
 	case "zhihu_tools":

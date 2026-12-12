@@ -11,6 +11,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,6 +34,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/identity"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/media"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
@@ -43,6 +45,11 @@ const (
 	reconnectInitial    = 5 * time.Second
 	reconnectMax        = 5 * time.Minute
 	reconnectMultiplier = 2.0
+
+	whatsappStreamEditInterval = 1500 * time.Millisecond
+	whatsappTypingInterval     = 8 * time.Second
+	whatsappMediaMaxBytes      = 100 << 20
+	whatsappMediaTimeout       = 30 * time.Second
 )
 
 // WhatsAppNativeChannel implements the WhatsApp channel using whatsmeow (in-process, no external bridge).
@@ -59,6 +66,18 @@ type WhatsAppNativeChannel struct {
 	reconnecting bool
 	stopping     atomic.Bool    // set once Stop begins; prevents new wg.Add calls
 	wg           sync.WaitGroup // tracks background goroutines (QR handler, reconnect)
+
+	mode         whatsappAccessMode
+	contacts     map[string]struct{}
+	botCache     *botMessageCache
+	botCachePath string
+	mediaClient  *http.Client
+	mediaStore   media.MediaStore
+}
+
+// SetMediaStore injects the shared media store used for inbound/outbound files.
+func (c *WhatsAppNativeChannel) SetMediaStore(store media.MediaStore) {
+	c.mediaStore = store
 }
 
 // NewWhatsAppNativeChannel creates a WhatsApp channel that uses whatsmeow for connection.
@@ -75,10 +94,19 @@ func NewWhatsAppNativeChannel(
 		storePath = "whatsapp"
 	}
 	c := &WhatsAppNativeChannel{
-		BaseChannel: base,
-		config:      cfg,
-		storePath:   storePath,
+		BaseChannel:  base,
+		config:       cfg,
+		storePath:    storePath,
+		mode:         parseWhatsAppMode(cfg.Mode),
+		contacts:     whatsappContactSet(cfg.Contacts),
+		botCache:     newBotMessageCache(whatsappBotMessageMax),
+		botCachePath: whatsappBotMessageCachePath(storePath),
+		mediaClient:  &http.Client{Timeout: whatsappMediaTimeout},
 	}
+	if cfg.RememberBotMessages {
+		c.botCache = loadBotMessageCache(c.botCachePath)
+	}
+	c.SetOwner(c)
 	return c, nil
 }
 
@@ -346,16 +374,48 @@ func (c *WhatsAppNativeChannel) handleIncoming(evt *events.Message) {
 	if evt.Message == nil {
 		return
 	}
+	msg := unwrapWhatsAppMessage(evt.Message)
+	if msg == nil {
+		return
+	}
+
+	// Messages sent by this client can be echoed back by the server; never
+	// treat them as user input (prevents self-chat and group loops).
+	if c.botCache != nil && c.botCache.Has(evt.Info.ID) {
+		return
+	}
+
 	senderID := evt.Info.Sender.String()
 	chatID := evt.Info.Chat.String()
-	content := evt.Message.GetConversation()
-	if content == "" && evt.Message.ExtendedTextMessage != nil {
-		content = evt.Message.ExtendedTextMessage.GetText()
+	content := msg.GetConversation()
+	if content == "" {
+		content = msg.GetExtendedTextMessage().GetText()
 	}
 	content = utils.SanitizeMessageContent(content)
 
-	if content == "" {
+	contextInfo := whatsappContextInfo(msg)
+	quotedID := ""
+	if contextInfo != nil {
+		quotedID = contextInfo.GetStanzaID()
+	}
+	quotedBot := quotedID != "" && c.botCache != nil && c.botCache.Has(quotedID)
+	mentioned := quotedBot || c.mentionsOwnUser(contextInfo)
+
+	isGroup := evt.Info.IsGroup || evt.Info.Chat.Server == types.GroupServer
+	selfChat := !isGroup && isWhatsAppSelfChat(chatID, c.ownID())
+	if !whatsappAccessAllowed(c.mode, c.contacts, isGroup, selfChat, senderID, mentioned) {
+		logger.DebugCF("whatsapp", "Ignoring message outside access mode", map[string]any{
+			"chat_id":  chatID,
+			"sender":   senderID,
+			"mode":     string(c.mode),
+			"is_group": isGroup,
+		})
 		return
+	}
+
+	if content == "" {
+		// Media-only messages are resolved below; do not drop them here.
+		content = ""
 	}
 
 	var mediaPaths []string
@@ -365,7 +425,13 @@ func (c *WhatsAppNativeChannel) handleIncoming(evt *events.Message) {
 	if evt.Info.PushName != "" {
 		metadata["user_name"] = evt.Info.PushName
 	}
-	if evt.Info.Chat.Server == types.GroupServer {
+	if quotedID != "" {
+		metadata["quoted_message_id"] = quotedID
+	}
+	if quotedBot {
+		metadata["quoted_bot_message"] = "true"
+	}
+	if isGroup {
 		metadata["peer_kind"] = "group"
 		metadata["peer_id"] = chatID
 	} else {
@@ -374,10 +440,17 @@ func (c *WhatsAppNativeChannel) handleIncoming(evt *events.Message) {
 	}
 
 	peerKind := "direct"
-	if evt.Info.Chat.Server == types.GroupServer {
+	if isGroup {
 		peerKind = "group"
 	}
 	messageID := evt.Info.ID
+	mediaPaths, mediaPlaceholder := c.downloadInboundMedia(msg, chatID, messageID)
+	if content == "" {
+		content = mediaPlaceholder
+	}
+	if content == "" && len(mediaPaths) == 0 {
+		return
+	}
 	sender := bus.SenderInfo{
 		Platform:    "whatsapp",
 		PlatformID:  senderID,
@@ -388,6 +461,10 @@ func (c *WhatsAppNativeChannel) handleIncoming(evt *events.Message) {
 	if !c.IsAllowedSender(sender) {
 		return
 	}
+
+	// Read receipts and typing are best-effort: failures must not drop the
+	// message or spam the log.
+	c.markRead(evt)
 
 	logger.DebugCF(
 		"whatsapp",
@@ -401,10 +478,69 @@ func (c *WhatsAppNativeChannel) handleIncoming(evt *events.Message) {
 		SenderID:  senderID,
 		MessageID: messageID,
 		ChatType:  peerKind,
+		Mentioned: mentioned,
 		Raw:       metadata,
 	}
 
 	c.HandleInboundContext(c.runCtx, chatID, content, mediaPaths, inboundCtx, sender)
+}
+
+func (c *WhatsAppNativeChannel) ownID() string {
+	c.mu.Lock()
+	client := c.client
+	c.mu.Unlock()
+	if client == nil || client.Store == nil || client.Store.ID == nil {
+		return ""
+	}
+	return client.Store.ID.ToNonAD().String()
+}
+
+func (c *WhatsAppNativeChannel) mentionsOwnUser(info *waE2E.ContextInfo) bool {
+	if info == nil {
+		return false
+	}
+	own := normalizeWhatsAppContact(c.ownID())
+	if own == "" {
+		return false
+	}
+	for _, mentioned := range info.GetMentionedJID() {
+		if normalizeWhatsAppContact(mentioned) == own {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *WhatsAppNativeChannel) markRead(evt *events.Message) {
+	c.mu.Lock()
+	client := c.client
+	c.mu.Unlock()
+	if client == nil {
+		return
+	}
+	ctx := c.runCtx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	readCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	ts := evt.Info.Timestamp
+	if ts.IsZero() {
+		ts = time.Now()
+	}
+	if err := client.MarkRead(
+		readCtx,
+		[]types.MessageID{evt.Info.ID},
+		ts,
+		evt.Info.Chat,
+		evt.Info.Sender,
+	); err != nil {
+		logger.DebugCF("whatsapp", "Failed to send read receipt", map[string]any{
+			"chat_id": evt.Info.Chat.String(),
+			"error":   err.Error(),
+		})
+	}
 }
 
 func (c *WhatsAppNativeChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]string, error) {
@@ -440,10 +576,34 @@ func (c *WhatsAppNativeChannel) Send(ctx context.Context, msg bus.OutboundMessag
 		Conversation: proto.String(msg.Content),
 	}
 
-	if _, err = client.SendMessage(ctx, to, waMsg); err != nil {
+	resp, err := client.SendMessage(ctx, to, waMsg)
+	if err != nil {
 		return nil, fmt.Errorf("whatsapp send: %w", channels.ErrTemporary)
 	}
-	return nil, nil
+	if resp.ID == "" {
+		return nil, nil
+	}
+	c.recordSentMessage(string(resp.ID))
+	return []string{string(resp.ID)}, nil
+}
+
+func (c *WhatsAppNativeChannel) recordSentMessage(id string) {
+	if strings.TrimSpace(id) == "" {
+		return
+	}
+	if c.botCache == nil {
+		c.botCache = newBotMessageCache(whatsappBotMessageMax)
+	}
+	c.botCache.Add(id)
+	if c.config == nil || !c.config.RememberBotMessages {
+		return
+	}
+	if err := c.botCache.save(c.botCachePath); err != nil {
+		logger.DebugCF("whatsapp", "Failed to persist bot message cache", map[string]any{
+			"path":  c.botCachePath,
+			"error": err.Error(),
+		})
+	}
 }
 
 // parseJID converts a chat ID (phone number or JID string) to types.JID.

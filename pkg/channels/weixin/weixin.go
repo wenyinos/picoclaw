@@ -33,6 +33,7 @@ type WeixinChannel struct {
 	pauseUntil        time.Time
 	syncBufPath       string
 	contextTokensPath string
+	outboundQueue     *weixinOutboundQueue
 }
 
 func init() {
@@ -88,6 +89,7 @@ func NewWeixinChannel(
 		typingCache:       make(map[string]typingTicketCacheEntry),
 		syncBufPath:       buildWeixinSyncBufPath(cfg),
 		contextTokensPath: buildWeixinContextTokensPath(cfg),
+		outboundQueue:     newWeixinOutboundQueue(),
 	}, nil
 }
 
@@ -375,6 +377,10 @@ func (c *WeixinChannel) handleInboundMessage(ctx context.Context, msg WeixinMess
 		c.persistContextTokens()
 	}
 
+	// Queued replies take precedence over the new turn: the user has just
+	// spoken, so quota-limited output from the previous turn can be retried.
+	c.flushOutboundQueue(ctx, fromUserID)
+
 	inboundCtx := bus.InboundContext{
 		Channel:   "weixin",
 		ChatID:    fromUserID,
@@ -424,15 +430,28 @@ func (c *WeixinChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]st
 		return nil, fmt.Errorf("weixin send: %w: missing context token for chat %s", channels.ErrSendFailed, toUserID)
 	}
 
-	if err := c.sendTextMessage(ctx, toUserID, contextToken, msg.Content); err != nil {
-		logger.ErrorCF("weixin", "Failed to send message", map[string]any{
-			"to_user_id": toUserID,
-			"error":      err.Error(),
-		})
-		if c.remainingPause() > 0 {
-			return nil, fmt.Errorf("weixin send: %w", channels.ErrSendFailed)
+	segments := splitWeixinText(msg.Content, weixinTextChunkMax)
+	for idx, segment := range segments {
+		if err := c.sendTextMessage(ctx, toUserID, contextToken, segment); err != nil {
+			logger.ErrorCF("weixin", "Failed to send message", map[string]any{
+				"to_user_id": toUserID,
+				"error":      err.Error(),
+			})
+			if isWeixinQuotaError(err) {
+				// The platform rejected the request before delivery, so the
+				// remaining segments can be safely replayed on the next inbound.
+				remaining := make([]queuedWeixinOutbound, 0, len(segments)-idx)
+				for _, pending := range segments[idx:] {
+					remaining = append(remaining, queuedWeixinOutbound{Text: pending})
+				}
+				c.enqueueOutbound(toUserID, remaining...)
+				return nil, nil
+			}
+			if c.remainingPause() > 0 {
+				return nil, fmt.Errorf("weixin send: %w", channels.ErrSendFailed)
+			}
+			return nil, fmt.Errorf("weixin send: %w", channels.ErrTemporary)
 		}
-		return nil, fmt.Errorf("weixin send: %w", channels.ErrTemporary)
 	}
 
 	return nil, nil

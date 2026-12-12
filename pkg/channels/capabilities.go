@@ -1,0 +1,81 @@
+package channels
+
+// Capability names describe what a channel instance can do at runtime. The
+// dashboard uses the same names so a feature toggle and its runtime gate never
+// drift apart.
+type Capability string
+
+const (
+	CapabilityStreaming        Capability = "streaming"
+	CapabilityMessageEdit      Capability = "message_edit"
+	CapabilityTyping           Capability = "typing"
+	CapabilityPlaceholder      Capability = "placeholder"
+	CapabilityReaction         Capability = "reaction"
+	CapabilityMedia            Capability = "media"
+	CapabilityFile             Capability = "file"
+	CapabilityImage            Capability = "image"
+	CapabilityVoice            Capability = "voice"
+	CapabilityCommands         Capability = "commands"
+	CapabilityThread           Capability = "thread"
+	CapabilityApprovalButtons  Capability = "approval_buttons"
+	CapabilityGroupHistory     Capability = "group_history"
+	CapabilityProactiveDeliver Capability = "proactive_delivery"
+)
+
+// CapabilitySet is a set of capability names.
+type CapabilitySet map[Capability]bool
+
+// CapabilityProvider lets a channel declare capabilities that cannot be
+// inferred from Go interfaces (file vs image media, threads, approval
+// buttons, group-history capture).
+type CapabilityProvider interface {
+	Capabilities() CapabilitySet
+}
+
+// DetectCapabilities combines interface-based discovery with the channel's
+// declared capabilities. It never returns nil.
+func DetectCapabilities(ch Channel) CapabilitySet {
+	set := CapabilitySet{}
+	if ch == nil {
+		return set
+	}
+	if _, ok := ch.(StreamingCapable); ok {
+		set[CapabilityStreaming] = true
+	}
+	if _, ok := ch.(MessageEditor); ok {
+		set[CapabilityMessageEdit] = true
+	}
+	if _, ok := ch.(TypingCapable); ok {
+		set[CapabilityTyping] = true
+	}
+	if _, ok := ch.(PlaceholderCapable); ok {
+		set[CapabilityPlaceholder] = true
+	}
+	if _, ok := ch.(ReactionCapable); ok {
+		set[CapabilityReaction] = true
+	}
+	if _, ok := ch.(MediaSender); ok {
+		set[CapabilityMedia] = true
+	}
+	if _, ok := ch.(CommandRegistrarCapable); ok {
+		set[CapabilityCommands] = true
+	}
+	if provider, ok := ch.(CapabilityProvider); ok {
+		for capability, enabled := range provider.Capabilities() {
+			if enabled {
+				set[capability] = true
+			}
+		}
+	}
+	return set
+}
+
+// CapabilitiesMap returns a JSON-friendly map for the dashboard.
+func CapabilitiesMap(ch Channel) map[string]bool {
+	set := DetectCapabilities(ch)
+	out := make(map[string]bool, len(set))
+	for capability := range set {
+		out[string(capability)] = true
+	}
+	return out
+}

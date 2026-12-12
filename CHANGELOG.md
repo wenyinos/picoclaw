@@ -1,5 +1,42 @@
 # 变更日志
 
+## v1.0.0
+
+1.0.0 是 IM 能力版本：补齐 dsh-im 5.13.0 覆盖的渠道与共享能力。主库 Schema 保持 v4，配置 Schema 保持 v3，旧 `config.json` 可直接加载，不需要数据库迁移。
+
+### 新增
+
+- 新增企业微信自建应用渠道（`wecom_app`）：HTTP 回调、AES 验签解密、媒体收发、Markdown 回退与访问令牌缓存。
+- 新增邮件渠道（`email`）：IMAP 轮询未读邮件、SMTP 回复、附件入媒体库与邮件线程头。
+- 恢复 Matrix 渠道：CS API 长轮询、线程、HTML、媒体、编辑式流式、typing 与 reaction；`e2ee_mode=optional/required` 通过 goolm 启用 Olm/Megolm 文本加密，加密存储独立持久化。
+- 新增 iMessage 渠道：所有平台编译并保留配置入口；macOS 使用 Messages.app，其他平台可使用 `bridge_command`，支持文本与图片/文件附件，不可用时明确报错且不影响 gateway。
+- 新增群历史归档（可选）：独立 SQLite + 文件归档、14 天滚动保留、`group_history` / `group_file` 工具；默认关闭，仅 Telegram、Discord、Slack、飞书、QQ、WhatsApp 群聊采集。
+- 新增可选的群历史上下文注入：`tools.group_history.inject_into_context` 默认关闭，按条数与字符预算注入不可信引用块。
+- 新增每渠道「排队 / 插话」模式：`message_mode=steer|queue`，默认保持现有插话行为；排队消息持久化到 `<workspace>/state/pending-inbound.json`，重启后 24 小时内恢复；在途任务写入日志，重启后向原聊天发送一次中断提示，不重放任务。
+- 新增上下文增强：按群聊/私聊分别配置来源字段与提示词。
+- 新增工具审批：`tools.approval` 可为指定工具启用聊天内审批；Discord 使用批准/拒绝按钮（仅发起人可操作，失败回退文字），其他渠道使用文字回退；控制台「工具 → 工具审批」可配置开关、工具列表与超时。
+- 新增主动投递：稳定 `bot_id` + `target_id` 目标管理、带鉴权的 `/api/proactive/send`、控制台目标管理与测试发送；可用 `/delivery bind` 开启可选的会话双向同步。
+- 新增入站图片策略：原图大小、单条数量、模型副本大小与总量限制，并支持缩放/JPEG 重编码。
+- 新增机器人命令：`/new`、`/status`、`/version`、`/model`、`/reasoning`、`/compact`、`/session`、`/workspace`、`/history`、`/steer`、`/batch`、`/send`、`/cancel`、`/menu`。
+- 飞书：交互卡片流式、`step_push_mode=live` 原生思考过程（COT）、线程回复、合并转发展开与命令菜单；钉钉：AI Card 流式、媒体上传、Markdown 回退；Slack：原生流式 + `chat.update` 回退、bot/app 白名单；Discord：自动 Thread 与编辑式流式；企业微信：流卡轮换与工具进度；QQ：Markdown 回退、进度与原生按钮菜单（`menu_keyboard`）；微信：发送额度队列与 1800 字符分段；WhatsApp native：访问模式、已读/typing、媒体、编辑与 2,000 条引用缓存。
+
+### 工程
+
+- 新增渠道能力登记 `pkg/channels/capabilities.go`；群历史独立库不改变主库 Schema v4。
+- 控制台新增「群聊记录」「主动投递」页签、渠道排队/上下文增强配置与新增渠道配置页；五种 UI 语言同步；渠道配置页支持新增/删除机器人实例（多实例独立配置）。
+- 新增 `group_history` / `group_file` 工具卡与配置签名；新增渠道接入 gateway、catalog 与密钥字段映射。
+- 旧 `config.json` 保持严格字段兼容；所有新能力默认关闭或保持原行为。
+
+### 验证
+
+- `go build -tags 'stdjson' ./...`
+- `go build -tags 'stdjson,goolm' ./...`
+- `go test -tags 'stdjson,goolm' ./pkg/config ./pkg/commands ./pkg/agent ./pkg/grouphistory ./pkg/proactive ./pkg/channels/... ./pkg/gateway ./pkg/tools/... ./web/backend/api -count=1`
+- `go test -tags 'stdjson,goolm,whatsapp_native' ./pkg/channels/whatsapp_native -count=1`
+- 前端 `pnpm run lint` + `pnpm run build`
+- `make lint-docs`
+- `cd site && npm run build`
+
 ## v0.9.35
 
 ### 新增

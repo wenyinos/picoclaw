@@ -9,7 +9,7 @@ slug: /
 
 PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记本、家庭服务器或小板上，接入你常用的聊天应用，执行工具，并维护一个属于你的 workspace。
 
-本站文档对应 **`wenyinos/picoclaw` fork** 的 **0.9.35** 版本。上游项目为 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。
+本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.0.0** 版本。上游项目为 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。
 
 ## 这个分支的重点
 
@@ -25,7 +25,19 @@ PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记
 | 🖥️ **陪伴控制台** | `/memory` 提供总览、搜索、复核、关系/人设编辑、设置、数据库维护以及 0.7.26 升级向导。 |
 | 📦 **可迁移 workspace** | 相对路径、成对迁移 `memory.db` + `forget-ledger.db`，不写入机器相关绝对路径。 |
 
-## 0.9.35 新特性
+## 1.0.0 新特性
+
+1.0.0 一次性补齐 dsh-im 的 IM 能力，同时保持主库 Schema v4、配置 Schema v3。旧配置可直接加载，新能力默认关闭。
+
+- **新渠道** —— 企业微信应用（`wecom_app`）、邮件（`email`）、Matrix（`matrix`，含 goolm 文本 E2EE）、iMessage（`imessage`，所有平台，文本 + 图片/文件附件）。
+- **群历史** —— Telegram、Discord、Slack、飞书、QQ、WhatsApp 可选群归档，提供 `group_history` / `group_file` 工具；可选上下文注入是独立开关，默认关闭。
+- **排队与恢复** —— 每渠道 `message_mode=steer|queue`；排队消息跨重启持久化，在途任务中断后只发送一次提示，不重放任务。
+- **主动投递** —— 稳定 `bot_id + target_id`、带鉴权的 `/api/proactive/send`、控制台管理与 `/delivery` 会话同步。
+- **审批** —— `tools.approval` 为指定工具启用审批；Discord 显示批准/拒绝按钮，仅发起人可操作，失败回退文字。
+- **上下文与图片** —— 每渠道来源块/提示词，以及入站图片大小、数量、模型副本限制。
+- **平台能力** —— 飞书 live COT/卡片/线程/合并转发、钉钉 AI Card/媒体、QQ 原生菜单、Slack/Discord 流式、WhatsApp native 模式、微信额度队列，以及多实例控制台。
+
+## 0.9.35 保留能力
 
 - **证据门槛检索** —— 没有词面、锚点、时间或有效语义证据的条目不再仅凭 importance/recency 通过；无证据查询可以返回空，而不是伪造 top-k。
 - **校准分数下限** —— `semantic_min_similarity` 默认值调整为 `0.50`；`retrieval_min_score` 保持 `0.12`，短关键词查询使用更高的内部下限。`几天`、`多少天`、`7天` 等数量/时长查询走 temporal 画像，明确写出时长的条目优先。

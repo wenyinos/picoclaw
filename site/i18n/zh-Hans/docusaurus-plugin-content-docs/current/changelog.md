@@ -5,7 +5,30 @@ title: 更新日志
 
 # 更新日志
 
-## 0.9.35 —— 当前稳定版
+## 1.0.0 —— 当前稳定版
+
+1.0.0 一次性补齐 dsh-im 的 IM 能力，主库 Schema 保持 v4、配置 Schema 保持 v3。
+旧 `config.json` 可直接加载，新能力均为可选。
+
+### 渠道与共享能力
+
+- 新渠道：企业微信应用（`wecom_app`）、邮件（`email`）、Matrix（`matrix`，goolm 文本 E2EE）、iMessage（`imessage`，所有平台，文本 + 图片/文件附件）。
+- Telegram、Discord、Slack、飞书、QQ、WhatsApp 可选群历史，提供 `group_history` / `group_file`；可选上下文注入是独立开关，默认关闭。
+- 每渠道 `message_mode=steer|queue`，排队消息持久化，在途任务中断只发送一次提示。
+- 主动投递目标、带鉴权的 `/api/proactive/send`、控制台管理与 `/delivery` 会话同步。
+- `tools.approval` 支持 Discord 批准/拒绝按钮（仅发起人）与文字回退；上下文增强与入站图片限制。
+- 扩展命令：`/new`、`/status`、`/version`、`/model`、`/reasoning`、`/compact`、`/session`、`/workspace`、`/history`、`/steer`、`/batch`、`/send`、`/cancel`、`/menu`、`/delivery`。
+
+### 平台更新
+
+- 飞书 live COT/卡片/线程/合并转发、钉钉 AI Card/媒体、QQ 原生菜单、Slack/Discord 流式、WhatsApp native 模式、微信额度队列，以及可新增/删除渠道实例的控制台。
+
+### 升级
+
+- 不需要数据库迁移；Schema 仍为 v4。只有缺少 `personas.domain_id` 的旧 v4 库仍需显式 `picoclaw memory migrate`。
+- Matrix E2EE 使用默认 `goolm` 构建标签；加密房间只支持 text/notice，加密媒体明确拒绝。
+
+## 0.9.35 —— 上一稳定版
 
 ### 检索质量
 

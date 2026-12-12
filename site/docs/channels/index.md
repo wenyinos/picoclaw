@@ -47,6 +47,8 @@ Common fields stay at the channel entry level:
 | `group_trigger` | Group behavior: `mention_only`, `prefixes` |
 | `typing` | Typing indicator settings |
 | `placeholder` | Placeholder message settings |
+| `message_mode` | `steer` (inject at the next step) or `queue` (wait for the current task) |
+| `context_enhancement` | Optional per-scene source fields and guidance prompt |
 | `settings` | Channel-specific fields such as tokens and endpoints |
 
 The legacy top-level `channels` key and the flat channel layout are migrated to
@@ -63,8 +65,12 @@ the current shape directly.
 | `qq` | QQ | Official QQ bot API (`app_id` + `app_secret`). |
 | `dingtalk` | DingTalk | Stream mode, no public IP needed. |
 | `wecom` | WeCom | AI Bot over WebSocket, streaming and media. |
+| `wecom_app` | WeCom App | Self-built application over HTTP callback with AES. |
 | `weixin` | WeChat | Native QR login through the Tencent iLink API. |
 | `feishu` | Feishu / Lark | Enterprise collaboration; set `is_lark` for the international service. |
+| `matrix` | Matrix | CS API long polling, threads, media, optional E2EE. |
+| `email` | Email | IMAP polling and SMTP replies. |
+| `imessage` | iMessage | Messages.app on macOS or an external bridge on any platform. |
 | `line` | LINE | HTTPS webhook through the shared gateway server. |
 | `onebot` | OneBot | NapCat / Go-CQHTTP compatible WebSocket. |
 | `whatsapp` | WhatsApp bridge | Connects to a WhatsApp bridge URL. |
@@ -104,3 +110,7 @@ Channel visibility is separate from access control:
 
 `gateway.log_level` controls gateway verbosity. Default is `warn`; supported values are
 `debug`, `info`, `warn`, `error` and `fatal`.
+
+## Multiple bot instances
+
+Add another entry under `channel_list` with a unique key and an existing `type`. Each instance has independent credentials, access rules, sessions and runtime state. The dashboard channel page exposes **Add bot**, and non-built-in entries expose **Delete instance**.

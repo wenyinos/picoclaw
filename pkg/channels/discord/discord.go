@@ -55,10 +55,21 @@ type DiscordChannel struct {
 	voiceMu    sync.RWMutex
 	voiceSSRC  map[string]map[uint32]string // guildID -> ssrc -> userID
 
+	// Auto-thread bookkeeping. Keys are message IDs (start keys) and thread IDs
+	// so a timed-out creation is never retried for the same message.
+	threadMu         sync.Mutex
+	autoThreads      map[string]string // threadID -> source message ID
+	autoThreadStarts map[string]string // channelID:messageID -> threadID ("" while pending)
+	createThreadFn   func(context.Context, string, string, string, bool) (string, error)
+
 	// TTS interruption: cancel active playback when user speaks
 	ttsMu     sync.Mutex
 	cancelTTS context.CancelFunc
 	ttsPlayID uint64
+
+	// approvalRequesters maps approval IDs to the requester allowed to use the
+	// Approve/Reject buttons.
+	approvalRequesters sync.Map
 }
 
 func NewDiscordChannel(
@@ -97,9 +108,13 @@ func NewDiscordChannel(
 		typingStop:  make(map[string]chan struct{}),
 		bus:         bus,
 		voiceSSRC:   make(map[string]map[uint32]string),
+
+		autoThreads:      make(map[string]string),
+		autoThreadStarts: make(map[string]string),
 	}
 	ch.playTTSFn = ch.playTTS
 	ch.ttsVoiceFn = ch.voiceConnectionForTTS
+	ch.createThreadFn = ch.createDiscordThread
 	ch.progress = channels.NewToolFeedbackAnimator(ch.EditMessage)
 	return ch, nil
 }
@@ -117,6 +132,7 @@ func (c *DiscordChannel) Start(ctx context.Context) error {
 	c.botUserID = botUser.ID
 
 	c.session.AddHandler(c.handleMessage)
+	c.session.AddHandler(c.handleApprovalInteraction)
 
 	go c.listenVoiceControl(c.ctx)
 
@@ -556,10 +572,15 @@ func (c *DiscordChannel) handleMessage(s *discordgo.Session, m *discordgo.Messag
 	}
 
 	content := m.Content
+	ctx := c.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
 
 	// In guild (group) channels, apply unified group trigger filtering
 	// DMs (GuildID is empty) always get a response
 	isMentioned := false
+	resolvedChatID := m.ChannelID
 	if m.GuildID != "" {
 		for _, mention := range m.Mentions {
 			if mention.ID == c.botUserID {
@@ -568,6 +589,10 @@ func (c *DiscordChannel) handleMessage(s *discordgo.Session, m *discordgo.Messag
 			}
 		}
 		content = c.stripBotMention(content)
+		// Auto-thread: the first bot mention in a text/announcement channel
+		// creates a thread and replies there. Messages inside a thread created
+		// by us do not need another mention.
+		resolvedChatID, _, isMentioned = c.resolveAutoThread(ctx, m, isMentioned)
 		respond, cleaned := c.ShouldRespondInGroup(isMentioned, content)
 		if !respond {
 			logger.DebugCF("discord", "Group message ignored by group trigger", map[string]any{
@@ -603,7 +628,7 @@ func (c *DiscordChannel) handleMessage(s *discordgo.Session, m *discordgo.Messag
 
 	mediaPaths := make([]string, 0, len(m.Attachments))
 
-	scope := channels.BuildMediaScope("discord", m.ChannelID, m.ID)
+	scope := channels.BuildMediaScope("discord", resolvedChatID, m.ID)
 
 	// Helper to register a local file with the media store
 	storeMedia := func(localPath string, attachment *discordgo.MessageAttachment) string {
@@ -657,16 +682,20 @@ func (c *DiscordChannel) handleMessage(s *discordgo.Session, m *discordgo.Messag
 	}
 
 	metadata := map[string]string{
-		"user_id":      senderID,
-		"username":     m.Author.Username,
-		"display_name": sender.DisplayName,
-		"guild_id":     m.GuildID,
-		"channel_id":   m.ChannelID,
-		"is_dm":        fmt.Sprintf("%t", m.GuildID == ""),
+		"user_id":           senderID,
+		"username":          m.Author.Username,
+		"display_name":      sender.DisplayName,
+		"guild_id":          m.GuildID,
+		"channel_id":        resolvedChatID,
+		"parent_channel_id": m.ChannelID,
+		"is_dm":             fmt.Sprintf("%t", m.GuildID == ""),
+	}
+	if resolvedChatID != m.ChannelID {
+		metadata["auto_thread"] = "true"
 	}
 	inboundCtx := bus.InboundContext{
 		Channel:   c.Name(),
-		ChatID:    m.ChannelID,
+		ChatID:    resolvedChatID,
 		ChatType:  peerKind,
 		SenderID:  senderID,
 		MessageID: m.ID,
@@ -681,7 +710,7 @@ func (c *DiscordChannel) handleMessage(s *discordgo.Session, m *discordgo.Messag
 		inboundCtx.ReplyToMessageID = m.MessageReference.MessageID
 	}
 
-	c.HandleInboundContext(c.ctx, m.ChannelID, content, mediaPaths, inboundCtx, sender)
+	c.HandleInboundContext(ctx, resolvedChatID, content, mediaPaths, inboundCtx, sender)
 }
 
 // startTyping starts a continuous typing indicator loop for the given chatID.

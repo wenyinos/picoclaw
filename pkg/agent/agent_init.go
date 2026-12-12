@@ -5,6 +5,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -63,6 +64,13 @@ func NewAgentLoop(
 		workerPoolSize = 1
 	}
 
+	queuePath := ""
+	journalPath := ""
+	if defaultAgent != nil && defaultAgent.Workspace != "" {
+		queuePath = filepath.Join(defaultAgent.Workspace, "state", "pending-inbound.json")
+		journalPath = filepath.Join(defaultAgent.Workspace, "state", "inflight-turns.json")
+	}
+
 	al := &AgentLoop{
 		bus:               msgBus,
 		cfg:               cfg,
@@ -72,6 +80,11 @@ func NewAgentLoop(
 		cmdRegistry:       commands.NewRegistry(commands.BuiltinDefinitions()),
 		evolution:         bridge,
 		steering:          newSteeringQueue(parseSteeringMode(cfg.Agents.Defaults.SteeringMode)),
+		pendingInbound:    newBusyQueue(queuePath),
+		turnJournal:       newTurnJournal(journalPath),
+		chatBindings:      newChatBindingStore(),
+		batchInput:        newBatchInputStore(),
+		pendingApprovals:  newApprovalStore(),
 		workerSem:         make(chan struct{}, workerPoolSize),
 		ownsRuntimeEvents: true,
 	}
@@ -267,6 +280,15 @@ func registerSharedTools(
 			agent.Tools.Register(sendFileTool)
 		}
 
+		if al.groupHistory != nil {
+			if cfg.Tools.IsToolEnabled("group_history") {
+				agent.Tools.Register(tools.NewGroupHistoryTool(al.groupHistory))
+			}
+			if cfg.Tools.IsToolEnabled("group_file") {
+				agent.Tools.Register(tools.NewGroupFileTool(al.groupHistory, agent.Workspace))
+			}
+		}
+
 		if cfg.Tools.IsToolEnabled("download_file") {
 			downloadTool, err := tools.NewDownloadFileTool(
 				agent.Workspace,
@@ -439,7 +461,7 @@ func registerSharedTools(
 			// This keeps subagent vision support working even when the optimized
 			// sub-turn spawner path is unavailable.
 			subagentManager.SetMediaResolver(func(msgs []providers.Message) []providers.Message {
-				return resolveMediaRefs(msgs, al.mediaStore, cfg.Agents.Defaults.GetMaxMediaSize(), 0)
+				return resolveMediaRefs(msgs, al.mediaStore, cfg.Agents.Defaults.GetMaxMediaSize(), 0, imagePolicyFromConfig(cfg))
 			})
 
 			// Set the spawner that links into AgentLoop's turnState

@@ -5,11 +5,22 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 0.9.35 from what is explicitly not wired. A
+This page separates what is shipped in 1.0.0 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
 capability added since 0.9.15 is opt-in and off by default.
 
-## Shipped in 0.9.35
+## Shipped in 1.0.0
+
+- Full dsh-im IM parity: WeCom App, Email, Matrix (goolm text E2EE), iMessage
+  (all platforms, text and attachments), group history, queue/steer persistence,
+  proactive delivery, context enhancement, image input limits, Discord approval
+  buttons, multi-instance dashboard and an expanded bot command set.
+- Native updates: Feishu live COT/cards/threads/merged-forward, DingTalk AI
+  Card/media, QQ native menu, Slack/Discord streaming, WhatsApp native modes and
+  a WeChat quota queue.
+- Main schema remains v4 and config schema v3; new capabilities are opt-in.
+
+## Shipped in 0.9.35 (retained)
 
 - **Evidence-gated retrieval**: entries without lexical, anchor, temporal or meaningful
   semantic evidence no longer pass on importance/recency alone; no-answer queries can
@@ -183,6 +194,20 @@ capability added since 0.9.15 is opt-in and off by default.
   rejects them.
 - Bot API 10.2–10.5 features (ephemeral messages, widgets, TON, `setMySettings`) are not
   enabled; the pinned telego supports Bot API 10.1.
+
+## IM channel parity follow-ups
+
+1.0.0 ships these capabilities; the items below are the remaining follow-ups.
+
+Deferred:
+
+- Matrix encryption UX: device verification, key backup/SSSS, cross-signing UI
+  and encrypted media. Current E2EE is text/notice only.
+- Real-account acceptance for the channels above; current tests use mock
+  transports.
+- Native approval buttons beyond Discord; other channels use text fallback.
+- Office Connector is explicitly out of scope: it is an AI Office cloud
+  connector, not an IM channel.
 
 ## Reserved but not wired
 

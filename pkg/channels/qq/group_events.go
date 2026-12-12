@@ -302,6 +302,10 @@ func (c *QQChannel) handleGroupMessageData(data *qqGroupMessageData, mentioned b
 		Raw:       metadata,
 	}
 
+	if len(mediaPaths) == 0 && c.tryHandleMenuCommand(c.ctx, chatID, content) {
+		return nil
+	}
+
 	c.HandleInboundContext(c.ctx, chatID, content, mediaPaths, inboundCtx, sender)
 
 	return nil

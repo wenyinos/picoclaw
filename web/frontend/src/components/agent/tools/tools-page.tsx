@@ -3,6 +3,9 @@ import { useTranslation } from "react-i18next"
 
 import { PageHeader } from "@/components/page-header"
 
+import { ApprovalTab } from "./approval-tab"
+import { GroupHistoryTab } from "./group-history-tab"
+import { ProactiveTab } from "./proactive-tab"
 import { ToolLibraryTab } from "./tool-library-tab"
 import { ToolsTabs } from "./tools-tabs"
 import { useToolsPage } from "./use-tools-page"
@@ -66,7 +69,7 @@ export function ToolsPage() {
               onOpenWebSearchSettings={() => setActiveTab("web-search")}
               onToggleTool={toggleTool}
             />
-          ) : (
+          ) : activeTab === "web-search" ? (
             <WebSearchTab
               draft={webSearchDraft}
               providerLabelMap={providerLabelMap}
@@ -79,6 +82,12 @@ export function ToolsPage() {
               onToggleProviderExpand={toggleExpandedProvider}
               onUpdateDraft={updateWebSearchDraft}
             />
+          ) : activeTab === "group-history" ? (
+            <GroupHistoryTab />
+          ) : activeTab === "proactive" ? (
+            <ProactiveTab />
+          ) : (
+            <ApprovalTab />
           )}
         </div>
       </div>

@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -963,7 +964,12 @@ func (c *WeixinChannel) sendMessageItem(
 		if isSessionExpiredStatus(resp.Ret, resp.Errcode) {
 			c.pauseSession("sendmessage", resp.Ret, resp.Errcode, resp.Errmsg)
 		}
-		return fmt.Errorf("sendmessage failed: ret=%d errcode=%d errmsg=%s", resp.Ret, resp.Errcode, resp.Errmsg)
+		return &weixinAPIError{
+			Operation: "sendmessage",
+			Ret:       resp.Ret,
+			Errcode:   resp.Errcode,
+			Errmsg:    resp.Errmsg,
+		}
 	}
 	return nil
 }
@@ -1160,44 +1166,88 @@ func (c *WeixinChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMess
 		)
 	}
 
-	for _, part := range msg.Parts {
-		localPath, filename, contentType, cleanup, err := c.resolveOutboundPart(ctx, part)
-		if err != nil {
-			logger.ErrorCF("weixin", "Failed to resolve outbound media", map[string]any{
-				"chat_id": msg.ChatID,
-				"ref":     part.Ref,
-				"error":   err.Error(),
-			})
-			return nil, fmt.Errorf("weixin send media: %w", basechannels.ErrSendFailed)
-		}
-		func() {
-			if cleanup != nil {
-				defer cleanup()
-			}
-
-			kind := outboundMediaKind(part.Type, filename, contentType)
-			uploaded, uploadErr := c.uploadLocalFile(ctx, localPath, filename, msg.ChatID, kind)
-			if uploadErr != nil {
-				err = uploadErr
-				return
-			}
-			if kind == UploadMediaTypeVoice && uploaded.voiceEncodeType == 0 {
-				uploaded.voiceEncodeType = weixinVoiceEncodeType(filename, contentType)
-			}
-			err = c.sendUploadedMedia(ctx, msg.ChatID, contextToken, part.Caption, kind, uploaded)
-		}()
-		if err != nil {
-			logger.ErrorCF("weixin", "Failed to send outbound media", map[string]any{
-				"chat_id": msg.ChatID,
-				"ref":     part.Ref,
-				"error":   err.Error(),
-			})
-			if c.remainingPause() > 0 {
-				return nil, fmt.Errorf("weixin send media: %w", basechannels.ErrSendFailed)
-			}
-			return nil, fmt.Errorf("weixin send media: %w", basechannels.ErrTemporary)
-		}
+	failedAt, err := c.sendMediaParts(ctx, msg.ChatID, contextToken, msg.Parts)
+	if err == nil {
+		return nil, nil
 	}
 
-	return nil, nil
+	logger.ErrorCF("weixin", "Failed to send outbound media", map[string]any{
+		"chat_id": msg.ChatID,
+		"index":   failedAt,
+		"error":   err.Error(),
+	})
+	if isWeixinQuotaError(err) {
+		// Captions delivered before the failing part are cleared so the queue
+		// does not repeat them.
+		remaining := cloneMediaParts(msg.Parts, failedAt)
+		c.enqueueOutbound(msg.ChatID, queuedWeixinOutbound{Parts: remaining})
+		return nil, nil
+	}
+	if c.remainingPause() > 0 {
+		return nil, fmt.Errorf("weixin send media: %w", basechannels.ErrSendFailed)
+	}
+	if errors.Is(err, basechannels.ErrSendFailed) {
+		return nil, fmt.Errorf("weixin send media: %w", err)
+	}
+	return nil, fmt.Errorf("weixin send media: %w", basechannels.ErrTemporary)
+}
+
+// sendMediaParts sends parts in order, honouring per-part captions as separate
+// text messages. It returns the failing part index (-1 on success).
+func (c *WeixinChannel) sendMediaParts(
+	ctx context.Context,
+	chatID, contextToken string,
+	parts []bus.MediaPart,
+) (int, error) {
+	for idx, part := range parts {
+		if caption := strings.TrimSpace(part.Caption); caption != "" {
+			if err := c.sendTextMessage(ctx, chatID, contextToken, caption); err != nil {
+				return idx, err
+			}
+			// Caption already delivered; clear it so a later retry does not
+			// duplicate the text.
+			part.Caption = ""
+			parts[idx].Caption = ""
+		}
+		if err := c.sendMediaPart(ctx, chatID, contextToken, part); err != nil {
+			return idx, err
+		}
+	}
+	return -1, nil
+}
+
+func (c *WeixinChannel) sendMediaPart(
+	ctx context.Context,
+	chatID, contextToken string,
+	part bus.MediaPart,
+) error {
+	localPath, filename, contentType, cleanup, err := c.resolveOutboundPart(ctx, part)
+	if err != nil {
+		return fmt.Errorf("%w: %v", basechannels.ErrSendFailed, err)
+	}
+	if cleanup != nil {
+		defer cleanup()
+	}
+
+	kind := outboundMediaKind(part.Type, filename, contentType)
+	uploaded, err := c.uploadLocalFile(ctx, localPath, filename, chatID, kind)
+	if err != nil {
+		return err
+	}
+	if kind == UploadMediaTypeVoice && uploaded.voiceEncodeType == 0 {
+		uploaded.voiceEncodeType = weixinVoiceEncodeType(filename, contentType)
+	}
+	return c.sendUploadedMedia(ctx, chatID, contextToken, part.Caption, kind, uploaded)
+}
+
+func cloneMediaParts(parts []bus.MediaPart, from int) []bus.MediaPart {
+	if from < 0 {
+		from = 0
+	}
+	if from >= len(parts) {
+		return nil
+	}
+	out := make([]bus.MediaPart, len(parts)-from)
+	copy(out, parts[from:])
+	return out
 }

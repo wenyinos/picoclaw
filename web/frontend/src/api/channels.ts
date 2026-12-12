@@ -9,6 +9,8 @@ export interface SupportedChannel {
   config_key: string
   variant?: string
   voice_capable?: boolean
+  instance?: boolean
+  type?: string
 }
 
 export interface ChannelConfigResponse {
@@ -65,6 +67,26 @@ export async function getChannelConfig(
 ): Promise<ChannelConfigResponse> {
   return request<ChannelConfigResponse>(
     `/api/channels/${encodeURIComponent(channelName)}/config`,
+  )
+}
+
+export async function createChannelInstance(
+  name: string,
+  type: string,
+): Promise<{ channel: SupportedChannel }> {
+  return request<{ channel: SupportedChannel }>("/api/channels/instances", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, type }),
+  })
+}
+
+export async function deleteChannelInstance(
+  name: string,
+): Promise<{ status: string }> {
+  return request<{ status: string }>(
+    `/api/channels/instances/${encodeURIComponent(name)}`,
+    { method: "DELETE" },
   )
 }
 

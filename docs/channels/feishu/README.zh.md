@@ -46,3 +46,15 @@
 ## 平台限制
 
 > ⚠️ **飞书通道不支持 32 位设备。** 飞书官方 SDK 仅提供 64 位构建，armv6 / armv7 / mipsle 等 32 位架构无法使用飞书通道。如需在 32 位设备上接入即时通讯，请改用 Telegram、Discord 或 OneBot 等通道。
+
+## 流式展示
+
+`step_push_mode` 控制任务过程的呈现方式：
+
+| 值 | 行为 |
+| --- | --- |
+| `card`（默认） | 发送一张交互卡片，并在回答生成过程中持续更新。 |
+| `live` | 打开飞书原生思考过程（COT）消息，追加 RUN/TEXT/REASONING 事件；COT 创建失败时自动回退到卡片模式。 |
+| `messages` | 关闭流式，只发送最终回答。 |
+
+`card`/`live` 需要 `streaming.enabled=true`。`reply_in_thread` 控制群聊线程回复，`card_menu` 开启 `/menu` 交互卡片。

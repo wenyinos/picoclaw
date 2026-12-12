@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -416,8 +417,194 @@ func (al *AgentLoop) buildCommandsRuntime(
 				MessageCount:      len(history),
 			}
 		}
+
+		bindingMsg := bus.InboundMessage{Channel: opts.Channel, ChatID: opts.ChatID}
+
+		rt.GetVersion = func() string {
+			if cfg != nil && cfg.BuildInfo.Version != "" {
+				return cfg.BuildInfo.Version
+			}
+			return config.Version
+		}
+
+		sessionInfo := func(key string) commands.SessionInfo {
+			info := commands.SessionInfo{Key: key, Current: key == opts.SessionKey}
+			if agent.Sessions == nil {
+				return info
+			}
+			history := agent.Sessions.GetHistory(key)
+			info.Messages = len(history)
+			for _, msg := range history {
+				if msg.Role == "user" && strings.TrimSpace(msg.Content) != "" {
+					info.Title = truncateRunes(strings.TrimSpace(msg.Content), 60)
+					break
+				}
+			}
+			return info
+		}
+
+		rt.GetSessionInfo = func() commands.SessionInfo {
+			return sessionInfo(opts.SessionKey)
+		}
+
+		rt.ListSessions = func() []commands.SessionInfo {
+			if agent.Sessions == nil {
+				return nil
+			}
+			keys := agent.Sessions.ListSessions()
+			out := make([]commands.SessionInfo, 0, len(keys))
+			for _, key := range keys {
+				out = append(out, sessionInfo(key))
+			}
+			return out
+		}
+
+		rt.BindSession = func(id string) error {
+			if err := validateSessionKey(id); err != nil {
+				return err
+			}
+			al.setChatSession(bindingMsg, strings.TrimSpace(id))
+			return nil
+		}
+
+		rt.NewSession = func(title string) (string, error) {
+			key := al.newChatSession(bindingMsg, opts.BaseSessionKey)
+			if agent.Sessions != nil && strings.TrimSpace(title) != "" {
+				ensureSessionMetadata(agent.Sessions, key, opts.Dispatch.SessionScope, nil)
+			}
+			return key, nil
+		}
+
+		rt.Steer = func(text string) error {
+			text = strings.TrimSpace(text)
+			if text == "" {
+				return fmt.Errorf("instruction is required")
+			}
+			return al.enqueueSteeringMessage(opts.SessionKey, agent.ID, providers.Message{
+				Role:    "user",
+				Content: text,
+			})
+		}
+
+		rt.Compact = func() error {
+			if al.contextManager == nil {
+				return fmt.Errorf("context manager not initialized")
+			}
+			budget := 0
+			if usage := computeContextUsage(agent, opts.SessionKey); usage != nil {
+				budget = usage.CompressAtTokens
+			}
+			return al.contextManager.Compact(ctx, &CompactRequest{
+				SessionKey: opts.SessionKey,
+				Reason:     ContextCompressReasonSummarize,
+				Budget:     budget,
+			})
+		}
+
+		rt.GetHistory = func(limit int) (string, error) {
+			if agent.Sessions == nil {
+				return "", fmt.Errorf("session store not initialized")
+			}
+			history := agent.Sessions.GetHistory(opts.SessionKey)
+			if len(history) == 0 {
+				return "", nil
+			}
+			if limit <= 0 || limit > len(history) {
+				limit = len(history)
+			}
+			start := len(history) - limit
+			var b strings.Builder
+			for _, msg := range history[start:] {
+				content := strings.TrimSpace(msg.Content)
+				if content == "" {
+					continue
+				}
+				b.WriteString(msg.Role)
+				b.WriteString(": ")
+				b.WriteString(truncateRunes(content, 500))
+				b.WriteByte('\n')
+			}
+			return strings.TrimRight(b.String(), "\n"), nil
+		}
+
+		rt.ListModels = func() []commands.ModelInfo {
+			if cfg == nil {
+				return nil
+			}
+			current := agent.Model
+			out := make([]commands.ModelInfo, 0, len(cfg.ModelList))
+			for _, modelCfg := range cfg.ModelList {
+				if modelCfg == nil || strings.TrimSpace(modelCfg.ModelName) == "" {
+					continue
+				}
+				out = append(out, commands.ModelInfo{
+					Name:     modelCfg.ModelName,
+					Provider: modelCfg.Provider,
+					Current:  strings.EqualFold(modelCfg.ModelName, current),
+				})
+			}
+			return out
+		}
+
+		rt.GetWorkspace = func() (string, []string) {
+			current := agent.Workspace
+			ids := registry.ListAgentIDs()
+			available := make([]string, 0, len(ids))
+			for _, id := range ids {
+				if a, ok := registry.GetAgent(id); ok && a != nil {
+					name := filepath.Base(strings.TrimRight(a.Workspace, "/\\"))
+					if name == "" || name == "." {
+						name = id
+					}
+					available = append(available, name)
+				}
+			}
+			return filepath.Base(strings.TrimRight(current, "/\\")), available
+		}
+
+		rt.SwitchWorkspace = func(name string) error {
+			name = strings.TrimSpace(name)
+			if name == "" {
+				return fmt.Errorf("workspace name is required")
+			}
+			for _, id := range registry.ListAgentIDs() {
+				a, ok := registry.GetAgent(id)
+				if !ok || a == nil {
+					continue
+				}
+				base := filepath.Base(strings.TrimRight(a.Workspace, "/\\"))
+				if strings.EqualFold(id, name) || strings.EqualFold(base, name) {
+					al.setChatAgent(bindingMsg, a.ID)
+					return nil
+				}
+			}
+			return fmt.Errorf("workspace %q not found", name)
+		}
+
+		rt.BindProactive = func(botID, targetID string) error {
+			if opts == nil {
+				return proactiveSyncUnavailableError{}
+			}
+			return al.bindProactiveTarget(opts.SessionKey, botID, targetID)
+		}
+		rt.UnbindProactive = func() {
+			if opts != nil {
+				al.unbindProactiveTarget(opts.SessionKey)
+			}
+		}
 	}
 	return rt
+}
+
+func truncateRunes(value string, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
+	runes := []rune(value)
+	if len(runes) <= limit {
+		return value
+	}
+	return string(runes[:limit-1]) + "…"
 }
 
 func summarizeMCPToolParameters(schema any) []commands.MCPToolParameterInfo {

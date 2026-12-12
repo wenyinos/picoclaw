@@ -383,7 +383,15 @@ func DefaultConfig() *Config {
 			ZhihuSiteSearch: NewToolConfig(true, true, true),
 			ZhihuHotlist:    NewToolConfig(true, true, true),
 			ZhihuZhida:      NewToolConfig(true, true, true),
-			ZhihuAPI:        ZhihuAPIConfig{BaseURL: "https://developer.zhihu.com"},
+			GroupHistory: GroupHistoryConfig{
+				ToolConfig:    NewToolConfig(false, false, true),
+				RetentionDays: DefaultGroupHistoryRetentionDays,
+				MaxFileBytes:  DefaultGroupHistoryMaxFileBytes,
+			},
+			GroupFile:  NewToolConfig(false, false, true),
+			ImageInput: ImageInputConfig{Enabled: imageInputEnabledDefault()},
+			Approval:   ApprovalConfig{Enabled: false},
+			ZhihuAPI:   ZhihuAPIConfig{BaseURL: "https://developer.zhihu.com"},
 			Cron: CronToolsConfig{
 				ToolConfig: ToolConfig{
 					Enabled: true,
@@ -535,6 +543,9 @@ func DefaultConfig() *Config {
 			ProactiveTopicCooldownDays: 7,
 			CompanionMoodHalfLifeHours: 12,
 		},
+		ProactiveDelivery: ProactiveDeliveryConfig{
+			Enabled: false,
+		},
 		BuildInfo: BuildInfo{
 			Version:   Version,
 			GitCommit: GitCommit,
@@ -569,6 +580,7 @@ func defaultChannels() ChannelsConfig {
 				"max_message_length": 2000,
 				"transport":          "websocket",
 				"webhook_path":       "/webhook/qq",
+				"menu_keyboard":      true,
 			},
 		},
 		"dingtalk": map[string]any{},
@@ -598,6 +610,37 @@ func defaultChannels() ChannelsConfig {
 			"settings": map[string]any{
 				"websocket_url":         "wss://openws.work.weixin.qq.com",
 				"send_thinking_message": true,
+			},
+		},
+		"wecom_app": map[string]any{
+			"settings": map[string]any{
+				"webhook_path":          "/webhook/wecom-app",
+				"api_base_url":          "https://qyapi.weixin.qq.com",
+				"streaming":             map[string]any{"enabled": true},
+				"send_thinking_message": true,
+			},
+		},
+		"email": map[string]any{
+			"settings": map[string]any{
+				"imap_port":          993,
+				"imap_tls":           true,
+				"smtp_port":          465,
+				"smtp_ssl":           true,
+				"folder":             "INBOX",
+				"poll_interval_secs": 30,
+			},
+		},
+		"imessage": map[string]any{
+			"settings": map[string]any{
+				"service":            "iMessage",
+				"poll_interval_secs": 5,
+			},
+		},
+		"matrix": map[string]any{
+			"settings": map[string]any{
+				"e2ee_mode":        "optional",
+				"threads_mode":     "inherit",
+				"trigger_on_reply": "never",
 			},
 		},
 		"weixin": map[string]any{
@@ -642,4 +685,11 @@ func defaultChannels() ChannelsConfig {
 		channels[name] = bc
 	}
 	return channels
+}
+
+// imageInputEnabledDefault returns a pointer to true so a default config keeps
+// image downscaling on while an explicit false survives a load/save round trip.
+func imageInputEnabledDefault() *bool {
+	v := true
+	return &v
 }

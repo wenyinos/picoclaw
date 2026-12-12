@@ -1,6 +1,11 @@
 import type { ToolSupportItem, WebSearchConfigResponse } from "@/api/tools"
 
-export type ToolsPageTab = "library" | "web-search"
+export type ToolsPageTab =
+  | "library"
+  | "web-search"
+  | "group-history"
+  | "proactive"
+  | "approval"
 export type ToolStatusFilter = "all" | ToolSupportItem["status"]
 export type GroupedTools = Array<[string, ToolSupportItem[]]>
 

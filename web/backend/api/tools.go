@@ -173,6 +173,18 @@ var toolCatalog = []toolCatalogEntry{
 		ConfigKey:   "send_file",
 	},
 	{
+		Name:        "group_history",
+		Description: "Read the current IM group's local archive (messages or file list).",
+		Category:    "communication",
+		ConfigKey:   "group_history",
+	},
+	{
+		Name:        "group_file",
+		Description: "Obtain a workspace copy of one archived group file for reading.",
+		Category:    "communication",
+		ConfigKey:   "group_file",
+	},
+	{
 		Name:        "send_image",
 		Description: "Search for an image or sticker, download it into the workspace cache, and send it to the active chat.",
 		Category:    "communication",
@@ -499,6 +511,10 @@ func applyToolState(cfg *config.Config, toolName string, enabled bool) error {
 		cfg.Tools.SearchFiles.Enabled = enabled
 	case "send_file":
 		cfg.Tools.SendFile.Enabled = enabled
+	case "group_history":
+		cfg.Tools.GroupHistory.Enabled = enabled
+	case "group_file":
+		cfg.Tools.GroupFile.Enabled = enabled
 	case "send_image":
 		cfg.Tools.SendImage.Enabled = enabled
 	case "send_tts":

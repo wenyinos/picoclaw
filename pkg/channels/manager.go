@@ -1059,6 +1059,18 @@ func (m *Manager) getChannelConfigAndEnabled(channelName string) (*config.Channe
 			return bc, settings.BridgeURL != ""
 		}
 		return bc, channelType == config.ChannelWhatsAppNative && settings.UseNative
+	case *config.WeComAppSettings:
+		return bc, settings.CorpID != "" && settings.AgentID != "" &&
+			settings.Secret.String() != "" && settings.Token.String() != "" &&
+			settings.EncodingAESKey.String() != ""
+	case *config.EmailSettings:
+		return bc, settings.IMAPHost != "" && settings.SMTPHost != "" &&
+			settings.Username != "" && settings.Password.String() != ""
+	case *config.IMessageSettings:
+		return bc, true
+	case *config.MatrixSettings:
+		return bc, settings.Homeserver != "" && settings.UserID != "" &&
+			(settings.AccessToken.String() != "" || settings.Password.String() != "")
 	case *config.WeComSettings:
 		return bc, settings.BotID != "" && settings.Secret.String() != ""
 	case *config.PicoClientSettings:
@@ -1136,6 +1148,24 @@ func (m *Manager) SetupHTTPServer(addr string, healthServer *health.Server) {
 
 // SetupHTTPServerListeners creates a shared HTTP server on pre-opened listeners.
 // When listeners is empty it falls back to Addr-based ListenAndServe behavior.
+// RegisterHTTPHandler mounts an extra handler on the shared gateway mux.
+// It must be called after SetupHTTPServerListeners.
+func (m *Manager) RegisterHTTPHandler(pattern string, handler http.Handler) {
+	if m == nil || handler == nil {
+		return
+	}
+	m.mu.Lock()
+	mux := m.mux
+	m.mu.Unlock()
+	if mux == nil {
+		logger.WarnCF("channels", "HTTP mux not initialized; handler not registered", map[string]any{
+			"pattern": pattern,
+		})
+		return
+	}
+	mux.Handle(pattern, handler)
+}
+
 func (m *Manager) SetupHTTPServerListeners(listeners []net.Listener, addr string, healthServer *health.Server) {
 	m.mux = newDynamicServeMux()
 

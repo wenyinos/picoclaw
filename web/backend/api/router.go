@@ -101,6 +101,9 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	// Skills and tools support/actions
 	h.registerSkillRoutes(mux)
 	h.registerToolRoutes(mux)
+	h.registerGroupHistoryRoutes(mux)
+	h.registerApprovalRoutes(mux)
+	h.registerProactiveRoutes(mux)
 
 	// Scheduled jobs (cron jobs.json)
 	h.registerCronRoutes(mux)

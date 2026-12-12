@@ -142,3 +142,24 @@ Besides chat slash commands, the `picoclaw` binary also provides Cobra CLI subco
 These CLI commands and chat commands are separate entry points: CLI commands run in the terminal, while chat commands are triggered through channel messages such as Telegram, Feishu, WeChat, etc.
 
 For detailed CLI command documentation, see [CLI Commands and Parameters](/docs/configuration/cli-parameters).
+
+## IM session commands (1.0.0)
+
+These commands are available from an IM chat when the runtime supports them.
+
+| Command | Purpose |
+| --- | --- |
+| `/new [title]` | Start a new session for the current chat. |
+| `/status` | Show version, model, session, workspace and task state. |
+| `/version` | Show the running PicoClaw version. |
+| `/model [name]` | List or switch the session model. |
+| `/reasoning` | Show the current model; this runtime has no separate reasoning levels. |
+| `/compact` | Request context compaction. |
+| `/session [id]` | List sessions or bind this chat to a session. |
+| `/workspace [name]` | List or switch the agent workspace. |
+| `/history [1-5]` | Show the most recent messages in the session. |
+| `/steer <text>` | Add an instruction to the running turn. |
+| `/batch`, `/send`, `/cancel` | Collect up to 10 private-chat texts, submit or discard them. |
+| `/menu` | Show the command menu (native keyboard on QQ when enabled). |
+| `/delivery bind <bot_id> <target_id>` | Bind this session to a proactive delivery target. |
+| `/approval &lt;id&gt; approve / reject` | Resolve a pending tool approval (usually triggered by a Discord button). |

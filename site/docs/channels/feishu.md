@@ -148,3 +148,15 @@ When a user **replies** to an earlier message (including bot messages, cards, an
 - The lookup is bounded by a 5-second timeout — if it fails, the message is processed without enrichment
 
 This is automatic and has no configuration knobs.
+
+## Streaming display
+
+`step_push_mode` selects how task progress is rendered:
+
+| Value | Behavior |
+| --- | --- |
+| `card` (default) | Sends one interactive card and patches it while the answer streams. |
+| `live` | Opens a native Feishu thinking-process (COT) message and appends RUN/TEXT/REASONING events. If COT creation fails, PicoClaw falls back to the card path. |
+| `messages` | Disables streaming; only the final answer is sent. |
+
+`streaming.enabled` must be true for `card`/`live`. `reply_in_thread` sends group replies in a thread, and `card_menu` enables the interactive `/menu` card.

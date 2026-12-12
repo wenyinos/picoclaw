@@ -15,6 +15,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
+	"github.com/sipeed/picoclaw/pkg/commands"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/identity"
 	"github.com/sipeed/picoclaw/pkg/logger"
@@ -25,11 +26,17 @@ const (
 	wecomCommandTimeout    = 10 * time.Second
 	wecomUploadTimeout     = 30 * time.Second
 	wecomHeartbeatInterval = 30 * time.Second
-	wecomStreamMaxDuration = 5*time.Minute + 30*time.Second
-	wecomStreamMinInterval = 500 * time.Millisecond
-	wecomRouteTTL          = 30 * time.Minute
-	wecomMediaTimeout      = 30 * time.Second
-	wecomRecentMessageMax  = 1000
+	// WeCom stream cards expire platform-side after roughly ten minutes. Rotate
+	// the stream before that deadline so a long-running turn does not get stuck
+	// on an expired card.
+	wecomStreamRotateInterval = 9 * time.Minute
+	wecomStreamMaxDuration    = 30 * time.Minute
+	wecomStreamMinInterval    = 500 * time.Millisecond
+	wecomReasoningMinInterval = 1500 * time.Millisecond
+	wecomReasoningMaxRunes    = 600
+	wecomRouteTTL             = 30 * time.Minute
+	wecomMediaTimeout         = 30 * time.Second
+	wecomRecentMessageMax     = 1000
 )
 
 type WeComChannel struct {
@@ -52,6 +59,12 @@ type WeComChannel struct {
 	routes      *reqIDStore
 	mediaClient *http.Client
 	commandSend func(wecomCommand, time.Duration) (wecomEnvelope, error)
+
+	streamersMu sync.Mutex
+	streamers   map[string]*wecomStreamer
+
+	progressMu sync.Mutex
+	progressAt map[string]time.Time
 }
 
 type wecomTurn struct {
@@ -67,10 +80,13 @@ type wecomStreamer struct {
 	chatID  string
 	turn    wecomTurn
 
-	mu         sync.Mutex
-	closed     bool
-	lastSentAt time.Time
-	content    string
+	mu              sync.Mutex
+	closed          bool
+	lastSentAt      time.Time
+	lastReasoningAt time.Time
+	streamStartedAt time.Time
+	content         string
+	reasoning       string
 }
 
 type recentMessageSet struct {
@@ -132,6 +148,8 @@ func NewChannel(bc *config.Channel, cfg *config.WeComSettings, messageBus *bus.M
 		recent:      newRecentMessageSet(wecomRecentMessageMax),
 		routes:      newReqIDStore(""),
 		mediaClient: &http.Client{Timeout: wecomMediaTimeout},
+		streamers:   make(map[string]*wecomStreamer),
+		progressAt:  make(map[string]time.Time),
 	}
 	ch.SetOwner(ch)
 	return ch, nil
@@ -180,11 +198,14 @@ func (c *WeComChannel) BeginStream(_ context.Context, chatID string) (channels.S
 		return nil, fmt.Errorf("wecom streaming unavailable: turn expired")
 	}
 
-	return &wecomStreamer{
-		channel: c,
-		chatID:  chatID,
-		turn:    turn,
-	}, nil
+	streamer := &wecomStreamer{
+		channel:         c,
+		chatID:          chatID,
+		turn:            turn,
+		streamStartedAt: turn.CreatedAt,
+	}
+	c.registerStreamer(chatID, streamer)
+	return streamer, nil
 }
 
 func (c *WeComChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]string, error) {
@@ -194,6 +215,25 @@ func (c *WeComChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]str
 	content := strings.TrimSpace(msg.Content)
 	if content == "" {
 		return nil, nil
+	}
+
+	// Tool feedback is an auxiliary event. When a stream is already active it is
+	// shown through the streamer's throttled reasoning/progress channel instead
+	// of finalizing the turn; otherwise it is sent as a normal intermediary
+	// stream chunk without consuming the turn.
+	if isToolFeedbackOutbound(msg) {
+		if streamer := c.currentStreamer(msg.ChatID); streamer != nil {
+			_ = streamer.UpdateReasoning(ctx, content)
+			return nil, nil
+		}
+		if turn, ok := c.getTurn(msg.ChatID); ok {
+			if c.allowProgress(msg.ChatID) {
+				if err := c.sendStreamChunk(turn, false, content); err != nil {
+					return nil, err
+				}
+			}
+			return nil, nil
+		}
 	}
 
 	if turn, ok := c.getTurn(msg.ChatID); ok {
@@ -549,6 +589,15 @@ func (c *WeComChannel) dispatchIncoming(reqID string, msg wecomIncomingMessage) 
 		return c.respondImmediate(reqID, "The WeCom message did not contain usable content.")
 	}
 
+	// The channel answers the command menu itself so it also works when the
+	// agent is busy or the platform cannot render template cards.
+	if isWeComMenuCommand(content) {
+		if !c.IsAllowedSender(sender) {
+			return nil
+		}
+		return c.respondImmediate(reqID, wecomMenuText())
+	}
+
 	turn := wecomTurn{
 		ReqID:     reqID,
 		ChatID:    actualChatID,
@@ -885,6 +934,96 @@ func (c *WeComChannel) clearTurns() {
 	c.turnsMu.Lock()
 	c.turns = make(map[string][]wecomTurn)
 	c.turnsMu.Unlock()
+
+	c.streamersMu.Lock()
+	c.streamers = make(map[string]*wecomStreamer)
+	c.streamersMu.Unlock()
+}
+
+func (c *WeComChannel) registerStreamer(chatID string, streamer *wecomStreamer) {
+	if streamer == nil {
+		return
+	}
+	c.streamersMu.Lock()
+	c.streamers[chatID] = streamer
+	c.streamersMu.Unlock()
+}
+
+func (c *WeComChannel) unregisterStreamer(chatID string, streamer *wecomStreamer) {
+	c.streamersMu.Lock()
+	if current, ok := c.streamers[chatID]; ok && current == streamer {
+		delete(c.streamers, chatID)
+	}
+	c.streamersMu.Unlock()
+}
+
+func (c *WeComChannel) currentStreamer(chatID string) *wecomStreamer {
+	c.streamersMu.Lock()
+	defer c.streamersMu.Unlock()
+	return c.streamers[chatID]
+}
+
+// replaceTurnStream persists a rotated stream ID and refreshes the turn start
+// time so expiry checks track the new stream card rather than the original one.
+func (c *WeComChannel) replaceTurnStream(chatID, oldStreamID string, updated wecomTurn) bool {
+	c.turnsMu.Lock()
+	defer c.turnsMu.Unlock()
+
+	queue := c.turns[chatID]
+	if len(queue) == 0 {
+		return false
+	}
+	current := queue[0]
+	if current.StreamID != oldStreamID {
+		return false
+	}
+	queue[0] = updated
+	return true
+}
+
+// allowProgress throttles intermediary (tool) progress frames per chat.
+func (c *WeComChannel) allowProgress(chatID string) bool {
+	c.progressMu.Lock()
+	defer c.progressMu.Unlock()
+
+	now := time.Now()
+	if last, ok := c.progressAt[chatID]; ok && now.Sub(last) < wecomReasoningMinInterval {
+		return false
+	}
+	c.progressAt[chatID] = now
+	return true
+}
+
+func isToolFeedbackOutbound(msg bus.OutboundMessage) bool {
+	if len(msg.Context.Raw) == 0 {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(msg.Context.Raw["message_kind"]), "tool_feedback")
+}
+
+func isWeComMenuCommand(content string) bool {
+	cmd := strings.ToLower(strings.TrimSpace(content))
+	return cmd == "/menu" || cmd == "/m"
+}
+
+// wecomMenuText renders the command list as plain Markdown text because the
+// WeCom template card is not available for every bot/app configuration.
+func wecomMenuText() string {
+	var b strings.Builder
+	b.WriteString("**Commands**\n")
+	for _, def := range commands.BuiltinDefinitions() {
+		if def.Name == "" {
+			continue
+		}
+		description := strings.TrimSpace(def.Description)
+		if description == "" {
+			b.WriteString("/" + def.Name + "\n")
+			continue
+		}
+		b.WriteString("/" + def.Name + " - " + description + "\n")
+	}
+	b.WriteString("Use /menu or /m to show this list again.")
+	return b.String()
 }
 
 func randomID(n int) string {
@@ -914,17 +1053,11 @@ func (s *wecomStreamer) Update(ctx context.Context, content string) error {
 		return err
 	}
 
-	if !s.lastSentAt.IsZero() {
-		wait := time.Until(s.lastSentAt.Add(wecomStreamMinInterval))
-		if wait > 0 {
-			timer := time.NewTimer(wait)
-			defer timer.Stop()
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-timer.C:
-			}
-		}
+	if err := s.waitInterval(ctx, s.lastSentAt, wecomStreamMinInterval); err != nil {
+		return err
+	}
+	if err := s.rotateIfNeededLocked(ctx); err != nil {
+		return err
 	}
 
 	if err := s.channel.sendStreamChunk(s.turn, false, content); err != nil {
@@ -935,7 +1068,10 @@ func (s *wecomStreamer) Update(ctx context.Context, content string) error {
 	return nil
 }
 
-func (s *wecomStreamer) Finalize(ctx context.Context, content string) error {
+// UpdateReasoning shows model reasoning and tool progress through the same
+// throttled stream card. It never overwrites an answer that already started
+// streaming.
+func (s *wecomStreamer) UpdateReasoning(ctx context.Context, content string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -948,12 +1084,70 @@ func (s *wecomStreamer) Finalize(ctx context.Context, content string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if strings.TrimSpace(s.content) != "" {
+		return nil
+	}
+
+	content = trimWeComRunes(strings.TrimSpace(content), wecomReasoningMaxRunes)
+	if content == "" {
+		return nil
+	}
+	// Drop progress frames inside the throttle window instead of blocking the
+	// agent loop; only the latest tool state matters.
+	if !s.lastReasoningAt.IsZero() && time.Since(s.lastReasoningAt) < wecomReasoningMinInterval {
+		return nil
+	}
+	if err := s.rotateIfNeededLocked(ctx); err != nil {
+		return err
+	}
+	if err := s.channel.sendStreamChunk(s.turn, false, content); err != nil {
+		return err
+	}
+	s.reasoning = content
+	s.lastReasoningAt = time.Now()
+	return nil
+}
+
+// FinalizeReasoning keeps the stream open; reasoning text is only a transient
+// progress view and the final answer replaces it via Finalize.
+func (s *wecomStreamer) FinalizeReasoning(_ context.Context, content string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.closed {
+		return nil
+	}
+	content = strings.TrimSpace(content)
+	if content != "" {
+		s.reasoning = trimWeComRunes(content, wecomReasoningMaxRunes)
+	}
+	return nil
+}
+
+func (s *wecomStreamer) Finalize(ctx context.Context, content string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.closed {
+		return nil
+	}
+	if err := s.validateActiveTurn(); err != nil {
+		s.channel.unregisterStreamer(s.chatID, s)
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := s.rotateIfNeededLocked(ctx); err != nil {
+		return err
+	}
 	if err := s.channel.sendStreamChunk(s.turn, true, content); err != nil {
 		return err
 	}
 
 	s.content = content
 	s.closed = true
+	s.channel.unregisterStreamer(s.chatID, s)
 	s.channel.consumeTurn(s.chatID, s.turn)
 	return nil
 }
@@ -970,6 +1164,7 @@ func (s *wecomStreamer) Cancel(_ context.Context) {
 		s.channel.consumeTurn(s.chatID, s.turn)
 	}
 	s.closed = true
+	s.channel.unregisterStreamer(s.chatID, s)
 }
 
 func (s *wecomStreamer) validateActiveTurn() error {
@@ -982,4 +1177,63 @@ func (s *wecomStreamer) validateActiveTurn() error {
 		return fmt.Errorf("wecom streaming unavailable: turn no longer active")
 	}
 	return nil
+}
+
+func (s *wecomStreamer) waitInterval(ctx context.Context, last time.Time, interval time.Duration) error {
+	if last.IsZero() {
+		return nil
+	}
+	wait := time.Until(last.Add(interval))
+	if wait <= 0 {
+		return nil
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+// rotateIfNeededLocked finalizes the current stream card and starts a new one
+// before the platform-side stream deadline. Callers must hold s.mu.
+func (s *wecomStreamer) rotateIfNeededLocked(ctx context.Context) error {
+	if s.streamStartedAt.IsZero() {
+		s.streamStartedAt = s.turn.CreatedAt
+	}
+	if time.Since(s.streamStartedAt) < wecomStreamRotateInterval {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	previousStreamID := s.turn.StreamID
+	if err := s.channel.sendStreamChunk(s.turn, true, s.content); err != nil {
+		return err
+	}
+
+	now := time.Now()
+	s.turn.StreamID = randomID(10)
+	s.turn.CreatedAt = now
+	s.streamStartedAt = now
+	s.lastSentAt = time.Time{}
+	s.lastReasoningAt = time.Time{}
+	if !s.channel.replaceTurnStream(s.chatID, previousStreamID, s.turn) {
+		return fmt.Errorf("wecom streaming unavailable: turn no longer active")
+	}
+	return nil
+}
+
+func trimWeComRunes(value string, limit int) string {
+	if limit <= 0 {
+		return value
+	}
+	runes := []rune(value)
+	if len(runes) <= limit {
+		return value
+	}
+	return string(runes[:limit]) + "…"
 }

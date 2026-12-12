@@ -51,3 +51,15 @@ Feishu (international name: Lark) is an enterprise collaboration platform by Byt
 ## Platform Limitations
 
 > ⚠️ **Feishu channel does not support 32-bit devices.** The Feishu SDK only provides 64-bit builds. Devices running armv6, armv7, mipsle, or other 32-bit architectures cannot use the Feishu channel. For messaging on 32-bit devices, use Telegram, Discord, or OneBot instead.
+
+## Streaming display
+
+`step_push_mode` selects how task progress is rendered:
+
+| Value | Behavior |
+| --- | --- |
+| `card` (default) | Sends one interactive card and patches it while the answer streams. |
+| `live` | Opens a native Feishu thinking-process (COT) message and appends RUN/TEXT/REASONING events. If COT creation fails, PicoClaw falls back to the card path. |
+| `messages` | Disables streaming; only the final answer is sent. |
+
+`streaming.enabled` must be true for `card`/`live`. `reply_in_thread` sends group replies in a thread, and `card_menu` enables the interactive `/menu` card.

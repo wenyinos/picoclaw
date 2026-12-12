@@ -109,6 +109,9 @@ func (c *ApiClient) post(ctx context.Context, endpoint string, body any, respons
 		return fmt.Errorf("failed to read response body: %w", err)
 	}
 
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return fmt.Errorf("%w: http 429: %s", ErrQuotaExhausted, string(respBody))
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("http %d %s: %s", resp.StatusCode, resp.Status, string(respBody))
 	}

@@ -44,6 +44,21 @@ type StopResult struct {
 	TaskName string
 }
 
+// SessionInfo describes one session for /session and /status.
+type SessionInfo struct {
+	Key      string
+	Title    string
+	Current  bool
+	Messages int
+}
+
+// ModelInfo describes one configured model for /model.
+type ModelInfo struct {
+	Name     string
+	Provider string
+	Current  bool
+}
+
 // Runtime provides runtime dependencies to command handlers. It is constructed
 // per-request by the agent loop so that per-request state (like session scope)
 // can coexist with long-lived callbacks (like GetModelInfo).
@@ -64,4 +79,17 @@ type Runtime struct {
 	ClearHistory       func() error
 	ReloadConfig       func() error
 	StopActiveTurn     func() (StopResult, error)
+	GetVersion         func() string
+	GetSessionInfo     func() SessionInfo
+	ListSessions       func() []SessionInfo
+	BindSession        func(id string) error
+	NewSession         func(title string) (string, error)
+	Steer              func(text string) error
+	Compact            func() error
+	GetHistory         func(limit int) (string, error)
+	ListModels         func() []ModelInfo
+	GetWorkspace       func() (current string, available []string)
+	SwitchWorkspace    func(name string) error
+	BindProactive      func(botID, targetID string) error
+	UnbindProactive    func()
 }

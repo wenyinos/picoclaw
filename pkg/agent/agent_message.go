@@ -138,6 +138,11 @@ func (al *AgentLoop) prepareInboundMessageForAgent(
 		al.channelManager.SendPlaceholder(ctx, msg.Channel, msg.ChatID)
 	}
 
+	// Optional, bounded group-history context injection. Off by default and
+	// independent from the archive/query tools.
+	msg = al.injectGroupHistoryContext(ctx, msg)
+	msg = al.applyContextEnhancement(msg)
+
 	return msg
 }
 
@@ -172,13 +177,32 @@ func (al *AgentLoop) processMessage(ctx context.Context, msg bus.InboundMessage)
 		return "", routeErr
 	}
 
+	// Per-chat /workspace can pin this conversation to another agent without
+	// changing the configured routing table.
+	binding := al.getChatBinding(msg)
+	if binding.AgentID != "" && binding.AgentID != agent.ID {
+		if boundAgent, ok := al.registry.GetAgent(binding.AgentID); ok {
+			agent = boundAgent
+			route.AgentID = boundAgent.ID
+		}
+	}
+
 	allocation := al.allocateRouteSession(route, msg)
 
 	// Resolve session key from the route allocation, while preserving explicit
 	// agent-scoped keys supplied by the caller.
 	scopeKey := resolveScopeKey(allocation.SessionKey, msg.SessionKey)
-	sessionKey := scopeKey
+	baseSessionKey := scopeKey
+	_, sessionKey := al.applyChatBinding(msg, agent.ID, baseSessionKey)
+	msg.SessionKey = sessionKey
 	msg = al.applyPendingQuestionAnswer(msg, sessionKey)
+
+	// Batch input (/batch, /send, /cancel) is handled before ordinary command
+	// dispatch; /send rewrites Content and falls through as a normal turn.
+	if handled, reply := al.handleBatchInput(&msg, sessionKey); handled {
+		return reply, nil
+	}
+	al.mirrorProactiveUser(sessionKey, msg.Channel, msg.ChatID, msg.Content)
 
 	// Reset message-tool state for this round so we don't skip publishing due to a previous round.
 	if tool, ok := agent.Tools.Get("message"); ok {
@@ -208,6 +232,7 @@ func (al *AgentLoop) processMessage(ctx context.Context, msg bus.InboundMessage)
 			UserMessage:    msg.Content,
 			Media:          append([]string(nil), msg.Media...),
 		},
+		BaseSessionKey:          baseSessionKey,
 		SenderID:                msg.SenderID,
 		SenderDisplayName:       msg.Sender.DisplayName,
 		DefaultResponse:         defaultResponse,

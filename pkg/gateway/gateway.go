@@ -2,13 +2,16 @@ package gateway
 
 import (
 	"context"
+	"crypto/subtle"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -22,10 +25,13 @@ import (
 	_ "github.com/sipeed/picoclaw/pkg/channels/deltachat"
 	_ "github.com/sipeed/picoclaw/pkg/channels/dingtalk"
 	_ "github.com/sipeed/picoclaw/pkg/channels/discord"
+	_ "github.com/sipeed/picoclaw/pkg/channels/email"
 	_ "github.com/sipeed/picoclaw/pkg/channels/feishu"
+	_ "github.com/sipeed/picoclaw/pkg/channels/imessage"
 	_ "github.com/sipeed/picoclaw/pkg/channels/irc"
 	_ "github.com/sipeed/picoclaw/pkg/channels/line"
 	_ "github.com/sipeed/picoclaw/pkg/channels/maixcam"
+	_ "github.com/sipeed/picoclaw/pkg/channels/matrix"
 	_ "github.com/sipeed/picoclaw/pkg/channels/mqtt"
 	_ "github.com/sipeed/picoclaw/pkg/channels/onebot"
 	_ "github.com/sipeed/picoclaw/pkg/channels/pico"
@@ -36,6 +42,7 @@ import (
 	_ "github.com/sipeed/picoclaw/pkg/channels/telegram"
 	_ "github.com/sipeed/picoclaw/pkg/channels/vk"
 	_ "github.com/sipeed/picoclaw/pkg/channels/wecom"
+	_ "github.com/sipeed/picoclaw/pkg/channels/wecomapp"
 	_ "github.com/sipeed/picoclaw/pkg/channels/weixin"
 	_ "github.com/sipeed/picoclaw/pkg/channels/whatsapp"
 	_ "github.com/sipeed/picoclaw/pkg/channels/whatsapp_native"
@@ -43,12 +50,14 @@ import (
 	"github.com/sipeed/picoclaw/pkg/cron"
 	"github.com/sipeed/picoclaw/pkg/devices"
 	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
+	"github.com/sipeed/picoclaw/pkg/grouphistory"
 	"github.com/sipeed/picoclaw/pkg/health"
 	"github.com/sipeed/picoclaw/pkg/heartbeat"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/media"
 	"github.com/sipeed/picoclaw/pkg/netbind"
 	"github.com/sipeed/picoclaw/pkg/pid"
+	"github.com/sipeed/picoclaw/pkg/proactive"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/state"
 	"github.com/sipeed/picoclaw/pkg/tools"
@@ -68,6 +77,8 @@ type services struct {
 	CronService      *cron.CronService
 	HeartbeatService *heartbeat.HeartbeatService
 	MediaStore       media.MediaStore
+	GroupHistory     *grouphistory.Store
+	Proactive        *proactive.Service
 	ChannelManager   *channels.Manager
 	DeviceService    *devices.Service
 	HealthServer     *health.Server
@@ -201,7 +212,19 @@ func Run(debug bool, homePath, configPath string, allowEmptyStartup bool) (runEr
 	}
 
 	msgBus := bus.NewMessageBus()
-	agentLoop := agent.NewAgentLoop(cfg, msgBus, provider)
+	var groupHistory *grouphistory.Store
+	if cfg.Tools.IsToolEnabled("group_history") || cfg.Tools.IsToolEnabled("group_file") {
+		store, ghErr := openGroupHistory(cfg)
+		if ghErr != nil {
+			logger.WarnCF("group-history", "failed to open group archive; feature disabled", map[string]any{
+				"error": ghErr.Error(),
+			})
+		} else {
+			groupHistory = store
+			grouphistory.SetDefault(store)
+		}
+	}
+	agentLoop := agent.NewAgentLoop(cfg, msgBus, provider, agent.WithGroupHistory(groupHistory))
 	msgBus.SetEventPublisher(agentLoop.RuntimeEventBus())
 	publishGatewayEvent(agentLoop, runtimeevents.KindGatewayStart, startedAt, nil)
 
@@ -212,7 +235,7 @@ func Run(debug bool, homePath, configPath string, allowEmptyStartup bool) (runEr
 
 	logger.InfoCF("agent", "Agent initialized", startupStatus.logFields)
 
-	runningServices, err := setupAndStartServices(cfg, agentLoop, msgBus, pidData.Token, listenResult)
+	runningServices, err := setupAndStartServices(cfg, agentLoop, msgBus, pidData.Token, listenResult, groupHistory)
 	if err != nil {
 		return err
 	}
@@ -403,14 +426,52 @@ func createStartupProvider(
 	return provider, modelID, nil
 }
 
+func proactiveAuthorize(token string) proactive.Authorize {
+	return func(r *http.Request) bool {
+		if r == nil {
+			return false
+		}
+		supplied := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer"))
+		if supplied == "" {
+			supplied = strings.TrimSpace(r.Header.Get("X-PicoClaw-Token"))
+		}
+		if supplied == "" {
+			supplied = strings.TrimSpace(r.URL.Query().Get("token"))
+		}
+		if supplied == "" || token == "" {
+			return false
+		}
+		return subtle.ConstantTimeCompare([]byte(supplied), []byte(token)) == 1
+	}
+}
+
+func openGroupHistory(cfg *config.Config) (*grouphistory.Store, error) {
+	workspace := cfg.WorkspacePath()
+	root := filepath.Join(workspace, "group-history")
+	dbPath := strings.TrimSpace(cfg.Tools.GroupHistory.DBPath)
+	if dbPath != "" {
+		if !filepath.IsAbs(dbPath) {
+			dbPath = filepath.Join(workspace, dbPath)
+		}
+		root = filepath.Dir(dbPath)
+	}
+	return grouphistory.Open(grouphistory.Options{
+		DBPath:        dbPath,
+		Root:          root,
+		RetentionDays: cfg.Tools.GroupHistory.EffectiveRetentionDays(),
+		MaxFileBytes:  cfg.Tools.GroupHistory.EffectiveMaxFileBytes(),
+	})
+}
+
 func setupAndStartServices(
 	cfg *config.Config,
 	agentLoop *agent.AgentLoop,
 	msgBus *bus.MessageBus,
 	authToken string,
 	listenResult netbind.OpenResult,
+	groupHistory *grouphistory.Store,
 ) (*services, error) {
-	runningServices := &services{}
+	runningServices := &services{GroupHistory: groupHistory}
 
 	execTimeout := time.Duration(cfg.Tools.Cron.ExecTimeoutMinutes) * time.Minute
 	var err error
@@ -469,6 +530,41 @@ func setupAndStartServices(
 	agentLoop.SetChannelManager(runningServices.ChannelManager)
 	agentLoop.SetMediaStore(runningServices.MediaStore)
 
+	if cfg.ProactiveDelivery.Enabled {
+		registry, registryErr := proactive.NewRegistryFromConfig(cfg.ProactiveDelivery, cfg.WorkspacePath())
+		if registryErr != nil {
+			logger.WarnCF("proactive", "failed to load delivery targets; proactive API disabled", map[string]any{
+				"error": registryErr.Error(),
+			})
+		} else {
+			service := proactive.NewService(
+				registry,
+				func(ctx context.Context, msg bus.OutboundMessage) error {
+					return runningServices.ChannelManager.SendMessage(ctx, msg)
+				},
+				func(ctx context.Context, msg bus.OutboundMediaMessage) error {
+					return runningServices.ChannelManager.SendMedia(ctx, msg)
+				},
+			)
+			for _, name := range runningServices.ChannelManager.GetEnabledChannels() {
+				channelName := name
+				service.RegisterBot(
+					channelName,
+					func(ctx context.Context, msg bus.OutboundMessage) error {
+						return runningServices.ChannelManager.SendMessage(ctx, msg)
+					},
+					func(ctx context.Context, msg bus.OutboundMediaMessage) error {
+						return runningServices.ChannelManager.SendMedia(ctx, msg)
+					},
+				)
+			}
+			runningServices.Proactive = service
+			if cfg.ProactiveDelivery.MirrorUserInput || cfg.ProactiveDelivery.DeliverModelAnswers {
+				agentLoop.SetProactiveSync(proactive.NewSessionSyncFromConfig(service, cfg.ProactiveDelivery))
+			}
+		}
+	}
+
 	transcriber := asr.DetectTranscriber(cfg)
 	if transcriber != nil {
 		agentLoop.SetTranscriber(transcriber)
@@ -499,9 +595,23 @@ func setupAndStartServices(
 		runningServices.HealthServer,
 	)
 
+	if runningServices.Proactive != nil {
+		authorize := proactiveAuthorize(authToken)
+		allowHTTP := cfg.ProactiveDelivery.AllowHTTP
+		runningServices.ChannelManager.RegisterHTTPHandler(
+			"/api/proactive/send",
+			proactive.NewHTTPHandler(runningServices.Proactive, authorize, allowHTTP),
+		)
+		runningServices.ChannelManager.RegisterHTTPHandler(
+			"/api/proactive/targets",
+			proactive.NewTargetsHTTPHandler(runningServices.Proactive.Registry(), authorize, allowHTTP),
+		)
+	}
+
 	if err = runningServices.ChannelManager.StartAll(context.Background()); err != nil {
 		return nil, fmt.Errorf("error starting channels: %w", err)
 	}
+	agentLoop.NotifyInterruptedTurns(context.Background())
 
 	logChannelVoiceCapabilities(runningServices.ChannelManager, transcriber != nil, ttsAvailable)
 
@@ -558,6 +668,11 @@ func stopAndCleanupServices(runningServices *services, shutdownTimeout time.Dura
 		if fms, ok := runningServices.MediaStore.(*media.FileMediaStore); ok {
 			fms.Stop()
 		}
+	}
+	if !isReload && runningServices.GroupHistory != nil {
+		grouphistory.SetDefault(nil)
+		_ = runningServices.GroupHistory.Close()
+		runningServices.GroupHistory = nil
 	}
 }
 

@@ -79,3 +79,11 @@ type PlaceholderRecorder interface {
 type CommandRegistrarCapable interface {
 	RegisterCommands(ctx context.Context, defs []commands.Definition) error
 }
+
+// ApprovalPrompter is implemented by channels that can render an approval
+// request with native buttons. The channel must check that only requesterID may
+// resolve the request and must return an error when the button payload cannot
+// be delivered so the host can fall back to text.
+type ApprovalPrompter interface {
+	SendApproval(ctx context.Context, chatID, requesterID, approvalID, tool string) (messageID string, err error)
+}

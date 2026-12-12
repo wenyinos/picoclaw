@@ -40,6 +40,7 @@ The Launcher QQ settings page exposes these fields; manual JSON editing is optio
 | `app_id` | string | — | QQ bot AppID |
 | `app_secret` | string | — | QQ bot AppSecret |
 | `send_markdown` | bool | `false` | Send Markdown messages instead of plain text |
+| `menu_keyboard` | bool | `false` | Answer `/menu` with a native QQ keyboard (button clicks run the listed commands). |
 | `receive_all_group_messages` | bool | `false` | Receive `GROUP_MESSAGE_CREATE` for every group message; enable “receive all messages” on the QQ platform first |
 | `notify_group_events` | bool | `false` | Send group/friend lifecycle notifications to the chat; does not trigger memory extraction |
 | `allowed_groups` | array | `[]` | Optional QQ group OpenID allowlist; empty allows every group. Messages and cron jobs from other groups are ignored |

@@ -46,6 +46,8 @@ picoclaw gateway
 | `group_trigger` | 群聊行为：`mention_only`、`prefixes` |
 | `typing` | 正在输入状态配置 |
 | `placeholder` | 占位消息配置 |
+| `message_mode` | `steer`（下一步注入）或 `queue`（等当前任务结束） |
+| `context_enhancement` | 可选的群聊/私聊来源字段与增强提示词 |
 | `settings` | token、endpoint 等渠道专属字段 |
 
 旧版顶层 `channels` 与平铺通道结构会在加载版本 2 配置时迁移为 `channel_list` + `settings`。新配置应直接使用当前结构。
@@ -60,8 +62,12 @@ picoclaw gateway
 | `qq` | QQ | 官方 QQ Bot API（`app_id` + `app_secret`）。 |
 | `dingtalk` | 钉钉 | Stream 模式，无需公网 IP。 |
 | `wecom` | 企业微信 | 基于 WebSocket 的 AI Bot，支持流式与媒体。 |
+| `wecom_app` | 企业微信应用 | HTTP 回调 + AES 的自建应用。 |
 | `weixin` | 微信 | 通过腾讯 iLink API 扫码登录。 |
 | `feishu` | 飞书 / Lark | 企业协作；国际版需设置 `is_lark`。 |
+| `matrix` | Matrix | CS API 长轮询、线程、媒体、可选 E2EE。 |
+| `email` | 邮件 | IMAP 轮询 + SMTP 回复。 |
+| `imessage` | iMessage | macOS 使用 Messages.app，其他平台可用外部桥。 |
 | `line` | LINE | 通过共享 gateway HTTP 服务的 HTTPS webhook。 |
 | `onebot` | OneBot | 兼容 NapCat / Go-CQHTTP 的 WebSocket。 |
 | `whatsapp` | WhatsApp bridge | 连接 WhatsApp bridge URL。 |
@@ -92,3 +98,7 @@ Webhook 类通道共享 gateway HTTP 服务（`gateway.host`、`gateway.port`，
 ## 日志
 
 `gateway.log_level` 控制 gateway 日志级别。默认 `warn`，支持 `debug`、`info`、`warn`、`error`、`fatal`。
+
+## 多个机器人实例
+
+在 `channel_list` 下用不同的 key、相同的 `type` 可以创建多个实例。每个实例拥有独立凭据、访问规则、会话与运行状态。控制台渠道页提供「新增机器人」，非内置实例提供「删除实例」。

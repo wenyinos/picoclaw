@@ -477,6 +477,39 @@ toolLoop:
 		}
 
 		approvalCWD := ""
+		if al.cfg != nil && al.cfg.Tools.Approval.Enabled {
+			decision, requested := al.RequestToolApproval(
+				turnCtx,
+				ts.opts.Channel,
+				ts.opts.ChatID,
+				ts.opts.SenderID,
+				ts.sessionKey,
+				toolName,
+			)
+			if requested && !decision.Approved {
+				exec.allResponsesHandled = false
+				denyContent := hookDeniedToolContent("Tool execution denied by IM approval", decision.Reason)
+				al.emitEvent(
+					runtimeevents.KindAgentToolExecSkipped,
+					ts.eventMeta("runTurn", "turn.tool.skipped"),
+					ToolExecSkippedPayload{
+						Tool:   toolName,
+						Reason: denyContent,
+					},
+				)
+				deniedMsg := providers.Message{
+					Role:       "tool",
+					Content:    denyContent,
+					ToolCallID: tc.ID,
+				}
+				messages = append(messages, deniedMsg)
+				if !ts.opts.NoHistory {
+					ts.agent.Sessions.AddFullMessage(ts.sessionKey, deniedMsg)
+					ts.recordPersistedMessage(deniedMsg)
+				}
+				continue
+			}
+		}
 		if al.hooks != nil {
 			approvalCWD = resolveApprovalCWD(ts.agent.Workspace, toolName, toolArgs)
 			approval := al.hooks.ApproveTool(turnCtx, &ToolApprovalRequest{

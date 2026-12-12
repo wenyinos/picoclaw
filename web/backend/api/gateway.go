@@ -496,6 +496,17 @@ func computeConfigSignature(cfg *config.Config) string {
 	if cfg.Tools.SendImage.Enabled {
 		toolSignatures = append(toolSignatures, "send_image")
 	}
+	if cfg.Tools.GroupHistory.Enabled {
+		sig := "group_history"
+		ghConfig, err := json.Marshal(canonicalizeSignatureValue(reflect.ValueOf(cfg.Tools.GroupHistory)))
+		if err == nil {
+			sig += ":" + string(ghConfig)
+		}
+		toolSignatures = append(toolSignatures, sig)
+	}
+	if cfg.Tools.GroupFile.Enabled {
+		toolSignatures = append(toolSignatures, "group_file")
+	}
 	if cfg.Tools.ZhihuKnowledge.Enabled {
 		toolSignatures = append(toolSignatures, "zhihu_knowledge")
 	}
@@ -555,6 +566,7 @@ func computeConfigSignature(cfg *config.Config) string {
 		"download_file", "search_files", "exec", "run_program", "web_search",
 		"web_fetch", "message", "reaction", "question", "todo", "send_file",
 		"send_image", "send_tts", "cron", "find_skills", "install_skill",
+		"group_history", "group_file",
 		"spawn", "spawn_status", "subagent", "load_image", "i2c", "spi",
 		"serial", "zhihu_knowledge", "zhihu_tools", "zhihu_site_search",
 		"zhihu_hotlist", "zhihu_zhida", "tool_search_tool_regex", "tool_search_tool_bm25",

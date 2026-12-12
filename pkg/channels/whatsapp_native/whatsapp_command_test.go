@@ -22,6 +22,7 @@ func TestHandleIncoming_DoesNotConsumeGenericCommandsLocally(t *testing.T) {
 	ch := &WhatsAppNativeChannel{
 		BaseChannel: channels.NewBaseChannel("whatsapp_native", config.WhatsAppSettings{}, messageBus, nil),
 		runCtx:      context.Background(),
+		mode:        whatsappModeOpen,
 	}
 
 	evt := &events.Message{

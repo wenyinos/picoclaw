@@ -2,17 +2,24 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"reflect"
+	"regexp"
+	"sort"
+	"strings"
 
 	"github.com/sipeed/picoclaw/pkg/config"
 )
 
 type channelCatalogItem struct {
 	Name         string `json:"name"`
+	DisplayName  string `json:"display_name,omitempty"`
 	ConfigKey    string `json:"config_key"`
 	Variant      string `json:"variant,omitempty"`
 	VoiceCapable bool   `json:"voice_capable"`
+	Instance     bool   `json:"instance,omitempty"`
+	Type         string `json:"type,omitempty"`
 }
 
 var channelCatalog = []channelCatalogItem{
@@ -26,6 +33,10 @@ var channelCatalog = []channelCatalogItem{
 	{Name: "qq", ConfigKey: "qq", VoiceCapable: true},
 	{Name: "onebot", ConfigKey: "onebot", VoiceCapable: true},
 	{Name: "wecom", ConfigKey: "wecom", VoiceCapable: true},
+	{Name: "wecom_app", ConfigKey: "wecom_app", VoiceCapable: true},
+	{Name: "email", ConfigKey: "email"},
+	{Name: "imessage", ConfigKey: "imessage"},
+	{Name: "matrix", ConfigKey: "matrix"},
 	{Name: "whatsapp", ConfigKey: "whatsapp", Variant: "bridge"},
 	{Name: "whatsapp_native", ConfigKey: "whatsapp", Variant: "native"},
 	{Name: "pico", ConfigKey: "pico", VoiceCapable: true},
@@ -41,19 +52,60 @@ type channelConfigResponse struct {
 	Variant           string   `json:"variant,omitempty"`
 }
 
-// registerChannelRoutes binds read-only channel catalog endpoints to the ServeMux.
+// registerChannelRoutes binds channel catalog and instance management endpoints.
 func (h *Handler) registerChannelRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/channels/catalog", h.handleListChannelCatalog)
 	mux.HandleFunc("GET /api/channels/{name}/config", h.handleGetChannelConfig)
+	mux.HandleFunc("POST /api/channels/instances", h.handleCreateChannelInstance)
+	mux.HandleFunc("DELETE /api/channels/instances/{name}", h.handleDeleteChannelInstance)
 }
 
-// handleListChannelCatalog returns the channels supported by backend.
+var channelInstanceNameRe = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
+
+// handleListChannelCatalog returns the static catalog plus every configured
+// channel instance. Multi-bot setups appear as separate entries.
 //
 //	GET /api/channels/catalog
 func (h *Handler) handleListChannelCatalog(w http.ResponseWriter, r *http.Request) {
+	items := append([]channelCatalogItem(nil), channelCatalog...)
+	if cfg, err := config.LoadConfig(h.configPath); err == nil {
+		known := make(map[string]struct{}, len(items))
+		for _, item := range items {
+			known[item.Name] = struct{}{}
+		}
+		names := make([]string, 0, len(cfg.Channels))
+		for name := range cfg.Channels {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			if _, exists := known[name]; exists {
+				continue
+			}
+			bc := cfg.Channels[name]
+			if bc == nil {
+				continue
+			}
+			voiceCapable := false
+			for _, static := range channelCatalog {
+				if strings.EqualFold(static.ConfigKey, bc.Type) || strings.EqualFold(static.Name, bc.Type) {
+					voiceCapable = static.VoiceCapable
+					break
+				}
+			}
+			items = append(items, channelCatalogItem{
+				Name:         name,
+				DisplayName:  name,
+				ConfigKey:    name,
+				VoiceCapable: voiceCapable,
+				Instance:     true,
+				Type:         bc.Type,
+			})
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
-		"channels": channelCatalog,
+		"channels": items,
 	})
 }
 
@@ -63,6 +115,17 @@ func (h *Handler) handleListChannelCatalog(w http.ResponseWriter, r *http.Reques
 func (h *Handler) handleGetChannelConfig(w http.ResponseWriter, r *http.Request) {
 	channelName := r.PathValue("name")
 	item, ok := findChannelCatalogItem(channelName)
+	if !ok {
+		// Instance names are not in the static catalog; accept any configured
+		// channel key and render it with the generic form.
+		cfg, err := config.LoadConfig(h.configPath)
+		if err == nil {
+			if bc := cfg.Channels.Get(channelName); bc != nil {
+				item = channelCatalogItem{Name: channelName, DisplayName: channelName, ConfigKey: channelName}
+				ok = true
+			}
+		}
+	}
 	if !ok {
 		http.Error(w, "Channel not found", http.StatusNotFound)
 		return
@@ -80,6 +143,111 @@ func (h *Handler) handleGetChannelConfig(w http.ResponseWriter, r *http.Request)
 	if err := json.NewEncoder(w).Encode(resp); err != nil {
 		http.Error(w, "Failed to encode response", http.StatusInternalServerError)
 	}
+}
+
+type channelInstanceRequest struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
+
+// handleCreateChannelInstance adds another channel instance (multi-bot).
+//
+//	POST /api/channels/instances {"name":"telegram_work","type":"telegram"}
+func (h *Handler) handleCreateChannelInstance(w http.ResponseWriter, r *http.Request) {
+	h.configMu.Lock()
+	defer h.configMu.Unlock()
+
+	var req channelInstanceRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+		http.Error(w, fmt.Sprintf("Invalid JSON: %v", err), http.StatusBadRequest)
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	channelType := strings.TrimSpace(req.Type)
+	if !channelInstanceNameRe.MatchString(name) {
+		http.Error(w, "name must match [a-zA-Z0-9_-]{1,64}", http.StatusBadRequest)
+		return
+	}
+	proto, ok := findChannelCatalogItem(channelType)
+	if !ok {
+		for _, item := range channelCatalog {
+			if strings.EqualFold(item.ConfigKey, channelType) {
+				proto = item
+				ok = true
+				break
+			}
+		}
+	}
+	if !ok {
+		http.Error(w, fmt.Sprintf("Unsupported channel type %q", channelType), http.StatusBadRequest)
+		return
+	}
+
+	cfg, err := config.LoadConfig(h.configPath)
+	if err != nil {
+		http.Error(w, "Failed to load config", http.StatusInternalServerError)
+		return
+	}
+	if cfg.Channels.Get(name) != nil {
+		http.Error(w, "A channel with that name already exists", http.StatusConflict)
+		return
+	}
+	base := defaultChannelConfig(proto.ConfigKey)
+	if base == nil {
+		http.Error(w, "Default channel config is unavailable", http.StatusInternalServerError)
+		return
+	}
+	data, err := json.Marshal(base)
+	if err != nil {
+		http.Error(w, "Failed to clone channel config", http.StatusInternalServerError)
+		return
+	}
+	instance := &config.Channel{}
+	if err := json.Unmarshal(data, instance); err != nil {
+		http.Error(w, "Failed to clone channel config", http.StatusInternalServerError)
+		return
+	}
+	instance.SetName(name)
+	cfg.Channels[name] = instance
+	if err := config.SaveConfig(h.configPath, cfg); err != nil {
+		http.Error(w, "Failed to save config", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"channel": channelCatalogItem{Name: name, DisplayName: name, ConfigKey: name, Instance: true, Type: proto.ConfigKey},
+	})
+}
+
+// handleDeleteChannelInstance removes a channel instance from the config.
+//
+//	DELETE /api/channels/instances/{name}
+func (h *Handler) handleDeleteChannelInstance(w http.ResponseWriter, r *http.Request) {
+	h.configMu.Lock()
+	defer h.configMu.Unlock()
+
+	name := strings.TrimSpace(r.PathValue("name"))
+	if name == "" {
+		http.Error(w, "name is required", http.StatusBadRequest)
+		return
+	}
+	cfg, err := config.LoadConfig(h.configPath)
+	if err != nil {
+		http.Error(w, "Failed to load config", http.StatusInternalServerError)
+		return
+	}
+	if cfg.Channels.Get(name) == nil {
+		http.Error(w, "Channel not found", http.StatusNotFound)
+		return
+	}
+	delete(cfg.Channels, name)
+	if err := config.SaveConfig(h.configPath, cfg); err != nil {
+		http.Error(w, "Failed to save config", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 }
 
 func findChannelCatalogItem(name string) (channelCatalogItem, bool) {
@@ -102,6 +270,10 @@ var channelSecretFieldMap = map[string][]string{
 	"qq":              {"app_secret"},
 	"onebot":          {"access_token"},
 	"wecom":           {"secret"},
+	"wecom_app":       {"secret", "token", "encoding_aes_key"},
+	"email":           {"password"},
+	"imessage":        {},
+	"matrix":          {"access_token", "password"},
 	"pico":            {"token"},
 	"irc":             {"password", "nickserv_password", "sasl_password"},
 	"whatsapp":        {},
@@ -170,6 +342,12 @@ func addChannelCommonConfig(settings map[string]any, bc *config.Channel) {
 	}
 	if bc.Placeholder.Enabled || len(bc.Placeholder.Text) > 0 {
 		settings["placeholder"] = bc.Placeholder
+	}
+	if bc.MessageMode != "" {
+		settings["message_mode"] = bc.MessageMode
+	}
+	if bc.ContextEnhancement != nil {
+		settings["context_enhancement"] = bc.ContextEnhancement
 	}
 	if _, exists := settings["streaming"]; !exists {
 		if streaming, ok := channelStreamingConfig(bc); ok {

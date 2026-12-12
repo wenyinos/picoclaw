@@ -2,7 +2,9 @@
 
 本文件是 PicoClaw 仓库的工程规范，供人和 AI 代理共同遵守。与全局 `~/.zcode/AGENTS.md` 同时生效；冲突时以更具体、更严格的本文件为准。
 
-**本次核查基线：0.9.35，代码以本地 0.9.35 提交为准，主分支 `main`；主库 Schema v4，0.7.26 引入的「数据库修复」一次性升级向导仍保留且不改变主库版本。0.9.15 增加四项可选记忆能力（LLM 抽取、主动联系、语义检索、多域路由），全部默认关闭；0.9.16 补齐 memory 工具的语义检索与 persona 按域隔离；0.9.20 将 QQ 传输层替换为 GoQQBot v0.3.0（botgo 仅保留 dto/options 纯类型）；0.9.21 新增后台 Agent 全局温度设置（`agents.defaults.temperature`）与 `memory` search 的 `limit` 支持；0.9.30 新增默认关闭的伴侣状态（助手情绪、关系阶段、关系里程碑）、知乎站内搜索/热榜/直答/知识库/小工具（复用 `tools.web.zhihu_search.access_secret`），并把工具页改为私聊/群聊双开关（硬件默认关闭，skills/MCP 强制私聊）；0.9.31 新增 Voice Studio（阿里云伶鹊）语音渠道（平台原点映射 `/v1/tts/synthesize`、平台音色 ID（系统音色或克隆音色）、preset/style 模式，音色克隆在平台控制台完成，PicoClaw 不上传参考音频）；0.9.32 新增后台「最大并行会话数」（`agents.defaults.max_parallel_turns`，1–8）与记忆页「创建索引」手动语义索引回填（`entry_embeddings` 表缺失时拒绝执行），并修复 `memory.embedding_model` 别名解析为真实模型 ID；0.9.33 重构长期记忆检索：可选分块表 `entry_embedding_chunks`、查询类型分流与 BM25、`semantic_min_similarity`/`retrieval_min_score` 下限、MMR 与 realm/profile 配额，以及规则版查询理解；0.9.35 在上线反馈后加固证据门槛与分数下限（`semantic_min_similarity` 默认 0.50、短关键词 0.15）、时间数量查询、块片段返回、整条向量兜底降权和 profile/realm 排序，并把记忆页迁移/修复合并为「数据库维护」、增加保存后重启按钮。** 该基线用于说明实现状态，不是后续任务可以跳过源码核对的依据。
+**本次核查基线：1.0.0，代码以本地 1.0.0 提交为准，主分支 `main`；主库 Schema v4，0.7.26 引入的「数据库修复」一次性升级向导仍保留且不改变主库版本。0.9.15 增加四项可选记忆能力（LLM 抽取、主动联系、语义检索、多域路由），全部默认关闭；0.9.16 补齐 memory 工具的语义检索与 persona 按域隔离；0.9.20 将 QQ 传输层替换为 GoQQBot v0.3.0（botgo 仅保留 dto/options 纯类型）；0.9.21 新增后台 Agent 全局温度设置（`agents.defaults.temperature`）与 `memory` search 的 `limit` 支持；0.9.30 新增默认关闭的伴侣状态（助手情绪、关系阶段、关系里程碑）、知乎站内搜索/热榜/直答/知识库/小工具（复用 `tools.web.zhihu_search.access_secret`），并把工具页改为私聊/群聊双开关（硬件默认关闭，skills/MCP 强制私聊）；0.9.31 新增 Voice Studio（阿里云伶鹊）语音渠道（平台原点映射 `/v1/tts/synthesize`、平台音色 ID（系统音色或克隆音色）、preset/style 模式，音色克隆在平台控制台完成，PicoClaw 不上传参考音频）；0.9.32 新增后台「最大并行会话数」（`agents.defaults.max_parallel_turns`，1–8）与记忆页「创建索引」手动语义索引回填（`entry_embeddings` 表缺失时拒绝执行），并修复 `memory.embedding_model` 别名解析为真实模型 ID；0.9.33 重构长期记忆检索：可选分块表 `entry_embedding_chunks`、查询类型分流与 BM25、`semantic_min_similarity`/`retrieval_min_score` 下限、MMR 与 realm/profile 配额，以及规则版查询理解；0.9.35 在上线反馈后加固证据门槛与分数下限（`semantic_min_similarity` 默认 0.50、短关键词 0.15）、时间数量查询、块片段返回、整条向量兜底降权和 profile/realm 排序，并把记忆页迁移/修复合并为「数据库维护」、增加保存后重启按钮。** 该基线用于说明实现状态，不是后续任务可以跳过源码核对的依据。
+
+1.0.0 在 0.9.35 基础上补齐 dsh-im 5.13.0 覆盖的 IM 接入面：企业微信应用、邮件、Matrix（goolm 文本 E2EE）、iMessage（全平台入口 + 文本/附件）、群历史与 `group_history`/`group_file`、可选群上下文注入、排队/插话持久化、主动投递与会话同步、上下文增强、入站图片策略、工具审批（Discord 按钮 + 文字回退）、多实例控制台，以及飞书 live COT、钉钉 AI Card、QQ 原生菜单、Slack/Discord 流式、WhatsApp native 模式、微信额度队列等平台能力。主库 Schema 仍为 v4，配置 Schema 仍为 v3；这些能力默认关闭或保持原行为。默认构建标签为 `stdjson,goolm`；Matrix E2EE 只支持加密的 text/notice，加密媒体明确拒绝，Office Connector 不属于 IM 范围。
 
 ## 0. 开始工作前
 
@@ -66,14 +68,14 @@ docs/                          用户文档、参考、设计、发布说明（�
 普通开发检查使用默认构建标签；特殊平台以对应 Makefile 目标为准：
 
 ```sh
-go build -tags 'stdjson' ./...
-go test -tags 'stdjson' ./pkg/memstore -count=1 -timeout=120s
+go build -tags 'stdjson,goolm' ./...
+go test -tags 'stdjson,goolm' ./pkg/memstore -count=1 -timeout=120s
 ```
 
 - `stdjson`：标准库 JSON。默认 `GO_BUILD_TAGS=stdjson`；Android 等专用目标有不同标签，不能机械覆盖。
 - 根 Makefile 默认 `CGO_ENABLED=0`、`GOTOOLCHAIN=local`，旧工具链应先升级，不依赖自动下载；Darwin Launcher 等平台目标可能需要 CGO。
 - `go build ./...` 是包编译检查，不等于生成完整发布资产。根目录 `make build` 生成核心，`make build-launcher` 生成 Launcher；生成/嵌入流程以根 `Makefile` 与 `web/Makefile` 为准。
-- race 必须使用兼容平台及 C 工具链，例如 `CGO_ENABLED=1 go test -race -tags 'stdjson' ./pkg/memstore -count=1 -timeout=5m`；不能沿用默认 CGO=0 并声称跑过 race。
+- race 必须使用兼容平台及 C 工具链，例如 `CGO_ENABLED=1 go test -race -tags 'stdjson,goolm' ./pkg/memstore -count=1 -timeout=5m`；不能沿用默认 CGO=0 并声称跑过 race。
 - 下载依赖需要获准的网络/缓存权限。若使用本机 `127.0.0.1:7890` 代理，先确认可用及访问权限，不改写用户代理配置或回显凭据；可选 `go-sqlite3` 的 C 编译 warning 与真正编译错误要分开判断。
 
 ### 2.2 前端
@@ -173,7 +175,7 @@ pnpm run format
 4. **迁移不得猜测归属。** 旧数据进入 `legacy_unassigned` 隔离域；`sources` 逐字段保留证据原文、模型、prompt 版本、置信度、确认标志与 `message_id`，缺失列才用显式默认值。
 5. **备份/恢复必须保全独立账本及 HMAC 身份。** `forget-ledger.db` 当前与 `memory.db` 同目录、权限 0600，但主库 `VACUUM INTO` 不会包含它。恢复旧主库必须使用最新有效账本，不能拿旧账本覆盖最新墓碑；身份缺失/损坏时应故障关闭，不得静默换新身份。主库与账本没有共同原子事务，恢复后必须用 `ledger-verify` 核对身份并重放未完成的删除义务。
 6. **文档一致性。** 前端、API 文案、guides、迁移参考与发布说明中不得再出现“v1/v2 → v3”的现行迁移描述；修改迁移行为必须同步 `docs/reference/memory-schema-v4.md`（及 `.zh.md`）、`docs/guides/memory*.md`、`CHANGELOG.md` 与 `docs/releases/`。
-7. 迁移测试入口：`go test -tags 'stdjson' ./pkg/memstore -count=1 -timeout=120s`；用例见 `migrate_test.go`（v3 库必须 pending、受保护读写拒绝、显式迁移后可用、缺对象需再次显式迁移）。维护入口的预检/备份例外不构成完整恢复保证，必须用 `ledger-verify`、`recovery-status` 和恢复演练核对。
+7. 迁移测试入口：`go test -tags 'stdjson,goolm' ./pkg/memstore -count=1 -timeout=120s`；用例见 `migrate_test.go`（v3 库必须 pending、受保护读写拒绝、显式迁移后可用、缺对象需再次显式迁移）。维护入口的预检/备份例外不构成完整恢复保证，必须用 `ledger-verify`、`recovery-status` 和恢复演练核对。
 8. **0.7.26 一次性升级向导必须保持显式 owner 操作。** 入口是 `/memory` →「数据库修复」：只读预览 → `confirm=true` → 备份主库+账本 → Schema/默认域修复 → 历史 `cancelled/blocked/failed` cleanup 结案 → 重新计算恢复状态 → 返回 `restart_required=true`。不得在 `Open`/启动时自动执行。无法验证的历史任务只能标记为 `legacy_closed` 并记录 `legacy_cleanup_unverified` 审计，不能标记 `done` 或宣称副本已验证删除；报告必须保留 `residual_risk`。pending/running cleanup、pending/blocked ledger intent、不支持/未来 Schema 和账本不可用时必须拒绝一次性完成，不能顺带结案。数据库 ready 不等于运行中的 gateway 已重新加载；页面和文档必须提示重启，且 `runRecoveryPreflight` 不得关闭 `OpenForWorkspace` 返回的共享 Store。
 
 ### 4.3 写入、去重与治理

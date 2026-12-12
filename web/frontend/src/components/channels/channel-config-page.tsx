@@ -6,6 +6,8 @@ import { useTranslation } from "react-i18next"
 import {
   type ChannelConfig,
   type SupportedChannel,
+  createChannelInstance,
+  deleteChannelInstance,
   getChannelConfig,
   getChannelsCatalog,
   patchAppConfig,
@@ -34,7 +36,15 @@ import { WeixinForm } from "@/components/channels/channel-forms/weixin-form"
 import { ConfigChangeNotice } from "@/components/config-change-notice"
 import { PageHeader } from "@/components/page-header"
 import { Button } from "@/components/ui/button"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
+import { Textarea } from "@/components/ui/textarea"
 import { useGateway } from "@/hooks/use-gateway"
 import { showSaveSuccessOrRestartToast } from "@/lib/restart-required"
 import { refreshGatewayState } from "@/store/gateway"
@@ -102,6 +112,8 @@ const CHANNEL_COMMON_CONFIG_KEYS = new Set([
   "reasoning_channel_id",
   "typing",
   "voice_enabled",
+  "message_mode",
+  "context_enhancement",
 ])
 
 function normalizeConfig(
@@ -203,6 +215,29 @@ function isConfigured(
       return hasValue("account_id")
     case "wecom":
       return hasValue("bot_id")
+    case "wecom_app":
+      return (
+        hasValue("corp_id") &&
+        hasValue("agent_id") &&
+        hasValue("secret") &&
+        hasValue("token") &&
+        hasValue("encoding_aes_key")
+      )
+    case "email":
+      return (
+        hasValue("imap_host") &&
+        hasValue("smtp_host") &&
+        hasValue("username") &&
+        hasValue("password")
+      )
+    case "matrix":
+      return (
+        hasValue("homeserver") &&
+        hasValue("user_id") &&
+        (hasValue("access_token") || hasValue("password"))
+      )
+    case "imessage":
+      return true
     case "whatsapp":
       return hasValue("bridge_url")
     case "whatsapp_native":
@@ -239,6 +274,14 @@ function getRequiredFieldKeys(channelName: string): string[] {
     case "onebot":
       return ["ws_url"]
     case "wecom":
+      return []
+    case "wecom_app":
+      return ["corp_id", "agent_id", "secret", "token", "encoding_aes_key"]
+    case "email":
+      return ["imap_host", "smtp_host", "username", "password"]
+    case "matrix":
+      return ["homeserver", "user_id"]
+    case "imessage":
       return []
     case "whatsapp":
       return ["bridge_url"]
@@ -400,9 +443,62 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
     return getChannelDisplayName(channel, t)
   }, [channel, channelName, t])
 
+  const handleAddInstance = async () => {
+    if (!channel) return
+    const name = window
+      .prompt(
+        t(
+          "channels.page.instanceNamePrompt",
+          "Name for the new bot instance (letters, numbers, - and _):",
+        ),
+      )
+      ?.trim()
+    if (!name) return
+    try {
+      await createChannelInstance(name, channel.type ?? channel.config_key)
+      window.location.assign(`/channels/${encodeURIComponent(name)}`)
+    } catch (err: unknown) {
+      setServerError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const handleDeleteInstance = async () => {
+    if (!channel?.instance) return
+    if (
+      !window.confirm(
+        t(
+          "channels.page.deleteInstanceConfirm",
+          "Delete this bot instance from the configuration?",
+        ),
+      )
+    ) {
+      return
+    }
+    try {
+      await deleteChannelInstance(channel.name)
+      window.location.assign("/channels")
+    } catch (err: unknown) {
+      setServerError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
   const hidesPageLevelEnableToggle = channel?.name === "wecom"
   const voiceCapable = channel?.voice_capable !== false
   const voiceEnabled = asBool(editConfig.voice_enabled)
+  const messageMode = asString(editConfig.message_mode) || "steer"
+  const contextEnhancement = asRecord(editConfig.context_enhancement)
+  const groupScene = asRecord(contextEnhancement.group)
+  const privateScene = asRecord(contextEnhancement.private)
+  const updateScene = (
+    scene: "group" | "private",
+    key: string,
+    value: unknown,
+  ) => {
+    handleChange("context_enhancement", {
+      ...contextEnhancement,
+      [scene]: { ...asRecord(contextEnhancement[scene]), [key]: value },
+    })
+  }
 
   const hiddenKeys = useMemo(() => {
     if (!channel) return []
@@ -721,6 +817,37 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
               </div>
             )}
 
+            <div className="bg-card text-card-foreground border-border/60 flex flex-wrap items-center justify-between gap-4 rounded-xl border px-6 py-4 shadow-sm">
+              <div className="space-y-1">
+                <p className="text-sm font-medium">
+                  {t("channels.page.multiBotLabel", "Multiple bots")}
+                </p>
+                <p className="text-muted-foreground text-sm">
+                  {t(
+                    "channels.page.multiBotHint",
+                    "Add another instance of this channel with its own settings and session.",
+                  )}
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  onClick={() => void handleAddInstance()}
+                >
+                  {t("channels.page.addInstance", "Add bot")}
+                </Button>
+                {channel?.instance ? (
+                  <Button
+                    variant="outline"
+                    className="text-destructive"
+                    onClick={() => void handleDeleteInstance()}
+                  >
+                    {t("channels.page.deleteInstance", "Delete instance")}
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+
             <div className="bg-card text-card-foreground border-border/60 flex items-center justify-between gap-6 rounded-xl border px-6 py-4 shadow-sm">
               <div className="space-y-1">
                 <p className="text-sm font-medium">
@@ -751,6 +878,127 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
                   handleChange("voice_enabled", checked)
                 }
               />
+            </div>
+
+            <div className="bg-card text-card-foreground border-border/60 space-y-5 rounded-xl border px-6 py-5 shadow-sm">
+              <div className="flex items-start justify-between gap-6">
+                <div className="space-y-1">
+                  <p className="text-sm font-medium">
+                    {t(
+                      "channels.page.messageModeLabel",
+                      "New messages while a task is running",
+                    )}
+                  </p>
+                  <p className="text-muted-foreground text-sm">
+                    {t(
+                      "channels.page.messageModeHint",
+                      "Steer injects the message at the next step; queue waits for the current task to finish.",
+                    )}
+                  </p>
+                </div>
+                <Select
+                  value={messageMode}
+                  onValueChange={(value) => handleChange("message_mode", value)}
+                >
+                  <SelectTrigger className="w-40">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="steer">
+                      {t("channels.page.messageModeSteer", "Steer")}
+                    </SelectItem>
+                    <SelectItem value="queue">
+                      {t("channels.page.messageModeQueue", "Queue")}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="border-border/50 space-y-4 border-t pt-4">
+                <div className="space-y-1">
+                  <p className="text-sm font-medium">
+                    {t(
+                      "channels.page.contextEnhancementLabel",
+                      "Context enhancement",
+                    )}
+                  </p>
+                  <p className="text-muted-foreground text-sm">
+                    {t(
+                      "channels.page.contextEnhancementHint",
+                      "Optionally prepend source metadata and guidance to inbound messages. Off by default.",
+                    )}
+                  </p>
+                </div>
+
+                {(["group", "private"] as const).map((scene) => {
+                  const sceneConfig =
+                    scene === "group" ? groupScene : privateScene
+                  const enabled = asBool(sceneConfig.enabled)
+                  const fields = Array.isArray(sceneConfig.fields)
+                    ? (sceneConfig.fields as string[]).join(", ")
+                    : ""
+                  return (
+                    <div
+                      key={scene}
+                      className="space-y-3 rounded-lg border p-4"
+                    >
+                      <div className="flex items-center justify-between">
+                        <p className="text-sm font-medium">
+                          {scene === "group"
+                            ? t("channels.page.contextGroup", "Group chats")
+                            : t(
+                                "channels.page.contextPrivate",
+                                "Private chats",
+                              )}
+                        </p>
+                        <Switch
+                          checked={enabled}
+                          onCheckedChange={(checked) =>
+                            updateScene(scene, "enabled", checked)
+                          }
+                        />
+                      </div>
+                      {enabled ? (
+                        <>
+                          <label className="block space-y-1 text-xs">
+                            <span className="text-muted-foreground">
+                              {t(
+                                "channels.page.contextFields",
+                                "Fields (comma separated)",
+                              )}
+                            </span>
+                            <input
+                              className="border-input bg-background w-full rounded-md border px-3 py-2 text-sm"
+                              value={fields}
+                              placeholder="senderId"
+                              onChange={(e) =>
+                                updateScene(
+                                  scene,
+                                  "fields",
+                                  e.target.value
+                                    .split(",")
+                                    .map((value) => value.trim())
+                                    .filter(Boolean),
+                                )
+                              }
+                            />
+                          </label>
+                          <Textarea
+                            value={asString(sceneConfig.prompt)}
+                            placeholder={t(
+                              "channels.page.contextPrompt",
+                              "Optional guidance appended as quoted source context.",
+                            )}
+                            onChange={(e) =>
+                              updateScene(scene, "prompt", e.target.value)
+                            }
+                          />
+                        </>
+                      ) : null}
+                    </div>
+                  )
+                })}
+              </div>
             </div>
 
             {renderForm()}
