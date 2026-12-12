@@ -116,7 +116,7 @@ const (
 	// DefaultSemanticMinSimilarity is the minimum cosine required for a
 	// semantic candidate. Embedding models differ, so deployments can override
 	// it; this value is the conservative built-in default.
-	DefaultSemanticMinSimilarity = 0.40
+	DefaultSemanticMinSimilarity = 0.50
 	// DefaultRetrievalMinScore filters weak final candidates so a query with no
 	// real answer returns an empty result instead of a fabricated top-k.
 	DefaultRetrievalMinScore = 0.12

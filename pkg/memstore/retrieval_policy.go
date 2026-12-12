@@ -1,6 +1,7 @@
 package memstore
 
 import (
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -13,32 +14,57 @@ const (
 	QueryModeKeyword  QueryMode = "keyword"
 	QueryModeHybrid   QueryMode = "hybrid"
 	QueryModeSemantic QueryMode = "semantic"
+	QueryModeTemporal QueryMode = "temporal"
+)
+
+var (
+	durationPattern = regexp.MustCompile(`(\d+)\s*(天|周|月|年|小时|分钟)`)
 )
 
 // QueryProfile is a cheap, rule-based query classification. It deliberately
 // stays deterministic: no model call is made on the hot retrieval path.
 type QueryProfile struct {
-	Mode        QueryMode
-	RuneCount   int
-	HasQuestion bool
+	Mode             QueryMode
+	RuneCount        int
+	HasQuestion      bool
+	TemporalQuantity bool
+	NumericTokens    []string
 }
 
 // AnalyzeQuery classifies short keyword lookups separately from natural
 // language questions. Short keyword queries keep the lexical/BM25 channels in
 // front; long or interrogative queries give the semantic channel more weight.
+// Queries asking for a quantity/duration get a lexical-temporal profile so an
+// explicit "7 days" fact can outrank generic narrative similarity.
 func AnalyzeQuery(query string) QueryProfile {
 	query = strings.TrimSpace(query)
 	runeCount := utf8.RuneCountInString(query)
 	lower := strings.ToLower(query)
 	hasQuestion := strings.ContainsAny(query, "?？") || containsAny(lower,
 		"为什么", "怎么", "如何", "谁", "哪", "何时", "什么时候", "是不是", "是否", "吗")
+	numericTokens := durationPattern.FindAllString(query, -1)
+	temporalQuantity := len(numericTokens) > 0 || containsAny(lower,
+		"几天", "多少天", "多久", "多长时间", "几个月", "几年", "提前几天")
+	profile := QueryProfile{
+		Mode:             QueryModeHybrid,
+		RuneCount:        runeCount,
+		HasQuestion:      hasQuestion,
+		TemporalQuantity: temporalQuantity,
+		NumericTokens:    numericTokens,
+	}
+	if temporalQuantity {
+		profile.Mode = QueryModeTemporal
+		return profile
+	}
 	if hasQuestion || runeCount >= 12 {
-		return QueryProfile{Mode: QueryModeSemantic, RuneCount: runeCount, HasQuestion: hasQuestion}
+		profile.Mode = QueryModeSemantic
+		return profile
 	}
 	if runeCount <= 6 && !strings.ContainsAny(query, " \t\n") {
-		return QueryProfile{Mode: QueryModeKeyword, RuneCount: runeCount, HasQuestion: hasQuestion}
+		profile.Mode = QueryModeKeyword
+		return profile
 	}
-	return QueryProfile{Mode: QueryModeHybrid, RuneCount: runeCount, HasQuestion: hasQuestion}
+	return profile
 }
 
 func containsAny(s string, terms ...string) bool {
@@ -71,6 +97,11 @@ func weightsForMode(mode QueryMode) retrievalWeights {
 		return retrievalWeights{
 			Lexical: 0.15, Anchor: 0.05, Semantic: 0.55,
 			Importance: 0.10, Recency: 0.05, Emotional: 0.05, Time: 0.05,
+		}
+	case QueryModeTemporal:
+		return retrievalWeights{
+			Lexical: 0.45, Anchor: 0.05, Semantic: 0.30,
+			Importance: 0.05, Recency: 0.05, Emotional: 0.05, Time: 0.05,
 		}
 	default:
 		return retrievalWeights{
@@ -145,6 +176,36 @@ func minInt(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// temporalEvidence scores explicit numeric durations or exact numeric tokens.
+// It is only consulted for temporal-quantity queries, so normal keyword
+// retrieval is unaffected.
+func temporalEvidence(e Entry, profile QueryProfile) float64 {
+	if !profile.TemporalQuantity {
+		return 0
+	}
+	score := 0.0
+	if len(profile.NumericTokens) > 0 {
+		text := Normalize(e.Text)
+		for _, token := range profile.NumericTokens {
+			if token = Normalize(token); token != "" && strings.Contains(text, token) {
+				score = 0.65
+				break
+			}
+		}
+	}
+	count := len(durationPattern.FindAllStringIndex(e.Text, -1))
+	if count > 0 {
+		durationScore := 0.05 * float64(count)
+		if durationScore > 0.35 {
+			durationScore = 0.35
+		}
+		if durationScore > score {
+			score = durationScore
+		}
+	}
+	return score
 }
 
 func maxInt(a, b int) int {
@@ -248,9 +309,13 @@ func entrySimilarity(a, b scoredEntry) float64 {
 }
 
 // interleaveRealms alternates real/work and fictional results when fictional
-// injection is enabled. It prevents one realm's short/generic entries from
-// occupying every slot without hiding the other realm entirely.
+// injection is enabled. The first slot follows the actual top-scored realm, so
+// a highly relevant fictional memory is not pushed behind every real entry
+// merely because of its realm.
 func interleaveRealms(in []scoredEntry) []scoredEntry {
+	if len(in) < 2 {
+		return in
+	}
 	real := make([]scoredEntry, 0, len(in))
 	fiction := make([]scoredEntry, 0, len(in))
 	for _, item := range in {
@@ -263,8 +328,18 @@ func interleaveRealms(in []scoredEntry) []scoredEntry {
 	if len(fiction) == 0 || len(real) == 0 {
 		return in
 	}
+	firstFiction := in[0].entry.Realm == RealmFictional
 	out := make([]scoredEntry, 0, len(in))
 	for i := 0; i < len(real) || i < len(fiction); i++ {
+		if firstFiction {
+			if i < len(fiction) {
+				out = append(out, fiction[i])
+			}
+			if i < len(real) {
+				out = append(out, real[i])
+			}
+			continue
+		}
 		if i < len(real) {
 			out = append(out, real[i])
 		}

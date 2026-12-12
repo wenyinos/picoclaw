@@ -119,7 +119,7 @@ type Config struct {
 }
 
 const (
-	DefaultSemanticMinSimilarity = 0.40
+	DefaultSemanticMinSimilarity = 0.50
 	DefaultRetrievalMinScore     = 0.12
 )
 
@@ -211,6 +211,11 @@ type Entry struct {
 	QualifiersHash string `json:"qualifiers_hash,omitempty"`
 	EvidenceStatus string `json:"evidence_status,omitempty"`
 	Freshness      string `json:"freshness,omitempty"`
+
+	// MatchedChunk is a transient retrieval-only snippet. It is never persisted
+	// or serialized; API/tool callers may prefer it over the full entry text.
+	MatchedChunk      string `json:"-"`
+	MatchedChunkIndex int    `json:"-"`
 }
 
 // Source records where a memory came from. It is an evidence record, not just

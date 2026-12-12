@@ -290,7 +290,7 @@ func (s *Store) searchSemanticChunks(
 	}
 	qargs := append([]any{model}, args...)
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT c.entry_id, c.vector
+		`SELECT c.entry_id, c.chunk_index, c.vector
 		 FROM entry_embedding_chunks c
 		 JOIN entries e ON e.id=c.entry_id
 		 WHERE c.model=? AND c.content_hash=e.content_hash AND `+base, qargs...)
@@ -301,8 +301,9 @@ func (s *Store) searchSemanticChunks(
 	best := map[string]semanticHit{}
 	for rows.Next() {
 		var id string
+		var chunkIndex int
 		var blob []byte
-		if err := rows.Scan(&id, &blob); err != nil {
+		if err := rows.Scan(&id, &chunkIndex, &blob); err != nil {
 			return nil, true, err
 		}
 		vec := decodeVector(blob)
@@ -311,7 +312,7 @@ func (s *Store) searchSemanticChunks(
 			continue
 		}
 		if prev, ok := best[id]; !ok || score > prev.Score {
-			best[id] = semanticHit{Score: score, Vector: vec}
+			best[id] = semanticHit{Score: score, Vector: vec, ChunkIndex: chunkIndex}
 		}
 	}
 	if err := rows.Err(); err != nil {

@@ -236,11 +236,15 @@ func (s *Store) retrieveCandidates(ctx context.Context, opts SearchOptions, admi
 		if profile.Mode == QueryModeKeyword {
 			if !hasLexical {
 				profile.Mode = QueryModeHybrid
-				if semanticMin < 0.55 {
-					semanticMin = 0.55
-				}
-			} else if minScore < 0.20 {
-				minScore = 0.20
+			} else if minScore < 0.15 {
+				minScore = 0.15
+			}
+		}
+		// Short queries are precision-sensitive: semantic evidence must be
+		// strong, because a short generic profile can otherwise match anything.
+		if profile.Mode == QueryModeKeyword || profile.RuneCount <= 8 {
+			if semanticMin < 0.65 {
+				semanticMin = 0.65
 			}
 		}
 
@@ -279,23 +283,68 @@ func (s *Store) retrieveCandidates(ctx context.Context, opts SearchOptions, admi
 			score = e.Importance*0.6 + recencyScore(entryTime(e), now)*0.2 + e.EmotionalWeight*0.2
 		} else {
 			ks := keywordScore(e, queryNorm)
+			if temporal := temporalEvidence(e, profile); temporal > 0 {
+				ks += temporal
+				if ks > 0.90 {
+					ks = 0.90
+				}
+			}
 			lexical := ks
 			if rank := ftsRanks[e.ID]; rank > 0 && maxFTSRank > 0 {
 				ftsNorm := rank / (rank + maxFTSRank)
 				lexical = 0.55*ftsNorm + 0.45*ks
 			}
-			semanticSim := semanticHits[e.ID].Score
-			if lexical <= 0 && anchor <= 0 && !temporalIDs[e.ID] && semanticSim <= 0 {
+			semanticHit, hasSemantic := semanticHits[e.ID]
+			semanticSim := semanticHit.Score
+			// A query with no meaningful lexical evidence must not pass merely
+			// on importance/recency. One or more real channels is required.
+			if lexical < 0.15 && anchor < 0.4 && !temporalIDs[e.ID] && !hasSemantic {
 				continue
+			}
+			profileOnly := e.Layer == LayerProfile && lexical == 0 && anchor == 0 && !temporalIDs[e.ID]
+			if profileOnly {
+				if !hasSemantic || semanticSim < 0.65 {
+					continue
+				}
+			}
+			semanticWeight := weights.Semantic
+			if hasSemantic && semanticHit.WholeEntry {
+				// Whole-entry vectors are only a recall fallback for entries
+				// without chunks; do not let them outrank chunk evidence.
+				semanticWeight *= 0.4
+			}
+			if profileOnly {
+				semanticWeight *= 0.75
 			}
 			timeBoost := 0.0
 			if temporalIDs[e.ID] {
 				timeBoost = weights.Time
 			}
 			score = lexical*weights.Lexical + anchor*weights.Anchor +
-				semanticSim*weights.Semantic + e.Importance*weights.Importance +
+				semanticSim*semanticWeight + e.Importance*weights.Importance +
 				recencyScore(entryTime(e), now)*weights.Recency +
 				e.EmotionalWeight*weights.Emotional + timeBoost
+			// Profile facts belong to the fixed block. A generic tool search
+			// must still be able to reach them, but they should not outrank
+			// topic memories merely because they are short and high-importance.
+			if !admin && opts.AllLayers && opts.Layer == "" && e.Layer == LayerProfile {
+				score *= 0.65
+			}
+			if hasSemantic && semanticHit.ChunkIndex >= 0 {
+				chunks := SplitTextForEmbedding(e.Text)
+				if semanticHit.ChunkIndex < len(chunks) {
+					start := semanticHit.ChunkIndex - 1
+					if start < 0 {
+						start = 0
+					}
+					end := semanticHit.ChunkIndex + 2
+					if end > len(chunks) {
+						end = len(chunks)
+					}
+					e.MatchedChunk = strings.Join(chunks[start:end], "\n…\n")
+					e.MatchedChunkIndex = semanticHit.ChunkIndex
+				}
+			}
 		}
 		if !admin && queryNorm != "" && score < minScore {
 			continue
@@ -784,10 +833,17 @@ func (s *Store) BuildRetrievalContextForWithEmbedding(
 			otherCount++
 		}
 		text := strings.TrimSpace(e.Text)
+		if strings.TrimSpace(e.MatchedChunk) != "" {
+			text = strings.TrimSpace(e.MatchedChunk)
+		}
 		if e.Layer == LayerRelationship && utf8.RuneCountInString(text) > 600 {
 			text = truncateRunes(text, 600)
 		}
-		line := fmt.Sprintf("- [%s/%s] %s", e.Layer, e.Realm, text)
+		label := e.Layer + "/" + e.Realm
+		if e.MatchedChunk != "" {
+			label += "/chunk"
+		}
+		line := fmt.Sprintf("- [%s] %s", label, text)
 		cost := EstimateTokens(line) + EstimateTokens("\n")
 		if usedTokens+cost > budget {
 			break

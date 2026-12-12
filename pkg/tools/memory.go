@@ -307,12 +307,16 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 		}
 		var b strings.Builder
 		for _, e := range entries {
+			text := e.Text
+			if strings.TrimSpace(e.MatchedChunk) != "" {
+				text = e.MatchedChunk
+			}
 			b.WriteString("- [")
 			b.WriteString(e.Realm)
 			b.WriteString("/")
 			b.WriteString(e.Layer)
 			b.WriteString("] ")
-			b.WriteString(e.Text)
+			b.WriteString(text)
 			b.WriteString(" (id: ")
 			b.WriteString(e.ID)
 			b.WriteString(")\n")

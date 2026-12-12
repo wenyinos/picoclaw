@@ -139,8 +139,10 @@ func (s *Store) UpsertEntryEmbeddings(ctx context.Context, model string, rows []
 // semanticHit is one entry-level semantic result. Vector is the entry vector,
 // or the best-matching chunk vector when chunk indexing is active.
 type semanticHit struct {
-	Score  float64
-	Vector []float32
+	Score      float64
+	Vector     []float32
+	ChunkIndex int
+	WholeEntry bool
 }
 
 // searchSemantic scores stored vectors against the query vector. The JOIN with
@@ -250,7 +252,9 @@ func (s *Store) searchSemanticEntryVectors(
 		hits = append(hits, struct {
 			id  string
 			hit semanticHit
-		}{id: id, hit: semanticHit{Score: score, Vector: vec}})
+		}{id: id, hit: semanticHit{
+			Score: score, Vector: vec, ChunkIndex: -1, WholeEntry: onlyMissingChunks,
+		}})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
