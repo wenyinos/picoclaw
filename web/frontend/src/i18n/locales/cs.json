@@ -941,13 +941,25 @@
     "description": "Spravujte dlouhodobou paměť, stav vztahu, nastavení persony a rozpočet vkládání.",
     "tabs": {
       "overview": "Přehled",
-      "migration": "Migrace databáze",
+      "database": "Údržba databáze",
       "entries": "Úložiště paměti",
       "review": "Kontrola",
       "relationship": "Vztah a persona",
       "governance": "Správa",
-      "settings": "Nastavení",
-      "repair": "Oprava databáze"
+      "settings": "Nastavení"
+    },
+    "tabDescriptions": {
+      "overview": "Počty pamětí, stav a nedávná aktivita na jednom místě.",
+      "database": "Migrace schématu, oprava kvality a jednorázový průvodce upgradem jsou zde. Každý zápis nejprve vytvoří zálohu.",
+      "entries": "Procházejte, hledejte, upravujte, opravujte, archivujte nebo zapomeňte jednotlivé paměti.",
+      "review": "Schvalte nebo odmítněte nejisté paměti před vstupem do promptů.",
+      "relationship": "Prohlédněte stav vztahu, verze persony a stav společníka v této doméně.",
+      "governance": "Úlohy čištění, potvrzení ledgeru, připravenost obnovy a retence.",
+      "settings": "Nastavte extrakci, domény, sémantické vyhledávání a stav společníka. Nejprve uložte; restartujte, když gateway požádá."
+    },
+    "database": {
+      "title": "Údržba databáze",
+      "description": "Zde začněte s upgradem schématu, volitelnými migracemi, opravami kvality a jednorázovým průvodcem obnovy. Operace vyžadují výslovné potvrzení a před změnou dat vytvoří zálohu."
     },
     "common": {
       "loading": "Načítání…",
@@ -1189,7 +1201,7 @@
       "embeddingModel": "Embedding model",
       "embeddingModelNone": "Žádný (sémantické vyhledávání vypnuto)",
       "semanticMinSimilarity": "Minimální sémantická podobnost",
-      "semanticMinSimilarityHint": "Sémantické kandidáty pod tímto kosinem se zahodí. Rozsah 0–1; výchozí 0,40.",
+      "semanticMinSimilarityHint": "Sémantické kandidáty pod tímto kosinem se zahodí. Rozsah 0–1; výchozí 0,50.",
       "retrievalMinScore": "Dolní hranice konečného skóre",
       "retrievalMinScoreHint": "Výsledky pod tímto konečným skóre vrátí prázdný seznam. Rozsah 0–1; výchozí 0,12.",
       "semanticMigrationHint": "Sémantické vyhledávání nejprve potřebuje volitelnou migraci schématu (čeká: {{items}}). Spusťte ji zde bez opuštění stránky.",
@@ -1212,8 +1224,12 @@
       "companionMoodHalfLife": "Poločas rozpadu nálady (hodiny)",
       "relationshipStage": "Brána fáze vztahu",
       "narrative": "Společné milníky vztahu",
-      "saved": "Nastavení uloženo; gateway jej použije po /reload nebo restartu",
+      "saved": "Nastavení paměti uloženo.",
       "save": "Uložit nastavení",
+      "saving": "Ukládání...",
+      "saveHint": "Nejprve uložte. Pokud gateway vyžaduje restart, v pravém horním rohu se zobrazí tlačítko Restart Gateway.",
+      "restartGateway": "Restartovat Gateway",
+      "restarting": "Restartuji...",
       "importTitle": "Jednorázový import (pouze CLI)",
       "importDescription": "Aby dashboard nemohl číst libovolné cesty hostitele, import starého workspace je nyní údržbový příkaz; importovaný obsah je standardně private a čeká na kontrolu."
     }

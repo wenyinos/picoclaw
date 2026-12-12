@@ -943,13 +943,25 @@
     "description": "Gerencie memória de longo prazo, estado do relacionamento, persona e orçamento de injeção.",
     "tabs": {
       "overview": "Visão geral",
-      "migration": "Migração do banco",
+      "database": "Manutenção do banco",
       "entries": "Memórias",
       "review": "Revisão",
       "relationship": "Relacionamento e persona",
       "governance": "Governança",
-      "settings": "Configurações",
-      "repair": "Reparo do banco"
+      "settings": "Configurações"
+    },
+    "tabDescriptions": {
+      "overview": "Contagens, saúde e atividade recente da memória em resumo.",
+      "database": "Migração de schema, reparo de qualidade e o assistente de upgrade único ficam aqui. Toda gravação faz backup antes.",
+      "entries": "Navegue, pesquise, edite, corrija, arquive ou esqueça memórias individuais.",
+      "review": "Aprove ou rejeite memórias incertas antes de entrarem nos prompts.",
+      "relationship": "Inspecione estado do relacionamento, versões de persona e estado do companheiro neste domínio.",
+      "governance": "Tarefas de limpeza, recibos do ledger, prontidão de recuperação e retenção.",
+      "settings": "Configure extração, domínios, busca semântica e estado do companheiro. Salve primeiro; reinicie quando o gateway pedir."
+    },
+    "database": {
+      "title": "Manutenção do banco",
+      "description": "Comece aqui para upgrades de schema, migrações opcionais, reparos de qualidade e o assistente de recuperação única. As operações exigem confirmação e criam backup antes de alterar dados."
     },
     "common": {
       "loading": "Carregando…",
@@ -1191,7 +1203,7 @@
       "embeddingModel": "Modelo de embeddings",
       "embeddingModelNone": "Nenhum (busca semântica desativada)",
       "semanticMinSimilarity": "Similaridade semântica mínima",
-      "semanticMinSimilarityHint": "Candidatos semânticos abaixo deste cosseno são descartados. Faixa 0–1; padrão 0,40.",
+      "semanticMinSimilarityHint": "Candidatos semânticos abaixo deste cosseno são descartados. Faixa 0–1; padrão 0,50.",
       "retrievalMinScore": "Piso da pontuação final",
       "retrievalMinScoreHint": "Resultados abaixo desta pontuação final retornam uma lista vazia. Faixa 0–1; padrão 0,12.",
       "semanticMigrationHint": "A busca semântica precisa de uma migração de schema opcional (pendente: {{items}}). Execute aqui mesmo, sem sair da página.",
@@ -1214,8 +1226,12 @@
       "companionMoodHalfLife": "Meia-vida da decadência do humor (horas)",
       "relationshipStage": "Controle do estágio do relacionamento",
       "narrative": "Marcos compartilhados do relacionamento",
-      "saved": "Configurações salvas; o gateway aplica após /reload ou reinício",
+      "saved": "Configurações de memória salvas.",
       "save": "Salvar configurações",
+      "saving": "Salvando...",
+      "saveHint": "Salve primeiro. Se o gateway exigir reinício, o botão Reiniciar Gateway aparece no canto superior direito.",
+      "restartGateway": "Reiniciar Gateway",
+      "restarting": "Reiniciando...",
       "importTitle": "Importação única (somente CLI)",
       "importDescription": "Para impedir que o dashboard leia caminhos arbitrários do host, a importação de workspace antigo agora é um comando de manutenção; o conteúdo importado é private e aguarda revisão por padrão."
     }

@@ -1063,13 +1063,25 @@
     "description": "Manage long-term memory, relationship state, persona settings, and injection budget.",
     "tabs": {
       "overview": "Overview",
-      "migration": "Database migration",
+      "database": "Database maintenance",
       "entries": "Memory store",
       "review": "Review",
       "relationship": "Relationship & persona",
       "governance": "Governance",
-      "settings": "Settings",
-      "repair": "Database repair"
+      "settings": "Settings"
+    },
+    "tabDescriptions": {
+      "overview": "Current memory counts, health, and recent activity at a glance.",
+      "database": "Schema migration, quality repair, and the one-time upgrade wizard live here. Every write backs up the database first.",
+      "entries": "Browse, search, edit, correct, archive, or forget individual memories.",
+      "review": "Approve or reject uncertain memories before they enter prompts.",
+      "relationship": "Inspect relationship state, persona versions, and companion state for this domain.",
+      "governance": "Cleanup jobs, ledger receipts, recovery readiness, and retention controls.",
+      "settings": "Configure extraction, domains, semantic retrieval, and companion state. Save first; restart here when the gateway asks for it."
+    },
+    "database": {
+      "title": "Database maintenance",
+      "description": "Start here for schema upgrades, optional migrations, quality repairs, and the one-time recovery wizard. Operations require explicit confirmation and create a backup before changing data."
     },
     "common": {
       "loading": "Loading…",
@@ -1311,7 +1323,7 @@
       "embeddingModel": "Embedding model",
       "embeddingModelNone": "None (semantic retrieval disabled)",
       "semanticMinSimilarity": "Minimum semantic similarity",
-      "semanticMinSimilarityHint": "Semantic candidates below this cosine are discarded. Range 0–1; default 0.40.",
+      "semanticMinSimilarityHint": "Semantic candidates below this cosine are discarded. Range 0–1; default 0.50.",
       "retrievalMinScore": "Final score floor",
       "retrievalMinScoreHint": "Results below this final score return an empty list. Range 0–1; default 0.12.",
       "semanticMigrationHint": "Semantic retrieval needs an optional schema migration first (pending: {{items}}). Run it here without leaving this page.",
@@ -1334,8 +1346,12 @@
       "companionMoodHalfLife": "Mood decay half-life (hours)",
       "relationshipStage": "Relationship stage gate",
       "narrative": "Shared relationship milestones",
-      "saved": "Settings saved; the gateway takes effect after /reload or a restart",
+      "saved": "Memory settings saved.",
       "save": "Save settings",
+      "saving": "Saving...",
+      "saveHint": "Save first. If the gateway requires a restart, a Restart Gateway button appears in the top-right.",
+      "restartGateway": "Restart Gateway",
+      "restarting": "Restarting...",
       "importTitle": "One-time import (CLI only)",
       "importDescription": "To prevent the dashboard from reading arbitrary host paths, legacy workspace import is now a maintenance command; imported content defaults to private and pending review."
     }

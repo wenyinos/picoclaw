@@ -1063,13 +1063,25 @@
     "description": "管理长期记忆、关系状态、角色设定和注入预算。",
     "tabs": {
       "overview": "概览",
-      "migration": "数据库迁移",
+      "database": "数据库维护",
       "entries": "记忆库",
       "review": "审核",
       "relationship": "关系与人格",
       "governance": "治理与运行",
-      "settings": "设置",
-      "repair": "数据库修复"
+      "settings": "设置"
+    },
+    "tabDescriptions": {
+      "overview": "一眼查看记忆数量、健康状态与最近活动。",
+      "database": "这里集中处理 Schema 迁移、数据质量修复与一次性升级向导；所有写操作都会先备份数据库。",
+      "entries": "浏览、搜索、编辑、纠错、归档或永久遗忘单条记忆。",
+      "review": "在不确定记忆进入提示词前进行批准或拒绝。",
+      "relationship": "查看当前记忆域的关系状态、角色版本与伴侣状态。",
+      "governance": "清理任务、账本回执、恢复就绪状态与保留策略。",
+      "settings": "配置抽取、记忆域、语义检索与伴侣状态。先保存；Gateway 要求重启时使用右上角按钮。"
+    },
+    "database": {
+      "title": "数据库维护",
+      "description": "Schema 升级、可选迁移、质量修复与一次性恢复向导都从这里进入。操作需要显式确认，并在修改前创建备份。"
     },
     "common": {
       "loading": "加载中…",
@@ -1311,7 +1323,7 @@
       "embeddingModel": "Embedding 模型",
       "embeddingModelNone": "未选择（语义检索不启用）",
       "semanticMinSimilarity": "语义最低相似度",
-      "semanticMinSimilarityHint": "低于该余弦值的语义候选会被丢弃。范围 0–1，默认 0.40。",
+      "semanticMinSimilarityHint": "低于该余弦值的语义候选会被丢弃。范围 0–1，默认 0.50。",
       "retrievalMinScore": "最终分数下限",
       "retrievalMinScoreHint": "低于该最终分数的结果会返回空列表。范围 0–1，默认 0.12。",
       "semanticMigrationHint": "语义检索需要先执行可选数据库迁移（待创建：{{items}}）。可以直接在此执行，无需切换页面。",
@@ -1334,8 +1346,12 @@
       "companionMoodHalfLife": "情绪衰减半衰期（小时）",
       "relationshipStage": "关系阶段门控",
       "narrative": "共同关系里程碑",
-      "saved": "设置已保存；gateway 需 /reload 或重启后生效",
+      "saved": "记忆设置已保存。",
       "save": "保存设置",
+      "saving": "保存中...",
+      "saveHint": "先保存设置；如果 Gateway 需要重启，右上角会出现「重启 Gateway」按钮。",
+      "restartGateway": "重启 Gateway",
+      "restarting": "重启中...",
       "importTitle": "一次性导入（仅 CLI）",
       "importDescription": "为避免 dashboard 读取任意宿主机路径，旧 workspace 导入改为维护命令；导入内容默认为 private、待审核。"
     }
