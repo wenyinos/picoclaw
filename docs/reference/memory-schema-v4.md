@@ -46,7 +46,7 @@ v3, before this build accepts them.
 
 ## 0.7.26 one-time upgrade wizard
 
-The main Schema remains v4; no table or version is added. `/memory` → “Database repair” now provides:
+The main Schema remains v4; no table or version is added. `/memory` → “Database maintenance → Repair” now provides:
 
 - a read-only preview followed by explicit owner confirmation;
 - a mandatory main-database and ledger backup;
@@ -79,7 +79,7 @@ Run the explicit migration once:
 picoclaw memory migrate
 ```
 
-or use `/memory` → “Database migration” in the dashboard. The page shows the
+or use `/memory` → “Database maintenance → Migration” in the dashboard. The page shows the
 current schema, the pending state, the backup path and the post-migration
 counts before you confirm.
 

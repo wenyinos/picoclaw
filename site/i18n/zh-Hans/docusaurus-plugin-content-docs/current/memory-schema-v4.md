@@ -6,7 +6,7 @@ sidebar_label: Schema v4 与迁移
 
 # 记忆 Schema v4 与迁移
 
-PicoClaw 主库 Schema 为 **v4**。0.7.0 引入唯一的 `v3 → v4` 迁移段。从 0.7.25 到 0.9.33 都不改变主库版本，只给独立 `forget-ledger.db` 增加表与列。
+PicoClaw 主库 Schema 为 **v4**。0.7.0 引入唯一的 `v3 → v4` 迁移段。从 0.7.25 到 0.9.35 都不改变主库版本，只给独立 `forget-ledger.db` 增加表与列。
 
 旧的 `v1 → v2 → v3` 链已移除。v1 或 v2 数据库会被明确拒绝，必须先用 0.6.x 构建打开一次升级到 v3。
 
@@ -68,7 +68,7 @@ v1 或 v2 数据库会被拒绝。先用 0.6.x 构建升级到 v3，再升级 Pi
 picoclaw memory migrate
 ```
 
-或在 launcher 使用 `/memory` → **数据库迁移**。页面会在确认前展示当前 Schema、待处理状态、备份路径与迁移后计数。
+或在 launcher 使用 `/memory` → **数据库维护 → 迁移**。页面会在确认前展示当前 Schema、待处理状态、备份路径与迁移后计数。
 
 迁移在一个受守卫的段中完成：
 
@@ -97,7 +97,7 @@ picoclaw memory ledger-verify --backup memory/backups/forget-ledger.db.bak-<time
 
 ## 0.7.26 一次性升级向导
 
-主库 Schema 仍为 v4；向导不增加表或版本。`/memory` → **数据库修复** 提供：
+主库 Schema 仍为 v4；向导不增加表或版本。`/memory` → **数据库维护 → 修复** 提供：
 
 - 只读预览，之后由 owner 显式确认；
 - 强制备份主库与账本；

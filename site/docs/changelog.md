@@ -5,7 +5,35 @@ title: Changelog
 
 # Changelog
 
-## 0.9.33 — current stable
+## 0.9.35 — current stable
+
+### Retrieval quality
+
+- Added an evidence gate: entries without lexical, anchor, temporal or meaningful
+  semantic evidence no longer pass on importance/recency alone. No-answer queries can
+  return an empty list.
+- `semantic_min_similarity` now defaults to `0.50`; `retrieval_min_score` stays at
+  `0.12`, with a higher internal `0.15` floor for short keyword queries.
+- Quantity/duration queries (`几天`, `多少天`, `多久`, `多长时间`, `7天`) use a
+  temporal profile so an entry that states an explicit duration outranks one that only
+  mentions the topic.
+- Semantic hits return the best matching chunk snippet with the entry ID; prompt
+  injection labels it `layer/realm/chunk` instead of dumping the full long entry.
+- Whole-entry vectors are only a fallback for entries without chunks and receive a
+  lower weight. Profile and realm ordering no longer lets a short English profile
+  outrank a topic memory; fictional interleaving starts with the actual top-scoring
+  realm.
+
+### Memory dashboard
+
+- **Database maintenance** merges the former migration and repair tabs, including the
+  0.7.26 one-time upgrade wizard.
+- Each memory tab now explains its purpose; the database page states its confirmation
+  and backup behavior.
+- Saving memory settings refreshes Gateway state and shows a **Restart Gateway** button
+  in the top-right when a restart is required.
+
+## 0.9.33 — previous stable
 
 ### Chunked retrieval
 

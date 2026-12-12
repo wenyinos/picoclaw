@@ -9,7 +9,7 @@ slug: /memory
 
 PicoClaw 把长期事实保存在本地 SQLite 数据库，而不是自由格式的 `MEMORY.md`。数据库是唯一运行时来源。`MEMORY.md` 只是 `picoclaw memory render` 生成的可选导出，PicoClaw 运行时从不读取它，包括 `memory.enabled` 为 `false` 时。
 
-当前 Schema 为 **v4**。从 0.7.25 到 0.9.33 都不改变主库 Schema，只给独立遗忘账本增加表。
+当前 Schema 为 **v4**。从 0.7.25 到 0.9.35 都不改变主库 Schema，只给独立遗忘账本增加表。
 
 ## 目录结构
 
@@ -45,7 +45,7 @@ workspace/
     "episodic_retention_days": 365,
     "semantic_retrieval_enabled": false,
     "embedding_model": "",
-    "semantic_min_similarity": 0.40,
+    "semantic_min_similarity": 0.50,
     "retrieval_min_score": 0.12
   }
 }
@@ -77,8 +77,8 @@ workspace/
 | `proactive_topic_cooldown_days` | `3` | 同话题冷却天数。 |
 | `semantic_retrieval_enabled` | `false` | 开启可选语义通道；还需配置 `embedding_model`。后台「创建索引」按钮仅在 `entry_embeddings` 与 `entry_embedding_chunks` 表存在时执行手动回填。 |
 | `embedding_model` | `""` | `model_list` 中支持 `/embeddings` 的 OpenAI 兼容模型名。向量存本地；文本发送给该 Provider。 |
-| `semantic_min_similarity` | `0.40` | 低于该余弦值的语义候选被丢弃。范围 0–1；0 使用默认值。 |
-| `retrieval_min_score` | `0.12` | 最终分低于该值的结果被丢弃，无答案查询可返回空。范围 0–1；0 使用默认值。 |
+| `semantic_min_similarity` | `0.50` | 低于该余弦值的语义候选被丢弃。范围 0–1；0 使用默认值。 |
+| `retrieval_min_score` | `0.12` | 最终分低于该值的结果被丢弃，无答案查询可返回空。短关键词查询内部使用更高的 `0.15` 下限。范围 0–1；0 使用默认值。 |
 | `domain_routes` | `[]` | 把 `channel`（可指定单个 `chat_id`）映射到记忆域。精确匹配优先；未映射请求留在 `legacy_unassigned`。域由 owner 通过 `POST /api/memory/domains` 创建；模型不能选择域。 |
 
 已废弃的 `private_channels` 仍会被接受以保证旧配置可加载，但值会被忽略。请使用 `private_channel_exclusions`。
@@ -139,7 +139,9 @@ Prompt 注入使用更窄的检索路径：active 的 relationship、episodic、
 3. **LIKE** —— 一两个汉字查询，以及 FTS 命中不足时的回退。
 4. **Temporal** —— 相对时间短语转为与 `event_at` 或 `valid_from` / `valid_to` 重叠的区间。
 5. **1-Hop** —— 从顶层种子扩展 related、caused、fulfilled、next-scene 边；目标重新检查状态、realm、scope 与受众。
-6. **语义通道**（可选）—— 查询与条目用 `embedding_model` 计算向量并按余弦相似度召回 top-20，再并入同一去重集合与层配额。分块表有数据时，entry 的语义分取最佳块余弦，而不是整篇平均；低于 `semantic_min_similarity` 的候选被丢弃，最终分低于 `retrieval_min_score` 的结果被丢弃。权限过滤与向量查询在 SQL 中联动；只使用与条目当前 `content_hash` 匹配的向量，其他模型的向量按 `model` 隔离。查询向量带 LRU 缓存（128 条、10 分钟），失败退回词面通道；提示词检索与 `memory` 工具的 search 都装配查询向量并共享同一份缓存，工具路径失败自动退回词面/时间通道。排序后通过 MMR 与 realm/profile 配额减少重复版本与短画像刷屏。
+6. **语义通道**（可选）—— 查询与条目用 `embedding_model` 计算向量并按余弦相似度召回 top-20，再并入同一去重集合与层配额。分块表有数据时，entry 的语义分取最佳块余弦，而不是整篇平均；整条向量只作为无分块条目的召回兜底并降低权重。低于 `semantic_min_similarity` 的候选被丢弃，最终分低于 `retrieval_min_score` 的结果被丢弃。权限过滤与向量查询在 SQL 中联动；只使用与条目当前 `content_hash` 匹配的向量，其他模型的向量按 `model` 隔离。查询向量带 LRU 缓存（128 条、10 分钟），失败退回词面通道；提示词检索与 `memory` 工具的 search 都装配查询向量并共享同一份缓存，工具路径失败自动退回词面/时间通道。排序后通过 MMR 与 realm/profile 配额减少重复版本与短画像刷屏。命中的块以片段形式返回并保留 entry ID；提示词注入标记为 `layer/realm/chunk`，不再倾倒整条长文。
+
+`几天`、`多少天`、`多久`、`多长时间` 等数量/时长查询走 temporal 画像：明确写出时长（如 `7天`）的条目获得直接证据分，优先于只泛泛提到主题的条目。
 
 语义通道依赖可选表 `entry_embeddings` 与 `entry_embedding_chunks`：新库自动创建；旧 v4 库需显式 `picoclaw memory migrate`（幂等、先备份），在此之前开关无效且其余通道不受影响。尚无分块行的条目在渐进回填期间继续使用整条向量；忘记录入通过删除触发器与条目同事务清除向量。仪表盘迁移页通过 `optional_migrations` 提示待创建的可选对象，不阻塞启动；设置页「语义检索」区块缺表时直接显示「执行迁移」按钮，「创建索引」返回 `chunks_processed`/`chunks_remaining`。
 
@@ -196,12 +198,11 @@ Prompt 注入使用更窄的检索路径：active 的 relationship、episodic、
 Launcher 的 `/memory` 页面提供：
 
 - **总览** —— 条目数、数据库大小、关系状态与待复核数量。
-- **数据库迁移** —— Schema 版本、待处理对象、关系数、FTS 行数与 tokenizer、一键备份与迁移。
+- **数据库维护** —— 迁移、修复与一次性升级向导合并为一个入口。迁移展示 Schema 版本、待处理对象、关系数、FTS 行数、tokenizer 与一键备份/迁移；修复提供预览与批量重分类；向导预览 0.7.26 恢复步骤。
 - **记忆库** —— 服务端分页、搜索、过滤、编辑、归档与恢复。
 - **复核** —— 确认真实、标记虚构、标记工作、忽略。
 - **关系与人设** —— 称呼、阶段、纪念日、边界与人设版本。
 - **设置** —— 预算、自动抽取、私密渠道排除与保留策略。
-- **数据库修复** —— 预览与批量重分类，以及 0.7.26 一次性升级向导。
 
 ## CLI
 

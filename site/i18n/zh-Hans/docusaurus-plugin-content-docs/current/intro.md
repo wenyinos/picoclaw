@@ -9,7 +9,7 @@ slug: /
 
 PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记本、家庭服务器或小板上，接入你常用的聊天应用，执行工具，并维护一个属于你的 workspace。
 
-本站文档对应 **`wenyinos/picoclaw` fork** 的 **0.9.33** 版本。上游项目为 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。
+本站文档对应 **`wenyinos/picoclaw` fork** 的 **0.9.35** 版本。上游项目为 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。
 
 ## 这个分支的重点
 
@@ -22,15 +22,16 @@ PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记
 | 🛡️ **外发控制** | 每次真实 Provider 调用（主调用、fallback、重试、流式、`/btw`、子代理、摘要）都可按 `allowed_chat_recipients` 检查。 |
 | 🚦 **恢复门禁** | 未决 intent 或未完成清理会让记忆故障关闭，而不是返回旧状态。 |
 | 🧾 **清理回执** | JSONL 与 Seahorse 清理按 locator 报告结果；缺回执不视为成功。 |
-| 🖥️ **陪伴控制台** | `/memory` 提供总览、搜索、复核、关系/人设编辑、设置、迁移、修复以及 0.7.26 升级向导。 |
+| 🖥️ **陪伴控制台** | `/memory` 提供总览、搜索、复核、关系/人设编辑、设置、数据库维护以及 0.7.26 升级向导。 |
 | 📦 **可迁移 workspace** | 相对路径、成对迁移 `memory.db` + `forget-ledger.db`，不写入机器相关绝对路径。 |
 
-## 0.9.33 新特性
+## 0.9.35 新特性
 
-- **分块语义索引** —— 长条目按标题/段落切块写入可选表 `entry_embedding_chunks`（约 400–800 字符，最长 600，最多 32 块）。检索取同一 entry 的最佳块余弦，不再把整篇文档平均成一个向量。
-- **查询分流与 BM25** —— 短关键词查询以 FTS/BM25 与锚点为主，长句/疑问句以语义为主；正文中一次晚出现的命中不再得到满词面分。
-- **分数下限** —— `semantic_min_similarity`（默认 0.40）过滤弱语义候选，`retrieval_min_score`（默认 0.12）丢弃弱最终结果；无答案查询可以返回空，而不是伪造 top-k。
-- **MMR 与配额** —— MMR 抑制近重复版本；`memory` 工具最多保留 2 条 profile；`inject_fictional=true` 时 real/work 与 fictional 交替合并，而不是在同一池无序混排。
+- **证据门槛检索** —— 没有词面、锚点、时间或有效语义证据的条目不再仅凭 importance/recency 通过；无证据查询可以返回空，而不是伪造 top-k。
+- **校准分数下限** —— `semantic_min_similarity` 默认值调整为 `0.50`；`retrieval_min_score` 保持 `0.12`，短关键词查询使用更高的内部下限。`几天`、`多少天`、`7天` 等数量/时长查询走 temporal 画像，明确写出时长的条目优先。
+- **分块片段与兜底权重** —— 语义命中返回最佳块片段并保留 entry ID；提示词注入标记 `layer/realm/chunk`。整条向量只作为无分块条目的兜底，权重低于块证据。
+- **profile 与 realm 排序** —— 短英文 profile 不再因高重要度或 real 层优先压过主题记忆；fictional 交错从实际最高分 realm 开始。
+- **记忆后台自明性** —— 数据库迁移与修复合并为「数据库维护」，各标签增加用途说明；保存需要重启的设置后，右上角显示「重启 Gateway」按钮。
 
 ## 0.9.32 保留能力
 

@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '0.9.33',
+    value: '0.9.35',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -35,30 +35,30 @@ const releaseHighlights = [
   {
     number: '01',
     titleId: 'release.chunks.title',
-    title: 'Chunked semantic index',
+    title: 'Evidence-gated retrieval',
     bodyId: 'release.chunks.body',
-    body: 'Long entries are split by headings and paragraphs into the optional entry_embedding_chunks table. Retrieval uses the best matching chunk per entry, so one buried fact is no longer averaged away by the rest of a 3,000-character memory.',
+    body: 'A result now needs lexical, anchor, temporal or meaningful semantic evidence. Importance and recency can no longer force an unrelated entry into the top-k; no-answer queries can return empty.',
   },
   {
     number: '02',
     titleId: 'release.routing.title',
-    title: 'Query-aware routing',
+    title: 'Temporal quantity search',
     bodyId: 'release.routing.body',
-    body: 'Short keyword queries stay lexical-first with FTS/BM25 and anchors; long or interrogative queries stay semantic-first. A single late mention no longer receives a full keyword score, and FTS BM25 now enters final ranking.',
+    body: 'Queries such as 几天, 多少天, 多久 and 7天 get a temporal profile. An entry that states an explicit duration outranks one that only mentions the topic; short keyword queries keep a calibrated 0.15 final-score floor.',
   },
   {
     number: '03',
     titleId: 'release.floors.title',
-    title: 'Score floors, empty results',
+    title: 'Chunk snippets, honest fallback',
     bodyId: 'release.floors.body',
-    body: 'semantic_min_similarity (default 0.40) filters weak semantic candidates and retrieval_min_score (default 0.12) drops weak final results. A query with no real answer can return empty instead of a fabricated top-k.',
+    body: 'semantic_min_similarity now defaults to 0.50. A semantic hit returns the best matching chunk with its entry ID, while whole-entry vectors are only a lower-weighted fallback for entries without chunks.',
   },
   {
     number: '04',
     titleId: 'release.mmr.title',
-    title: 'MMR and quotas',
+    title: 'Clearer memory dashboard',
     bodyId: 'release.mmr.body',
-    body: 'MMR (lambda 0.75) suppresses near-duplicate variants; memory tool searches cap profile rows at two; inject_fictional=true interleaves real/work and fictional results instead of mixing them in one unsorted pool.',
+    body: 'Database migration and repair are merged into Database maintenance, every memory tab explains its purpose, and a Restart Gateway button appears after settings are saved when the gateway requires a restart.',
   },
 ];
 
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 0.9.33: chunked semantic memory retrieval, query-aware BM25 routing, score floors and MMR diversity."
+      description="PicoClaw 0.9.35: evidence-gated memory retrieval, temporal quantity search, chunk snippets, calibrated score floors and a clearer memory dashboard."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v0.9.33 · Current stable</Translate>
+            <Translate id="homepage.badge">v0.9.35 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,15 +251,16 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 0.9.33</Translate>
+                <Translate id="release.title">New in 0.9.35</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  0.9.33 rebuilds memory retrieval: long entries become chunk
-                  vectors, short keyword queries use BM25 while long questions stay
-                  semantic, and configurable similarity/final-score floors plus MMR
-                  stop weak or duplicate results from filling the top-k. The memory
-                  schema stays v4 and existing config.json files still load.
+                  0.9.35 hardens memory retrieval after 0.9.33: evidence-gated
+                  scoring, a 0.50 semantic floor, temporal duration matching,
+                  chunk snippets and profile/realm ordering. The memory dashboard
+                  also gains a unified Database maintenance entry and a top-right
+                  restart button. The schema stays v4 and existing config.json
+                  files still load.
                 </Translate>
               </p>
             </div>
@@ -366,7 +367,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 0.9.33 release. The upstream project is sipeed/picoclaw.
+                the 0.9.35 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

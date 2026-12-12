@@ -1,6 +1,6 @@
 {
   "homepage.badge": {
-    "message": "v0.9.33 · 当前稳定版"
+    "message": "v0.9.35 · 当前稳定版"
   },
   "homepage.title": {
     "message": "PicoClaw"
@@ -30,34 +30,34 @@
     "message": "版本重点"
   },
   "release.title": {
-    "message": "0.9.33 新特性"
+    "message": "0.9.35 新特性"
   },
   "release.subtitle": {
-    "message": "0.9.33 重构记忆检索：长条目变为分块向量，短关键词查询使用 BM25、长句保持语义；可配置的语义/最终分下限与 MMR 阻止弱相关和重复结果占满 top-k。记忆 Schema 仍为 v4，旧 config.json 可直接加载。"
+    "message": "0.9.35 在 0.9.33 之后加固记忆检索：证据门槛、0.50 语义下限、时间数量匹配、块片段与 profile/realm 排序；记忆后台新增统一的「数据库维护」入口和右上角重启按钮。Schema 仍为 v4，旧 config.json 可直接加载。"
   },
   "release.chunks.title": {
-    "message": "分块语义索引"
+    "message": "证据门槛检索"
   },
   "release.chunks.body": {
-    "message": "长条目按标题与段落切块写入可选表 `entry_embedding_chunks`。检索取同一 entry 的最佳块余弦，藏在三千字里的一句事实不再被整篇平均掉。"
+    "message": "结果必须具有词面、锚点、时间或有效语义证据；importance/recency 不再能把无关条目强行塞进 top-k，无证据查询可以返回空。"
   },
   "release.routing.title": {
-    "message": "查询感知分流"
+    "message": "时间数量查询"
   },
   "release.routing.body": {
-    "message": "短关键词查询以 FTS/BM25 与锚点为主，长句/疑问句以语义为主；正文中一次晚出现的命中不再得到满词面分，FTS BM25 进入最终排序。"
+    "message": "`几天`、`多少天`、`多久`、`7天` 等查询走 temporal 画像：明确写出时长的条目优先于只提到主题的条目；短关键词查询使用校准后的 0.15 最终分下限。"
   },
   "release.floors.title": {
-    "message": "分数下限与空结果"
+    "message": "块片段与诚实兜底"
   },
   "release.floors.body": {
-    "message": "`semantic_min_similarity`（默认 0.40）过滤弱语义候选，`retrieval_min_score`（默认 0.12）丢弃弱最终结果；没有真实答案的查询可以返回空，而不是伪造 top-k。"
+    "message": "`semantic_min_similarity` 默认调整为 0.50。语义命中返回最佳块与 entry ID；整条向量只作为无分块条目的低权重兜底。"
   },
   "release.mmr.title": {
-    "message": "MMR 与配额"
+    "message": "更清晰的记忆后台"
   },
   "release.mmr.body": {
-    "message": "MMR（λ=0.75）抑制近重复版本；`memory` 工具最多保留 2 条 profile；`inject_fictional=true` 时 real/work 与 fictional 交替合并，而不是在同一池无序混排。"
+    "message": "数据库迁移与修复合并为「数据库维护」，各记忆标签说明用途；保存需要重启的设置后，右上角显示「重启 Gateway」按钮。"
   },
   "release.parallel.title": {
     "message": "最大并行会话数"
@@ -285,7 +285,7 @@
     "message": "项目链接"
   },
   "community.body": {
-    "message": "本站文档对应 wenyinos/picoclaw fork 与 0.9.33 版本；上游项目为 sipeed/picoclaw。"
+    "message": "本站文档对应 wenyinos/picoclaw fork 与 0.9.35 版本；上游项目为 sipeed/picoclaw。"
   },
   "community.issues": {
     "message": "问题反馈"

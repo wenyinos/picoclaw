@@ -41,7 +41,7 @@ workspace/
   "proactive_topic_cooldown_days": 3,
   "semantic_retrieval_enabled": false,
   "embedding_model": "",
-  "semantic_min_similarity": 0.40,
+  "semantic_min_similarity": 0.50,
   "retrieval_min_score": 0.12,
   "companion_mood_enabled": false,
   "companion_mood_half_life_hours": 12,
@@ -67,10 +67,10 @@ workspace/
 - `proactive_daily_limit` / `proactive_topic_cooldown_days`: per-day proactive message cap (default 3) and per-topic cooldown (default 3 days). A silence greeting is naturally limited to one per channel per day; these limits apply to later triggers (commitment due, mood check).
 - `domain_routes`: maps a channel (or one specific `channel` + `chat_id`) to a memory domain. An exact channel+chat_id route wins over a channel-wide route; unmatched requests stay in the isolated `legacy_unassigned` domain. Domains must be created first via the dashboard or `POST /api/memory/domains` (owner action); the model can never supply or choose a domain.
 - `semantic_retrieval_enabled` (off by default): enables the semantic channel. It also needs `embedding_model` — a `model_list` name of an OpenAI-compatible model that exposes `/embeddings`. Query vectors use an LRU cache (128 entries, 10-minute TTL); failures fall back to the four lexical/temporal channels. Entry vectors are backfilled by a background worker every 5 minutes in small batches. The dashboard **Create index** button runs a full manual backfill; it refuses to run and asks for a migration first when `entry_embeddings` or `entry_embedding_chunks` is missing. Text is sent to that model's provider (an external API means memory text egress); vectors stay in the local main database.
-- `semantic_min_similarity` (default `0.40`): semantic candidates whose cosine is below this floor are discarded. Range 0–1; zero keeps the built-in default.
-- `retrieval_min_score` (default `0.12`): final candidates below this score are dropped, so a query with no real answer can return an empty result instead of a fabricated top-k. Short keyword queries use a higher internal floor (`0.20`). Range 0–1; zero keeps the built-in default.
-- Long entries are indexed as chunks in the optional `entry_embedding_chunks` table. Each chunk is roughly 400–800 runes (max 600, short sections merged, up to 32 chunks per entry) and carries the first-line title. Retrieval uses the best matching chunk per entry; entries without chunks keep using their whole-entry vector until backfill catches up.
-- Keyword queries (≤6 runes) are lexical-first: FTS/BM25 and anchors dominate, and the semantic channel gets a small weight. Long/question queries are semantic-first. A short query with no lexical hit may use semantic fallback only above a high floor, which preserves metaphor queries without flooding results with short generic profile facts.
+- `semantic_min_similarity` (default `0.50`): semantic candidates whose cosine is below this floor are discarded. Range 0–1; zero keeps the built-in default.
+- `retrieval_min_score` (default `0.12`): final candidates below this score are dropped, so a query with no real answer can return an empty result instead of a fabricated top-k. Short keyword queries use a higher internal floor (`0.15`). Range 0–1; zero keeps the built-in default.
+- Long entries are indexed as chunks in the optional `entry_embedding_chunks` table. Each chunk is roughly 400–800 runes (max 600, short sections merged, up to 32 chunks per entry) and carries the first-line title. Retrieval uses the best matching chunk per entry; entries without chunks keep using their whole-entry vector until backfill catches up. A matched chunk is returned as a snippet (with its entry ID) by the `memory` tool; prompt injection labels it `layer/realm/chunk`, so a long entry is not dumped in full.
+- Keyword queries (≤6 runes) are lexical-first: FTS/BM25 and anchors dominate, and the semantic channel gets a small weight. Long/question queries are semantic-first. A short query with no lexical hit may use semantic fallback only above a high floor, which preserves metaphor queries without flooding results with short generic profile facts. Quantity/duration queries such as `几天`, `多少天`, `多久`, or `多长时间` use a temporal profile: explicit durations (for example `7天`) count as direct evidence, so an entry that states the duration outranks one that only mentions the general topic.
 - After ranking, MMR (λ=0.75) reduces near-duplicate variants; `memory` tool searches (`AllLayers`) keep at most two profile rows, and `inject_fictional=true` interleaves real/work with fictional results instead of mixing them in one unsorted pool.
 - Companion state (0.9.30, all off by default): `companion_mood_enabled` assistant mood, `companion_mood_half_life_hours` half-life (1–72, default 12), `relationship_stage_enabled` stage and gates, `narrative_enabled` relationship milestones. When disabled there is no derived write and no fixed-block injection; see “Companion state” below.
 
@@ -213,7 +213,7 @@ The fixed block (base content + boundary) uses at most 50% of the total budget, 
 
 ## One-time upgrade wizard (0.7.26)
 
-If an upgrade from 0.7.20 to 0.7.25 reports `default_domain_missing`, `entries_without_domain`, or historical `cancelled_cleanup_jobs`, open `/memory` → “Database repair” → “One-time upgrade wizard”. It is an explicit owner action and never modifies the database during startup.
+If an upgrade from 0.7.20 to 0.7.25 reports `default_domain_missing`, `entries_without_domain`, or historical `cancelled_cleanup_jobs`, open `/memory` → “Database maintenance → Repair” → “One-time upgrade wizard”. It is an explicit owner action and never modifies the database during startup.
 
 The wizard:
 
@@ -260,7 +260,7 @@ Other guarantees:
 - `memory forget-audit` reports historical forget operations without writing a ledger or deleting rows; legacy content hashes have no domain and cannot drive automatic cleanup.
 - `ledger-verify` reports UUID/key_id plus sequence and pending watermarks; an identity mismatch exits non-zero.
 
-Run it from `/memory` → “Database migration” or:
+Run it from `/memory` → “Database maintenance → Migration” or:
 
 ```bash
 picoclaw memory migrate
@@ -273,12 +273,12 @@ Full procedure: [Memory schema v4](../reference/memory-schema-v4.md).
 Open `/memory` in the launcher:
 
 - Overview: counts, database size, relationship state, archival action.
-- Database migration: schema version, empty predicates, relationship count, pinned core, relation edges, FTS rows and tokenizer, one-click backup and migration. The button performs v3 → v4.
+- Database maintenance → Migration: schema version, empty predicates, relationship count, pinned core, relation edges, FTS rows and tokenizer, one-click backup and migration. The button performs v3 → v4.
 - Memory library: server-side pagination (100 per page), search, filter, edit, archive, restore; fixed table columns and an independently scrollable detail panel.
 - Review: confirm real, mark fictional, mark work, ignore.
 - Relationship and persona: names, stage, anniversaries, boundaries, persona versions; persona realm / audience / scope.
 - Settings: budget, auto-extraction, private channels; legacy workspace import is shown as a CLI command only and the page never reads host paths.
-- Database repair: preview and bulk-reclassify by realm / layer / status / audience / keyword; a SQLite `VACUUM INTO` backup is created before applying.
+- Database maintenance → Repair: preview and bulk-reclassify by realm / layer / status / audience / keyword; a SQLite `VACUUM INTO` backup is created before applying.
 
 ## CLI
 
@@ -346,7 +346,7 @@ picoclaw memory render   # optional Markdown export, never read back
 
 1. Stop the gateway and launcher.
 2. Back up the old `workspace/memory` including `forget-ledger.db` once it exists.
-3. Start 0.7.x. Memory reads/writes stay disabled until you run the migration from `/memory` → “Database migration” or `picoclaw memory migrate`; for a 0.3.x workspace, run `memory import` once first, and for a pre-v3 database run a 0.6.x build once.
+3. Start 0.7.x. Memory reads/writes stay disabled until you run the migration from `/memory` → “Database maintenance → Migration” or `picoclaw memory migrate`; for a 0.3.x workspace, run `memory import` once first, and for a pre-v3 database run a 0.6.x build once.
 4. Verify with `PRAGMA integrity_check`, `picoclaw memory audit`, and entry counts; check that a public channel cannot see a `fictional/private` persona.
 
 ## API

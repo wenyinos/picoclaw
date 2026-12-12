@@ -7,7 +7,7 @@ sidebar_label: Schema v4 and migration
 # Memory schema v4 and migration
 
 The main PicoClaw database schema is **v4**. PicoClaw 0.7.0 introduced the single
-`v3 → v4` migration segment. 0.7.25 through 0.9.33 do not change the main schema version;
+`v3 → v4` migration segment. 0.7.25 through 0.9.35 do not change the main schema version;
 they only add tables and columns to the independent `forget-ledger.db`.
 
 The old `v1 → v2 → v3` chain is intentionally gone. A v1 or v2 database is rejected
@@ -80,7 +80,7 @@ Run the explicit migration:
 picoclaw memory migrate
 ```
 
-or use `/memory` → **Database migration** in the launcher. The page shows the current
+or use `/memory` → **Database maintenance → Migration** in the launcher. The page shows the current
 schema, the pending state, the backup path and the post-migration counts before you
 confirm.
 
@@ -121,7 +121,7 @@ non-zero and must not be used for forget replay.
 ## 0.7.26 one-time upgrade wizard
 
 The main schema remains v4; the wizard does not add a table or version. `/memory` →
-**Database repair** provides:
+**Database maintenance → Repair** provides:
 
 - a read-only preview followed by explicit owner confirmation;
 - a mandatory main-database and ledger backup;

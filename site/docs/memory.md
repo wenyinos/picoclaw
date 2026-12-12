@@ -12,7 +12,7 @@ PicoClaw keeps long-term facts in a local SQLite database instead of a free-form
 regenerable export produced by `picoclaw memory render`; PicoClaw never reads it at
 runtime, including when `memory.enabled` is `false`.
 
-The current schema is **v4**. Schema v4 is unchanged from 0.7.25 through 0.9.33; those
+The current schema is **v4**. Schema v4 is unchanged from 0.7.25 through 0.9.35; those
 releases only add tables to the independent forget ledger.
 
 ## Directory layout
@@ -51,7 +51,7 @@ For a portable workspace:
     "episodic_retention_days": 365,
     "semantic_retrieval_enabled": false,
     "embedding_model": "",
-    "semantic_min_similarity": 0.40,
+    "semantic_min_similarity": 0.50,
     "retrieval_min_score": 0.12
   }
 }
@@ -84,8 +84,8 @@ defaults.
 | `proactive_topic_cooldown_days` | `3` | Per-topic cooldown for proactive outreach. |
 | `semantic_retrieval_enabled` | `false` | Enables the optional semantic channel; also needs `embedding_model`. The dashboard **Create index** button runs a manual backfill only when `entry_embeddings` and `entry_embedding_chunks` exist. |
 | `embedding_model` | `""` | `model_list` name of an OpenAI-compatible model exposing `/embeddings`. Vectors stay local; text is sent to that provider. |
-| `semantic_min_similarity` | `0.40` | Discards semantic candidates below this cosine. Range 0–1; zero keeps the default. |
-| `retrieval_min_score` | `0.12` | Drops final results below this score so no-answer queries can return empty. Range 0–1; zero keeps the default. |
+| `semantic_min_similarity` | `0.50` | Discards semantic candidates below this cosine. Range 0–1; zero keeps the default. |
+| `retrieval_min_score` | `0.12` | Drops final results below this score so no-answer queries can return empty. Short keyword queries use a higher internal floor of `0.15`. Range 0–1; zero keeps the default. |
 | `domain_routes` | `[]` | Maps `channel` (and optionally one `chat_id`) to a memory domain. Exact matches win; unrouted requests stay in `legacy_unassigned`. Domains are created by the owner via `POST /api/memory/domains`; the model cannot choose a domain. |
 
 The deprecated `private_channels` field is still accepted so old config files load, but
@@ -187,15 +187,22 @@ Hybrid retrieval shares one candidate set:
 6. **Semantic** (optional) — query and entries are embedded with `embedding_model`
    and recalled by cosine similarity (top-20), then merged into the same dedupe set
    and layer quotas. When the optional chunk table is populated, an entry's score is
-   the best matching chunk, not an average of the whole document. Candidates below
-   `semantic_min_similarity` are discarded and final results below
+   the best matching chunk, not an average of the whole document; whole-entry vectors
+   are only a recall fallback for entries without chunks and receive a lower weight.
+   Candidates below `semantic_min_similarity` are discarded and final results below
    `retrieval_min_score` are dropped. Permission filters run in SQL together with the
    vector query; only vectors matching the entry's current `content_hash` participate,
    and vectors for other models stay isolated. Query vectors use an LRU cache (128
    entries, 10-minute TTL); any failure falls back to the lexical channels. Both prompt
    retrieval and the `memory` tool search supply the query vector and share one LRU
    cache; any tool-path failure falls back to the lexical/temporal channels. MMR and
-   realm/profile quotas reduce duplicate variants and short-profile flooding.
+   realm/profile quotas reduce duplicate variants and short-profile flooding. A matched
+   chunk is returned as a snippet with its entry ID; prompt injection labels it
+   `layer/realm/chunk` instead of dumping the full long entry.
+
+Quantity/duration questions (`几天`, `多少天`, `多久`, `多长时间`) use a temporal
+profile: an entry that states an explicit duration such as `7天` gains direct evidence
+and outranks one that only mentions the general topic.
 
 The semantic channel needs the optional `entry_embeddings` and
 `entry_embedding_chunks` tables. Fresh databases create both automatically; older v4
@@ -279,16 +286,16 @@ Entries and personas are isolated by `domain_id`; relationship state currently s
 Open `/memory` in the launcher:
 
 - **Overview** — entry counts, database size, relationship state and pending reviews.
-- **Database migration** — schema version, pending objects, relationship count, FTS
-  rows and tokenizer, one-click backup and migration.
+- **Database maintenance** — one entry for migration, repair and the one-time upgrade
+  wizard. Migration shows the schema version, pending objects, relationship count, FTS
+  rows, tokenizer and one-click backup/migration; repair provides preview and bulk
+  reclassification; the wizard previews the 0.7.26 recovery steps.
 - **Memory library** — server-side pagination, search, filters, edit, archive and
   restore.
 - **Review** — confirm real, mark fictional, mark work, ignore.
 - **Relationship and persona** — names, stage, anniversaries, boundaries and persona
   versions.
 - **Settings** — budget, auto-extraction, private channel exclusions and retention.
-- **Database repair** — preview and bulk reclassification, plus the 0.7.26 one-time
-  upgrade wizard.
 
 ## CLI
 
@@ -322,7 +329,7 @@ See [Schema v4 and migration](./memory-schema-v4.md) and
 
 ## Explicit boundaries
 
-The 0.9.33 build does not wire the full persistent `MemoryUseManifest`, temporary
+The 0.9.35 build does not wire the full persistent `MemoryUseManifest`, temporary
 no-memory sessions, or event-time extraction beyond the deterministic relative-time
 parser. MMR and chunked retrieval are wired. Model-based
 extraction, embeddings/vector retrieval, proactive outreach and domain routing

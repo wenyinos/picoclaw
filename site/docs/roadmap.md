@@ -5,18 +5,34 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 0.9.33 from what is explicitly not wired. A
+This page separates what is shipped in 0.9.35 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
 capability added since 0.9.15 is opt-in and off by default.
 
-## Shipped in 0.9.33
+## Shipped in 0.9.35
 
+- **Evidence-gated retrieval**: entries without lexical, anchor, temporal or meaningful
+  semantic evidence no longer pass on importance/recency alone; no-answer queries can
+  return an empty list.
+- **Calibrated floors**: `semantic_min_similarity` defaults to `0.50`;
+  `retrieval_min_score` stays at `0.12` with a higher internal `0.15` floor for short
+  keyword queries.
+- **Temporal quantity queries**: `几天`/`多少天`/`多久`/`多长时间`/`7天` style queries
+  give explicit duration facts direct evidence so they outrank generic topic matches.
+- **Chunk snippets**: a semantic hit returns the best matching chunk with its entry ID;
+  prompt injection labels it `layer/realm/chunk`. Whole-entry vectors are only a
+  lower-weighted fallback for entries without chunks.
+- **Profile/realm ordering**: short English profile facts no longer outrank topic
+  memories; fictional interleaving starts with the actual top-scoring realm.
+- **Memory dashboard**: database migration and repair are merged into **Database
+  maintenance**, tabs explain their purpose, and settings that need a restart expose a
+  top-right **Restart Gateway** button.
 - **Chunked semantic index**: long entries are split by headings/paragraphs into the
   optional `entry_embedding_chunks` table; retrieval uses the best matching chunk per
   entry, with whole-entry vectors as the gradual-backfill fallback.
 - **Query routing and score floors**: short keyword queries are lexical-first with
   FTS/BM25 and anchors; long/interrogative queries are semantic-first.
-  `semantic_min_similarity` (0.40) and `retrieval_min_score` (0.12) reject weak
+  `semantic_min_similarity` (0.50) and `retrieval_min_score` (0.12) reject weak
   candidates, and no-answer queries can return empty.
 - **MMR and quotas**: MMR (λ=0.75), a two-profile cap for `memory` tool searches, and
   real/fictional interleaving reduce duplicate and short-profile flooding.
@@ -171,7 +187,7 @@ capability added since 0.9.15 is opt-in and off by default.
 ## Reserved but not wired
 
 The following exist as configuration fields, tables or APIs, but are not active
-production capabilities in 0.9.33:
+production capabilities in 0.9.35:
 
 - Reference-audio voice cloning inside PicoClaw (Voice Studio clones are created in its
   console and referenced by voice ID), Qwen3-TTS and Qwen inline voice design.

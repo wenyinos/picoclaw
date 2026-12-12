@@ -41,7 +41,7 @@ workspace/
   "proactive_topic_cooldown_days": 3,
   "semantic_retrieval_enabled": false,
   "embedding_model": "",
-  "semantic_min_similarity": 0.40,
+  "semantic_min_similarity": 0.50,
   "retrieval_min_score": 0.12,
   "companion_mood_enabled": false,
   "companion_mood_half_life_hours": 12,
@@ -67,10 +67,10 @@ workspace/
 - `proactive_daily_limit` / `proactive_topic_cooldown_days`：每日主动消息上限（默认 3）与同话题冷却（默认 3 天）；静默问候天然每渠道每日最多一次，这两个上限在后续触发器（承诺到期、语气问候）中生效。
 - `domain_routes`：把渠道（`channel`）或单个会话（`channel` + `chat_id`）映射到记忆域。精确 `channel+chat_id` 优先于渠道级；未匹配的请求留在隔离的 `legacy_unassigned` 域。域必须先用 Dashboard 或 `POST /api/memory/domains` 创建（owner 操作）；模型不能提供或选择域。
 - `semantic_retrieval_enabled`（默认关闭）：开启语义检索通道。需要同时配置 `embedding_model`（`model_list` 中的 OpenAI 兼容模型名，须支持 `/embeddings` 端点）。查询向量走 LRU 缓存（128 条、TTL 10 分钟），失败自动退回四通道词面/时间检索；条目向量由后台 worker 每 5 分钟分批回填。后台「创建索引」按钮可手动触发全量回填；`entry_embeddings` 或 `entry_embedding_chunks` 表不存在时不会执行并提示先迁移。文本会发送到该模型配置的 Provider（外部 API 即外发记忆正文），向量只存本地主库。
-- `semantic_min_similarity`（默认 `0.40`）：语义候选余弦低于该值时直接丢弃；范围 0–1，填 0 使用内置默认。
-- `retrieval_min_score`（默认 `0.12`）：最终得分低于该值的候选会被丢弃，因此没有真实答案的查询可以返回空结果，而不是强行给出 top-k。短关键词查询内部使用更高的 `0.20` 下限。范围 0–1，填 0 使用内置默认。
-- 长条目使用可选表 `entry_embedding_chunks` 做分块索引：每块建议 400–800 字符（最长 600，短段合并，单条最多 32 块），并带上首行标题。检索时同一 entry 取最佳块的余弦；尚未回填分块的条目继续使用旧的整条向量。
-- 关键词查询（≤6 字符）以 FTS/BM25 与锚点为主，语义只占低权重；长句/疑问句以语义为主。短查询没有词面命中时才允许高阈值语义兜底，避免短画像条目淹没关键词查询。
+- `semantic_min_similarity`（默认 `0.50`）：语义候选余弦低于该值时直接丢弃；范围 0–1，填 0 使用内置默认。
+- `retrieval_min_score`（默认 `0.12`）：最终得分低于该值的候选会被丢弃，因此没有真实答案的查询可以返回空结果，而不是强行给出 top-k。短关键词查询内部使用更高的 `0.15` 下限。范围 0–1，填 0 使用内置默认。
+- 长条目使用可选表 `entry_embedding_chunks` 做分块索引：每块建议 400–800 字符（最长 600，短段合并，单条最多 32 块），并带上首行标题。检索时同一 entry 取最佳块的余弦；尚未回填分块的条目继续使用旧的整条向量，但整条向量只作为召回兜底、权重低于块证据。`memory` 工具返回命中的块片段（仍带 entry ID），提示词注入标记为 `layer/realm/chunk`，不再倾倒整条长文。
+- 关键词查询（≤6 字符）以 FTS/BM25 与锚点为主，语义只占低权重；长句/疑问句以语义为主。短查询没有词面命中时才允许高阈值语义兜底，避免短画像条目淹没关键词查询。`几天`、`多少天`、`多久`、`多长时间` 这类数量/时长查询走 temporal 画像：明确写出时长的条目（如 `7天`）获得直接证据分，优先于只泛泛提到主题的条目。
 - 排序后使用 MMR（λ=0.75）抑制近重复版本；`memory` 工具（`AllLayers`）最多保留 2 条 profile 结果；`inject_fictional=true` 时 real/work 与 fictional 交替合并，而不是在同一池里无序混排。
 - 伴侣状态（0.9.30，全部默认关闭）：`companion_mood_enabled` 助手情绪、`companion_mood_half_life_hours` 半衰期（1–72，默认 12）、`relationship_stage_enabled` 关系阶段与门控、`narrative_enabled` 关系里程碑。关闭时无派生写入、无固定块注入；详见下文「伴侣状态」。
 
@@ -215,7 +215,7 @@ FTS/LIKE 的 status/domain/realm/audience 过滤进入 SQL 后再应用候选上
 
 ## 一次性升级向导（0.7.26）
 
-从 0.7.20 升到 0.7.25 时，如果出现 `default_domain_missing`、`entries_without_domain` 或历史 `cancelled_cleanup_jobs`，打开 `/memory` →「数据库修复」→「一次性升级向导」。该向导是显式 owner 操作，不在启动时自动修改数据库。
+从 0.7.20 升到 0.7.25 时，如果出现 `default_domain_missing`、`entries_without_domain` 或历史 `cancelled_cleanup_jobs`，打开 `/memory` →「数据库维护 → 修复」→「一次性升级向导」。该向导是显式 owner 操作，不在启动时自动修改数据库。
 
 执行顺序：
 
@@ -231,7 +231,7 @@ FTS/LIKE 的 status/domain/realm/audience 过滤进入 SQL 后再应用候选上
 
 ## 数据库迁移（schema v4）
 
-0.7.2 起不再在启动时自动迁移：已有 v3 数据库（或缺对象的 v4 库）会以故障关闭模式打开，普通读写返回 `schema migration required`，需要在 `/memory` → “数据库迁移”或 `picoclaw memory migrate` 显式执行。全新数据库直接初始化为 v4。
+0.7.2 起不再在启动时自动迁移：已有 v3 数据库（或缺对象的 v4 库）会以故障关闭模式打开，普通读写返回 `schema migration required`，需要在 `/memory` → “数据库维护 → 迁移”或 `picoclaw memory migrate` 显式执行。全新数据库直接初始化为 v4。
 
 本版本只提供 `v3 → v4` 一段升级；旧的 v1 → v2 → v3 迁移链已删除。v1/v2 数据库会被明确拒绝，必须先用 0.6.x 打开一次升到 v3。v4 增加归属域与渠道绑定、处理用途许可、来源事件、依赖/任务/计划表、摘要证据、承诺与回忆，以及独立遗忘账本。
 
@@ -262,7 +262,7 @@ FTS/LIKE 的 status/domain/realm/audience 过滤进入 SQL 后再应用候选上
 - `memory forget-audit` 只读报告历史 forget 操作，不自动补账本或删除；历史 `content_hash` 没有 domain，不能用于自动清理。
 - 恢复后用 `picoclaw memory ledger-verify --backup <账本快照>` 校验 UUID/key_id 与 seq/pending 水位；身份不一致返回非零退出码，不能继续用它重放遗忘。
 
-可以在 `/memory` 的“数据库迁移”页一键执行，也可以运行：
+可以在 `/memory` 的“数据库维护 → 迁移”页一键执行，也可以运行：
 
 ```bash
 picoclaw memory migrate
@@ -275,12 +275,12 @@ picoclaw memory migrate
 启动 launcher 后打开 `/memory`：
 
 - 概览：条目统计、数据库大小、关系状态、归档操作。
-- 数据库迁移：查看 schema 版本、空 predicate、relationship 数量、pinned 核心、关系边、FTS 行数与 tokenizer，并一键备份迁移；当前按钮执行 v3 → v4。
+- 数据库维护 → 迁移：查看 schema 版本、空 predicate、relationship 数量、pinned 核心、关系边、FTS 行数与 tokenizer，并一键备份迁移；当前按钮执行 v3 → v4。
 - 记忆库：服务端分页（每页 100 条）、搜索、筛选、编辑、归档、恢复；表格固定列宽，详情面板独立滚动。
 - 审核：确认真实记忆 / 标记虚构 / 标记工作 / 忽略。
 - 关系与人格：称呼、阶段、纪念日、边界、人设版本；人设可设置 realm / audience / scope。
 - 设置：预算、自动抽取、私有渠道；旧 workspace 导入只提供 CLI 命令说明，不在页面读取宿主机路径。
-- 数据库修复：按 realm / layer / status / audience / 关键词预览并批量迁移；执行前自动用 SQLite `VACUUM INTO` 备份。
+- 数据库维护 → 修复：按 realm / layer / status / audience / 关键词预览并批量迁移；执行前自动用 SQLite `VACUUM INTO` 备份。
 
 ## CLI
 
@@ -348,7 +348,7 @@ picoclaw memory render   # 可选 Markdown 导出，不会被运行时读回
 
 1. 停止 gateway 与 launcher。
 2. 备份旧 `workspace/memory`（账本 `forget-ledger.db` 一旦存在也必须一起备份）。
-3. 启动 0.7.0，打开 `/memory` → “数据库迁移”执行迁移；0.3.x 旧 workspace 先运行一次 `memory import`，v3 之前的库先运行一次 0.6.x。
+3. 启动 0.7.0，打开 `/memory` → “数据库维护 → 迁移”执行迁移；0.3.x 旧 workspace 先运行一次 `memory import`，v3 之前的库先运行一次 0.6.x。
 4. 用 `PRAGMA integrity_check`、`picoclaw memory audit` 和条目数验证；检查公开渠道看不到 `fictional/private` 伴侣人设。
 
 ## API

@@ -1,5 +1,35 @@
 # 变更日志
 
+## v0.9.35
+
+### 新增
+
+- 记忆页将「数据库迁移」与「数据库修复」合并为「数据库维护」单一入口，迁移、修复与 0.7.26 一次性升级向导集中展示。
+- 记忆页各标签增加用途说明；数据库维护页说明操作范围、确认与备份行为。
+- 记忆设置保存后刷新 Gateway 状态，需要重启时在右上角显示「重启 Gateway」按钮，并增加保存中与保存提示。
+
+### 修复
+
+- 增加检索证据门槛：无词面、锚点、时间或有效语义证据的条目不再仅凭 importance/recency 进入结果，无证据查询可返回空。
+- `memory.semantic_min_similarity` 默认值由 `0.40` 调整为 `0.50`；`retrieval_min_score` 保持 `0.12`，短关键词内部下限调整为 `0.15`。
+- 新增 temporal 查询画像：`几天`、`多少天`、`多久`、`多长时间`、`7天` 等数量/时长查询优先匹配明确写出时长的条目。
+- 语义命中分块时，`memory` 工具返回最佳块片段并保留 entry ID；提示词注入标记 `layer/realm/chunk`，不再返回整条长文。
+- 未分块条目的整条向量只作为召回兜底并降低权重，不再与块向量等权排序。
+- 修正 profile/realm 排序：短英文 profile 不再压过主题记忆；`inject_fictional=true` 时仍交替合并 real/work 与 fictional，但首个位置跟随实际最高分 realm。
+
+### 工程
+
+- 新增时间查询、块片段、整条向量降权、profile 排序、realm 交错、无证据查询等回归测试。
+- 主库 Schema 保持 v4，配置 Schema 保持 v3，无数据库迁移；两个语义检索阈值仍为可选字段，旧 `config.json` 直接加载。
+
+### 验证
+
+- `go build -tags 'stdjson' ./...`
+- `go test -tags 'stdjson' ./pkg/memstore ./pkg/agent ./pkg/tools ./pkg/config ./web/backend/api -count=1 -timeout=600s`
+- 前端 `pnpm run lint` + `pnpm run build`
+- `make lint-docs`
+- `cd site && npm run build`
+
 ## v0.9.33
 
 ### 新增

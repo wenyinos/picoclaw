@@ -79,7 +79,7 @@ as a pair and run `ledger-verify` first.
 ## Requeue unresolved cleanup
 
 `blocked`, `failed` and `cancelled` jobs cannot be edited into success and are not
-automatically retried. In 0.9.33 the command validates the job state but not the job
+automatically retried. In 0.9.35 the command validates the job state but not the job
 kind, so treat it as an operator tool for cleanup jobs, not a general job editor.
 
 ```bash
@@ -114,7 +114,7 @@ pending/running/blocked/cancelled backlog or incomplete receipts.
 Use this when an upgrade from 0.7.20–0.7.25 reports `default_domain_missing`,
 `entries_without_domain` or historical `cancelled_cleanup_jobs`.
 
-Open `/memory` → **Database repair** → **One-time upgrade wizard**. This is an explicit
+Open `/memory` → **Database maintenance → Repair** → **One-time upgrade wizard**. This is an explicit
 owner action; it never runs during startup.
 
 1. **Preview** (`GET /api/memory/upgrade/preview`) — Schema state, default domain,

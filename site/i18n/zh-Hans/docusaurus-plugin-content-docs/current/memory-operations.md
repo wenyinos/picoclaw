@@ -61,7 +61,7 @@ JSONL 清理依赖 session locator，并对完整 `Content` / `ReasoningContent`
 picoclaw memory requeue-job <job-id> --yes
 ```
 
-命令创建 successor 任务，并把旧行标记 `superseded`。原始审计行与账本批准保持不变。API 等价接口为 `POST /api/memory/jobs/{id}/requeue`。0.9.33 只校验任务状态，不校验 job kind；请把它当作清理任务的操作工具，而不是通用任务编辑器。
+命令创建 successor 任务，并把旧行标记 `superseded`。原始审计行与账本批准保持不变。API 等价接口为 `POST /api/memory/jobs/{id}/requeue`。0.9.35 只校验任务状态，不校验 job kind；请把它当作清理任务的操作工具，而不是通用任务编辑器。
 
 ## 恢复门禁
 
@@ -80,7 +80,7 @@ picoclaw memory requeue-job <job-id> --yes
 
 当 0.7.20–0.7.25 升级报告 `default_domain_missing`、`entries_without_domain` 或历史 `cancelled_cleanup_jobs` 时使用。
 
-打开 `/memory` → **数据库修复** → **一次性升级向导**。这是显式 owner 操作，启动时绝不运行。
+打开 `/memory` → **数据库维护 → 修复** → **一次性升级向导**。这是显式 owner 操作，启动时绝不运行。
 
 1. **预览**（`GET /api/memory/upgrade/preview`）—— Schema 状态、默认域、孤儿条目、历史清理任务与所有剩余阻塞项。
 2. **确认**（`POST /api/memory/upgrade/apply`，`confirm=true`）。

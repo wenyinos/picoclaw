@@ -11,7 +11,7 @@ PicoClaw is a self-hosted personal AI assistant written in Go. It runs on a lapt
 home server or a small board, connects to the chat apps you already use, executes
 tools, and keeps a workspace you own.
 
-This documentation follows the **`wenyinos/picoclaw` fork** at release **0.9.33**. The
+This documentation follows the **`wenyinos/picoclaw` fork** at release **0.9.35**. The
 upstream project is [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw).
 
 ## Why this fork
@@ -25,24 +25,28 @@ The 0.7 line turns the memory V4 foundation into a governed, fail-closed memory 
 | 🛡️ **Egress control** | Every actual provider call — primary, fallback, retry, streaming, `/btw`, subagents, summaries — can be checked against `allowed_chat_recipients`. |
 | 🚦 **Recovery gate** | Unresolved intents or cleanup make memory fail closed instead of serving stale state. |
 | 🧾 **Cleanup receipts** | JSONL and Seahorse cleanup report per-locator results; missing receipts are not treated as success. |
-| 🖥️ **Companion dashboard** | `/memory` provides overview, search, review, relationship/persona editing, settings, migration, repair and the 0.7.26 upgrade wizard. |
+| 🖥️ **Companion dashboard** | `/memory` provides overview, search, review, relationship/persona editing, settings, Database maintenance and the 0.7.26 upgrade wizard. |
 | 📦 **Portable workspace** | Relative paths, `memory.db` + `forget-ledger.db` as a pair, no machine-specific absolute paths. |
 
-## What's new in 0.9.33
+## What's new in 0.9.35
 
-- **Chunked semantic index** — long entries are split by headings and paragraphs
-  into the optional `entry_embedding_chunks` table (roughly 400–800 runes, max 600,
-  up to 32 chunks). Retrieval uses the best matching chunk per entry instead of one
-  averaged whole-document vector.
-- **Query routing and BM25** — short keyword queries stay lexical-first and use
-  FTS/BM25 plus anchors; long or interrogative queries stay semantic-first. A single
-  mention buried in a long document no longer receives a full keyword score.
-- **Score floors** — `semantic_min_similarity` (default 0.40) filters weak semantic
-  candidates and `retrieval_min_score` (default 0.12) drops weak final results, so a
-  query with no answer can return empty instead of a fabricated top-k.
-- **MMR and quotas** — MMR suppresses near-duplicate variants; `memory` tool searches
-  cap profile rows at two; `inject_fictional=true` interleaves real/work and fictional
-  results instead of mixing them in one unsorted pool.
+- **Evidence-gated retrieval** — entries without lexical, anchor, temporal or
+  meaningful semantic evidence no longer pass on importance/recency alone. No-answer
+  queries can return an empty result instead of a fabricated top-k.
+- **Calibrated score floors** — `semantic_min_similarity` now defaults to `0.50`;
+  `retrieval_min_score` stays at `0.12`, with a higher internal floor for short
+  keyword queries. Quantity/duration queries such as `几天`, `多少天` and `7天` get a
+  temporal profile so explicit durations rank first.
+- **Chunk snippets and fallback weights** — a semantic hit returns the best matching
+  chunk snippet with its entry ID; prompt injection labels it `layer/realm/chunk`.
+  Whole-entry vectors are only a fallback for entries without chunks and are weighted
+  below chunk evidence.
+- **Profile and realm ordering** — short English profile facts no longer outrank
+  topic memories merely because of importance or real realm; fictional interleaving
+  starts with the actual top-scoring realm.
+- **Memory dashboard clarity** — Database migration and repair are merged into
+  **Database maintenance**, every tab explains its purpose, and a **Restart Gateway**
+  button appears in the top-right after saving settings that require a restart.
 
 ## Retained from 0.9.32
 
