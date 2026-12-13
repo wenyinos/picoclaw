@@ -87,3 +87,5 @@ iLink `voice_item` accepts SILK only. Since 1.1.0, `settings.voice_silk_enabled`
 
 - **One Account Only**: The iLink token binds to a single session. Starting a new interaction generally invalidates older tokens if another device authorizes.
 - **Message Rate Limits**: To avoid getting your account restricted by WeChat anti-spam systems, avoid loop triggers or high-frequency broadcasts.
+
+> 1.1.1 fix: `send_tts` media is typed `voice`; previously only `audio` entered SILK conversion, so MP3 was sent as a file. `voice` now converts too and skip reasons are logged.

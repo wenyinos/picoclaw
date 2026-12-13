@@ -1,6 +1,6 @@
 {
   "homepage.badge": {
-    "message": "v1.1.0 · 当前稳定版"
+    "message": "v1.1.1 · 当前稳定版"
   },
   "homepage.title": {
     "message": "PicoClaw"
@@ -30,10 +30,10 @@
     "message": "版本重点"
   },
   "release.title": {
-    "message": "1.1.0 新特性"
+    "message": "1.1.1 新特性"
   },
   "release.subtitle": {
-    "message": "1.1.0 补齐 IM 能力：SILK 语音条、五语言机器人文案与有界出站 outbox，同时保持 Schema v4、配置 Schema v3。"
+    "message": "1.1.1 修复 SILK 语音条：send_tts 的媒体类型是 voice，QQ/微信现在会转换而不再直接发送 MP3 文件；Schema v4 与配置 Schema v3 不变。"
   },
   "release.matrix-media.title": {
     "message": "Matrix 加密媒体"
@@ -279,7 +279,7 @@
     "message": "项目链接"
   },
   "community.body": {
-    "message": "本站文档对应 wenyinos/picoclaw fork 的 1.1.0 版本。上游项目为 sipeed/picoclaw。"
+    "message": "本站文档对应 wenyinos/picoclaw fork 的 1.1.1 版本。上游项目为 sipeed/picoclaw。"
   },
   "community.issues": {
     "message": "问题反馈"
@@ -690,5 +690,23 @@
   },
   "release.reliability.body": {
     "message": "最终回复与流式回复剥离工具调用原文；最终发送失败进入有界持久化 outbox，最多重试 3 次，delivery_unknown 不自动重试。"
+  },
+  "release.silkfix.title": {
+    "message": "SILK 语音修复"
+  },
+  "release.silkfix.body": {
+    "message": "send_tts 把媒体标记为 voice，但 1.1.0 的转换条件只接受 audio。QQ/微信现在同时接受两种类型，不再把 MP3 当文件发送。"
+  },
+  "release.voicetype.title": {
+    "message": "voice 类型分流"
+  },
+  "release.voicetype.body": {
+    "message": "QQ 把 voice 纳入时长检测并以语音文件类型上传；微信生成 voice_item 且 encode_type=6（SILK）。"
+  },
+  "release.validation.title": {
+    "message": "转换已验证"
+  },
+  "release.validation.body": {
+    "message": "服务端真实 22.968 秒 24kHz 单声道样本编码成功，微信上传/发送模拟生成 voice item；跳过原因现在会写入日志。"
   }
 }

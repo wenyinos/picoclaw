@@ -613,7 +613,7 @@ func outboundMediaKind(partType, filename, contentType string) int {
 		return UploadMediaTypeImage
 	case "video":
 		return UploadMediaTypeVideo
-	case "audio":
+	case "audio", "voice":
 		if weixinVoiceEncodeType(filename, contentType) == weixinVoiceEncodeSILK {
 			return UploadMediaTypeVoice
 		}
@@ -637,8 +637,8 @@ func outboundMediaKind(partType, filename, contentType string) int {
 const weixinVoiceEncodeSILK = 6
 
 // weixinVoiceEncodeType maps supported outbound audio to iLink's encode_type.
-// iLink voice_item is SILK-encoded; the TTS pipeline emits MP3, so MP3 is sent
-// as a file attachment instead of a voice bubble until SILK encoding exists.
+// iLink voice_item is SILK-encoded; the channel converts 24 kHz mono TTS MP3 to
+// SILK when voice_silk_enabled is on, and otherwise sends MP3 as a file.
 func weixinVoiceEncodeType(filename, contentType string) int {
 	contentType = strings.ToLower(strings.TrimSpace(contentType))
 	ext := strings.ToLower(filepath.Ext(strings.TrimSpace(filename)))
@@ -1230,11 +1230,22 @@ func (c *WeixinChannel) sendMediaPart(
 		defer cleanup()
 	}
 
-	if part.Type == "audio" && c.config != nil && c.config.VoiceSilkEnabled {
+	if (part.Type == "audio" || part.Type == "voice") && c.config != nil && c.config.VoiceSilkEnabled {
 		convertedPath, convertedName, convertedType, convertErr := c.convertVoiceToSilk(localPath, filename, contentType)
-		if convertErr == nil {
+		switch {
+		case convertErr == nil:
 			localPath, filename, contentType = convertedPath, convertedName, convertedType
-		} else if !errors.Is(convertErr, silk.ErrUnsupported) && !errors.Is(convertErr, silk.ErrTooLong) && !errors.Is(convertErr, silk.ErrInvalidAudio) {
+		case errors.Is(convertErr, silk.ErrTooLong):
+			logger.WarnCF("weixin", "SILK conversion skipped: audio exceeds configured limit; sending file", map[string]any{
+				"filename": filename,
+			})
+		case errors.Is(convertErr, silk.ErrInvalidAudio):
+			logger.WarnCF("weixin", "SILK conversion skipped: audio is not a 24 kHz mono MP3; sending file", map[string]any{
+				"filename": filename,
+			})
+		case errors.Is(convertErr, silk.ErrUnsupported):
+			// Expected on architectures without the SILK encoder.
+		default:
 			logger.WarnCF("weixin", "SILK conversion failed; using original audio", map[string]any{
 				"error": convertErr.Error(),
 			})

@@ -1,5 +1,29 @@
 # 变更日志
 
+## v1.1.1
+
+1.1.1 是 SILK 语音条修复补丁。主库 Schema 保持 v4，配置 Schema 保持 v3，旧 `config.json` 可直接加载，不需要数据库迁移。
+
+### 修复
+
+- QQ/微信的 SILK 转换条件接受 `voice` 类型：`send_tts` 产出的媒体部件类型是 `voice`，此前只判断 `audio`，导致启用 `voice_silk_enabled` 后仍发送 MP3 文件。
+- QQ 将 `voice` 类型纳入时长检测和语音条分类；转换成功后以 `.silk`、`FileType=3` 上传，不再降级为普通文件。
+- 微信 `outboundMediaKind` 支持 `voice + audio/silk`，上传类型为 voice、`encode_type=6`。
+- SILK 跳过原因不再静默：超限、非 24kHz 单声道或编码失败写入明确 warn 日志；不支持的架构保持静默回退。
+- 新增微信端到端模拟测试、QQ `voice` 类型上传测试，并用服务端真实 22.968 秒 24kHz 单声道 MP3 验证编码成功。
+
+### 升级
+
+- 直接替换二进制并重启 gateway/launcher；主库与配置 Schema 均不变。
+- 微信/QQ 保持 `voice_enabled=true` 与 `settings.voice_silk_enabled=true`。
+- 部署后发送一条语音请求验收；若仍回退文件，`gateway.log` 会记录具体跳过原因。
+
+### 已知边界
+
+- 真实微信/QQ 客户端的语音条展示仍需部署后验收。
+- SILK 仍只接受 24kHz 单声道输入，不提供 44.1kHz 重采样、音色克隆或长音频拆分。
+
+## v1.1.0
 ## v1.1.0
 
 1.1.0 是 IM 补全版本：把 P0 出站可靠性、SILK 语音条、五语言机器人菜单和 P1 渠道能力一次完成。主库 Schema 保持 v4，配置 Schema 保持 v3，旧 `config.json` 可直接加载，不需要数据库迁移。

@@ -5,7 +5,16 @@ title: Changelog
 
 # Changelog
 
-## 1.1.0 — current stable
+## 1.1.1 — current stable
+
+1.1.1 fixes QQ/Weixin SILK voice bubbles without changing schema v4 or config
+schema v3. `send_tts` marks outbound media as `voice`, while the 1.1.0 conversion
+gate only accepted `audio`, so MP3 was sent as a file. Both types now convert;
+QQ classifies `voice` as a voice upload and Weixin emits a `voice_item` with
+`encode_type=6`. Skip reasons are logged, and the fix is covered by a mocked
+WeChat upload/send test plus the real 22.968s 24 kHz mono sample.
+
+## 1.1.0 — previous stable
 
 1.1.0 completes the P0 outbound reliability work, SILK voice bubbles, five-language
 bot text and the P1 channel features without changing schema v4 or config schema v3.

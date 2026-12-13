@@ -743,7 +743,7 @@ func (c *QQChannel) buildMediaUpload(part bus.MediaPart) (*qqMediaUpload, error)
 		return payload, nil
 	}
 
-	if part.Type == "audio" && c.config != nil && c.config.VoiceSilkEnabled {
+	if (part.Type == "audio" || part.Type == "voice") && c.config != nil && c.config.VoiceSilkEnabled {
 		convertedPart, convertedPath, convertErr := c.convertVoiceToSilk(part, resolved)
 		switch {
 		case convertErr == nil:
@@ -752,7 +752,14 @@ func (c *QQChannel) buildMediaUpload(part bus.MediaPart) (*qqMediaUpload, error)
 		case errors.Is(convertErr, silk.ErrTooLong):
 			// Preserve the complete audio as a file rather than sending a
 			// partial or over-limit voice bubble.
+			logger.WarnCF("qq", "SILK conversion skipped: audio exceeds configured limit; sending file", map[string]any{
+				"filename": part.Filename,
+			})
 			part.Type = "file"
+		case errors.Is(convertErr, silk.ErrInvalidAudio):
+			logger.WarnCF("qq", "SILK conversion skipped: audio is not a 24 kHz mono MP3; sending file", map[string]any{
+				"filename": part.Filename,
+			})
 		case errors.Is(convertErr, silk.ErrUnsupported):
 			// Keep the existing MP3 path on architectures without SILK.
 		default:
@@ -816,7 +823,7 @@ func qqUploadFilename(part bus.MediaPart, resolved string, fileType uint64) stri
 }
 
 func (c *QQChannel) outboundMediaType(part bus.MediaPart, localPath string) string {
-	if part.Type != "audio" {
+	if part.Type != "audio" && part.Type != "voice" {
 		return part.Type
 	}
 

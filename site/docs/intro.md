@@ -11,9 +11,9 @@ PicoClaw is a self-hosted personal AI assistant written in Go. It runs on a lapt
 home server or a small board, connects to the chat apps you already use, executes
 tools, and keeps a workspace you own.
 
-This documentation follows the **`wenyinos/picoclaw` fork** at release **1.1.0**. The
+This documentation follows the **`wenyinos/picoclaw` fork** at release **1.1.1**. The
 upstream project is [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw). The fork's
-0.7–1.1.0 version numbers are an independent release line and do not correspond to
+0.7–1.1.1 version numbers are an independent release line and do not correspond to
 upstream tags; upstream's latest release is v0.3.1.
 
 `dsh-im` refers to the IM channel plugin for DeepSeek Harness (DSH), an external
@@ -22,7 +22,7 @@ target; dsh-im is not a PicoClaw runtime dependency.
 
 ## Why this fork
 
-The 0.7–1.1.0 lines turn the memory V4 foundation into a governed, fail-closed memory
+The 0.7–1.1.1 lines turn the memory V4 foundation into a governed, fail-closed memory
 system and add the dsh-im IM capability surface:
 
 | Area | What you get |
@@ -34,6 +34,15 @@ system and add the dsh-im IM capability surface:
 | 🧾 **Cleanup receipts** | JSONL and Seahorse cleanup report per-locator results; missing receipts are not treated as success. |
 | 🖥️ **Companion dashboard** | `/memory` provides overview, search, review, relationship/persona editing, settings, Database maintenance and the 0.7.26 upgrade wizard. |
 | 📦 **Portable workspace** | Relative paths, `memory.db` + `forget-ledger.db` as a pair, no machine-specific absolute paths. |
+
+## What's new in 1.1.1
+
+1.1.1 fixes QQ/Weixin SILK voice bubbles while keeping schema v4 and config
+schema v3. `send_tts` produces media typed `voice`, but the 1.1.0 conversion
+gate only accepted `audio`, so the MP3 was sent as a file. Both types now
+convert, QQ classifies `voice` as a voice upload, and Weixin sends a voice item
+with `encode_type=6`. Skip reasons are logged; conversion is verified with the
+real 22.968s 24 kHz mono sample and a mocked WeChat upload/send flow.
 
 ## What's new in 1.1.0
 

@@ -9,8 +9,8 @@ slug: /
 
 PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记本、家庭服务器或小板上，接入你常用的聊天应用，执行工具，并维护一个属于你的 workspace。
 
-本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.1.0** 版本。上游项目为
-[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。本 fork 的 0.7–1.1.0
+本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.1.1** 版本。上游项目为
+[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。本 fork 的 0.7–1.1.1
 版本号属于独立发布线，与上游 tag 不对应；上游最新 release 为 v0.3.1。
 
 `dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目。1.0.0 以其
@@ -18,7 +18,7 @@ PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记
 
 ## 这个分支的重点
 
-0.7–1.1.0 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统，并补齐 dsh-im 的
+0.7–1.1.1 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统，并补齐 dsh-im 的
 IM 能力面：
 
 | 领域 | 能力 |
@@ -30,6 +30,14 @@ IM 能力面：
 | 🧾 **清理回执** | JSONL 与 Seahorse 清理按 locator 报告结果；缺回执不视为成功。 |
 | 🖥️ **陪伴控制台** | `/memory` 提供总览、搜索、复核、关系/人设编辑、设置、数据库维护以及 0.7.26 升级向导。 |
 | 📦 **可迁移 workspace** | 相对路径、成对迁移 `memory.db` + `forget-ledger.db`，不写入机器相关绝对路径。 |
+
+## 1.1.1 新特性
+
+1.1.1 修复 QQ/微信 SILK 语音条，同时保持主库 Schema v4、配置 Schema v3。
+`send_tts` 的出站媒体类型是 `voice`，但 1.1.0 的转换条件只接受 `audio`，导致 MP3
+被当作文件发送。现在两种类型都会转换，QQ 将 `voice` 归类为语音上传，微信生成
+`voice_item` 且 `encode_type=6`。跳过原因会写入日志，并用服务端真实 22.968 秒
+24kHz 单声道样本与微信上传/发送模拟测试验证。
 
 ## 1.1.0 新特性
 
