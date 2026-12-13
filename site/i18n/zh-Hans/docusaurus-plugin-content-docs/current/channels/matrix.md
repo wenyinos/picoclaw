@@ -47,5 +47,6 @@ typing 与 reaction。
 - `optional`：能初始化加密时启用，失败继续明文房间；`required` 初始化失败时拒绝启动。
 - 加密存储写入 `crypto_database_path`（默认 `<workspace>/matrix-crypto.gob`，
   权限 0600）。`crypto_passphrase` 控制 pickle key；为空时使用 token 派生密钥并告警。
-- 加密房间只支持 text/notice；媒体会明确报不支持，不会发送明文附件。
+- 1.0.1 的加密房间支持 text、notice、image、file、audio、video 事件。媒体使用 AES-256-CTR 加密后上传为密文，事件携带 `file` 对象而不是明文
+  `url`；明文媒体会在加密前被拒绝。
 - 不提供设备验证、密钥备份、SSSS 或交叉签名 UI。

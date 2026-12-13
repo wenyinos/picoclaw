@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"maunium.net/go/mautrix/id"
+
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/logger"
@@ -63,10 +65,16 @@ func (c *MatrixChannel) sendMediaPart(
 	if err != nil {
 		return "", fmt.Errorf("matrix: stat media: %w", err)
 	}
+	if maxBytes := c.maxAttachmentBytes(); info.Size() > maxBytes {
+		return "", fmt.Errorf("matrix: attachment %s exceeds %d bytes: %w", filename, maxBytes, channels.ErrSendFailed)
+	}
 
-	contentURI, err := c.uploadMedia(ctx, localPath, filename, contentType)
-	if err != nil {
-		return "", err
+	encryptedRoom := false
+	if c.e2ee != nil {
+		encryptedRoom, err = c.e2ee.IsEncrypted(ctx, roomID)
+		if err != nil {
+			return "", fmt.Errorf("matrix: check room encryption: %w", err)
+		}
 	}
 
 	msgType := mediaMessageType(part.Type)
@@ -74,11 +82,32 @@ func (c *MatrixChannel) sendMediaPart(
 		"msgtype":  msgType,
 		"body":     filename,
 		"filename": filename,
-		"url":      contentURI,
 		"info": map[string]any{
 			"mimetype": contentType,
 			"size":     info.Size(),
 		},
+	}
+	if encryptedRoom {
+		ciphertext, file, plaintextSize, err := encryptMediaFile(localPath)
+		if err != nil {
+			return "", err
+		}
+		contentURI, err := c.uploadMediaBytes(ctx, ciphertext, "", "application/octet-stream")
+		if err != nil {
+			return "", err
+		}
+		file.URL = id.ContentURIString(contentURI)
+		body["file"] = file
+		body["info"] = map[string]any{
+			"mimetype": contentType,
+			"size":     plaintextSize,
+		}
+	} else {
+		contentURI, err := c.uploadMedia(ctx, localPath, filename, contentType)
+		if err != nil {
+			return "", err
+		}
+		body["url"] = contentURI
 	}
 	if threadRoot != "" {
 		body["m.relates_to"] = map[string]string{

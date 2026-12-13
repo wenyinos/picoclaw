@@ -264,12 +264,16 @@ func (m *matrixCrypto) Decrypt(ctx context.Context, roomID string, eventIn matri
 	}, true
 }
 
-func (m *matrixCrypto) Encrypt(ctx context.Context, roomID string, content any) (any, bool, error) {
+func (m *matrixCrypto) IsEncrypted(ctx context.Context, roomID string) (bool, error) {
 	stateStore, ok := m.client.StateStore.(crypto.StateStore)
 	if !ok {
-		return nil, false, fmt.Errorf("matrix: crypto state store unavailable")
+		return false, fmt.Errorf("matrix: crypto state store unavailable")
 	}
-	encryptedRoom, err := stateStore.IsEncrypted(ctx, id.RoomID(roomID))
+	return stateStore.IsEncrypted(ctx, id.RoomID(roomID))
+}
+
+func (m *matrixCrypto) Encrypt(ctx context.Context, roomID string, content any) (any, bool, error) {
+	encryptedRoom, err := m.IsEncrypted(ctx, roomID)
 	if err != nil {
 		return nil, false, err
 	}
@@ -288,7 +292,7 @@ func (m *matrixCrypto) Encrypt(ctx context.Context, roomID string, content any) 
 // plaintext sync loop is disabled to avoid two consumers racing on the same
 // device's to-device key queue.
 func (c *MatrixChannel) handleE2EEMessage(ctx context.Context, evt *event.Event) {
-	if evt == nil || evt.Sender.String() == c.userID {
+	if evt == nil || evt.Sender.String() == c.userID || evt.Type.Type != "m.room.message" {
 		return
 	}
 	content := evt.Content.VeryRaw
@@ -298,15 +302,6 @@ func (c *MatrixChannel) handleE2EEMessage(ctx context.Context, evt *event.Event)
 			return
 		}
 		content = encoded
-	}
-	var msg messageContent
-	if err := json.Unmarshal(content, &msg); err != nil || (msg.MsgType != "m.text" && msg.MsgType != "m.notice") {
-		logger.WarnCF(componentName, "Skipping encrypted non-text event; encrypted media is not supported", map[string]any{
-			"room_id":  evt.RoomID.String(),
-			"event_id": evt.ID.String(),
-			"msgtype":  msg.MsgType,
-		})
-		return
 	}
 	c.handleRoomEvent(ctx, evt.RoomID.String(), matrixEvent{
 		Type:    evt.Type.Type,

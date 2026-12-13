@@ -4,13 +4,21 @@
 > acts and stays private — one Go binary, a portable workspace, and a governed SQLite
 > memory system.
 
-This page separates what ships in **1.0.0** from what is explicitly not wired. A
+This page separates what ships in **1.0.1** from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
 capability added since 0.9.15 is opt-in and off by default. `dsh-im` is the IM channel
 plugin for DeepSeek Harness (DSH), an external project; its 5.13.0 channel surface is
 the parity target, not a runtime dependency.
 
-## Shipped in 1.0.0
+## Shipped in 1.0.1
+
+- **Matrix E2EE encrypted media**: images, files, audio and video are encrypted
+  with AES-256-CTR before upload, sent as `file` objects, verified against their
+  SHA-256 digest on receive and decrypted into the media store; plaintext media
+  is rejected in encrypted rooms.
+- Main schema remains v4, config schema v3; no database or config migration.
+
+## Shipped in 1.0.0 (retained)
 
 - **Full dsh-im IM parity**: WeCom App, Email, Matrix (goolm text E2EE),
   iMessage (all platforms, text and attachments), group history,
@@ -112,18 +120,17 @@ the parity target, not a runtime dependency.
 
 ## IM channel parity follow-ups
 
-1.0.0 ships the WeCom App, Email, Matrix (goolm text E2EE), iMessage
-attachments, Feishu live COT, DingTalk AI Card/media, QQ native menu,
-Slack/Discord/Telegram streaming, WhatsApp native modes, WeChat quota queue,
-group history, queue/steer persistence, proactive delivery, context
+1.0.1 retains the 1.0.0 WeCom App, Email, Matrix (goolm text E2EE and encrypted
+media), iMessage attachments, Feishu live COT, DingTalk AI Card/media, QQ native
+menu, Slack/Discord/Telegram streaming, WhatsApp native modes, WeChat quota
+queue, group history, queue/steer persistence, proactive delivery, context
 enhancement, multi-instance dashboard and Discord Approve/Reject approval
 buttons with text fallback.
 
 Follow-ups reserved for a later release:
 
-- Matrix encryption UX: interactive device verification, key backup/SSSS,
-  cross-signing management, and encrypted media upload/download. Current E2EE
-  covers encrypted text/notice rooms only and rejects encrypted media.
+- Matrix encryption UX: interactive device verification, key backup/SSSS, and
+  cross-signing management.
 - Real-account acceptance for Feishu live COT, DingTalk AI Card, Slack streaming,
   Discord approval buttons, WhatsApp native, WeCom App, Email, iMessage and
   Matrix E2EE. All current tests use httptest/mock transports.
@@ -135,16 +142,14 @@ Follow-ups reserved for a later release:
 ## Reserved but not wired
 
 The following exist as configuration fields, tables or APIs, but are not active
-production capabilities in 1.0.0:
+production capabilities in 1.0.1:
 
 - Voice cloning, Qwen3-TTS and Qwen inline voice design.
 - Automatic voice conversion of every assistant reply and automatic long-audio
   splitting.
 - Full persistent `MemoryUseManifest`.
 - Temporary no-memory sessions.
-- MMR and other diversity re-ranking.
-- Long-document chunking and event-time extraction beyond the deterministic time
-  parser.
+- Event-time extraction beyond the deterministic time parser.
 - `summary_enabled` (external summarisation) and `allow_tool_forwarding` remain
   non-enforcing fields; `sensitivity_capture` defaults to `explicit_only`.
 - **Contextual group auto-reply** is not implemented. Group replies are still driven by

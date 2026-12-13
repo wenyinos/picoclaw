@@ -24,7 +24,7 @@
 > **Fork notice:** This repository is the `wenyinos/picoclaw` fork of
 > [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw). The fork was created in
 > September 2026 from the upstream `main` branch, after upstream's latest tagged
-> release (v0.3.1). Version numbers in this repository (0.7 through 1.0.0) are this
+> release (v0.3.1). Version numbers in this repository (0.7 through 1.0.1) are this
 > fork's own release line and do not correspond to upstream tags. The fork keeps the
 > upstream Go module path (`github.com/sipeed/picoclaw`) so existing imports continue
 > to resolve; as a result, `go install github.com/wenyinos/picoclaw/...@<version>` is
@@ -34,7 +34,7 @@
 
 PicoClaw is a small, self-hosted AI assistant that runs on a laptop, a home server, or a $10 board. It connects to the chat apps and model providers you already use, executes tools, and keeps a workspace you own.
 
-**1.0.0 is the current stable release.** `dsh-im` is the IM channel plugin for DeepSeek Harness (DSH), an external project; this release uses its 5.13.0 channel surface as the capability-parity target, not as a runtime dependency. 1.0.0 adds that full IM surface: WeCom App, Email, Matrix (goolm text E2EE), iMessage attachments on every platform, Feishu live COT/cards/threads/merged-forward, DingTalk AI Card/media, QQ native menu, Slack/Discord streaming, Discord Approve/Reject buttons, WhatsApp native access modes/media/edit, WeChat quota queue, group history with optional context injection, queue/steer persistence and restart notices, proactive delivery with session sync, context enhancement, inbound image policy, multi-instance dashboard, and an expanded bot command set. It retains the 0.9.35 evidence-gated memory retrieval and the prior chunked semantic index, query routing and MMR, Max Parallel Turns, Voice Studio, companion state, Zhihu tools and per-tool private/group switches. The main schema remains v4 and config schema v3; new features are opt-in and default off. See the [1.0.0 release notes (Chinese)](docs/releases/v1.0.0.md) for configuration examples and upgrade notes; release notes are Chinese-only by convention, and this README plus the [site changelog](https://wenyinos.github.io/picoclaw/docs/changelog) provide the English summary.
+**1.0.1 is the current stable release.** It adds Matrix E2EE encrypted media: images, files, audio and video are encrypted with AES-256-CTR before upload, inbound ciphertext is verified against its SHA-256 digest and decrypted, and plaintext media in encrypted rooms is rejected. It retains the 1.0.0 dsh-im IM surface: WeCom App, Email, Matrix (goolm text E2EE), iMessage attachments on every platform, Feishu live COT/cards/threads/merged-forward, DingTalk AI Card/media, QQ native menu, Slack/Discord streaming, Discord Approve/Reject buttons, WhatsApp native access modes/media/edit, WeChat quota queue, group history with optional context injection, queue/steer persistence and restart notices, proactive delivery with session sync, context enhancement, inbound image policy, multi-instance dashboard, and an expanded bot command set. It also retains the 0.9.35 evidence-gated memory retrieval and the prior chunked semantic index, query routing and MMR, Max Parallel Turns, Voice Studio, companion state, Zhihu tools and per-tool private/group switches. The main schema remains v4 and config schema v3; new features are opt-in and default off. `dsh-im` is the IM channel plugin for DeepSeek Harness (DSH), an external project; 1.0.0 used its 5.13.0 channel surface as the capability-parity target, not as a runtime dependency. See the [1.0.1 release notes (Chinese)](docs/releases/v1.0.1.md) and [1.0.0 release notes (Chinese)](docs/releases/v1.0.0.md) for configuration examples and upgrade notes; release notes are Chinese-only by convention, and this README plus the [site changelog](https://wenyinos.github.io/picoclaw/docs/changelog) provide the English summary.
 
 ### Release progress
 
@@ -43,18 +43,19 @@ has its own tags and release notes; upstream's latest release is v0.3.1.
 
 | Version | Status | Main work |
 |---|---|---|
-| 1.0.0 | current stable | Full dsh-im IM parity: WeCom App, Email, Matrix goolm E2EE, iMessage attachments, Feishu live COT, DingTalk AI Card, QQ native menu, Slack/Discord streaming, Discord approvals, WhatsApp native modes, WeChat quota queue, group history, proactive delivery, multi-instance dashboard |
-| 0.9.35 | previous stable | Retrieval evidence gate, `semantic_min_similarity` default 0.50, temporal quantity queries, chunk snippets, whole-entry fallback weighting, profile/realm ordering; Database maintenance tab and restart button |
+| 1.0.1 | current stable | Matrix E2EE encrypted media (AES-256-CTR, SHA-256 verification, plaintext-media rejection); 1.0.0 IM surface retained |
+| 1.0.0 | previous stable | Full dsh-im IM parity: WeCom App, Email, Matrix goolm E2EE, iMessage attachments, Feishu live COT, DingTalk AI Card, QQ native menu, Slack/Discord streaming, Discord approvals, WhatsApp native modes, WeChat quota queue, group history, proactive delivery, multi-instance dashboard |
+| 0.9.35 | released | Retrieval evidence gate, `semantic_min_similarity` default 0.50, temporal quantity queries, chunk snippets, whole-entry fallback weighting, profile/realm ordering; Database maintenance tab and restart button |
 | 0.9.33 | released | Chunked semantic index (`entry_embedding_chunks`), query-type routing with BM25, similarity/final-score floors, MMR and realm/profile quotas |
 | 0.9.32 | released | Dashboard Max Parallel Turns (1–8), manual semantic index backfill button with `entry_embeddings` guard, `embedding_model` alias resolution fix |
-| 0.9.31 | released | Voice Studio (Aliyun LingQue) third voice provider: origin-only Base URL mapped to `/v1/tts/synthesize`, platform voice IDs, preset/style modes, voice cloning by platform voice ID |
-| 0.9.30 | released | Opt-in companion state (mood/stage/milestones), Zhihu site search/hotlist/Zhida/knowledge-base/PDF-PPT tools sharing one Access Secret, per-tool private/group switches, all tools default on except hardware |
 
 <details>
-<summary>Earlier releases (0.7.0–0.9.21)</summary>
+<summary>Earlier releases (0.7.0–0.9.31)</summary>
 
 | Version | Status | Main work |
 |---|---|---|
+| 0.9.31 | released | Voice Studio (Aliyun LingQue) third voice provider: origin-only Base URL mapped to `/v1/tts/synthesize`, platform voice IDs, preset/style modes, voice cloning by platform voice ID |
+| 0.9.30 | released | Opt-in companion state (mood/stage/milestones), Zhihu site search/hotlist/Zhida/knowledge-base/PDF-PPT tools sharing one Access Secret, per-tool private/group switches, all tools default on except hardware |
 | 0.9.21 | released | Global agent temperature setting in the dashboard, `memory` search `limit` support, gofmt sweep, 0.9.20 QQ deployment verification |
 | 0.9.20 | released | QQ transport replaced with GoQQBot v0.3.0 (built-in token refresh and WebSocket reconnect), fixing repeated 4004 authentication failures after session timeouts |
 | 0.9.16 | released | Semantic search through the `memory` tool (shared LRU, lexical fallback), per-domain personas (`personas.domain_id`, required migrate), vector-scale documentation |
@@ -77,7 +78,7 @@ has its own tags and release notes; upstream's latest release is v0.3.1.
 
 </details>
 
-There is no main-database schema change after v4. 1.0.0 adds IM channels and shared capabilities without touching the memory schema: WeCom App, Email, Matrix (goolm text E2EE), iMessage attachments, group history and `group_history`/`group_file` tools, optional group-context injection, queue/steer persistence with restart notices, proactive delivery plus `/delivery` session sync, context enhancement, inbound image limits, tool approvals with Discord buttons, multi-instance dashboard management, and Feishu/DingTalk/QQ/Slack/Discord/WhatsApp/WeChat native updates. It retains the 0.9.35 retrieval evidence gate and the 0.9.33 chunked semantic index, query routing, MMR and realm/profile quotas. Schema-adjacent additions remain optional (`entry_embeddings`, `entry_embedding_chunks`; explicit `picoclaw memory migrate` or the settings-page button) or the required `personas.domain_id` repair column (older v4 databases fail closed until an explicit migrate adds it; existing rows default to `legacy_unassigned`). Explicit boundaries remain: scripts are private-chat-only; `preferred` isolation falls back without bwrap; MCP arguments are not covered by `restrict_to_workspace`; OAuth credentials are not migrated; Copilot is not registered; Matrix E2EE supports encrypted text/notice only and rejects encrypted media; Office Connector is not an IM channel; real-account validation is still required for each platform; the `/cron` page lists persisted jobs but not per-turn history; `question` pending answers expire after 15 minutes; `todo` is in-memory; stickers are ordinary images; Sogou and Bing Image Search are not used; voice cloning, Qwen3-TTS, automatic voice for every reply, long-audio splitting, the full persistent `MemoryUseManifest`, temporary no-memory sessions and event-time extraction beyond the deterministic parser remain unwired.
+There is no main-database schema change after v4. 1.0.1 adds Matrix E2EE encrypted media (AES-256-CTR, SHA-256 verification, plaintext-media rejection). 1.0.0 added IM channels and shared capabilities without touching the memory schema: WeCom App, Email, Matrix (goolm text E2EE), iMessage attachments, group history and `group_history`/`group_file` tools, optional group-context injection, queue/steer persistence with restart notices, proactive delivery plus `/delivery` session sync, context enhancement, inbound image limits, tool approvals with Discord buttons, multi-instance dashboard management, and Feishu/DingTalk/QQ/Slack/Discord/WhatsApp/WeChat native updates. It retains the 0.9.35 retrieval evidence gate and the 0.9.33 chunked semantic index, query routing, MMR and realm/profile quotas. Schema-adjacent additions remain optional (`entry_embeddings`, `entry_embedding_chunks`; explicit `picoclaw memory migrate` or the settings-page button) or the required `personas.domain_id` repair column (older v4 databases fail closed until an explicit migrate adds it; existing rows default to `legacy_unassigned`). Explicit boundaries remain: scripts are private-chat-only; `preferred` isolation falls back without bwrap; MCP arguments are not covered by `restrict_to_workspace`; OAuth credentials are not migrated; Copilot is not registered; 1.0.1 Matrix E2EE supports encrypted text/notice and encrypted media, but device verification, key backup/SSSS and cross-signing UI are not provided; Office Connector is not an IM channel; real-account validation is still required for each platform; the `/cron` page lists persisted jobs but not per-turn history; `question` pending answers expire after 15 minutes; `todo` is in-memory; stickers are ordinary images; Sogou and Bing Image Search are not used; voice cloning, Qwen3-TTS, automatic voice for every reply, long-audio splitting, the full persistent `MemoryUseManifest`, temporary no-memory sessions and event-time extraction beyond the deterministic parser remain unwired.
 
 ### Memory that lasts
 
@@ -241,9 +242,9 @@ See [Long-term memory](docs/guides/memory.md) for the data model, deduplication 
 
 ---
 
-## Migrating to 1.0.0
+## Migrating to 1.0.1
 
-1.0.0 itself does not change the main memory schema or the config schema: a current
+1.0.1 itself does not change the main memory schema or the config schema: a current
 v4 database and an existing `config.json` load as-is, and the new IM features are
 opt-in. The steps below are the one-time **v3 → v4 memory migration introduced in the
 0.7 line**; they are only needed when the workspace predates schema v4, or when an
@@ -270,7 +271,7 @@ v4](docs/reference/memory-schema-v4.md) for the full matrix.
    cp -a ~/.picoclaw/workspace ~/.picoclaw/workspace.backup-$(date +%F)
    ```
 
-3. **Start 1.0.0 and run the memory migration if needed**
+3. **Start 1.0.1 and run the memory migration if needed**
 
    For a pre-v4 database, memory reads and writes stay disabled until the explicit migration runs. Open `http://localhost:18800/memory` → “Database maintenance → Migration” and run it.
 
@@ -284,7 +285,7 @@ v4](docs/reference/memory-schema-v4.md) for the full matrix.
    picoclaw memory migrate
    ```
 
-   1.0.0 keeps the main schema at v4: an existing v4 database that predates `personas.domain_id` opens fail-closed until the explicit migration adds the required column; a current v4 database opens normally. The same migration also creates the optional `entry_embeddings` and `entry_embedding_chunks` tables used by semantic retrieval (the migration page and the memory settings page both show when they are pending; the settings page also provides the manual **Create index** backfill). The migration is idempotent and backs up first. It adds the v4 governance columns and tables, rebuilds `sources` field by field, creates the isolated `legacy_unassigned` domain, replaces the exact-fingerprint index with a per-domain one, rebuilds FTS when missing, and writes rotated `memory/backups/memory.db.bak-*` and `forget-ledger.db.bak-*` snapshots (the newest two of each are kept). The removed v1/v2/v3 repairs are not replayed.
+   1.0.1 keeps the main schema at v4: an existing v4 database that predates `personas.domain_id` opens fail-closed until the explicit migration adds the required column; a current v4 database opens normally. The same migration also creates the optional `entry_embeddings` and `entry_embedding_chunks` tables used by semantic retrieval (the migration page and the memory settings page both show when they are pending; the settings page also provides the manual **Create index** backfill). The migration is idempotent and backs up first. It adds the v4 governance columns and tables, rebuilds `sources` field by field, creates the isolated `legacy_unassigned` domain, replaces the exact-fingerprint index with a per-domain one, rebuilds FTS when missing, and writes rotated `memory/backups/memory.db.bak-*` and `forget-ledger.db.bak-*` snapshots (the newest two of each are kept). The removed v1/v2/v3 repairs are not replayed.
 
 4. **Verify**
 
@@ -300,7 +301,7 @@ v4](docs/reference/memory-schema-v4.md) for the full matrix.
 
 Notes:
 
-- The v0.4.6 tag remains available; install 1.0.0 to get schema v4, the full dsh-im IM capability surface (WeCom App, Email, Matrix goolm text E2EE, iMessage attachments, group history, proactive delivery, Discord approvals, multi-instance dashboard), the governed memory system plus the opt-in extraction/outreach/semantic-routing capabilities, evidence-gated retrieval with chunk snippets and temporal quantity matching, chunked semantic retrieval with BM25 query routing and score floors, the dashboard Max Parallel Turns setting and manual semantic index backfill, companion mood/stage/milestones, the Zhihu on-site search/hotlist/Zhida/knowledge-base/PDF-PPT tools, per-tool private/group switches, the Voice Studio third voice provider, the one-time repair wizard, the Launcher migration page, private-only script execution with permanent group/public denial, strict exec isolation, workspace-wide file management with `workspace/memory` protection, direct SQLite maintenance, `run_program`, Zhihu global search, QQ group routing fixes, the scheduled-task dashboard, Telegram native MP3 voice notes, WeCom media fallback, optional rich messages, the persistent web stop button, and the multi-provider voice pipeline.
+- The v0.4.6 tag remains available; install 1.0.1 to get Matrix E2EE encrypted media, schema v4, the full dsh-im IM capability surface (WeCom App, Email, Matrix goolm text E2EE, iMessage attachments, group history, proactive delivery, Discord approvals, multi-instance dashboard), the governed memory system plus the opt-in extraction/outreach/semantic-routing capabilities, evidence-gated retrieval with chunk snippets and temporal quantity matching, chunked semantic retrieval with BM25 query routing and score floors, the dashboard Max Parallel Turns setting and manual semantic index backfill, companion mood/stage/milestones, the Zhihu on-site search/hotlist/Zhida/knowledge-base/PDF-PPT tools, per-tool private/group switches, the Voice Studio third voice provider, the one-time repair wizard, the Launcher migration page, private-only script execution with permanent group/public denial, strict exec isolation, workspace-wide file management with `workspace/memory` protection, direct SQLite maintenance, `run_program`, Zhihu global search, QQ group routing fixes, the scheduled-task dashboard, Telegram native MP3 voice notes, WeCom media fallback, optional rich messages, the persistent web stop button, and the multi-provider voice pipeline.
 - After restoring a database backup, verify the ledger pair with `picoclaw memory ledger-verify --backup <forget-ledger snapshot>` before replaying forgets. Check `picoclaw memory recovery-status` before enabling long-term memory again.
 - If an upgraded database shows `default_domain_missing`, `entries_without_domain`, or historical `cancelled_cleanup_jobs`, use `/memory` → “Database maintenance → Repair” → “One-time upgrade wizard”. It previews, backs up, repairs the default domain, closes unverifiable legacy cleanup obligations as `legacy_closed`, and rechecks readiness. `legacy_closed` is not a verified deletion.
 - Historical 0.3.x → 0.4.0 guide: [migration/0.4.0.md](docs/migration/0.4.0.md).
@@ -324,6 +325,7 @@ Chat channels include Telegram, Discord, Slack, Feishu/Lark, WeCom, WeChat, QQ, 
 ## Documentation
 
 - [Online documentation](https://wenyinos.github.io/picoclaw/)
+- [1.0.1 release notes (Chinese)](docs/releases/v1.0.1.md)
 - [1.0.0 release notes (Chinese)](docs/releases/v1.0.0.md)
 - [Project poster](docs/assets/picoclaw-poster.png)
 - [Long-term memory](docs/guides/memory.md) · [中文](docs/guides/memory.zh.md)
@@ -353,10 +355,11 @@ The main differences from upstream are:
   whole-entry/chunk vectors, MMR and scene capsules.
 - **Companion features** — relationship/persona state, opt-in mood, stage and
   milestone tracking, and the `/memory` dashboard.
-- **Broader IM surface** — the 1.0.0 dsh-im parity work (WeCom App, Email, Matrix
-  goolm text E2EE, iMessage, group history, queue/steer persistence, proactive
-  delivery, Discord approvals, multi-instance dashboard) plus the earlier
-  Feishu/DingTalk/QQ/Slack/Discord/WhatsApp/WeChat updates listed above.
+- **Broader IM surface** — the 1.0.x dsh-im parity work (WeCom App, Email, Matrix
+  goolm text E2EE and encrypted media, iMessage, group history, queue/steer
+  persistence, proactive delivery, Discord approvals, multi-instance dashboard)
+  plus the earlier Feishu/DingTalk/QQ/Slack/Discord/WhatsApp/WeChat updates listed
+  above.
 - **Execution and workspace safety** — private-chat-only `exec`, bwrap isolation,
   workspace path guards, and `workspace/memory` deletion protection.
 - **Voice and search** — multi-provider TTS (MiMo, Qwen-Audio-TTS, Voice Studio),

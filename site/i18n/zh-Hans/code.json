@@ -1,6 +1,6 @@
 {
   "homepage.badge": {
-    "message": "v1.0.0 · 当前稳定版"
+    "message": "v1.0.1 · 当前稳定版"
   },
   "homepage.title": {
     "message": "PicoClaw"
@@ -30,34 +30,28 @@
     "message": "版本重点"
   },
   "release.title": {
-    "message": "1.0.0 新特性"
+    "message": "1.0.1 新特性"
   },
   "release.subtitle": {
-    "message": "1.0.0 在保持 Schema v4、配置 Schema v3 的前提下补齐 dsh-im 的 IM 能力：新渠道、群历史、排队持久化、主动投递、Discord 审批、上下文增强与平台原生更新均为可选；旧 config.json 可直接加载。"
+    "message": "1.0.1 在 1.0.0 IM 能力面上新增 Matrix E2EE 加密媒体，同时保持 Schema v4、配置 Schema v3；旧 config.json 可直接加载。"
   },
-  "release.chunks.title": {
-    "message": "四个新 IM 渠道"
+  "release.matrix-media.title": {
+    "message": "Matrix 加密媒体"
   },
-  "release.chunks.body": {
-    "message": "企业微信应用（HTTP 回调 + AES）、邮件（IMAP/SMTP）、Matrix（CS API + goolm 文本 E2EE）、iMessage（所有平台，文本 + 图片/文件附件）。原有渠道保持原行为。"
+  "release.matrix-media.body": {
+    "message": "图片、文件、音频、视频在上传前使用 AES-256-CTR 加密，并以 Matrix `file` 对象发送；加密房间内的明文媒体会被拒绝。"
   },
-  "release.routing.title": {
-    "message": "群历史，可选启用"
+  "release.matrix-inbound.title": {
+    "message": "入站密文校验"
   },
-  "release.routing.body": {
-    "message": "Telegram、Discord、Slack、飞书、QQ、WhatsApp 群聊可本地归档消息与文件；group_history / group_file 按需查询，批量注入上下文是独立、限长、默认关闭的开关。"
+  "release.matrix-inbound.body": {
+    "message": "下载的密文先校验 SHA-256，再解密后写入 MediaStore；`info.mimetype` 缺失时按文件名回退。"
   },
-  "release.floors.title": {
-    "message": "排队、投递与审批"
+  "release.matrix-boundary.title": {
+    "message": "Schema 不变"
   },
-  "release.floors.body": {
-    "message": "每渠道 steer/queue 模式跨重启持久化，在途任务中断只提示一次；稳定 bot_id + target_id 主动投递、会话同步，以及 Discord 批准/拒绝工具审批与文字回退。"
-  },
-  "release.mmr.title": {
-    "message": "平台深度与多机器人"
-  },
-  "release.mmr.body": {
-    "message": "飞书 live COT、钉钉 AI Card、QQ 原生菜单、Slack/Discord 流式、WhatsApp native 模式与微信额度队列，配合可新增/删除渠道实例的控制台。"
+  "release.matrix-boundary.body": {
+    "message": "1.0.1 保持 Schema v4、配置 Schema v3，旧 config.json 可直接加载；设备验证、密钥备份/SSSS 与交叉签名 UI 仍是后续项。"
   },
   "release.parallel.title": {
     "message": "最大并行会话数"
@@ -285,7 +279,7 @@
     "message": "项目链接"
   },
   "community.body": {
-    "message": "本站文档对应 wenyinos/picoclaw fork 的 1.0.0 版本。上游项目为 sipeed/picoclaw。"
+    "message": "本站文档对应 wenyinos/picoclaw fork 的 1.0.1 版本。上游项目为 sipeed/picoclaw。"
   },
   "community.issues": {
     "message": "问题反馈"

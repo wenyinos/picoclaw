@@ -5,13 +5,21 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 1.0.0 from what is explicitly not wired. A
+This page separates what is shipped in 1.0.1 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
 capability added since 0.9.15 is opt-in and off by default. `dsh-im` is the IM channel
 plugin for DeepSeek Harness (DSH), an external project; its 5.13.0 channel surface is
 the parity target, not a runtime dependency.
 
-## Shipped in 1.0.0
+## Shipped in 1.0.1
+
+- **Matrix E2EE encrypted media**: images, files, audio and video are encrypted
+  with AES-256-CTR before upload, sent as `file` objects, verified against their
+  SHA-256 digest on receive and decrypted into the media store; plaintext media is
+  rejected in encrypted rooms.
+- Main schema remains v4 and config schema v3; no migration is required.
+
+## Shipped in 1.0.0 (retained)
 
 - Full dsh-im IM parity: WeCom App, Email, Matrix (goolm text E2EE), iMessage
   (all platforms, text and attachments), group history, queue/steer persistence,
@@ -199,12 +207,12 @@ the parity target, not a runtime dependency.
 
 ## IM channel parity follow-ups
 
-1.0.0 ships these capabilities; the items below are the remaining follow-ups.
+1.0.1 retains these capabilities; the items below are the remaining follow-ups.
 
 Deferred:
 
-- Matrix encryption UX: device verification, key backup/SSSS, cross-signing UI
-  and encrypted media. Current E2EE is text/notice only.
+- Matrix encryption UX: device verification, key backup/SSSS and cross-signing
+  UI. 1.0.1 covers encrypted text, notice and media events.
 - Real-account acceptance for the channels above; current tests use mock
   transports.
 - Native approval buttons beyond Discord; other channels use text fallback.
@@ -214,7 +222,7 @@ Deferred:
 ## Reserved but not wired
 
 The following exist as configuration fields, tables or APIs, but are not active
-production capabilities in 0.9.35:
+production capabilities in 1.0.1:
 
 - Reference-audio voice cloning inside PicoClaw (Voice Studio clones are created in its
   console and referenced by voice ID), Qwen3-TTS and Qwen inline voice design.

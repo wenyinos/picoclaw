@@ -5,7 +5,15 @@ title: Changelog
 
 # Changelog
 
-## 1.0.0 — current stable
+## 1.0.1 — current stable
+
+1.0.1 adds Matrix E2EE encrypted media without changing schema v4 or config
+schema v3. Images, files, audio and video are encrypted with AES-256-CTR before
+upload and sent as a `file` object; inbound ciphertext is verified against its
+SHA-256 digest and decrypted. Plaintext media in an encrypted room is rejected.
+Device verification, key backup/SSSS and cross-signing UI remain unavailable.
+
+## 1.0.0 — previous stable
 
 1.0.0 adds the full dsh-im IM capability surface without changing the main
 schema (v4) or config schema (v3). `dsh-im` is the IM channel plugin for DeepSeek
@@ -44,7 +52,7 @@ capabilities are opt-in.
 - Matrix E2EE needs the default `goolm` build tag; encrypted rooms support
   text/notice only and reject encrypted media.
 
-## 0.9.35 — previous stable
+## 0.9.35 — released
 
 ### Retrieval quality
 

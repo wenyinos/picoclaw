@@ -2,8 +2,9 @@
 //
 // The unencrypted CS API supports login, sync, room join, message send/edit,
 // typing, reactions, threads and media upload/download. With the goolm build
-// tag, e2ee_mode=optional/required enables Olm/Megolm for encrypted text rooms;
-// the crypto store is persisted separately and encrypted media is rejected.
+// tag, e2ee_mode=optional/required enables Olm/Megolm for encrypted rooms;
+// text, notice and media events are encrypted with the room session, and the
+// crypto store is persisted separately.
 package matrix
 
 import (
@@ -37,6 +38,8 @@ type matrixE2EE interface {
 	// Decrypt decrypts one m.room.encrypted event. ok=false means the event
 	// could not be decrypted and must be skipped.
 	Decrypt(ctx context.Context, roomID string, event matrixEvent) (matrixEvent, bool)
+	// IsEncrypted reports whether the room has m.room.encryption state.
+	IsEncrypted(ctx context.Context, roomID string) (bool, error)
 	// Encrypt encrypts a room message when the room is encrypted. encrypted is
 	// false for unencrypted rooms and the caller sends the plaintext content.
 	Encrypt(ctx context.Context, roomID string, content any) (any, bool, error)

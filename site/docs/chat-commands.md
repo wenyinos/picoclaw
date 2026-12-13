@@ -143,7 +143,7 @@ These CLI commands and chat commands are separate entry points: CLI commands run
 
 For detailed CLI command documentation, see [CLI Commands and Parameters](/docs/configuration/cli-parameters).
 
-## IM session commands (1.0.0)
+## IM session commands (1.0.1)
 
 These commands are available from an IM chat when the runtime supports them.
 

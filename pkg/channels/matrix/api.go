@@ -208,14 +208,21 @@ func (c *MatrixChannel) joinRoom(ctx context.Context, roomID string) error {
 
 func (c *MatrixChannel) sendRoomEvent(ctx context.Context, roomID, eventType string, content any) (string, error) {
 	if c.e2ee != nil && eventType == "m.room.message" {
-		if msgType, ok := contentMsgType(content); ok && msgType != "m.text" && msgType != "m.notice" {
-			return "", fmt.Errorf("matrix: encrypted media is not supported; send text or disable E2EE for this room")
-		}
-		encrypted, isEncrypted, err := c.e2ee.Encrypt(ctx, roomID, content)
+		encryptedRoom, err := c.e2ee.IsEncrypted(ctx, roomID)
 		if err != nil {
-			return "", fmt.Errorf("matrix: encrypt event: %w", err)
+			return "", fmt.Errorf("matrix: check room encryption: %w", err)
 		}
-		if isEncrypted {
+		if encryptedRoom {
+			if msgType, ok := contentMsgType(content); ok && msgType != "m.text" && msgType != "m.notice" && !contentHasEncryptedFile(content) {
+				return "", fmt.Errorf("matrix: encrypted room media requires an encrypted file payload")
+			}
+			encrypted, isEncrypted, err := c.e2ee.Encrypt(ctx, roomID, content)
+			if err != nil {
+				return "", fmt.Errorf("matrix: encrypt event: %w", err)
+			}
+			if !isEncrypted {
+				return "", fmt.Errorf("matrix: room encryption state changed while sending")
+			}
 			eventType = "m.room.encrypted"
 			content = encrypted
 		}
@@ -319,21 +326,32 @@ func (c *MatrixChannel) uploadMedia(ctx context.Context, localPath, filename, co
 	if err != nil {
 		return "", fmt.Errorf("matrix: stat media: %w", err)
 	}
-	maxBytes := c.maxAttachmentBytes()
-	if info.Size() > maxBytes {
-		return "", fmt.Errorf("matrix: attachment %s exceeds %d bytes: %w", filename, maxBytes, channels.ErrSendFailed)
-	}
-
 	file, err := os.Open(localPath)
 	if err != nil {
 		return "", fmt.Errorf("matrix: open media: %w", err)
 	}
 	defer file.Close()
+	return c.uploadMediaReader(ctx, file, info.Size(), filename, contentType)
+}
+
+func (c *MatrixChannel) uploadMediaBytes(ctx context.Context, data []byte, filename, contentType string) (string, error) {
+	return c.uploadMediaReader(ctx, bytes.NewReader(data), int64(len(data)), filename, contentType)
+}
+
+func (c *MatrixChannel) uploadMediaReader(ctx context.Context, reader io.Reader, size int64, filename, contentType string) (string, error) {
+	maxBytes := c.maxAttachmentBytes()
+	if size > maxBytes {
+		return "", fmt.Errorf("matrix: attachment %s exceeds %d bytes: %w", filename, maxBytes, channels.ErrSendFailed)
+	}
 
 	var buf bytes.Buffer
 	writer := multipart.NewWriter(&buf)
 	header := make(textproto.MIMEHeader)
-	header.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="%s"`, escapeQuotes(filename)))
+	disposition := `form-data; name="file"`
+	if filename != "" {
+		disposition += fmt.Sprintf(`; filename="%s"`, escapeQuotes(filename))
+	}
+	header.Set("Content-Disposition", disposition)
 	if contentType != "" {
 		header.Set("Content-Type", contentType)
 	}
@@ -341,14 +359,17 @@ func (c *MatrixChannel) uploadMedia(ctx context.Context, localPath, filename, co
 	if err != nil {
 		return "", fmt.Errorf("matrix: build upload: %w", err)
 	}
-	if _, err := io.Copy(part, file); err != nil {
+	if _, err := io.Copy(part, reader); err != nil {
 		return "", fmt.Errorf("matrix: read media: %w", err)
 	}
 	if err := writer.Close(); err != nil {
 		return "", fmt.Errorf("matrix: finish upload: %w", err)
 	}
 
-	path := uploadPath + "?filename=" + url.QueryEscape(filename)
+	path := uploadPath
+	if filename != "" {
+		path += "?filename=" + url.QueryEscape(filename)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.homeserver+path, &buf)
 	if err != nil {
 		return "", fmt.Errorf("matrix: build upload request: %w", err)

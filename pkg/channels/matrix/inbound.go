@@ -4,8 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"mime"
 	"os"
+	"path/filepath"
 	"strings"
+
+	"maunium.net/go/mautrix/event"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
@@ -47,15 +51,16 @@ type matrixEvent struct {
 }
 
 type messageContent struct {
-	MsgType       string     `json:"msgtype"`
-	Body          string     `json:"body"`
-	URL           string     `json:"url"`
-	Filename      string     `json:"filename"`
-	Format        string     `json:"format"`
-	FormattedBody string     `json:"formatted_body"`
-	Info          *mediaInfo `json:"info,omitempty"`
-	Mentions      *mentions  `json:"m.mentions,omitempty"`
-	RelatesTo     *relatesTo `json:"m.relates_to,omitempty"`
+	MsgType       string                   `json:"msgtype"`
+	Body          string                   `json:"body"`
+	URL           string                   `json:"url"`
+	File          *event.EncryptedFileInfo `json:"file,omitempty"`
+	Filename      string                   `json:"filename"`
+	Format        string                   `json:"format"`
+	FormattedBody string                   `json:"formatted_body"`
+	Info          *mediaInfo               `json:"info,omitempty"`
+	Mentions      *mentions                `json:"m.mentions,omitempty"`
+	RelatesTo     *relatesTo               `json:"m.relates_to,omitempty"`
 }
 
 type mediaInfo struct {
@@ -203,7 +208,7 @@ func (c *MatrixChannel) handleRoomEvent(ctx context.Context, roomID string, even
 		body = content.Body
 	default:
 		body = mediaAnnotation(content.MsgType, content.Body)
-		if content.URL != "" {
+		if content.URL != "" || content.File != nil {
 			ref, err := c.downloadMediaToStore(ctx, content, chatID, event.EventID)
 			if err != nil {
 				logger.WarnCF(componentName, "Failed to download media", map[string]any{
@@ -355,17 +360,38 @@ func (c *MatrixChannel) isDirectRoom(ctx context.Context, roomID string) bool {
 }
 
 func (c *MatrixChannel) downloadMediaToStore(ctx context.Context, content messageContent, chatID, eventID string) (string, error) {
-	data, contentType, err := c.downloadMedia(ctx, content.URL)
+	mediaURL := content.URL
+	if content.File != nil {
+		if content.File.URL == "" {
+			return "", fmt.Errorf("matrix: encrypted media is missing its URL")
+		}
+		mediaURL = string(content.File.URL)
+	}
+	if mediaURL == "" {
+		return "", fmt.Errorf("matrix: media is missing its URL")
+	}
+
+	data, contentType, err := c.downloadMedia(ctx, mediaURL)
 	if err != nil {
 		return "", err
+	}
+	if content.File != nil {
+		data, err = decryptMediaData(data, content.File)
+		if err != nil {
+			return "", err
+		}
 	}
 
 	filename := sanitizeFilename(content.Body)
 	if filename == "attachment" && content.Filename != "" {
 		filename = sanitizeFilename(content.Filename)
 	}
-	if contentType == "" && content.Info != nil {
+	if content.Info != nil && content.Info.MimeType != "" {
 		contentType = content.Info.MimeType
+	} else if contentType == "" || strings.EqualFold(contentType, "application/octet-stream") {
+		if inferred := mime.TypeByExtension(filepath.Ext(filename)); inferred != "" {
+			contentType = inferred
+		}
 	}
 
 	dir := mediaTempDir()

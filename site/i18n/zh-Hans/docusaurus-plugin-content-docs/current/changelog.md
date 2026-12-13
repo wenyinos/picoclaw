@@ -5,7 +5,14 @@ title: 更新日志
 
 # 更新日志
 
-## 1.0.0 —— 当前稳定版
+## 1.0.1 —— 当前稳定版
+
+1.0.1 新增 Matrix E2EE 加密媒体，主库 Schema 保持 v4、配置 Schema 保持 v3。
+图片、文件、音频、视频在上传前使用 AES-256-CTR 加密并以 `file` 对象发送；
+入站密文校验 SHA-256 后解密。加密房间内的明文媒体会被拒绝。设备验证、
+密钥备份/SSSS 与交叉签名 UI 仍未提供。
+
+## 1.0.0 —— 上一稳定版
 
 1.0.0 一次性补齐 dsh-im 的 IM 能力，主库 Schema 保持 v4、配置 Schema 保持 v3。
 `dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；本版本以其
@@ -30,7 +37,7 @@ title: 更新日志
 - 不需要数据库迁移；Schema 仍为 v4。只有缺少 `personas.domain_id` 的旧 v4 库仍需显式 `picoclaw memory migrate`。
 - Matrix E2EE 使用默认 `goolm` 构建标签；加密房间只支持 text/notice，加密媒体明确拒绝。
 
-## 0.9.35 —— 上一稳定版
+## 0.9.35 —— 已发布
 
 ### 检索质量
 

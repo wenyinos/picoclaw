@@ -11,18 +11,18 @@ PicoClaw is a self-hosted personal AI assistant written in Go. It runs on a lapt
 home server or a small board, connects to the chat apps you already use, executes
 tools, and keeps a workspace you own.
 
-This documentation follows the **`wenyinos/picoclaw` fork** at release **1.0.0**. The
+This documentation follows the **`wenyinos/picoclaw` fork** at release **1.0.1**. The
 upstream project is [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw). The fork's
-0.7–1.0.0 version numbers are an independent release line and do not correspond to
+0.7–1.0.1 version numbers are an independent release line and do not correspond to
 upstream tags; upstream's latest release is v0.3.1.
 
 `dsh-im` refers to the IM channel plugin for DeepSeek Harness (DSH), an external
-project. The 1.0.0 release uses its 5.13.0 channel surface as the capability-parity
+project. The 1.0.0 release used its 5.13.0 channel surface as the capability-parity
 target; dsh-im is not a PicoClaw runtime dependency.
 
 ## Why this fork
 
-The 0.7–1.0.0 lines turn the memory V4 foundation into a governed, fail-closed memory
+The 0.7–1.0.1 lines turn the memory V4 foundation into a governed, fail-closed memory
 system and add the dsh-im IM capability surface:
 
 | Area | What you get |
@@ -35,7 +35,15 @@ system and add the dsh-im IM capability surface:
 | 🖥️ **Companion dashboard** | `/memory` provides overview, search, review, relationship/persona editing, settings, Database maintenance and the 0.7.26 upgrade wizard. |
 | 📦 **Portable workspace** | Relative paths, `memory.db` + `forget-ledger.db` as a pair, no machine-specific absolute paths. |
 
-## What's new in 1.0.0
+## What's new in 1.0.1
+
+1.0.1 adds Matrix E2EE encrypted media while keeping schema v4 and config schema
+v3. Images, files, audio and video are encrypted with AES-256-CTR before upload,
+sent as `file` objects, verified against their SHA-256 digest on receive and
+decrypted into the media store; plaintext media in encrypted rooms is rejected.
+Device verification, key backup/SSSS and cross-signing UI remain unavailable.
+
+## 1.0.0: IM parity (retained)
 
 1.0.0 adds the full dsh-im IM capability surface while keeping schema v4 and
 config schema v3. Existing configs load unchanged; new features are opt-in.

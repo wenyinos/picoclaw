@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '1.0.0',
+    value: '1.0.1',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -34,31 +34,24 @@ const stats = [
 const releaseHighlights = [
   {
     number: '01',
-    titleId: 'release.chunks.title',
-    title: 'Four new IM channels',
-    bodyId: 'release.chunks.body',
-    body: 'WeCom App (HTTP callback + AES), Email (IMAP/SMTP), Matrix (CS API with goolm text E2EE) and iMessage (all platforms, text plus image/file attachments). Existing channels keep their previous behavior.',
+    titleId: 'release.matrix-media.title',
+    title: 'Matrix encrypted media',
+    bodyId: 'release.matrix-media.body',
+    body: 'Images, files, audio and video are encrypted with AES-256-CTR before upload and sent as Matrix file objects; plaintext media is rejected in encrypted rooms.',
   },
   {
     number: '02',
-    titleId: 'release.routing.title',
-    title: 'Group history, opt-in',
-    bodyId: 'release.routing.body',
-    body: 'Telegram, Discord, Slack, Feishu, QQ and WhatsApp groups can archive messages and files locally. group_history and group_file answer on demand; bulk prompt injection is a separate, bounded, default-off switch.',
+    titleId: 'release.matrix-inbound.title',
+    title: 'Verified inbound media',
+    bodyId: 'release.matrix-inbound.body',
+    body: 'Downloaded ciphertext is checked against its SHA-256 digest and decrypted before it reaches the media store; MIME falls back to the filename when info.mimetype is absent.',
   },
   {
     number: '03',
-    titleId: 'release.floors.title',
-    title: 'Queue, delivery and approvals',
-    bodyId: 'release.floors.body',
-    body: 'Per-channel steer/queue mode persists across restarts and reports interrupted turns once. Stable bot_id + target_id proactive delivery, session sync, and Discord Approve/Reject tool approvals with text fallback are included.',
-  },
-  {
-    number: '04',
-    titleId: 'release.mmr.title',
-    title: 'Native depth and multi-bot',
-    bodyId: 'release.mmr.body',
-    body: 'Feishu live COT, DingTalk AI Card, QQ native menu, Slack/Discord streaming, WhatsApp native modes and a WeChat quota queue join a dashboard that can add and delete channel instances.',
+    titleId: 'release.matrix-boundary.title',
+    title: 'No schema change',
+    bodyId: 'release.matrix-boundary.body',
+    body: '1.0.1 keeps schema v4 and config schema v3, so existing config.json files load unchanged. Device verification, key backup/SSSS and cross-signing UI remain follow-ups.',
   },
 ];
 
@@ -198,13 +191,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 1.0.0: full dsh-im IM parity with WeCom App, Email, Matrix E2EE, iMessage attachments, group history, proactive delivery, approvals, native platform features and a multi-instance dashboard."
+      description="PicoClaw 1.0.1: Matrix E2EE encrypted media with SHA-256 verification, plus the full 1.0.0 dsh-im IM surface, governed SQLite memory and a self-hosted Go runtime."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v1.0.0 · Current stable</Translate>
+            <Translate id="homepage.badge">v1.0.1 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,15 +244,13 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 1.0.0</Translate>
+                <Translate id="release.title">New in 1.0.1</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  1.0.0 completes the dsh-im IM surface while keeping schema v4
-                  and config schema v3. New channels, group history, queue
-                  persistence, proactive delivery, Discord approvals, context
-                  enhancement and native platform updates are opt-in; existing
-                  config.json files still load.
+                  1.0.1 adds Matrix E2EE encrypted media on top of the 1.0.0
+                  IM surface, while keeping schema v4 and config schema v3.
+                  Existing config.json files still load.
                 </Translate>
               </p>
             </div>
@@ -366,7 +357,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 1.0.0 release. The upstream project is sipeed/picoclaw.
+                the 1.0.1 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

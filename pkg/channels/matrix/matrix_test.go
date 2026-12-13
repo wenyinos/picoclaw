@@ -13,6 +13,10 @@ import (
 	"testing"
 	"time"
 
+	"maunium.net/go/mautrix/crypto/attachment"
+	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/id"
+
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/media"
@@ -591,5 +595,203 @@ func TestJoinOnInvite(t *testing.T) {
 	}
 	if len(joined) != 1 || joined[0] != "!new:test" {
 		t.Fatalf("joined = %v", joined)
+	}
+}
+
+type fakeMatrixE2EE struct {
+	encrypted bool
+}
+
+func (f fakeMatrixE2EE) Decrypt(context.Context, string, matrixEvent) (matrixEvent, bool) {
+	return matrixEvent{}, false
+}
+
+func (f fakeMatrixE2EE) IsEncrypted(context.Context, string) (bool, error) {
+	return f.encrypted, nil
+}
+
+func (f fakeMatrixE2EE) Encrypt(_ context.Context, _ string, content any) (any, bool, error) {
+	return content, f.encrypted, nil
+}
+
+func (f fakeMatrixE2EE) Close() error {
+	return nil
+}
+
+func TestSendMediaEncryptsInEncryptedRoom(t *testing.T) {
+	var (
+		mu       sync.Mutex
+		uploaded []byte
+		sentBody map[string]any
+		sentPath string
+	)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == uploadPath:
+			reader, err := r.MultipartReader()
+			if err != nil {
+				t.Errorf("MultipartReader: %v", err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			part, err := reader.NextPart()
+			if err != nil {
+				t.Errorf("NextPart: %v", err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			data, _ := io.ReadAll(part)
+			mu.Lock()
+			uploaded = data
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]string{"content_uri": "mxc://media.test/encrypted"})
+		case strings.Contains(r.URL.Path, "/send/"):
+			raw, _ := io.ReadAll(r.Body)
+			var body map[string]any
+			_ = json.Unmarshal(raw, &body)
+			mu.Lock()
+			sentBody = body
+			sentPath = r.URL.Path
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]string{"event_id": "$encrypted"})
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	ch, _ := newTestChannel(t, server.URL, nil)
+	ch.e2ee = fakeMatrixE2EE{encrypted: true}
+	store := media.NewFileMediaStore()
+	ch.SetMediaStore(store)
+
+	plaintext := []byte("png-bytes")
+	localPath := filepath.Join(t.TempDir(), "photo.png")
+	if err := os.WriteFile(localPath, plaintext, 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	ref, err := store.Store(localPath, media.MediaMeta{Filename: "photo.png", ContentType: "image/png"}, "scope")
+	if err != nil {
+		t.Fatalf("Store: %v", err)
+	}
+
+	ids, err := ch.SendMedia(context.Background(), bus.OutboundMediaMessage{
+		ChatID: "!room:test",
+		Parts: []bus.MediaPart{{
+			Type:        "image",
+			Ref:         ref,
+			Filename:    "photo.png",
+			ContentType: "image/png",
+		}},
+	})
+	if err != nil {
+		t.Fatalf("SendMedia: %v", err)
+	}
+	if len(ids) != 1 || ids[0] != "$encrypted" {
+		t.Fatalf("ids = %v", ids)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if !strings.Contains(sentPath, "/send/m.room.encrypted/") {
+		t.Fatalf("send path = %q", sentPath)
+	}
+	if _, ok := sentBody["url"]; ok {
+		t.Fatalf("encrypted media must not expose a plaintext url: %+v", sentBody)
+	}
+	fileValue, ok := sentBody["file"].(map[string]any)
+	if !ok {
+		t.Fatalf("file = %+v", sentBody["file"])
+	}
+	if fileValue["url"] != "mxc://media.test/encrypted" {
+		t.Fatalf("file.url = %v", fileValue["url"])
+	}
+	info, _ := sentBody["info"].(map[string]any)
+	if info["mimetype"] != "image/png" || info["size"] != float64(len(plaintext)) {
+		t.Fatalf("info = %+v", info)
+	}
+
+	rawFile, err := json.Marshal(fileValue)
+	if err != nil {
+		t.Fatalf("marshal file: %v", err)
+	}
+	var encInfo event.EncryptedFileInfo
+	if err := json.Unmarshal(rawFile, &encInfo); err != nil {
+		t.Fatalf("unmarshal file: %v", err)
+	}
+	decrypted, err := encInfo.DecryptInPlaceReturn(uploaded)
+	if err != nil {
+		t.Fatalf("decrypt uploaded media: %v", err)
+	}
+	if string(decrypted) != string(plaintext) {
+		t.Fatalf("decrypted = %q, want %q", decrypted, plaintext)
+	}
+}
+
+func TestDownloadEncryptedMediaDecrypts(t *testing.T) {
+	plaintext := []byte("encrypted-image-bytes")
+	encFile := attachment.NewEncryptedFile()
+	ciphertext := encFile.Encrypt(plaintext)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.Contains(r.URL.Path, "/media/download/media.test/enc") {
+			t.Errorf("unexpected request %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/octet-stream")
+		_, _ = w.Write(ciphertext)
+	}))
+	defer server.Close()
+
+	ch, _ := newTestChannel(t, server.URL, nil)
+	store := media.NewFileMediaStore()
+	ch.SetMediaStore(store)
+
+	rawContent, err := json.Marshal(map[string]any{
+		"msgtype": "m.image",
+		"body":    "pic.png",
+		"file": &event.EncryptedFileInfo{
+			EncryptedFile: *encFile,
+			URL:           id.ContentURIString("mxc://media.test/enc"),
+		},
+		"info": map[string]any{"mimetype": "image/png", "size": len(plaintext)},
+	})
+	if err != nil {
+		t.Fatalf("marshal content: %v", err)
+	}
+	var content messageContent
+	if err := json.Unmarshal(rawContent, &content); err != nil {
+		t.Fatalf("unmarshal content: %v", err)
+	}
+
+	ref, err := ch.downloadMediaToStore(context.Background(), content, "!room:test", "$media")
+	if err != nil {
+		t.Fatalf("downloadMediaToStore: %v", err)
+	}
+	path, err := store.Resolve(ref)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if string(data) != string(plaintext) {
+		t.Fatalf("downloaded = %q, want %q", data, plaintext)
+	}
+}
+
+func TestEncryptedRoomRejectsPlaintextMedia(t *testing.T) {
+	ch, _ := newTestChannel(t, "http://127.0.0.1:1", nil)
+	ch.e2ee = fakeMatrixE2EE{encrypted: true}
+	_, err := ch.sendRoomEvent(context.Background(), "!room:test", "m.room.message", map[string]any{
+		"msgtype": "m.image",
+		"body":    "photo.png",
+		"url":     "mxc://media.test/plaintext",
+	})
+	if err == nil || !strings.Contains(err.Error(), "encrypted file payload") {
+		t.Fatalf("error = %v", err)
 	}
 }

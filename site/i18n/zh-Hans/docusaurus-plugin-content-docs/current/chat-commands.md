@@ -143,7 +143,7 @@ Telegram 风格的 `/command@botname` 也会被解析为对应命令。
 
 CLI 命令的详细文档请参阅 [CLI 命令与参数](/docs/configuration/cli-parameters)。
 
-## IM 会话命令（1.0.0）
+## IM 会话命令（1.0.1）
 
 以下命令在运行时支持时可直接在 IM 聊天中使用。
 
