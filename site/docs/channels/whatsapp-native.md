@@ -68,3 +68,7 @@ rm -rf ~/.picoclaw/workspace/whatsapp
   users who cannot run a bridge.
 - The plain `whatsapp` type always uses the bridge path. Setting `use_native` on it does
   not select native mode.
+
+## 1.1.0 LID self-chat
+
+The native channel recognises `@lid` self-chat in addition to the phone-number JID. Message edits are disabled for that chat, so the complete answer is sent as a new message instead of leaving a stale placeholder.

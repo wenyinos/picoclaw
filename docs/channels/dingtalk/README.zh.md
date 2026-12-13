@@ -34,3 +34,8 @@
 3. 从应用设置中获取 Client ID 和 Client Secret
 4. 配置OAuth和事件订阅(如需要)
 5. 将 Client ID 和 Client Secret 填入配置文件中
+
+## 1.1.0 回复格式与菜单
+
+- `reply_format`：`card`（默认，Markdown）或 `text`（只发纯文本）。
+- `card_menu`：配置 `card_template_id` 与 `robot_code` 后把 `/menu` 渲染为 AI 卡片；失败回退文字菜单。

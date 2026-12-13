@@ -175,6 +175,64 @@ export function FeishuForm({
             registerFlusher={registerArrayFieldFlusher}
             resetVersion={arrayFieldResetVersion}
           />
+
+          <div>
+            <SwitchCardField
+              label={t("channels.field.replyInThread")}
+              hint={t("channels.form.desc.replyInThread")}
+              checked={asBool(config.reply_in_thread)}
+              onCheckedChange={(checked) =>
+                onChange("reply_in_thread", checked)
+              }
+              ariaLabel={t("channels.field.replyInThread")}
+            />
+          </div>
+
+          <div>
+            <SwitchCardField
+              label={t("channels.field.cardMenu")}
+              hint={t("channels.form.desc.feishuCardMenu")}
+              checked={asBool(config.card_menu)}
+              onCheckedChange={(checked) => onChange("card_menu", checked)}
+              ariaLabel={t("channels.field.cardMenu")}
+            />
+          </div>
+
+          <div>
+            <SwitchCardField
+              label={t("channels.field.autoTopicOnMention")}
+              hint={t("channels.form.desc.autoTopicOnMention")}
+              checked={asBool(config.auto_topic_on_mention)}
+              onCheckedChange={(checked) =>
+                onChange("auto_topic_on_mention", checked)
+              }
+              ariaLabel={t("channels.field.autoTopicOnMention")}
+            />
+          </div>
+
+          <div>
+            <SwitchCardField
+              label={t("channels.field.nativeCommandPanel")}
+              hint={t("channels.form.desc.nativeCommandPanel")}
+              checked={asBool(config.native_command_panel)}
+              onCheckedChange={(checked) =>
+                onChange("native_command_panel", checked)
+              }
+              ariaLabel={t("channels.field.nativeCommandPanel")}
+            />
+          </div>
+
+          <div>
+            <SwitchCardField
+              label={t("channels.field.assistantCenterCard")}
+              hint={t("channels.form.desc.assistantCenterCard")}
+              checked={asBool(config.assistant_center_card)}
+              onCheckedChange={(checked) =>
+                onChange("assistant_center_card", checked)
+              }
+              ariaLabel={t("channels.field.assistantCenterCard")}
+            />
+          </div>
         </CardContent>
       </Card>
     </div>

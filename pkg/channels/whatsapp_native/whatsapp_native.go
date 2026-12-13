@@ -402,7 +402,7 @@ func (c *WhatsAppNativeChannel) handleIncoming(evt *events.Message) {
 	mentioned := quotedBot || c.mentionsOwnUser(contextInfo)
 
 	isGroup := evt.Info.IsGroup || evt.Info.Chat.Server == types.GroupServer
-	selfChat := !isGroup && isWhatsAppSelfChat(chatID, c.ownID())
+	selfChat := !isGroup && c.isOwnChat(chatID)
 	if !whatsappAccessAllowed(c.mode, c.contacts, isGroup, selfChat, senderID, mentioned) {
 		logger.DebugCF("whatsapp", "Ignoring message outside access mode", map[string]any{
 			"chat_id":  chatID,
@@ -493,6 +493,32 @@ func (c *WhatsAppNativeChannel) ownID() string {
 		return ""
 	}
 	return client.Store.ID.ToNonAD().String()
+}
+
+// ownLID returns the account's privacy-preserving LID JID when the device has
+// one. LID self-chat messages arrive with a @lid chat ID that does not match
+// the phone-number JID.
+func (c *WhatsAppNativeChannel) ownLID() string {
+	c.mu.Lock()
+	client := c.client
+	c.mu.Unlock()
+	if client == nil || client.Store == nil {
+		return ""
+	}
+	lid := client.Store.GetLID()
+	if lid.IsEmpty() {
+		return ""
+	}
+	return lid.ToNonAD().String()
+}
+
+// isOwnChat reports whether chatID is the account's own direct chat, matching
+// both the phone-number JID and the LID JID.
+func (c *WhatsAppNativeChannel) isOwnChat(chatID string) bool {
+	if isWhatsAppSelfChat(chatID, c.ownID()) {
+		return true
+	}
+	return isWhatsAppLIDSelfChat(chatID, c.ownLID())
 }
 
 func (c *WhatsAppNativeChannel) mentionsOwnUser(info *waE2E.ContextInfo) bool {

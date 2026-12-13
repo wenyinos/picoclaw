@@ -43,6 +43,8 @@ Common fields stay at the channel entry level:
 | `enabled` | Start the channel when the gateway starts |
 | `type` | Channel type from the table below |
 | `allow_from` | Sender allowlist; empty allows all, `["*"]` is also accepted |
+| `agent_id` | Bind this bot to an existing agent; a chat-level `/workspace` override still wins |
+| `alias` | Console-only display name; routing keeps the config key |
 | `reasoning_channel_id` | Route reasoning output to a separate chat |
 | `group_trigger` | Group behavior: `mention_only`, `prefixes` |
 | `typing` | Typing indicator settings |
@@ -54,6 +56,23 @@ Common fields stay at the channel entry level:
 The legacy top-level `channels` key and the flat channel layout are migrated to
 `channel_list` + `settings` when a version 2 config is loaded. New configs should use
 the current shape directly.
+
+## New in 1.1.0
+
+- **Five-language bot text** — `agents.defaults.bot_language` (default `zh`; also
+  `en`, `pt-BR`, `bn-IN`, `cs`) localizes fixed commands, menus, help, usage and
+  errors.
+- **Telegram scoped allowlists** — `dm_allow_from`, `group_allow_from` and
+  `command_allow_from` under `settings`; empty values fall back to `allow_from`.
+- **QQ / Weixin SILK voice** — `voice_silk_enabled` plus `voice_max_seconds`
+  (5/15/30/60); only 24 kHz mono TTS is encoded and longer audio is sent as a file.
+- **Feishu** — `auto_topic_on_mention`, `native_command_panel`,
+  `assistant_center_card`, and automatic voice replies for voice input.
+- **DingTalk** — `reply_format=card|text` and `card_menu`.
+- **WhatsApp native** — LID self-chat edits are disabled; the answer is sent as a
+  new message.
+- **Connection tests** — `POST /api/channels/{name}/test` probes credentials and
+  connectivity without creating a session or calling the model.
 
 ## Supported channel types
 

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -281,5 +282,103 @@ func TestHandleGetChannelConfig_ReturnsDefaultShapeForMissingChannel(t *testing.
 	}
 	if got := resp.Config["enabled"]; got != false {
 		t.Fatalf("config.enabled = %#v, want false", got)
+	}
+}
+
+func TestChannelAgentBindingAndAliasRoundTrip(t *testing.T) {
+	configPath, cleanup := setupOAuthTestEnv(t)
+	defer cleanup()
+
+	h := NewHandler(configPath)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	req := httptest.NewRequest(http.MethodPatch, "/api/config", bytes.NewBufferString(`{
+		"channel_list": {
+			"telegram": {
+				"type": "telegram",
+				"agent_id": "main",
+				"alias": "Support bot",
+				"settings": {"token": "123456:test"}
+			}
+		}
+	}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+
+	catalogReq := httptest.NewRequest(http.MethodGet, "/api/channels/catalog", nil)
+	catalogRec := httptest.NewRecorder()
+	mux.ServeHTTP(catalogRec, catalogReq)
+	if catalogRec.Code != http.StatusOK {
+		t.Fatalf("catalog status = %d", catalogRec.Code)
+	}
+	var catalog struct {
+		Channels []struct {
+			Name        string `json:"name"`
+			DisplayName string `json:"display_name"`
+		} `json:"channels"`
+	}
+	if err := json.Unmarshal(catalogRec.Body.Bytes(), &catalog); err != nil {
+		t.Fatalf("catalog decode: %v", err)
+	}
+	found := false
+	for _, item := range catalog.Channels {
+		if item.Name == "telegram" {
+			found = true
+			if item.DisplayName != "Support bot" {
+				t.Fatalf("display_name = %q, want Support bot", item.DisplayName)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("telegram missing from catalog")
+	}
+
+	cfgReq := httptest.NewRequest(http.MethodGet, "/api/channels/telegram/config", nil)
+	cfgRec := httptest.NewRecorder()
+	mux.ServeHTTP(cfgRec, cfgReq)
+	if cfgRec.Code != http.StatusOK {
+		t.Fatalf("channel config status = %d", cfgRec.Code)
+	}
+	var resp struct {
+		Config   map[string]any `json:"config"`
+		AgentIDs []string       `json:"agent_ids"`
+	}
+	if err := json.Unmarshal(cfgRec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("channel config decode: %v", err)
+	}
+	if resp.Config["agent_id"] != "main" || resp.Config["alias"] != "Support bot" {
+		t.Fatalf("config = %#v", resp.Config)
+	}
+	if len(resp.AgentIDs) == 0 || resp.AgentIDs[0] != "main" {
+		t.Fatalf("agent_ids = %#v", resp.AgentIDs)
+	}
+}
+
+func TestChannelAgentBindingRejectsUnknownAgent(t *testing.T) {
+	configPath, cleanup := setupOAuthTestEnv(t)
+	defer cleanup()
+
+	h := NewHandler(configPath)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	req := httptest.NewRequest(http.MethodPatch, "/api/config", bytes.NewBufferString(`{
+		"channel_list": {
+			"telegram": {
+				"type": "telegram",
+				"agent_id": "ghost"
+			}
+		}
+	}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400, body=%s", rec.Code, rec.Body.String())
 	}
 }

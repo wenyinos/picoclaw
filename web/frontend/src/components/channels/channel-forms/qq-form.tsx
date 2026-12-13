@@ -187,6 +187,45 @@ export function QqForm({
 
       <Card className="shadow-sm">
         <CardContent className="divide-border/60 divide-y px-6 py-0 [&>div]:py-5">
+          <div>
+            <SwitchCardField
+              label={t("channels.field.voiceSilkEnabled")}
+              hint={t("channels.form.desc.voiceSilkEnabled")}
+              checked={asBool(config.voice_silk_enabled)}
+              disabled={!asBool(config.voice_enabled)}
+              onCheckedChange={(checked) =>
+                onChange("voice_silk_enabled", checked)
+              }
+              ariaLabel={t("channels.field.voiceSilkEnabled")}
+            />
+          </div>
+          <Field
+            label={t("channels.field.voiceMaxSeconds")}
+            hint={t("channels.form.desc.voiceMaxSeconds")}
+          >
+            <Select
+              value={String(config.voice_max_seconds ?? 60)}
+              onValueChange={(value) =>
+                onChange("voice_max_seconds", Number(value))
+              }
+            >
+              <SelectTrigger className="h-9">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {[5, 15, 30, 60].map((value) => (
+                  <SelectItem key={value} value={String(value)}>
+                    {value}s
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+        </CardContent>
+      </Card>
+
+      <Card className="shadow-sm">
+        <CardContent className="divide-border/60 divide-y px-6 py-0 [&>div]:py-5">
           <ChannelArrayListField
             label={t("channels.field.allowFrom")}
             hint={t("channels.form.desc.allowFrom")}

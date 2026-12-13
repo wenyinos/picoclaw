@@ -23,7 +23,7 @@
 
 > **Fork 声明：** 本仓库是 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)
 > 的 `wenyinos/picoclaw` fork。Fork 创建于 2026 年 9 月，基线是上游 `main` 分支，
-> 当时上游最新 tag 为 v0.3.1。本仓库的版本号（0.7 到 1.0.1）属于 fork 自己的发布线，
+> 当时上游最新 tag 为 v0.3.1。本仓库的版本号（0.7 到 1.1.0）属于 fork 自己的发布线，
 > 与上游 tag 不对应。Fork 保留上游 Go module 路径（`github.com/sipeed/picoclaw`）
 > 以兼容既有 import，因此不支持 `go install github.com/wenyinos/picoclaw/...@<版本>`；
 > 请使用 release 二进制，或在仓库内执行 `make build`。
@@ -32,7 +32,7 @@
 
 PicoClaw 是一个可以运行在笔记本、家庭服务器或十美元开发板上的自托管 AI 助手。它接入你现有的聊天应用和模型服务，能执行工具，并把数据保存在你自己的 workspace 里。
 
-**1.0.1 是当前稳定版本。** 本版本新增 Matrix E2EE 加密媒体：图片、文件、音频、视频在上传前使用 AES-256-CTR 加密，入站密文校验 SHA-256 后解密，加密房间内的明文媒体会被拒绝。它保留 1.0.0 的 dsh-im IM 能力面：企业微信应用、邮件、Matrix（goolm 文本 E2EE）、iMessage 全平台附件、飞书 live COT/卡片/线程/合并转发、钉钉 AI Card/媒体、QQ 原生菜单、Slack/Discord 流式、Discord 批准/拒绝按钮、WhatsApp native 访问模式/媒体/编辑、微信发送额度队列、群历史与可选上下文注入、排队/插话持久化与重启提示、主动投递与会话同步、上下文增强、入站图片策略、多实例控制台与扩展命令集。同时保留 0.9.35 的检索证据门槛、0.9.33 的分块语义索引/查询分流/MMR、最大并行会话、Voice Studio、伴侣状态、知乎工具与工具私聊/群聊双开关。主库 Schema 仍为 v4，配置 Schema 为 v3；新能力默认关闭。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；1.0.0 以其 5.13.0 的渠道能力面作为对齐目标，不引入运行时依赖。配置示例与升级说明见 [1.0.1 发布说明](../releases/v1.0.1.md) 与 [1.0.0 发布说明](../releases/v1.0.0.md)。
+**1.1.0 是当前稳定版本。** 本版本完成 IM 补全：QQ/微信 SILK 语音条（`voice_silk_enabled`，60 秒硬限制）、`agents.defaults.bot_language` 五语言固定命令/菜单文案、工具调用原文防护与有界出站 outbox、Telegram 分域白名单、飞书话题/命令面板/助手中心卡、钉钉 card/text 回复格式与卡片菜单、WhatsApp LID 自聊、每 bot `agent_id`/`alias` 与后台连接测试。同时保留 1.0.1 的 Matrix E2EE 加密媒体、1.0.0 的 dsh-im IM 能力面（企业微信应用、邮件、Matrix goolm 文本 E2EE、iMessage 附件、飞书 live COT/卡片/线程/合并转发、钉钉 AI Card/媒体、QQ 原生菜单、Slack/Discord 流式、Discord 批准/拒绝按钮、WhatsApp native、微信群发队列、群历史、排队/插话持久化、主动投递、多实例控制台与扩展命令集），以及 0.9.35 的检索证据门槛、0.9.33 的分块语义索引/查询分流/MMR、最大并行会话、Voice Studio、伴侣状态、知乎工具与工具私聊/群聊双开关。主库 Schema 仍为 v4，配置 Schema 为 v3；旧 `config.json` 可直接加载。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；1.0.0 以其 5.13.0 的渠道能力面作为对齐目标，不引入运行时依赖。配置示例与升级说明见 [1.1.0 发布说明](../releases/v1.1.0.md)、[1.0.1 发布说明](../releases/v1.0.1.md) 与 [1.0.0 发布说明](../releases/v1.0.0.md)。
 
 ### 版本进度
 
@@ -41,17 +41,18 @@ PicoClaw 是一个可以运行在笔记本、家庭服务器或十美元开发�
 
 | 版本 | 状态 | 主要内容 |
 |---|---|---|
-| 1.0.1 | 当前稳定版 | Matrix E2EE 加密媒体（AES-256-CTR、SHA-256 校验、拒绝明文媒体）；保留 1.0.0 的 IM 能力面 |
+| 1.1.0 | 当前稳定版 | SILK 语音条、五语言机器人文案、出站防护/outbox、Telegram 分域白名单、飞书话题/命令面板、钉钉 card/text、WhatsApp LID、每 bot `agent_id`/`alias` 与连接测试；保留 1.0.1 Matrix E2EE |
+| 1.0.1 | 上一稳定版 | Matrix E2EE 加密媒体（AES-256-CTR、SHA-256 校验、拒绝明文媒体）；保留 1.0.0 的 IM 能力面 |
 | 1.0.0 | 上一稳定版 | 全量 IM 能力：企业微信应用、邮件、Matrix goolm E2EE、iMessage 附件、飞书 live COT、钉钉 AI Card、QQ 原生菜单、Slack/Discord 流式、Discord 审批、WhatsApp native、微信群发队列、群历史、主动投递、多实例控制台 |
 | 0.9.35 | 已发布 | 检索证据门槛、`semantic_min_similarity` 默认 0.50、时间数量查询、块片段、整条向量兜底降权、profile/realm 排序；数据库维护入口与重启按钮 |
 | 0.9.33 | 已发布 | 分块语义索引（`entry_embedding_chunks`）、查询类型分流与 BM25、语义/最终分下限、MMR 与 realm/profile 配额 |
-| 0.9.32 | 已发布 | 后台「最大并行会话数」（1–8）、记忆页「创建索引」手动回填（缺 `entry_embeddings` 不执行）、`embedding_model` 别名解析修复 |
 
 <details>
 <summary>更早版本（0.7.0–0.9.31）</summary>
 
 | 版本 | 状态 | 主要内容 |
 |---|---|---|
+| 0.9.32 | 已发布 | 后台「最大并行会话数」（1–8）、记忆页「创建索引」手动回填（缺 `entry_embeddings` 不执行）、`embedding_model` 别名解析修复 |
 | 0.9.31 | 已发布 | Voice Studio（阿里云伶鹊）第三个语音 Provider：平台原点映射 `/v1/tts/synthesize`、平台音色 ID（系统音色或克隆音色）、preset/style 模式 |
 | 0.9.30 | 已发布 | 默认关闭的伴侣状态（情绪/阶段/里程碑）、知乎站内搜索/热榜/直答/知识库/PDF-PPT 工具（统一密钥）、工具私聊/群聊双开关、除硬件外默认开启 |
 | 0.9.21 | 已发布 | 后台 Agent 全局温度设置、`memory` search 支持 `limit`、gofmt 全仓、0.9.20 QQ 部署验证 |
@@ -237,9 +238,9 @@ picoclaw memory render
 
 ---
 
-## 迁移到 1.0.1
+## 迁移到 1.1.0
 
-1.0.1 本身不改主库 Schema，也不改配置 Schema：当前 v4 数据库和旧 `config.json`
+1.1.0 本身不改主库 Schema，也不改配置 Schema：当前 v4 数据库和旧 `config.json`
 都可以直接加载，新增 IM 能力均为可选。下面的步骤是 **0.7 系列引入的一次性
 v3 → v4 记忆迁移**，只适用于尚未升级到 v4 的 workspace，或缺少 required
 `personas.domain_id` 列的旧 v4 库。若 `picoclaw memory stats` 已显示 schema v4
@@ -263,7 +264,7 @@ required`，直到运行 `picoclaw memory migrate` 或使用 `/memory` → “�
    cp -a ~/.picoclaw/workspace ~/.picoclaw/workspace.backup-$(date +%F)
    ```
 
-3. **启动 1.0.1，必要时执行记忆迁移**
+3. **启动 1.1.0，必要时执行记忆迁移**
 
    如果数据库仍是 v3，记忆读写会保持关闭，直到显式迁移完成。
 
@@ -277,7 +278,7 @@ required`，直到运行 `picoclaw memory migrate` 或使用 `/memory` → “�
    picoclaw memory migrate
    ```
 
-   1.0.1 主库 Schema 仍为 v4：早于 `personas.domain_id` 的旧 v4 库会以故障关闭模式打开，直到显式迁移补上 required 列；当前 v4 库可直接启动。同一次迁移还会创建语义检索使用的可选表 `entry_embeddings` 与 `entry_embedding_chunks`（迁移页与记忆设置页都会提示待创建状态，设置页还提供「创建索引」手动回填），迁移幂等且先备份。
+   1.1.0 主库 Schema 仍为 v4：早于 `personas.domain_id` 的旧 v4 库会以故障关闭模式打开，直到显式迁移补上 required 列；当前 v4 库可直接启动。同一次迁移还会创建语义检索使用的可选表 `entry_embeddings` 与 `entry_embedding_chunks`（迁移页与记忆设置页都会提示待创建状态，设置页还提供「创建索引」手动回填），迁移幂等且先备份。
 
    迁移是幂等的：新增 v4 治理列与表、逐字段重建 `sources`、建立隔离域 `legacy_unassigned`、把精确指纹索引改为域内唯一、缺失时重建 FTS，并在 `memory/backups/` 轮转生成 `memory.db.bak-*` 与 `forget-ledger.db.bak-*` 快照（各保留最新 2 份）。已删除的 v1 → v2 → v3 修复不会重放。
 
@@ -295,7 +296,7 @@ required`，直到运行 `picoclaw memory migrate` 或使用 `/memory` → “�
 
 说明：
 
-- v0.4.6 tag 仍然保留；安装 1.0.1 才能获得 Matrix E2EE 加密媒体、schema v4、全量 IM 能力（企业微信应用、邮件、Matrix goolm 文本 E2EE、iMessage 附件、群历史、主动投递、Discord 审批、多实例控制台）、受治理记忆链路与新增的可选抽取/主动联系/语义检索/多域路由、证据门槛检索与时间数量匹配、分块语义向量与 BM25 查询分流、后台最大并行会话设置与手动语义索引回填、伴侣情绪/阶段/里程碑、知乎站内搜索/热榜/直答/知识库/PDF-PPT 工具、工具私聊/群聊双开关、Voice Studio 语音渠道、一次性修复向导、Launcher 迁移页、私聊脚本启用与群聊永久拒绝、严格 exec 隔离、workspace 完整文件管理与 `workspace/memory` 保护、直接 SQLite 维护、`run_program`、知乎全网搜索、QQ 群路由修复、定时任务管理页、Telegram 原生 MP3 语音气泡、企业微信媒体降级、可选富消息、常驻停止生成按钮和统一搜索 Provider。
+- v0.4.6 tag 仍然保留；安装 1.1.0 才能获得 SILK 语音条、五语言机器人文案、分域白名单与每 bot 管理，以及 Matrix E2EE 加密媒体、schema v4、全量 IM 能力（企业微信应用、邮件、Matrix goolm 文本 E2EE、iMessage 附件、群历史、主动投递、Discord 审批、多实例控制台）、受治理记忆链路与新增的可选抽取/主动联系/语义检索/多域路由、证据门槛检索与时间数量匹配、分块语义向量与 BM25 查询分流、后台最大并行会话设置与手动语义索引回填、伴侣情绪/阶段/里程碑、知乎站内搜索/热榜/直答/知识库/PDF-PPT 工具、工具私聊/群聊双开关、Voice Studio 语音渠道、一次性修复向导、Launcher 迁移页、私聊脚本启用与群聊永久拒绝、严格 exec 隔离、workspace 完整文件管理与 `workspace/memory` 保护、直接 SQLite 维护、`run_program`、知乎全网搜索、QQ 群路由修复、定时任务管理页、Telegram 原生 MP3 语音气泡、企业微信媒体降级、可选富消息、常驻停止生成按钮和统一搜索 Provider。
 - 恢复数据库备份后，先用 `picoclaw memory ledger-verify --backup <账本快照>` 校验主库与账本身份，再重放遗忘；重新启用长期记忆前运行 `picoclaw memory recovery-status`。
 - 升级后若出现 `default_domain_missing`、`entries_without_domain` 或历史 `cancelled_cleanup_jobs`，打开 `/memory` →「数据库维护 → 修复」→「一次性升级向导」。它会预览、强制备份、恢复默认域、把无法验证的历史清理义务结案为 `legacy_closed`，并重新检查 readiness；`legacy_closed` 不等于已验证删除。
 - 历史 0.3.x → 0.4.0 迁移文档：[migration/0.4.0.zh.md](../migration/0.4.0.zh.md)。
@@ -318,6 +319,7 @@ PicoClaw 支持 OpenAI 兼容接口，以及 Anthropic、Gemini、Bedrock、Azur
 ## 文档
 
 - [在线文档](https://wenyinos.github.io/picoclaw/)
+- [1.1.0 发布说明](../releases/v1.1.0.md)
 - [1.0.1 发布说明](../releases/v1.0.1.md)
 - [1.0.0 发布说明](../releases/v1.0.0.md)
 - [项目海报](../assets/picoclaw-poster.png)

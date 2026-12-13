@@ -5,12 +5,14 @@ import { useTranslation } from "react-i18next"
 
 import {
   type ChannelConfig,
+  type ChannelTestResult,
   type SupportedChannel,
   createChannelInstance,
   deleteChannelInstance,
   getChannelConfig,
   getChannelsCatalog,
   patchAppConfig,
+  testChannel,
 } from "@/api/channels"
 import { type ArrayFieldFlusher } from "@/components/channels/channel-array-list-field"
 import {
@@ -25,6 +27,7 @@ import {
 } from "@/components/channels/channel-config-fields"
 import { getChannelDisplayName } from "@/components/channels/channel-display-name"
 import { DiscordForm } from "@/components/channels/channel-forms/discord-form"
+import { DingTalkForm } from "@/components/channels/channel-forms/dingtalk-form"
 import { FeishuForm } from "@/components/channels/channel-forms/feishu-form"
 import { GenericForm } from "@/components/channels/channel-forms/generic-form"
 import { MqttForm } from "@/components/channels/channel-forms/mqtt-form"
@@ -36,6 +39,7 @@ import { WeixinForm } from "@/components/channels/channel-forms/weixin-form"
 import { ConfigChangeNotice } from "@/components/config-change-notice"
 import { PageHeader } from "@/components/page-header"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import {
   Select,
   SelectContent,
@@ -106,6 +110,8 @@ function serializeGroupTriggerForSubmit(value: unknown): unknown {
 }
 
 const CHANNEL_COMMON_CONFIG_KEYS = new Set([
+  "agent_id",
+  "alias",
   "allow_from",
   "group_trigger",
   "placeholder",
@@ -330,6 +336,9 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
   const [editConfig, setEditConfig] = useState<ChannelConfig>({})
   const [configuredSecrets, setConfiguredSecrets] = useState<string[]>([])
   const [enabled, setEnabled] = useState(false)
+  const [agentIDs, setAgentIDs] = useState<string[]>([])
+  const [testing, setTesting] = useState(false)
+  const [testResult, setTestResult] = useState<ChannelTestResult | null>(null)
   const [arrayFieldResetVersion, setArrayFieldResetVersion] = useState(0)
   const arrayFieldFlushersRef = useRef(new Map<string, ArrayFieldFlusher>())
   const loadRequestIdRef = useRef(0)
@@ -341,6 +350,8 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
     setEditConfig({})
     setConfiguredSecrets([])
     setEnabled(false)
+    setAgentIDs([])
+    setTestResult(null)
     setFetchError("")
     setServerError("")
     setFieldErrors({})
@@ -377,6 +388,8 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
         setBaseConfig(normalized)
         setEditConfig(buildEditConfig(matched.name, normalized))
         setConfiguredSecrets(channelConfig.configured_secrets ?? [])
+        setAgentIDs(channelConfig.agent_ids ?? [])
+        setTestResult(null)
         setEnabled(asBool(normalized.enabled))
         setFetchError("")
         setServerError("")
@@ -482,9 +495,38 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
     }
   }
 
+  const handleTestConnection = async () => {
+    setTesting(true)
+    setTestResult(null)
+    try {
+      setTestResult(await testChannel(channelName))
+    } catch (err: unknown) {
+      setTestResult({
+        ok: false,
+        stage: "request",
+        reason_code: "request_failed",
+        latency_ms: 0,
+        detail: err instanceof Error ? err.message : String(err),
+      })
+    } finally {
+      setTesting(false)
+    }
+  }
+
+  const copyTestResult = async () => {
+    if (!testResult) return
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(testResult, null, 2))
+    } catch {
+      // Clipboard access is best effort; the result stays visible on screen.
+    }
+  }
+
   const hidesPageLevelEnableToggle = channel?.name === "wecom"
   const voiceCapable = channel?.voice_capable !== false
   const voiceEnabled = asBool(editConfig.voice_enabled)
+  const channelAlias = asString(editConfig.alias)
+  const channelAgentID = asString(editConfig.agent_id)
   const messageMode = asString(editConfig.message_mode) || "steer"
   const contextEnhancement = asRecord(editConfig.context_enhancement)
   const groupScene = asRecord(contextEnhancement.group)
@@ -717,6 +759,23 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
             arrayFieldResetVersion={arrayFieldResetVersion}
           />
         )
+      case "dingtalk":
+        return (
+          <>
+            <DingTalkForm config={editConfig} onChange={handleChange} />
+            <GenericForm
+              config={editConfig}
+              onChange={handleChange}
+              configuredSecrets={configuredSecrets}
+              hiddenKeys={[...hiddenKeys, "reply_format", "card_menu"]}
+              requiredKeys={requiredKeys}
+              supportsStreaming
+              fieldErrors={fieldErrors}
+              registerArrayFieldFlusher={registerArrayFieldFlusher}
+              arrayFieldResetVersion={arrayFieldResetVersion}
+            />
+          </>
+        )
       case "mqtt":
         return (
           <MqttForm
@@ -846,6 +905,115 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
                   </Button>
                 ) : null}
               </div>
+            </div>
+
+            <div className="bg-card text-card-foreground border-border/60 space-y-4 rounded-xl border px-6 py-5 shadow-sm">
+              <div className="space-y-1">
+                <p className="text-sm font-medium">
+                  {t("channels.page.botIdentityLabel", "Bot identity")}
+                </p>
+                <p className="text-muted-foreground text-sm">
+                  {t(
+                    "channels.page.botIdentityHint",
+                    "The alias is only shown in this console. The agent binding applies when a chat has no /workspace override.",
+                  )}
+                </p>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <p className="text-muted-foreground text-xs font-medium">
+                    {t("channels.page.aliasLabel", "Console alias")}
+                  </p>
+                  <Input
+                    value={channelAlias}
+                    onChange={(e) => handleChange("alias", e.target.value)}
+                    placeholder={t("channels.page.aliasPlaceholder", "e.g. Support bot")}
+                    maxLength={64}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <p className="text-muted-foreground text-xs font-medium">
+                    {t("channels.page.agentBindingLabel", "Bound agent")}
+                  </p>
+                  <Select
+                    value={channelAgentID || "__default__"}
+                    onValueChange={(value) =>
+                      handleChange(
+                        "agent_id",
+                        value === "__default__" ? "" : value,
+                      )
+                    }
+                  >
+                    <SelectTrigger className="h-9">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__default__">
+                        {t("channels.page.agentBindingDefault", "Default routing")}
+                      </SelectItem>
+                      {agentIDs.map((id) => (
+                        <SelectItem key={id} value={id}>
+                          {id}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <div className="border-border/50 flex flex-wrap items-center gap-3 border-t pt-4">
+                <Button
+                  variant="outline"
+                  disabled={testing}
+                  onClick={() => void handleTestConnection()}
+                >
+                  {testing ? (
+                    <IconLoader2 className="size-4 animate-spin" />
+                  ) : null}
+                  {t("channels.page.testConnection", "Test connection")}
+                </Button>
+                <p className="text-muted-foreground text-xs">
+                  {t(
+                    "channels.page.testConnectionHint",
+                    "Uses the saved configuration; no agent session or model call is created.",
+                  )}
+                </p>
+              </div>
+              {testResult ? (
+                <div className="bg-muted/40 space-y-2 rounded-lg border px-4 py-3 text-xs">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span
+                      className={
+                        testResult.ok ? "text-emerald-600" : "text-destructive"
+                      }
+                    >
+                      {testResult.ok
+                        ? t("channels.page.testResultOk", "Connected")
+                        : t("channels.page.testResultFail", "Failed")}
+                    </span>
+                    <span className="font-mono">{testResult.reason_code}</span>
+                    <span className="font-mono">{testResult.stage}</span>
+                    <span className="font-mono">{testResult.latency_ms}ms</span>
+                    {testResult.http_status ? (
+                      <span className="font-mono">
+                        HTTP {testResult.http_status}
+                      </span>
+                    ) : null}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="ml-auto h-6 px-2 text-xs"
+                      onClick={() => void copyTestResult()}
+                    >
+                      {t("channels.page.testResultCopy", "Copy diagnostics")}
+                    </Button>
+                  </div>
+                  {testResult.detail ? (
+                    <p className="text-muted-foreground break-words">
+                      {testResult.detail}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
 
             <div className="bg-card text-card-foreground border-border/60 flex items-center justify-between gap-6 rounded-xl border px-6 py-4 shadow-sm">

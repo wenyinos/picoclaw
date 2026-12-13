@@ -59,6 +59,23 @@ func (al *AgentLoop) getChatBinding(msg bus.InboundMessage) chatBinding {
 	return al.chatBindings.get(chatBindingKey(msg))
 }
 
+// channelAgentID returns the per-bot agent_id configured on the channel
+// instance. Empty keeps the existing route resolution.
+func (al *AgentLoop) channelAgentID(channel string) string {
+	if al == nil || strings.TrimSpace(channel) == "" {
+		return ""
+	}
+	cfg := al.GetConfig()
+	if cfg == nil {
+		return ""
+	}
+	bc := cfg.Channels.Get(channel)
+	if bc == nil {
+		return ""
+	}
+	return strings.TrimSpace(bc.AgentID)
+}
+
 // applyChatBinding resolves the effective agent and session key for this
 // message. Agent overrides only affect future messages from the same chat.
 func (al *AgentLoop) applyChatBinding(
@@ -71,6 +88,10 @@ func (al *AgentLoop) applyChatBinding(
 	sessionKey = baseSessionKey
 	if binding.AgentID != "" {
 		agentID = binding.AgentID
+	} else if channelAgent := al.channelAgentID(msg.Channel); channelAgent != "" {
+		if _, ok := al.registry.GetAgent(channelAgent); ok {
+			agentID = channelAgent
+		}
 	}
 	if binding.SessionKey != "" {
 		return agentID, binding.SessionKey

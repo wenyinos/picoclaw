@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	agenttools "github.com/sipeed/picoclaw/pkg/tools"
 )
@@ -62,5 +63,42 @@ func TestToolCallsIncludeVoiceReply(t *testing.T) {
 	}
 	if toolCallsIncludeVoiceReply([]providers.ToolCall{{Name: "memory"}}) {
 		t.Fatal("non-voice tool must not suppress interim text")
+	}
+}
+
+func TestAutoVoiceReplyOverlays(t *testing.T) {
+	t.Parallel()
+
+	agent := &AgentInstance{Tools: agenttools.NewToolRegistry()}
+	agent.Tools.Register(&allowlistTestTool{name: "send_tts"})
+	cfg := config.DefaultConfig()
+	cfg.Channels["feishu"] = &config.Channel{Type: config.ChannelFeishu, VoiceEnabled: true}
+
+	overlays := autoVoiceReplyOverlays(agent, "[voice: hello]", cfg, "feishu")
+	if len(overlays) != 1 {
+		t.Fatalf("overlays = %#v", overlays)
+	}
+	if !strings.Contains(overlays[0].Content, "send_tts") {
+		t.Fatalf("overlay content = %q", overlays[0].Content)
+	}
+
+	if got := autoVoiceReplyOverlays(agent, "hello", cfg, "feishu"); len(got) != 0 {
+		t.Fatalf("text-only message gained auto voice overlay: %#v", got)
+	}
+
+	cfg.Channels["feishu"].VoiceEnabled = false
+	if got := autoVoiceReplyOverlays(agent, "[voice: hello]", cfg, "feishu"); len(got) != 0 {
+		t.Fatalf("disabled voice reply gained overlay: %#v", got)
+	}
+
+	cfg.Channels["telegram"] = &config.Channel{Type: config.ChannelTelegram, VoiceEnabled: true}
+	if got := autoVoiceReplyOverlays(agent, "[voice: hello]", cfg, "telegram"); len(got) != 0 {
+		t.Fatalf("non-feishu channel gained overlay: %#v", got)
+	}
+
+	// Explicit intent already injects the voice overlay.
+	cfg.Channels["feishu"].VoiceEnabled = true
+	if got := autoVoiceReplyOverlays(agent, "[voice: 用语音回复]", cfg, "feishu"); len(got) != 0 {
+		t.Fatalf("explicit voice intent should not duplicate overlay: %#v", got)
 	}
 }

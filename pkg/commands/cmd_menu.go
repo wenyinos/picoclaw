@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"strings"
+
+	"github.com/sipeed/picoclaw/pkg/bottext"
 )
 
 func batchCommand() Definition {
@@ -12,7 +14,7 @@ func batchCommand() Definition {
 		Description: "Start collecting up to 10 text messages (private chats)",
 		Usage:       "/batch",
 		Handler: func(_ context.Context, req Request, _ *Runtime) error {
-			return req.Reply("Start batch input with /batch in a private chat, then send up to 10 text messages and use /send to submit them together.")
+			return req.Reply(tr(req, "batch.start"))
 		},
 	}
 }
@@ -23,7 +25,7 @@ func sendCommand() Definition {
 		Description: "Submit the collected batch messages",
 		Usage:       "/send",
 		Handler: func(_ context.Context, req Request, _ *Runtime) error {
-			return req.Reply("There is no active batch input. Start one with /batch.")
+			return req.Reply(tr(req, "batch.none"))
 		},
 	}
 }
@@ -34,7 +36,7 @@ func cancelCommand() Definition {
 		Description: "Cancel batch input and discard collected messages",
 		Usage:       "/cancel",
 		Handler: func(_ context.Context, req Request, _ *Runtime) error {
-			return req.Reply("There is no active batch input.")
+			return req.Reply(tr(req, "batch.none_short"))
 		},
 	}
 }
@@ -47,13 +49,15 @@ func menuCommand() Definition {
 		Usage:       "/menu",
 		Handler: func(_ context.Context, req Request, rt *Runtime) error {
 			if rt == nil || rt.ListDefinitions == nil {
-				return req.Reply(unavailableMsg)
+				return req.Reply(tr(req, "unavailable"))
 			}
 			defs := rt.ListDefinitions()
+			language := bottext.Normalize(rt.Language)
 			var b strings.Builder
-			b.WriteString("Commands:\n")
+			b.WriteString(bottext.T(language, "menu.header"))
+			b.WriteString("\n")
 			for _, def := range defs {
-				b.WriteString(fmt.Sprintf("/%s - %s\n", def.Name, def.Description))
+				b.WriteString(fmt.Sprintf("/%s - %s\n", def.Name, def.DescriptionFor(language)))
 			}
 			return req.Reply(strings.TrimRight(b.String(), "\n"))
 		},
@@ -67,7 +71,7 @@ func permissionCommand() Definition {
 		Description: "Show the permission model for this chat",
 		Usage:       "/permission",
 		Handler: func(_ context.Context, req Request, _ *Runtime) error {
-			return req.Reply("This runtime enforces per-tool private/group chat scopes and channel allowlists. Per-session permission profiles are not available.")
+			return req.Reply(tr(req, "permission.info"))
 		},
 	}
 }

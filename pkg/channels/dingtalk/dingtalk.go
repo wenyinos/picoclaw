@@ -18,8 +18,10 @@ import (
 	"github.com/open-dingtalk/dingtalk-stream-sdk-go/client"
 	dinglog "github.com/open-dingtalk/dingtalk-stream-sdk-go/logger"
 
+	"github.com/sipeed/picoclaw/pkg/bottext"
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
+	"github.com/sipeed/picoclaw/pkg/commands"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/identity"
 	"github.com/sipeed/picoclaw/pkg/logger"
@@ -61,6 +63,7 @@ func NewDingTalkChannel(
 		channels.WithMaxMessageLength(20000),
 		channels.WithGroupTrigger(bc.GroupTrigger),
 		channels.WithReasoningChannelID(bc.ReasoningChannelID),
+		channels.WithBotLanguage(bc.BotLanguage),
 	)
 
 	return &DingTalkChannel{
@@ -162,6 +165,12 @@ func (c *DingTalkChannel) sendChunk(ctx context.Context, msg bus.OutboundMessage
 
 	if c.robotConfigured() {
 		chatType := c.chatTypeFor(msg.ChatID, msg.Context.ChatType)
+		if c.textReplyFormat() {
+			if err := c.sendRobotText(ctx, msg.ChatID, chatType, chunk); err != nil {
+				return fmt.Errorf("dingtalk send: robot text failed: %w", err)
+			}
+			return nil
+		}
 		markdownErr := c.sendRobotMarkdown(ctx, msg.ChatID, chatType, chunk)
 		if markdownErr == nil {
 			return nil
@@ -179,6 +188,13 @@ func (c *DingTalkChannel) sendChunk(ctx context.Context, msg bus.OutboundMessage
 	}
 
 	return fmt.Errorf("no session_webhook or robot_code found for chat %s, cannot send message", msg.ChatID)
+}
+
+// textReplyFormat reports whether reply_format=text is configured. Any other
+// value keeps the historical markdown-first behaviour.
+func (c *DingTalkChannel) textReplyFormat() bool {
+	return c != nil && c.config != nil &&
+		strings.EqualFold(strings.TrimSpace(c.config.ReplyFormat), "text")
 }
 
 func (c *DingTalkChannel) sessionWebhook(chatID string) (string, bool) {
@@ -322,6 +338,14 @@ func (c *DingTalkChannel) onChatBotMessageReceived(
 		return nil, nil
 	}
 
+	// card_menu renders /menu as an AI Card before the command reaches the
+	// agent. Card failures fall through so /menu still replies as text.
+	if c.cardMenuEnabled() && isDingTalkMenuCommand(content) {
+		if c.sendMenuCard(ctx, chatID) {
+			return nil, nil
+		}
+	}
+
 	inboundCtx := bus.InboundContext{
 		Channel:   "dingtalk",
 		ChatID:    chatID,
@@ -343,9 +367,17 @@ func (c *DingTalkChannel) onChatBotMessageReceived(
 	return nil, nil
 }
 
-// SendDirectReply sends a direct reply using the session webhook. Markdown is
-// attempted first and plain text is used when markdown delivery fails.
+// SendDirectReply sends a direct reply using the session webhook. The
+// configured reply_format decides between plain text and markdown (which falls
+// back to text when the platform rejects it).
 func (c *DingTalkChannel) SendDirectReply(ctx context.Context, sessionWebhook, content string) error {
+	if c.textReplyFormat() {
+		if err := c.sendWebhookText(ctx, sessionWebhook, content); err != nil {
+			return fmt.Errorf("dingtalk send: text failed: %w", err)
+		}
+		return nil
+	}
+
 	markdownErr := c.sendWebhookMarkdown(ctx, sessionWebhook, content)
 	if markdownErr == nil {
 		return nil
@@ -434,4 +466,59 @@ func stripLeadingAtMentions(content string) string {
 		return strings.TrimSpace(content)
 	}
 	return strings.Join(fields[i:], " ")
+}
+
+// cardMenuEnabled reports whether /menu should be rendered as an AI Card.
+func (c *DingTalkChannel) cardMenuEnabled() bool {
+	return c != nil && c.config != nil && c.config.CardMenu && c.cardStreamingEnabled()
+}
+
+func isDingTalkMenuCommand(text string) bool {
+	fields := strings.Fields(strings.TrimSpace(text))
+	if len(fields) != 1 || !strings.HasPrefix(fields[0], "/") {
+		return false
+	}
+	command := strings.ToLower(strings.TrimPrefix(fields[0], "/"))
+	if idx := strings.Index(command, "@"); idx >= 0 {
+		command = command[:idx]
+	}
+	return command == "menu" || command == "m"
+}
+
+// sendMenuCard renders the localized command menu into the configured AI Card
+// template. It returns false on any failure so the agent can reply with text.
+func (c *DingTalkChannel) sendMenuCard(ctx context.Context, chatID string) bool {
+	content := c.menuText()
+	if strings.TrimSpace(content) == "" || strings.TrimSpace(chatID) == "" {
+		return false
+	}
+	_, err := c.api.createCard(ctx, cardCreateRequest{
+		CardTemplateID:     c.config.CardTemplateID,
+		OutTrackID:         randomID(),
+		RobotCode:          c.config.RobotCode,
+		OpenConversationID: chatID,
+		CardData: cardParamMap{CardParamMap: map[string]string{
+			"title":   dingTalkCardTitle,
+			"content": content,
+		}},
+	})
+	if err != nil {
+		logger.WarnCF("dingtalk", "card menu unavailable; falling back to text menu", map[string]any{
+			"chat_id": chatID,
+			"error":   err.Error(),
+		})
+		return false
+	}
+	return true
+}
+
+func (c *DingTalkChannel) menuText() string {
+	language := bottext.Normalize(c.BotLanguage())
+	var b strings.Builder
+	b.WriteString(bottext.T(language, "menu.header"))
+	b.WriteString("\n")
+	for _, def := range commands.BuiltinDefinitions() {
+		b.WriteString(fmt.Sprintf("/%s - %s\n", def.Name, def.DescriptionFor(language)))
+	}
+	return strings.TrimRight(b.String(), "\n")
 }

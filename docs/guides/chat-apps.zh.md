@@ -49,6 +49,21 @@ PicoClaw 支持多种聊天平台，使您的 Agent 能够连接到任何地方�
 
 群历史只有在启用 `inject_into_context` 时才会自动注入；归档正文按不可信引用数据处理，模型不能选择其他群的群标识。
 
+### 1.1.0 新增 IM 能力
+
+| 能力 | 配置 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| 菜单/命令语言 | `agents.defaults.bot_language` | `zh` | 可选 `zh`、`en`、`pt-BR`、`bn-IN`、`cs`；只影响固定命令、菜单、help、usage 与错误文案，模型自由回复不强制语言 |
+| 每 bot Agent 绑定 | 渠道 `agent_id` | 空 | 引用已存在的 Agent；`/workspace` 的聊天级覆盖仍优先 |
+| 控制台别名 | 渠道 `alias` | 空 | 仅控制台显示，不改变实例路由 key |
+| Telegram DM/群/命令白名单 | `settings.dm_allow_from`、`settings.group_allow_from`、`settings.command_allow_from` | 空 | 分别限制私聊、群聊与命令执行；留空回退渠道 `allow_from`，命令白名单为空表示不额外限制 |
+| QQ / 微信 SILK 语音条 | 渠道 `voice_enabled` + `settings.voice_silk_enabled`、`settings.voice_max_seconds` | 关闭 / 60 秒 | 仅 24kHz 单声道 TTS 可转 SILK；时长上限只能设为 5/15/30/60，超限或编码失败回退完整文件 |
+| 飞书话题与命令面板 | `settings.auto_topic_on_mention`、`native_command_panel`、`assistant_center_card` | 关闭 | 群聊 @ 时开启话题，同话题后续消息免 @；`/menu` 卡片按钮可执行命令；`/new` 后发送助手中心卡 |
+| 钉钉回复格式与卡片菜单 | `settings.reply_format`、`card_menu` | `card` / 关闭 | `text` 只发纯文本；配置卡片模板与机器人代码后，`/menu` 渲染为 AI 卡片，失败回退文字 |
+| WhatsApp LID 自聊 | 无需新配置 | 自动 | 识别 `@lid` 自聊并禁用消息编辑，改为发送新的完整回答 |
+| 工具调用原文防护 | 无需配置 | 开启 | 最终回复、流式更新与 message 工具都会拦截 `<run_code>`、`<function_calls>`、`antml:` 等工具协议原文 |
+| 出站失败补发 | 无需配置 | 开启 | 最终发送失败写入 `<workspace>/state/outbound-failed.json`（0600）；每聊天最多 4 条、最多重试 3 次，`delivery_unknown` 不自动重试 |
+
 ---
 
 ## 多个机器人实例

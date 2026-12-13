@@ -17,6 +17,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/agent/interfaces"
 	"github.com/sipeed/picoclaw/pkg/audio/asr"
+	"github.com/sipeed/picoclaw/pkg/bottext"
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/commands"
 	"github.com/sipeed/picoclaw/pkg/config"
@@ -65,6 +66,7 @@ type AgentLoop struct {
 	hookRuntime       hookRuntime
 	steering          *steeringQueue
 	pendingInbound    *busyQueue
+	outboundOutbox    *outboundOutbox
 	chatBindings      *chatBindingStore
 	batchInput        *batchInputStore
 	pendingApprovals  *approvalStore
@@ -170,6 +172,7 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 	al.runRecoveryPreflight(ctx)
 	al.cleanupOnce.Do(func() { go al.runForgetCleanup(ctx) })
 	go al.restorePendingInbound(ctx)
+	go al.drainOutboundOutbox(ctx)
 
 	idleTicker := time.NewTicker(100 * time.Millisecond)
 	defer idleTicker.Stop()
@@ -225,7 +228,7 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 				if al.busyMessageMode(msg.Channel) == config.MessageModeQueue &&
 					isBusyQueueEligible(msg.Content) {
 					if al.enqueuePendingInbound(sessionKey, msg) {
-						receipt := "Queued. I'll handle this message after the current task finishes."
+						receipt := bottext.T(al.botLanguage(), "queue.receipt")
 						if !isSilentStopRequest(msg) {
 							al.PublishResponseIfNeeded(
 								ctx, msg.Channel, msg.ChatID, sessionKey, receipt,

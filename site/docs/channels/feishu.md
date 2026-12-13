@@ -160,3 +160,10 @@ This is automatic and has no configuration knobs.
 | `messages` | Disables streaming; only the final answer is sent. |
 
 `streaming.enabled` must be true for `card`/`live`. `reply_in_thread` sends group replies in a thread, and `card_menu` enables the interactive `/menu` card.
+
+## 1.1.0 topics and command panel
+
+- `auto_topic_on_mention` opens a thread when a group message mentions the bot and treats later messages in that thread as mentions.
+- `native_command_panel` wires `/menu` card buttons to command callbacks; only the menu command whitelist is accepted.
+- `assistant_center_card` sends the command menu card after `/new`.
+- With the channel-level `voice_enabled` switch on, transcribed voice input asks the model to answer through `send_tts`; if TTS is unavailable it falls back to text.

@@ -7,6 +7,7 @@ import (
 	"github.com/tencent-connect/botgo/dto"
 	"github.com/tencent-connect/botgo/dto/keyboard"
 
+	"github.com/sipeed/picoclaw/pkg/bottext"
 	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
@@ -46,7 +47,7 @@ func (c *QQChannel) tryHandleMenuCommand(ctx context.Context, chatID, content st
 		},
 	}
 	_, err := c.SendStructured(ctx, chatID, QQStructuredMessage{
-		Content:  "PicoClaw commands",
+		Content:  bottext.T(c.BotLanguage(), "menu.title"),
 		MsgType:  dto.TextMsg,
 		Keyboard: keyboardPayload,
 	})

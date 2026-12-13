@@ -14,19 +14,19 @@ func modelCommand() Definition {
 		Usage:       "/model [name]",
 		Handler: func(_ context.Context, req Request, rt *Runtime) error {
 			if rt == nil {
-				return req.Reply(unavailableMsg)
+				return req.Reply(tr(req, "unavailable"))
 			}
 			value := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(req.Text), nthToken(req.Text, 0)))
 			if value == "" {
 				if rt.ListModels == nil {
-					return req.Reply(unavailableMsg)
+					return req.Reply(tr(req, "unavailable"))
 				}
 				models := rt.ListModels()
 				if len(models) == 0 {
-					return req.Reply("No models configured.")
+					return req.Reply(tr(req, "model.none"))
 				}
 				var b strings.Builder
-				b.WriteString("Models:\n")
+				b.WriteString(tr(req, "model.header") + "\n")
 				for i, m := range models {
 					marker := " "
 					if m.Current {
@@ -41,13 +41,13 @@ func modelCommand() Definition {
 				return req.Reply(strings.TrimRight(b.String(), "\n"))
 			}
 			if rt.SwitchModel == nil {
-				return req.Reply(unavailableMsg)
+				return req.Reply(tr(req, "unavailable"))
 			}
 			oldModel, err := rt.SwitchModel(value)
 			if err != nil {
 				return req.Reply(err.Error())
 			}
-			return req.Reply(fmt.Sprintf("Switched model from %s to %s.", oldModel, value))
+			return req.Reply(tr(req, "model.switched", oldModel, value))
 		},
 	}
 }
@@ -60,16 +60,16 @@ func reasoningCommand() Definition {
 		Usage:       "/reasoning",
 		Handler: func(_ context.Context, req Request, rt *Runtime) error {
 			if rt == nil || rt.GetModelInfo == nil {
-				return req.Reply(unavailableMsg)
+				return req.Reply(tr(req, "unavailable"))
 			}
 			name, provider := rt.GetModelInfo()
 			if name == "" {
-				return req.Reply("No model is active.")
+				return req.Reply(tr(req, "model.none_active"))
 			}
 			if provider != "" {
-				return req.Reply(fmt.Sprintf("Model %s (%s). This runtime does not expose separate reasoning levels.", name, provider))
+				return req.Reply(tr(req, "model.info", name, provider))
 			}
-			return req.Reply(fmt.Sprintf("Model %s. This runtime does not expose separate reasoning levels.", name))
+			return req.Reply(tr(req, "model.info_plain", name))
 		},
 	}
 }

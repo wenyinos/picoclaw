@@ -552,6 +552,7 @@ type AgentDefaults struct {
 	Routing                   *RoutingConfig     `json:"routing,omitempty"`
 	SteeringMode              string             `json:"steering_mode,omitempty"          env:"PICOCLAW_AGENTS_DEFAULTS_STEERING_MODE"`      // "one-at-a-time" (default) or "all"
 	MaxParallelTurns          int                `json:"max_parallel_turns,omitempty"     env:"PICOCLAW_AGENTS_DEFAULTS_MAX_PARALLEL_TURNS"` // Max concurrent turns (0 or 1 = sequential)
+	BotLanguage               string             `json:"bot_language,omitempty"           env:"PICOCLAW_AGENTS_DEFAULTS_BOT_LANGUAGE"`
 	SubTurn                   SubTurnConfig      `json:"subturn"                                                                                      envPrefix:"PICOCLAW_AGENTS_DEFAULTS_SUBTURN_"`
 	ToolFeedback              ToolFeedbackConfig `json:"tool_feedback,omitempty"`
 	SplitOnMarker             bool               `json:"split_on_marker"                  env:"PICOCLAW_AGENTS_DEFAULTS_SPLIT_ON_MARKER"` // split messages on <|[SPLIT]|> marker
@@ -669,6 +670,14 @@ type TelegramSettings struct {
 	UseMarkdownV2     bool            `json:"use_markdown_v2"      yaml:"-"               env:"PICOCLAW_CHANNELS_TELEGRAM_USE_MARKDOWN_V2"`
 	UseRichMessages   bool            `json:"use_rich_messages"    yaml:"-"               env:"PICOCLAW_CHANNELS_TELEGRAM_USE_RICH_MESSAGES"`
 	MediaGroupDelayMS int             `json:"media_group_delay_ms" yaml:"-"               env:"PICOCLAW_CHANNELS_TELEGRAM_MEDIA_GROUP_DELAY_MS"`
+	// DMAllowFrom / GroupAllowFrom restrict direct and group messages
+	// separately. When either is empty, the channel-level allow_from list
+	// applies to that chat type.
+	DMAllowFrom    FlexibleStringSlice `json:"dm_allow_from,omitempty"    yaml:"-" env:"PICOCLAW_CHANNELS_TELEGRAM_DM_ALLOW_FROM"`
+	GroupAllowFrom FlexibleStringSlice `json:"group_allow_from,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_TELEGRAM_GROUP_ALLOW_FROM"`
+	// CommandAllowFrom restricts who may run bot commands. Empty keeps the
+	// historical behaviour where every allowed sender may run commands.
+	CommandAllowFrom FlexibleStringSlice `json:"command_allow_from,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_TELEGRAM_COMMAND_ALLOW_FROM"`
 }
 
 type FeishuSettings struct {
@@ -683,6 +692,15 @@ type FeishuSettings struct {
 	StepPushMode  string `json:"step_push_mode,omitempty"   yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_STEP_PUSH_MODE"`
 	ReplyInThread bool   `json:"reply_in_thread,omitempty"  yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_REPLY_IN_THREAD"`
 	CardMenu      bool   `json:"card_menu,omitempty"        yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_CARD_MENU"`
+	// AutoTopicOnMention opens a thread when a group message mentions the bot
+	// and treats later messages in that thread as mentions.
+	AutoTopicOnMention bool `json:"auto_topic_on_mention,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_AUTO_TOPIC_ON_MENTION"`
+	// NativeCommandPanel wires /menu card buttons to command callbacks.
+	NativeCommandPanel bool `json:"native_command_panel,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_NATIVE_COMMAND_PANEL"`
+	// AssistantCenterCard sends the menu card after /new.
+	AssistantCenterCard bool `json:"assistant_center_card,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_ASSISTANT_CENTER_CARD"`
+	// VoiceEnabled is kept for backwards compatibility; the dashboard and
+	// runtime use the channel-level voice_enabled switch.
 	VoiceEnabled  bool   `json:"voice_enabled,omitempty"    yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_VOICE_ENABLED"`
 	VoiceModel    string `json:"voice_model,omitempty"      yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_VOICE_MODEL"`
 	VoiceTTSModel string `json:"voice_tts_model,omitempty"  yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_VOICE_TTS_MODEL"`
@@ -713,6 +731,22 @@ type QQSettings struct {
 	AllowedGroups           FlexibleStringSlice `json:"allowed_groups,omitempty" yaml:"-"                 env:"PICOCLAW_CHANNELS_QQ_ALLOWED_GROUPS"`
 	Transport               string              `json:"transport,omitempty"         yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_TRANSPORT"`
 	WebhookPath             string              `json:"webhook_path,omitempty"      yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_WEBHOOK_PATH"`
+	VoiceSilkEnabled        bool                `json:"voice_silk_enabled,omitempty" yaml:"-"                    env:"PICOCLAW_CHANNELS_QQ_VOICE_SILK_ENABLED"`
+	VoiceMaxSeconds         int                 `json:"voice_max_seconds,omitempty"  yaml:"-"                    env:"PICOCLAW_CHANNELS_QQ_VOICE_MAX_SECONDS"`
+}
+
+// EffectiveVoiceMaxSeconds clamps the configured voice duration to the
+// platform limit. Only 5/15/30/60 are accepted; anything else becomes 60.
+func (c *QQSettings) EffectiveVoiceMaxSeconds() int {
+	if c == nil {
+		return 60
+	}
+	switch c.VoiceMaxSeconds {
+	case 5, 15, 30, 60:
+		return c.VoiceMaxSeconds
+	default:
+		return 60
+	}
 }
 
 // QQWebhookMode reports whether the QQ channel should receive events over HTTP
@@ -769,6 +803,12 @@ type DingTalkSettings struct {
 	// plain text messages.
 	CardTemplateID string          `json:"card_template_id,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_DINGTALK_CARD_TEMPLATE_ID"`
 	Streaming      StreamingConfig `json:"streaming,omitzero"         yaml:"-"`
+	// ReplyFormat selects how final answers are delivered: "card" sends
+	// markdown, "text" sends plain text. Empty behaves like "card".
+	ReplyFormat string `json:"reply_format,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_DINGTALK_REPLY_FORMAT"`
+	// CardMenu renders /menu as an AI Card when card_template_id and
+	// robot_code are configured. Failures fall back to the text menu.
+	CardMenu bool `json:"card_menu,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_DINGTALK_CARD_MENU"`
 }
 
 type SlackSettings struct {
@@ -908,11 +948,27 @@ func (c *WeComSettings) SetSecret(secret string) {
 }
 
 type WeixinSettings struct {
-	Token      SecureString `json:"token,omitzero"       yaml:"token,omitempty" env:"PICOCLAW_CHANNELS_WEIXIN_TOKEN"`
-	AccountID  string       `json:"account_id,omitempty" yaml:"-"               env:"PICOCLAW_CHANNELS_WEIXIN_ACCOUNT_ID"`
-	BaseURL    string       `json:"base_url"             yaml:"-"               env:"PICOCLAW_CHANNELS_WEIXIN_BASE_URL"`
-	CDNBaseURL string       `json:"cdn_base_url"         yaml:"-"               env:"PICOCLAW_CHANNELS_WEIXIN_CDN_BASE_URL"`
-	Proxy      string       `json:"proxy"                yaml:"-"               env:"PICOCLAW_CHANNELS_WEIXIN_PROXY"`
+	Token            SecureString `json:"token,omitzero"       yaml:"token,omitempty" env:"PICOCLAW_CHANNELS_WEIXIN_TOKEN"`
+	AccountID        string       `json:"account_id,omitempty" yaml:"-"               env:"PICOCLAW_CHANNELS_WEIXIN_ACCOUNT_ID"`
+	BaseURL          string       `json:"base_url"             yaml:"-"               env:"PICOCLAW_CHANNELS_WEIXIN_BASE_URL"`
+	CDNBaseURL       string       `json:"cdn_base_url"         yaml:"-"               env:"PICOCLAW_CHANNELS_WEIXIN_CDN_BASE_URL"`
+	Proxy            string       `json:"proxy"                yaml:"-"               env:"PICOCLAW_CHANNELS_WEIXIN_PROXY"`
+	VoiceSilkEnabled bool         `json:"voice_silk_enabled,omitempty" yaml:"-"       env:"PICOCLAW_CHANNELS_WEIXIN_VOICE_SILK_ENABLED"`
+	VoiceMaxSeconds  int          `json:"voice_max_seconds,omitempty"  yaml:"-"       env:"PICOCLAW_CHANNELS_WEIXIN_VOICE_MAX_SECONDS"`
+}
+
+// EffectiveVoiceMaxSeconds clamps the configured voice duration to the
+// platform limit. Only 5/15/30/60 are accepted; anything else becomes 60.
+func (c *WeixinSettings) EffectiveVoiceMaxSeconds() int {
+	if c == nil {
+		return 60
+	}
+	switch c.VoiceMaxSeconds {
+	case 5, 15, 30, 60:
+		return c.VoiceMaxSeconds
+	default:
+		return 60
+	}
 }
 
 // SetToken sets the Weixin token and marks it as dirty for security saving

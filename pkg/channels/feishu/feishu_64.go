@@ -46,6 +46,13 @@ type FeishuChannel struct {
 
 	botOpenID    atomic.Value // stores string; populated lazily for @mention detection
 	messageCache sync.Map     // caches fetched messages (messageID -> *larkim.Message)
+	// autoTopicRoots records thread roots opened by auto_topic_on_mention so
+	// later messages in the same thread do not need another @mention.
+	autoTopicRoots sync.Map
+	// lastInbound keeps the latest inbound context per chat. Agent final
+	// replies only carry channel/chat, so this restores the reply target,
+	// mention flag and thread fields used by reply_in_thread/auto topics.
+	lastInbound sync.Map
 
 	mu     sync.Mutex
 	cancel context.CancelFunc
@@ -65,6 +72,7 @@ func NewFeishuChannel(bc *config.Channel, cfg *config.FeishuSettings, bus *bus.M
 	base := channels.NewBaseChannel("feishu", cfg, bus, bc.AllowFrom,
 		channels.WithGroupTrigger(bc.GroupTrigger),
 		channels.WithReasoningChannelID(bc.ReasoningChannelID),
+		channels.WithBotLanguage(bc.BotLanguage),
 	)
 
 	tc := newTokenCache()
@@ -101,6 +109,9 @@ func (c *FeishuChannel) Start(ctx context.Context) error {
 
 	dispatcher := larkdispatcher.NewEventDispatcher(c.config.VerificationToken.String(), c.config.EncryptKey.String()).
 		OnP2MessageReceiveV1(c.handleMessageReceive)
+	if c.config.NativeCommandPanel {
+		dispatcher = dispatcher.OnP2CardActionTrigger(c.handleCardActionTrigger)
+	}
 
 	runCtx, cancel := context.WithCancel(ctx)
 
@@ -652,6 +663,9 @@ func (c *FeishuChannel) handleMessageReceive(ctx context.Context, event *larkim.
 
 		// Check if bot was mentioned
 		isMentioned = c.isBotMentioned(message)
+		if !isMentioned {
+			isMentioned = c.autoTopicMention(message)
+		}
 
 		// Strip mention placeholders from content before group trigger check
 		if len(message.Mentions) > 0 {
@@ -703,8 +717,12 @@ func (c *FeishuChannel) handleMessageReceive(ctx context.Context, event *larkim.
 		inboundCtx.SpaceType = "tenant"
 		inboundCtx.SpaceID = *sender.TenantKey
 	}
+	c.lastInbound.Store(chatID, inboundCtx)
 
 	c.HandleInboundContext(ctx, chatID, content, mediaRefs, inboundCtx, senderInfo)
+	if c.config != nil && c.config.AssistantCenterCard && isNewSessionCommand(content) {
+		c.sendAssistantCenterCard(ctx, chatID)
+	}
 	return nil
 }
 
@@ -1090,13 +1108,38 @@ func appendMediaTags(content, messageType string, mediaRefs []string) string {
 type feishuSendOptions struct {
 	replyToMessageID string
 	replyInThread    bool
+	// autoTopicRoot is set when auto_topic_on_mention opened the thread; it is
+	// recorded after a successful reply so later thread messages need no @.
+	autoTopicRoot string
 }
 
 // outboundSendOptions resolves the reply-in-thread behavior for an outbound
 // message. Only group chats are threaded; private chats keep the plain send.
 func (c *FeishuChannel) outboundSendOptions(msg bus.OutboundMessage) feishuSendOptions {
-	if c.config == nil || !c.config.ReplyInThread {
+	if c.config == nil {
 		return feishuSendOptions{}
+	}
+	if strings.TrimSpace(msg.Context.MessageID) == "" || strings.TrimSpace(msg.Context.ChatType) == "" {
+		chatID := strings.TrimSpace(msg.Context.ChatID)
+		if chatID == "" {
+			chatID = strings.TrimSpace(msg.ChatID)
+		}
+		if stored, ok := c.lastInbound.Load(chatID); ok {
+			if inbound, ok := stored.(bus.InboundContext); ok {
+				if strings.TrimSpace(msg.Context.MessageID) == "" {
+					msg.Context.MessageID = inbound.MessageID
+				}
+				if strings.TrimSpace(msg.Context.ChatType) == "" {
+					msg.Context.ChatType = inbound.ChatType
+				}
+				if !msg.Context.Mentioned {
+					msg.Context.Mentioned = inbound.Mentioned
+				}
+				if msg.Context.Raw == nil {
+					msg.Context.Raw = inbound.Raw
+				}
+			}
+		}
 	}
 	chatType := strings.TrimSpace(msg.Context.ChatType)
 	if chatType == "" && msg.Context.Raw != nil {
@@ -1109,7 +1152,51 @@ func (c *FeishuChannel) outboundSendOptions(msg bus.OutboundMessage) feishuSendO
 	if target == "" {
 		return feishuSendOptions{}
 	}
-	return feishuSendOptions{replyToMessageID: target, replyInThread: true}
+	if c.config.ReplyInThread {
+		return feishuSendOptions{replyToMessageID: target, replyInThread: true}
+	}
+	if !c.config.AutoTopicOnMention {
+		return feishuSendOptions{}
+	}
+	threadID := ""
+	if msg.Context.Raw != nil {
+		threadID = strings.TrimSpace(msg.Context.Raw["thread_id"])
+	}
+	if !msg.Context.Mentioned && threadID == "" {
+		return feishuSendOptions{}
+	}
+	root := target
+	if msg.Context.Raw != nil {
+		if value := strings.TrimSpace(msg.Context.Raw["root_id"]); value != "" {
+			root = value
+		}
+	}
+	return feishuSendOptions{
+		replyToMessageID: target,
+		replyInThread:    true,
+		autoTopicRoot:    root,
+	}
+}
+
+// autoTopicMention reports whether message belongs to a thread opened by
+// auto_topic_on_mention. Such messages are treated as mentions so the group
+// trigger does not drop them.
+func (c *FeishuChannel) autoTopicMention(message *larkim.EventMessage) bool {
+	if c == nil || c.config == nil || !c.config.AutoTopicOnMention || message == nil {
+		return false
+	}
+	if stringValue(message.ThreadId) == "" {
+		return false
+	}
+	rootID := stringValue(message.RootId)
+	if rootID == "" {
+		rootID = stringValue(message.ParentId)
+	}
+	if rootID == "" {
+		return false
+	}
+	_, ok := c.autoTopicRoots.Load(rootID)
+	return ok
 }
 
 // threadReplyTarget keeps the inbound message ID as the thread root. Feishu
@@ -1157,6 +1244,9 @@ func (c *FeishuChannel) createMessage(
 				resp.Msg,
 				channels.ErrTemporary,
 			)
+		}
+		if opts.autoTopicRoot != "" {
+			c.autoTopicRoots.Store(opts.autoTopicRoot, struct{}{})
 		}
 		if resp.Data != nil && resp.Data.MessageId != nil {
 			return *resp.Data.MessageId, nil

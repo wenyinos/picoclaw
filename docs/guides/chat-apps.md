@@ -47,6 +47,21 @@ These features are optional and default to the previous behavior.
 
 Group history is never read automatically unless `inject_into_context` is enabled. Archived text is treated as untrusted reference data, and the model cannot choose another group's identity.
 
+## New IM capabilities in 1.1.0
+
+| Feature | Configuration | Default | Notes |
+| --- | --- | --- | --- |
+| Menu and command language | `agents.defaults.bot_language` | `zh` | One of `zh`, `en`, `pt-BR`, `bn-IN`, `cs`. Applies to fixed commands, menus, help, usage and errors only; model replies are not forced |
+| Per-bot agent binding | Channel `agent_id` | Empty | Must reference an existing agent. A chat-level `/workspace` override still wins |
+| Console alias | Channel `alias` | Empty | Dashboard display only; the instance routing key is unchanged |
+| Telegram DM/group/command allowlists | `settings.dm_allow_from`, `settings.group_allow_from`, `settings.command_allow_from` | Empty | Scope direct chats, group chats and command execution separately; empty falls back to the channel `allow_from`, and an empty command list adds no restriction |
+| QQ / Weixin SILK voice | Channel `voice_enabled` + `settings.voice_silk_enabled`, `settings.voice_max_seconds` | Off / 60s | Only 24 kHz mono TTS can be encoded; the limit accepts 5/15/30/60 and over-limit or encoder failures fall back to a full file |
+| Feishu topics and command panel | `settings.auto_topic_on_mention`, `native_command_panel`, `assistant_center_card` | Off | Opens a thread on group mentions and treats later thread messages as mentions; `/menu` card buttons execute commands; `/new` sends the assistant-center card |
+| DingTalk reply format and card menu | `settings.reply_format`, `card_menu` | `card` / off | `text` sends plain text only; with a card template and robot code, `/menu` renders as an AI Card and falls back to text |
+| WhatsApp LID self-chat | No new configuration | Automatic | Detects `@lid` self-chat, disables message edits and sends the complete answer as a new message |
+| Raw tool-call guard | No configuration | On | Final replies, streaming updates and the message tool strip `<run_code>`, `<function_calls>`, `antml:` and similar protocol markup |
+| Outbound failure outbox | No configuration | On | Final-send failures are written to `<workspace>/state/outbound-failed.json` (0600); up to 4 entries per chat, at most 3 retries, and `delivery_unknown` is never retried |
+
 ## Multiple bot instances
 
 Any channel type can be instantiated more than once by adding another entry under `channel_list` with a unique key and the same `type`. Each instance has its own credentials, access rules, session namespace and runtime state. The dashboard channel page offers **Add bot** (and **Delete instance** for non-built-in entries); the gateway reloads instances on config reload.

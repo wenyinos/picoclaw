@@ -1,6 +1,6 @@
 {
   "homepage.badge": {
-    "message": "v1.0.1 · 当前稳定版"
+    "message": "v1.1.0 · 当前稳定版"
   },
   "homepage.title": {
     "message": "PicoClaw"
@@ -30,10 +30,10 @@
     "message": "版本重点"
   },
   "release.title": {
-    "message": "1.0.1 新特性"
+    "message": "1.1.0 新特性"
   },
   "release.subtitle": {
-    "message": "1.0.1 在 1.0.0 IM 能力面上新增 Matrix E2EE 加密媒体，同时保持 Schema v4、配置 Schema v3；旧 config.json 可直接加载。"
+    "message": "1.1.0 补齐 IM 能力：SILK 语音条、五语言机器人文案与有界出站 outbox，同时保持 Schema v4、配置 Schema v3。"
   },
   "release.matrix-media.title": {
     "message": "Matrix 加密媒体"
@@ -237,7 +237,7 @@
     "message": "接入常用聊天应用"
   },
   "feature.channels.body": {
-    "message": "Telegram、Discord、Slack、飞书、企业微信、微信、QQ、钉钉、LINE、IRC、MQTT、VK、DeltaChat 以及原生 Pico WebSocket UI。"
+    "message": "Telegram、Discord、Slack、飞书、企业微信、微信、QQ、钉钉、LINE、IRC、MQTT、VK、DeltaChat 以及原生 Pico WebSocket UI；新增 SILK 语音条与五语言命令菜单。"
   },
   "feature.providers.title": {
     "message": "Provider 目录"
@@ -279,7 +279,7 @@
     "message": "项目链接"
   },
   "community.body": {
-    "message": "本站文档对应 wenyinos/picoclaw fork 的 1.0.1 版本。上游项目为 sipeed/picoclaw。"
+    "message": "本站文档对应 wenyinos/picoclaw fork 的 1.1.0 版本。上游项目为 sipeed/picoclaw。"
   },
   "community.issues": {
     "message": "问题反馈"
@@ -672,5 +672,23 @@
   },
   "release.runprogram.body": {
     "message": "新增可选的 `run_program` 工具，用 argv 数组执行 allowlist 程序，不经过 shell；`exec` 仍是私聊 shell 维护脚本入口。"
+  },
+  "release.silk.title": {
+    "message": "SILK 语音条"
+  },
+  "release.silk.body": {
+    "message": "QQ/微信可把 24kHz 单声道 TTS 编码为腾讯 SILK，硬限制 60 秒；超限或编码失败时发送完整文件，不截断音频。"
+  },
+  "release.language.title": {
+    "message": "五语言机器人文案"
+  },
+  "release.language.body": {
+    "message": "agents.defaults.bot_language 本地化固定命令、菜单、help、usage 与错误文案，支持 zh、en、pt-BR、bn-IN、cs；模型自由回复不强制语言。"
+  },
+  "release.reliability.title": {
+    "message": "出站可靠性"
+  },
+  "release.reliability.body": {
+    "message": "最终回复与流式回复剥离工具调用原文；最终发送失败进入有界持久化 outbox，最多重试 3 次，delivery_unknown 不自动重试。"
   }
 }

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg/bottext"
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/commands"
 	"github.com/sipeed/picoclaw/pkg/config"
@@ -687,31 +688,28 @@ func makePendingTurnID(sessionKey string, seq uint64) string {
 	return pendingTurnPrefix + sessionKey + "-" + fmt.Sprintf("%d", seq)
 }
 
-func commandsUnavailableSkillMessage() string {
-	return "Skill selection is unavailable in the current context."
+func commandsUnavailableSkillMessage(language string) string {
+	return bottext.T(language, "use.unavailable")
 }
 
-func buildUseCommandHelp(agent *AgentInstance) string {
+func buildUseCommandHelp(agent *AgentInstance, language string) string {
 	if agent == nil || agent.ContextBuilder == nil {
-		return "Usage: /use <skill> [message]"
+		return bottext.T(language, "use.help_usage")
 	}
 
 	names := agent.ContextBuilder.ListSkillNames()
 	if len(names) == 0 {
-		return "Usage: /use <skill> [message]\nNo installed skills found."
+		return bottext.T(language, "use.help_no_skills")
 	}
 
-	return fmt.Sprintf(
-		"Usage: /use <skill> [message]\n\nInstalled Skills:\n- %s\n\nUse /use <skill> to apply a skill to your next message, or /use <skill> <message> to force it immediately.",
-		strings.Join(names, "\n- "),
-	)
+	return bottext.T(language, "use.help_list", strings.Join(names, "\n- "))
 }
 
-func mapCommandError(result commands.ExecuteResult) string {
+func mapCommandError(result commands.ExecuteResult, language string) string {
 	if result.Command == "" {
-		return fmt.Sprintf("Failed to execute command: %v", result.Err)
+		return bottext.T(language, "command.failed", result.Err)
 	}
-	return fmt.Sprintf("Failed to execute /%s: %v", result.Command, result.Err)
+	return bottext.T(language, "command.failed_named", result.Command, result.Err)
 }
 
 func isNativeSearchProvider(p providers.LLMProvider) bool {

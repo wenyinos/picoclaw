@@ -5,7 +5,33 @@ title: Changelog
 
 # Changelog
 
-## 1.0.1 — current stable
+## 1.1.0 — current stable
+
+1.1.0 completes the P0 outbound reliability work, SILK voice bubbles, five-language
+bot text and the P1 channel features without changing schema v4 or config schema v3.
+Existing `config.json` files load unchanged.
+
+### Added
+
+- `agents.defaults.bot_language` (default `zh`; `en`, `pt-BR`, `bn-IN`, `cs`) localizes fixed command, menu, help, usage and error text. Model replies are not forced.
+- QQ/Weixin SILK voice bubbles: `voice_silk_enabled` and `voice_max_seconds` (5/15/30/60). Only 24 kHz mono TTS is encoded; over-limit or encoder failures send the full file. riscv64/loong64 and `-race` builds report unsupported.
+- Raw tool-call guard for final replies, streaming updates and the message tool.
+- Outbound failure outbox at `<workspace>/state/outbound-failed.json` (0600, atomic writes): up to 4 entries per chat, 3 retries, and `delivery_unknown` is never retried.
+- Telegram `dm_allow_from`, `group_allow_from` and `command_allow_from`.
+- Feishu `auto_topic_on_mention`, `native_command_panel`, `assistant_center_card` and automatic voice replies for transcribed voice input.
+- DingTalk `reply_format=card|text` and `card_menu`.
+- WhatsApp native LID self-chat detection; edits are disabled and the full answer is sent as a new message.
+- Per-bot `agent_id` and console `alias`, plus a channel connection test API and dashboard diagnostics.
+- Five-language dashboard strings for the new settings.
+
+### Known boundaries
+
+- Feishu, DingTalk and WhatsApp P1 behavior is covered by unit/protocol tests, not live tenant verification.
+- The connection test probes credentials and connectivity; it does not send a chat message.
+- SILK does not accept 44.1 kHz input.
+
+## 1.0.1 — previous stable
+
 
 1.0.1 adds Matrix E2EE encrypted media without changing schema v4 or config
 schema v3. Images, files, audio and video are encrypted with AES-256-CTR before

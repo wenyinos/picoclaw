@@ -122,10 +122,11 @@ func NewTelegramChannel(
 		channelName,
 		telegramCfg,
 		bus,
-		bc.AllowFrom,
+		telegramBaseAllowFrom(bc, telegramCfg),
 		channels.WithMaxMessageLength(4000),
 		channels.WithGroupTrigger(bc.GroupTrigger),
 		channels.WithReasoningChannelID(bc.ReasoningChannelID),
+		channels.WithBotLanguage(bc.BotLanguage),
 	)
 
 	ch := &TelegramChannel{
@@ -147,6 +148,61 @@ func telegramMediaGroupDelay(telegramCfg *config.TelegramSettings) time.Duration
 		return time.Duration(telegramCfg.MediaGroupDelayMS) * time.Millisecond
 	}
 	return defaultMediaGroupDelay
+}
+
+// telegramEffectiveAllowFrom returns the scoped allowlist for one chat type,
+// falling back to the legacy channel-level allow_from when it is unset.
+func telegramEffectiveAllowFrom(specific, fallback config.FlexibleStringSlice) config.FlexibleStringSlice {
+	if len(specific) > 0 {
+		return specific
+	}
+	return fallback
+}
+
+// telegramBaseAllowFrom builds the gate used by BaseChannel. The scoped lists
+// are enforced in handleMessages per chat type; the base gate accepts their
+// union so a sender allowed by one scope is not rejected by the other.
+func telegramBaseAllowFrom(bc *config.Channel, telegramCfg *config.TelegramSettings) config.FlexibleStringSlice {
+	if bc == nil {
+		return nil
+	}
+	if telegramCfg == nil || (len(telegramCfg.DMAllowFrom) == 0 && len(telegramCfg.GroupAllowFrom) == 0) {
+		return bc.AllowFrom
+	}
+
+	dmAllowFrom := telegramEffectiveAllowFrom(telegramCfg.DMAllowFrom, bc.AllowFrom)
+	groupAllowFrom := telegramEffectiveAllowFrom(telegramCfg.GroupAllowFrom, bc.AllowFrom)
+	// An empty scoped list means that chat type is unrestricted. The base gate
+	// cannot express "one scope restricted, one open", so it must allow all;
+	// handleMessages still enforces the restricted scope.
+	if len(dmAllowFrom) == 0 || len(groupAllowFrom) == 0 {
+		return nil
+	}
+
+	var merged config.FlexibleStringSlice
+	seen := make(map[string]struct{})
+	for _, list := range []config.FlexibleStringSlice{dmAllowFrom, groupAllowFrom} {
+		for _, entry := range list {
+			if _, ok := seen[entry]; ok {
+				continue
+			}
+			seen[entry] = struct{}{}
+			merged = append(merged, entry)
+		}
+	}
+	return merged
+}
+
+func telegramSenderAllowed(sender bus.SenderInfo, allowList []string) bool {
+	if len(allowList) == 0 {
+		return true
+	}
+	for _, allowed := range allowList {
+		if allowed == "*" || identity.MatchAllowed(sender, allowed) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *TelegramChannel) Start(ctx context.Context) error {
@@ -1108,8 +1164,37 @@ func (c *TelegramChannel) handleMessages(ctx context.Context, messages []*telego
 	}
 
 	// check allowlist to avoid downloading attachments for rejected users
-	if !c.IsAllowedSender(sender) {
+	isPrivateChat := message.Chat.Type == "private"
+	allowed := true
+	switch {
+	case c.bc == nil:
+		// Tests and embedded uses may omit channel config; keep the base gate.
+		allowed = c.IsAllowedSender(sender)
+	case c.tgCfg != nil:
+		scopedAllowFrom := c.bc.AllowFrom
+		if isPrivateChat {
+			scopedAllowFrom = telegramEffectiveAllowFrom(c.tgCfg.DMAllowFrom, c.bc.AllowFrom)
+		} else {
+			scopedAllowFrom = telegramEffectiveAllowFrom(c.tgCfg.GroupAllowFrom, c.bc.AllowFrom)
+		}
+		allowed = telegramSenderAllowed(sender, scopedAllowFrom)
+	default:
+		allowed = telegramSenderAllowed(sender, c.bc.AllowFrom)
+	}
+	if !allowed {
 		logger.DebugCF("telegram", "Message rejected by allowlist", map[string]any{
+			"user_id":    platformID,
+			"is_private": isPrivateChat,
+		})
+		return nil
+	}
+
+	// Command permission is independent from chatting permission: when a
+	// command allowlist is configured, only listed users may run bot commands.
+	if c.tgCfg != nil && len(c.tgCfg.CommandAllowFrom) > 0 &&
+		commands.HasCommandPrefix(message.Text) &&
+		!telegramSenderAllowed(sender, c.tgCfg.CommandAllowFrom) {
+		logger.DebugCF("telegram", "Command rejected by command allowlist", map[string]any{
 			"user_id": platformID,
 		})
 		return nil

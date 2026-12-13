@@ -59,3 +59,7 @@ rm -rf ~/.picoclaw/workspace/whatsapp
 
 - 原生模式内存占用更高，适合无法运行 bridge 的场景。
 - 普通 `whatsapp` 类型始终走 bridge；在它上面设置 `use_native` 不会切换到原生模式。
+
+## 1.1.0 LID 自聊
+
+原生渠道在手机号 JID 之外识别 `@lid` 自聊。该聊天禁用消息编辑，改为发送新的完整回答，避免占位消息停留在旧内容。

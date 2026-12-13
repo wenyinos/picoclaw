@@ -5,11 +5,24 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 1.0.1 from what is explicitly not wired. A
+This page separates what is shipped in 1.1.0 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
 capability added since 0.9.15 is opt-in and off by default. `dsh-im` is the IM channel
 plugin for DeepSeek Harness (DSH), an external project; its 5.13.0 channel surface is
 the parity target, not a runtime dependency.
+
+## Shipped in 1.1.0
+
+- **Five-language bot text**: `agents.defaults.bot_language` localizes fixed
+  commands, menus, help, usage and errors; model replies are not forced.
+- **SILK voice bubbles** for QQ/Weixin with a 60-second hard limit and full-file
+  fallback; unsupported architectures report `unsupported`.
+- **Outbound reliability**: raw tool-call markup guard and a bounded persisted
+  outbox for final-send failures.
+- **Channel features**: Telegram scoped allowlists; Feishu topics, command panel
+  and assistant-center card; DingTalk reply format and card menu; WhatsApp LID
+  self-chat handling; per-bot `agent_id`/`alias`; channel connection tests.
+- Main schema remains v4 and config schema v3; no migration is required.
 
 ## Shipped in 1.0.1
 
@@ -207,12 +220,12 @@ the parity target, not a runtime dependency.
 
 ## IM channel parity follow-ups
 
-1.0.1 retains these capabilities; the items below are the remaining follow-ups.
+1.1.0 retains these capabilities; the items below are the remaining follow-ups.
 
 Deferred:
 
 - Matrix encryption UX: device verification, key backup/SSSS and cross-signing
-  UI. 1.0.1 covers encrypted text, notice and media events.
+  UI. 1.1.0 covers encrypted text, notice and media events.
 - Real-account acceptance for the channels above; current tests use mock
   transports.
 - Native approval buttons beyond Discord; other channels use text fallback.
@@ -222,7 +235,7 @@ Deferred:
 ## Reserved but not wired
 
 The following exist as configuration fields, tables or APIs, but are not active
-production capabilities in 1.0.1:
+production capabilities in 1.1.0:
 
 - Reference-audio voice cloning inside PicoClaw (Voice Studio clones are created in its
   console and referenced by voice ID), Qwen3-TTS and Qwen inline voice design.

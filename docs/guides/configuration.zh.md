@@ -865,6 +865,8 @@ PicoClaw 按协议族路由提供商：
 }
 ```
 
+> **`bot_language`**：设置机器人固定命令、菜单、help、usage 与错误文案的语言（`zh`、`en`、`pt-BR`、`bn-IN`、`cs`，默认 `zh`）。模型自由回复不强制语言；后台「配置 → 智能体 → 菜单语言」提供同一开关。
+>
 > **`max_parallel_turns`**：控制不同会话消息的并发处理。`1`（默认）= 串行；`2–8` = 并行（后台「配置 → 智能体 → 最大并行会话数」也可设置，最大 8）。同一会话的消息始终串行。详见 [Steering 文档](../architecture/steering.md)。
 
 </details>

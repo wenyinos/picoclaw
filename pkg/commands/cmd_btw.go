@@ -11,15 +11,13 @@ func btwCommand() Definition {
 		Description: "Ask a side question without changing session history",
 		Usage:       "/btw <question>",
 		Handler: func(ctx context.Context, req Request, rt *Runtime) error {
-			const emptyAnswerMsg = "The model returned an empty response. This may indicate a provider error or token limit."
-
 			if rt == nil || rt.AskSideQuestion == nil {
-				return req.Reply(unavailableMsg)
+				return req.Reply(tr(req, "unavailable"))
 			}
 
 			question := sideQuestionText(req.Text)
 			if question == "" {
-				return req.Reply("Usage: /btw <question>")
+				return req.Reply(tr(req, "btw.usage"))
 			}
 
 			answer, err := rt.AskSideQuestion(ctx, question)
@@ -27,7 +25,7 @@ func btwCommand() Definition {
 				return req.Reply(err.Error())
 			}
 			if strings.TrimSpace(answer) == "" {
-				return req.Reply(emptyAnswerMsg)
+				return req.Reply(tr(req, "btw.empty_long"))
 			}
 
 			return req.Reply(answer)

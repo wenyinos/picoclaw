@@ -85,7 +85,7 @@
     "cleaningCache": "Cleaning...",
     "cacheCleanSuccess": "Cleaned {{count}} cached audio files.",
     "cacheCleanError": "Failed to clean audio cache",
-    "cleanCacheHint": "Removes cached TTS MP3 files older than one minute."
+    "cleanCacheHint": "Removes cached TTS audio files (MP3/SILK) older than one minute."
   },
   "launcherLogin": {
     "title": "Sign in",
@@ -520,6 +520,9 @@
       "randomReactionEmojiPlaceholder": "e.g. THUMBSUP, HEART, SMILE",
       "isLark": "Lark (International)",
       "allowFrom": "Allow From",
+      "dmAllowFrom": "Direct Message Allow From",
+      "groupAllowFrom": "Group Allow From",
+      "commandAllowFrom": "Command Allow From",
       "allowFromPlaceholder": "e.g. 123456, 789012",
       "allowOrigins": "Allow Origins",
       "allowOriginsPlaceholder": "e.g. https://example.com, http://localhost:5173",
@@ -534,7 +537,17 @@
       "secretPlaceholder": "Enter secret",
       "secretHintSet": "A value is already set. Leave blank to keep it unchanged.",
       "allowedGroups": "Allowed Groups",
-      "allowedGroupsPlaceholder": "e.g. GROUP_OPENID, 6A1B..."
+      "allowedGroupsPlaceholder": "e.g. GROUP_OPENID, 6A1B...",
+      "voiceSilkEnabled": "Use SILK voice",
+      "voiceMaxSeconds": "Voice duration limit",
+      "replyFormat": "Reply Format",
+      "replyFormatCard": "Card (Markdown)",
+      "replyFormatText": "Plain text",
+      "cardMenu": "Card menu",
+      "replyInThread": "Reply in thread",
+      "autoTopicOnMention": "Open topic on mention",
+      "nativeCommandPanel": "Native command panel",
+      "assistantCenterCard": "Assistant center card"
     },
     "page": {
       "notFound": "Channel \"{{name}}\" is not supported.",
@@ -561,6 +574,17 @@
       "contextPrompt": "Optional guidance appended as quoted source context.",
       "multiBotLabel": "Multiple bots",
       "multiBotHint": "Add another instance of this channel with its own settings and session.",
+      "botIdentityLabel": "Bot identity",
+      "botIdentityHint": "The alias is only shown in this console. The agent binding applies when a chat has no /workspace override.",
+      "aliasLabel": "Console alias",
+      "aliasPlaceholder": "e.g. Support bot",
+      "agentBindingLabel": "Bound agent",
+      "agentBindingDefault": "Default routing",
+      "testConnection": "Test connection",
+      "testConnectionHint": "Uses the saved configuration; no agent session or model call is created.",
+      "testResultOk": "Connected",
+      "testResultFail": "Failed",
+      "testResultCopy": "Copy diagnostics",
       "addInstance": "Add bot",
       "deleteInstance": "Delete instance",
       "instanceNamePrompt": "Name for the new bot instance (letters, numbers, - and _):",
@@ -589,6 +613,9 @@
         "randomReactionEmoji": "PicoClaw adds emoji reactions to user messages to confirm receipt. Example: \"THUMBSUP\", \"HEART\", \"SMILE\". Leave empty to use the default \"Pin\" emoji.",
         "isLark": "Use Lark international domain (open.larksuite.com) instead of Feishu domain (open.feishu.cn).",
         "allowFrom": "Allowed user or group IDs. Add items one by one, or paste multiple values at once.",
+        "dmAllowFrom": "Allowed user IDs for direct messages. Empty falls back to Allow From.",
+        "groupAllowFrom": "Allowed user or chat IDs for groups. Empty falls back to Allow From.",
+        "commandAllowFrom": "Allowed user IDs that may run bot commands. Empty allows every permitted sender.",
         "allowOrigins": "Allowed origin domains. Add items one by one, or paste multiple values at once.",
         "wsUrl": "WebSocket service URL.",
         "reconnectInterval": "Reconnect interval after disconnection (seconds).",
@@ -637,7 +664,16 @@
         "mqttClientId": "MQTT client ID. Leave blank to auto-generate.",
         "keepAlive": "Keepalive interval in seconds. Defaults to 60.",
         "qos": "Message quality of service level: 0 = at most once, 1 = at least once, 2 = exactly once.",
-        "allowedGroups": "Optional QQ group OpenID allowlist. Empty allows every group. Messages from other groups are ignored."
+        "allowedGroups": "Optional QQ group OpenID allowlist. Empty allows every group. Messages from other groups are ignored.",
+        "voiceSilkEnabled": "Encode short TTS audio as Tencent SILK for native voice bubbles. Requires voice replies.",
+        "voiceMaxSeconds": "Maximum voice bubble length. Audio longer than this is sent as a file. Hard limit: 60 seconds.",
+        "replyFormat": "How final answers are delivered. Card sends Markdown; text sends plain text.",
+        "cardMenu": "Render /menu as an AI Card when card_template_id and robot_code are configured. Falls back to the text menu.",
+        "replyInThread": "Reply to group messages as a thread instead of a new chat message.",
+        "feishuCardMenu": "Render /menu as an interactive card instead of plain text.",
+        "autoTopicOnMention": "When the bot is mentioned in a group, open a thread and treat later messages in it as mentions.",
+        "nativeCommandPanel": "Turn /menu card buttons into working command shortcuts. Falls back to /menu text when unavailable.",
+        "assistantCenterCard": "Send the command menu card after /new."
       }
     },
     "validation": {
@@ -1088,7 +1124,9 @@
       "factory_reset_confirm_desc": "This will reset all configuration to factory defaults. API keys and security credentials will be preserved. A backup of the current config will be created.",
       "factory_reset_confirm": "Reset to Defaults",
       "factory_reset_success": "Configuration has been reset to factory defaults.",
-      "factory_reset_error": "Failed to reset configuration."
+      "factory_reset_error": "Failed to reset configuration.",
+      "bot_language": "Menu language",
+      "bot_language_hint": "Language for bot commands, menus, help and fixed command replies. Defaults to Simplified Chinese."
     },
     "logs": {
       "log_level_error": "Failed to update log level.",

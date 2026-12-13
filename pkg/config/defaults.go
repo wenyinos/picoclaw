@@ -40,6 +40,7 @@ func DefaultConfig() *Config {
 					SeparateMessages: false,
 				},
 				SplitOnMarker:       false,
+				BotLanguage:         "zh",
 				MaxLLMRetries:       2,
 				LLMRetryBackoffSecs: 2,
 			},

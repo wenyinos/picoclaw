@@ -603,6 +603,7 @@ export function ConfigPage() {
               context_window: contextWindow,
               max_tool_iterations: maxToolIterations,
               max_parallel_turns: maxParallelTurns,
+              bot_language: form.botLanguage,
               summarize_message_threshold: summarizeMessageThreshold,
               summarize_token_percent: summarizeTokenPercent,
               turn_profile: turnProfile,

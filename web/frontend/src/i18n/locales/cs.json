@@ -446,6 +446,9 @@
       "randomReactionEmojiPlaceholder": "např. THUMBSUP, HEART, SMILE",
       "isLark": "Lark (mezinárodní)",
       "allowFrom": "Povolit od",
+      "dmAllowFrom": "Povolit od (přímé zprávy)",
+      "groupAllowFrom": "Povolit od (skupiny)",
+      "commandAllowFrom": "Povolit od (příkazy)",
       "allowFromPlaceholder": "např. 123456, 789012",
       "allowOrigins": "Povolené originy",
       "allowOriginsPlaceholder": "např. https://example.com, http://localhost:5173",
@@ -453,7 +456,17 @@
       "secretPlaceholder": "Zadejte secret",
       "secretHintSet": "Hodnota je již nastavena. Ponechte prázdné pro zachování beze změny.",
       "allowedGroups": "Povolené skupiny",
-      "allowedGroupsPlaceholder": "např. GROUP_OPENID, 6A1B..."
+      "allowedGroupsPlaceholder": "např. GROUP_OPENID, 6A1B...",
+      "voiceSilkEnabled": "Použít SILK hlas",
+      "voiceMaxSeconds": "Limit délky hlasu",
+      "replyFormat": "Formát odpovědi",
+      "replyFormatCard": "Karta (Markdown)",
+      "replyFormatText": "Prostý text",
+      "cardMenu": "Kartové menu",
+      "replyInThread": "Odpovídat ve vlákně",
+      "autoTopicOnMention": "Otevřít téma při zmínce",
+      "nativeCommandPanel": "Nativní panel příkazů",
+      "assistantCenterCard": "Karta asistenta"
     },
     "page": {
       "notFound": "Kanál \"{{name}}\" není podporován.",
@@ -476,6 +489,17 @@
       "contextPrompt": "Volitelné pokyny jako citovaný kontext.",
       "multiBotLabel": "Více botů",
       "multiBotHint": "Přidejte další instanci tohoto kanálu s vlastním nastavením a relací.",
+      "botIdentityLabel": "Identita bota",
+      "botIdentityHint": "Alias se zobrazuje jen v tomto konzoli. Vazba agenta platí, pokud chat nemá override přes /workspace.",
+      "aliasLabel": "Alias konzole",
+      "aliasPlaceholder": "např. Podpůrný bot",
+      "agentBindingLabel": "Připojený agent",
+      "agentBindingDefault": "Výchozí směrování",
+      "testConnection": "Otestovat připojení",
+      "testConnectionHint": "Použije uloženou konfiguraci; nevytváří relaci agenta ani nevolá model.",
+      "testResultOk": "Připojeno",
+      "testResultFail": "Selhalo",
+      "testResultCopy": "Kopírovat diagnostiku",
       "addInstance": "Přidat bota",
       "deleteInstance": "Smazat instanci",
       "instanceNamePrompt": "Název nové instance (písmena, čísla, - a _):",
@@ -504,6 +528,9 @@
         "randomReactionEmoji": "PicoClaw přidává emoji reakce na zprávy uživatelů jako potvrzení přijetí. Příklady: \"THUMBSUP\", \"HEART\", \"SMILE\". Ponechte prázdné pro výchozí emoji \"Pin\".",
         "isLark": "Použít mezinárodní doménu Lark (open.larksuite.com) místo domény Feishu (open.feishu.cn).",
         "allowFrom": "Povolená ID uživatelů nebo skupin. Přidávejte po jednom nebo vložte více hodnot najednou.",
+        "dmAllowFrom": "Povolená ID uživatelů pro přímé zprávy. Prázdné použije Povolit od.",
+        "groupAllowFrom": "Povolená ID uživatelů nebo skupin pro skupiny. Prázdné použije Povolit od.",
+        "commandAllowFrom": "Povolená ID uživatelů, kteří smí spouštět příkazy bota. Prázdné povolí všem povoleným odesílatelům.",
         "allowOrigins": "Povolené origin domény. Přidávejte po jednom nebo vložte více hodnot najednou.",
         "wsUrl": "URL WebSocket služby.",
         "reconnectInterval": "Interval pro opětovné připojení po výpadku (sekundy).",
@@ -547,7 +574,16 @@
         "mqttClientId": "ID MQTT klienta. Ponechte prázdné pro automatické generování.",
         "keepAlive": "Interval keepalive v sekundách. Výchozí hodnota je 60.",
         "qos": "Úroveň QoS zpráv: 0 = nejvýše jednou, 1 = alespoň jednou, 2 = přesně jednou.",
-        "allowedGroups": "Volitelný seznam OpenID skupin QQ. Prázdný seznam povolí všechny skupiny. Zprávy z ostatních skupin se ignorují."
+        "allowedGroups": "Volitelný seznam OpenID skupin QQ. Prázdný seznam povolí všechny skupiny. Zprávy z ostatních skupin se ignorují.",
+        "voiceSilkEnabled": "Kóduje krátké TTS audio jako Tencent SILK pro nativní hlasové bubliny. Vyžaduje hlasové odpovědi.",
+        "voiceMaxSeconds": "Maximální délka hlasové bubliny. Delší audio se odešle jako soubor. Tvrdý limit: 60 sekund.",
+        "replyFormat": "Jak se odesílají konečné odpovědi. Karta posílá Markdown; text posílá prostý text.",
+        "cardMenu": "Vykreslí /menu jako AI kartu, pokud je nastaveno card_template_id a robot_code. Při selhání použije textové menu.",
+        "replyInThread": "Odpovídat na skupinové zprávy ve vlákně místo nové zprávy.",
+        "feishuCardMenu": "Vykreslit /menu jako interaktivní kartu místo prostého textu.",
+        "autoTopicOnMention": "Když je bot zmíněn ve skupině, otevře vlákno a další zprávy v něm považuje za zmínky.",
+        "nativeCommandPanel": "Změní tlačítka karty /menu na funkční zkratky příkazů. Při nedostupnosti použije textové menu.",
+        "assistantCenterCard": "Po /new odešle kartu s nabídkou příkazů."
       }
     },
     "validation": {
@@ -997,7 +1033,9 @@
       "factory_reset_confirm_desc": "Tímto obnovíte veškerou konfiguraci na tovární nastavení. API klíče a bezpečnostní údaje budou zachovány. Záloha aktuální konfigurace bude vytvořena.",
       "factory_reset_confirm": "Obnovit výchozí nastavení",
       "factory_reset_success": "Konfigurace byla obnovena na tovární nastavení.",
-      "factory_reset_error": "Obnovení konfigurace selhalo."
+      "factory_reset_error": "Obnovení konfigurace selhalo.",
+      "bot_language": "Jazyk menu",
+      "bot_language_hint": "Jazyk příkazů, nabídek, nápovědy a pevných odpovědí bota. Výchozí: zjednodušená čínština."
     },
     "logs": {
       "log_level_error": "Aktualizace úrovně logování selhala.",
@@ -1392,7 +1430,7 @@
     "cleaningCache": "Čištění...",
     "cacheCleanSuccess": "Vyčištěno {{count}} souborů audia v mezipaměti.",
     "cacheCleanError": "Nepodařilo se vyčistit mezipaměť audia",
-    "cleanCacheHint": "Odstraní soubory TTS MP3 v mezipaměti starší než jednu minutu."
+    "cleanCacheHint": "Odstraní cachované zvukové soubory TTS (MP3/SILK) starší než jednu minutu."
   },
   "cron": {
     "title": "Naplánované úlohy",

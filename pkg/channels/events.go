@@ -113,6 +113,9 @@ func (m *Manager) publishOutboundFailed(
 	err error,
 	media bool,
 ) {
+	if !media && m.outboundFailureHandler != nil && outboundMessageIsFinal(msg) {
+		m.outboundFailureHandler(msg)
+	}
 	payload := ChannelOutboundPayload{
 		Media:            media,
 		ContentLen:       len([]rune(msg.Content)),

@@ -340,6 +340,7 @@ title: 完整配置参考
 | `temperature` | float | — | LLM 温度（省略则使用提供商默认值） |
 | `max_tool_iterations` | int | 50 | 每次请求最多工具调用次数 |
 | `max_parallel_turns` | int | 1 | 最大并行会话轮次（1 = 串行，最大 8；同一会话始终串行） |
+| `bot_language` | string | `zh` | 机器人固定命令/菜单/help/usage/错误语言：`zh`、`en`、`pt-BR`、`bn-IN`、`cs`；模型自由回复不强制 |
 | `max_media_size` | int | 20971520 | 最大媒体文件大小（字节），默认 20MB |
 | `image_model` | string | — | 图片生成使用的模型名 |
 | `image_model_fallbacks` | array | [] | 图片生成备用模型 |

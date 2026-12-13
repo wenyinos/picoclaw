@@ -2,7 +2,8 @@ package commands
 
 import (
 	"context"
-	"fmt"
+
+	"github.com/sipeed/picoclaw/pkg/bottext"
 )
 
 func contextCommand() Definition {
@@ -12,25 +13,26 @@ func contextCommand() Definition {
 		Usage:       "/context",
 		Handler: func(_ context.Context, req Request, rt *Runtime) error {
 			if rt == nil || rt.GetContextStats == nil {
-				return req.Reply(unavailableMsg)
+				return req.Reply(tr(req, "unavailable"))
 			}
 			stats := rt.GetContextStats()
 			if stats == nil {
-				return req.Reply("No active session context.")
+				return req.Reply(tr(req, "context.none"))
 			}
-			return req.Reply(formatContextStats(stats))
+			return req.Reply(formatContextStats(stats, req.Language))
 		},
 	}
 }
 
-func formatContextStats(s *ContextStats) string {
+func formatContextStats(s *ContextStats, language string) string {
 	remaining := s.CompressAtTokens - s.UsedTokens
 	if remaining < 0 {
 		remaining = 0
 	}
 	usedWindowPercent := s.UsedTokens * 100 / max(s.TotalTokens, 1)
-	msg := fmt.Sprintf(
-		"Context usage  \nMessages: %d  \nUsed: ~%d / %d tokens (%d%%)  \nHistory: ~%d tokens  \nCompress at: %d tokens  \nSummarize at: %d tokens  \nCompression progress: %d%%  \nRemaining: ~%d tokens",
+	return bottext.T(
+		language,
+		"context.usage",
 		s.MessageCount,
 		s.UsedTokens,
 		s.TotalTokens,
@@ -41,5 +43,4 @@ func formatContextStats(s *ContextStats) string {
 		s.UsedPercent,
 		remaining,
 	)
-	return msg
 }

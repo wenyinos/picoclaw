@@ -59,6 +59,26 @@ func isWhatsAppSelfChat(chatID, ownID string) bool {
 	return chat != "" && own != "" && chat == own
 }
 
+// isWhatsAppLIDSelfChat reports whether chatID is the account's own LID
+// (privacy-preserving) self-chat. WhatsApp does not reliably apply message
+// edits in this chat, so callers must send a new message instead.
+func isWhatsAppLIDSelfChat(chatID, ownLID string) bool {
+	chat := strings.TrimSpace(strings.ToLower(chatID))
+	if !strings.HasSuffix(chat, "@lid") {
+		return false
+	}
+	lid := normalizeLIDUser(ownLID)
+	return lid != "" && normalizeLIDUser(chat) == lid
+}
+
+func normalizeLIDUser(value string) string {
+	user := normalizeWhatsAppContact(value)
+	if idx := strings.Index(user, ":"); idx >= 0 {
+		user = user[:idx]
+	}
+	return user
+}
+
 func isWhatsAppContact(contacts map[string]struct{}, senderID string) bool {
 	if len(contacts) == 0 {
 		return false

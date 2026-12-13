@@ -239,6 +239,12 @@ type Channel struct {
 	Typing             TypingConfig        `json:"typing,omitempty"        yaml:"-"`
 	Placeholder        PlaceholderConfig   `json:"placeholder,omitempty"   yaml:"-"`
 	VoiceEnabled       bool                `json:"voice_enabled,omitempty" yaml:"-"`
+	// AgentID binds this channel instance to an existing agent. Empty keeps the
+	// current routing behavior; per-chat /workspace overrides still win.
+	AgentID string `json:"agent_id,omitempty" yaml:"-"`
+	// DisplayName is a console-only alias. Instance routing keeps using the
+	// configuration key.
+	DisplayName string `json:"alias,omitempty" yaml:"-"`
 	// MessageMode controls what happens when a new message arrives while the
 	// same chat still has an active turn: "steer" (default, inject at the next
 	// model step) or "queue" (wait for the current turn, then run).
@@ -247,7 +253,10 @@ type Channel struct {
 	// scene-specific guidance prompt to inbound user messages.
 	ContextEnhancement *ContextEnhancementConfig `json:"context_enhancement,omitempty" yaml:"-"`
 	Settings           RawNode                   `json:"settings,omitzero"       yaml:"settings,omitempty"`
-	extend             any
+	// BotLanguage is a runtime-only value copied from agents.defaults
+	// .bot_language when the channel instance is built. It is never serialized.
+	BotLanguage string `json:"-" yaml:"-"`
+	extend      any
 }
 
 // MessageModeQueue and MessageModeSteer are the supported busy-message modes.

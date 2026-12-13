@@ -50,12 +50,14 @@ type channelConfigResponse struct {
 	ConfiguredSecrets []string `json:"configured_secrets"`
 	ConfigKey         string   `json:"config_key"`
 	Variant           string   `json:"variant,omitempty"`
+	AgentIDs          []string `json:"agent_ids,omitempty"`
 }
 
 // registerChannelRoutes binds channel catalog and instance management endpoints.
 func (h *Handler) registerChannelRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/channels/catalog", h.handleListChannelCatalog)
 	mux.HandleFunc("GET /api/channels/{name}/config", h.handleGetChannelConfig)
+	mux.HandleFunc("POST /api/channels/{name}/test", h.handleTestChannel)
 	mux.HandleFunc("POST /api/channels/instances", h.handleCreateChannelInstance)
 	mux.HandleFunc("DELETE /api/channels/instances/{name}", h.handleDeleteChannelInstance)
 }
@@ -101,6 +103,15 @@ func (h *Handler) handleListChannelCatalog(w http.ResponseWriter, r *http.Reques
 				Instance:     true,
 				Type:         bc.Type,
 			})
+		}
+		// Console-only alias overrides the display name for static and
+		// instance channels alike; routing keeps using the config key.
+		for i := range items {
+			if bc := cfg.Channels.Get(items[i].Name); bc != nil {
+				if alias := strings.TrimSpace(bc.DisplayName); alias != "" {
+					items[i].DisplayName = alias
+				}
+			}
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -287,6 +298,7 @@ func buildChannelConfigResponse(cfg *config.Config, item channelCatalogItem) cha
 		ConfiguredSecrets: []string{},
 		ConfigKey:         item.ConfigKey,
 		Variant:           item.Variant,
+		AgentIDs:          configuredAgentIDs(cfg),
 	}
 
 	bc := cfg.Channels.Get(item.ConfigKey)
@@ -325,9 +337,33 @@ func defaultChannelConfig(configKey string) *config.Channel {
 	return config.DefaultConfig().Channels.Get(configKey)
 }
 
+// configuredAgentIDs mirrors the agent registry: without agents.list the
+// implicit agent is "main".
+func configuredAgentIDs(cfg *config.Config) []string {
+	if cfg == nil {
+		return nil
+	}
+	if len(cfg.Agents.List) == 0 {
+		return []string{"main"}
+	}
+	ids := make([]string, 0, len(cfg.Agents.List))
+	for _, agentCfg := range cfg.Agents.List {
+		if id := strings.TrimSpace(agentCfg.ID); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
 func addChannelCommonConfig(settings map[string]any, bc *config.Channel) {
 	settings["enabled"] = bc.Enabled
 	settings["voice_enabled"] = bc.VoiceEnabled
+	if bc.AgentID != "" {
+		settings["agent_id"] = bc.AgentID
+	}
+	if bc.DisplayName != "" {
+		settings["alias"] = bc.DisplayName
+	}
 	if len(bc.AllowFrom) > 0 {
 		settings["allow_from"] = []string(bc.AllowFrom)
 	}

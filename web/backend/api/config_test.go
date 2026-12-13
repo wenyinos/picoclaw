@@ -530,6 +530,66 @@ func TestHandlePatchConfig_NormalizesSingleNumericAllowFrom(t *testing.T) {
 	}
 }
 
+func TestHandlePatchConfig_NormalizesTelegramScopedAllowlists(t *testing.T) {
+	configPath, cleanup := setupOAuthTestEnv(t)
+	defer cleanup()
+
+	h := NewHandler(configPath)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	req := httptest.NewRequest(http.MethodPatch, "/api/config", bytes.NewBufferString(`{
+		"channel_list": {
+			"telegram": {
+				"type": "telegram",
+				"settings": {
+					"dm_allow_from": "101\uff0c102",
+					"group_allow_from": -100200,
+					"command_allow_from": ["103"]
+				}
+			}
+		}
+	}`))
+	req.Header.Set("Content-Type", "application/json")
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf(
+			"PATCH /api/config status = %d, want %d, body=%s",
+			rec.Code,
+			http.StatusOK,
+			rec.Body.String(),
+		)
+	}
+
+	cfg, err := config.LoadConfig(configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig() error = %v", err)
+	}
+	telegramChannel := cfg.Channels[config.ChannelTelegram]
+	if telegramChannel == nil {
+		t.Fatal("telegram channel missing")
+	}
+	decoded, err := telegramChannel.GetDecoded()
+	if err != nil {
+		t.Fatalf("GetDecoded() error = %v", err)
+	}
+	settings, ok := decoded.(*config.TelegramSettings)
+	if !ok {
+		t.Fatalf("decoded type = %T", decoded)
+	}
+	if got := []string(settings.DMAllowFrom); len(got) != 2 || got[0] != "101" || got[1] != "102" {
+		t.Fatalf("dm_allow_from = %#v", settings.DMAllowFrom)
+	}
+	if got := []string(settings.GroupAllowFrom); len(got) != 1 || got[0] != "-100200" {
+		t.Fatalf("group_allow_from = %#v", settings.GroupAllowFrom)
+	}
+	if got := []string(settings.CommandAllowFrom); len(got) != 1 || got[0] != "103" {
+		t.Fatalf("command_allow_from = %#v", settings.CommandAllowFrom)
+	}
+}
+
 func TestHandlePatchConfig_RejectsInvalidChannelArrayFields(t *testing.T) {
 	configPath, cleanup := setupOAuthTestEnv(t)
 	defer cleanup()
@@ -1516,5 +1576,66 @@ func TestValidateConfigMaxParallelTurns(t *testing.T) {
 		if len(errs) == 0 || !strings.Contains(errs[0], "max_parallel_turns") {
 			t.Fatalf("max_parallel_turns=%d: errors = %v, want range error", value, errs)
 		}
+	}
+}
+
+func TestHandlePatchConfig_DingTalkReplyFormatValidation(t *testing.T) {
+	configPath, cleanup := setupOAuthTestEnv(t)
+	defer cleanup()
+
+	h := NewHandler(configPath)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	patch := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPatch, "/api/config", bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	invalid := patch(`{
+		"channel_list": {
+			"dingtalk": {
+				"type": "dingtalk",
+				"settings": {"reply_format": "rich"}
+			}
+		}
+	}`)
+	if invalid.Code != http.StatusBadRequest {
+		t.Fatalf("invalid reply_format status = %d, want 400, body=%s", invalid.Code, invalid.Body.String())
+	}
+
+	valid := patch(`{
+		"channel_list": {
+			"dingtalk": {
+				"type": "dingtalk",
+				"settings": {"reply_format": "text", "card_menu": true}
+			}
+		}
+	}`)
+	if valid.Code != http.StatusOK {
+		t.Fatalf("valid reply_format status = %d, want 200, body=%s", valid.Code, valid.Body.String())
+	}
+
+	cfg, err := config.LoadConfig(configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig() error = %v", err)
+	}
+	bc := cfg.Channels[config.ChannelDingTalk]
+	if bc == nil {
+		t.Fatal("dingtalk channel missing")
+	}
+	decoded, err := bc.GetDecoded()
+	if err != nil {
+		t.Fatalf("GetDecoded() error = %v", err)
+	}
+	settings, ok := decoded.(*config.DingTalkSettings)
+	if !ok {
+		t.Fatalf("decoded type = %T", decoded)
+	}
+	if settings.ReplyFormat != "text" || !settings.CardMenu {
+		t.Fatalf("settings = %+v", settings)
 	}
 }

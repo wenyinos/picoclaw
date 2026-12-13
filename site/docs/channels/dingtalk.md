@@ -99,3 +99,8 @@ When the bot is @-mentioned in a group chat, PicoClaw automatically strips leadi
 | Trigger | Any message | @mention by default |
 | Reply | Direct response | Reply via session webhook |
 | Context | Per-user session | Per-group session |
+
+## 1.1.0 reply format and menu
+
+- `reply_format`: `card` (default, Markdown) or `text` (plain text only).
+- `card_menu`: renders `/menu` as an AI Card when `card_template_id` and `robot_code` are configured; failures fall back to the text menu.

@@ -160,3 +160,10 @@ PicoClaw 会对用户消息添加表情回复以确认已收到。你可以自�
 | `messages` | 关闭流式，只发送最终回答。 |
 
 `card`/`live` 需要 `streaming.enabled=true`。`reply_in_thread` 控制群聊线程回复，`card_menu` 开启 `/menu` 交互卡片。
+
+## 1.1.0 话题与命令面板
+
+- `auto_topic_on_mention`：群聊 @ 机器人时开启话题线程，后续同线程消息视为已提及。
+- `native_command_panel`：让 `/menu` 卡片按钮执行命令，回调只接受菜单白名单命令。
+- `assistant_center_card`：`/new` 后发送命令菜单卡片。
+- 渠道级 `voice_enabled` 开启时，语音输入会提示模型用 `send_tts` 回复；TTS 不可用时回退文字。

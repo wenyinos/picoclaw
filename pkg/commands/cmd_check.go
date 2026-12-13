@@ -2,7 +2,6 @@ package commands
 
 import (
 	"context"
-	"fmt"
 )
 
 func checkCommand() Definition {
@@ -16,16 +15,16 @@ func checkCommand() Definition {
 				ArgsUsage:   "<name>",
 				Handler: func(_ context.Context, req Request, rt *Runtime) error {
 					if rt == nil || rt.SwitchChannel == nil {
-						return req.Reply(unavailableMsg)
+						return req.Reply(tr(req, "unavailable"))
 					}
 					value := nthToken(req.Text, 2)
 					if value == "" {
-						return req.Reply("Usage: /check channel <name>")
+						return req.Reply(tr(req, "check.usage"))
 					}
 					if err := rt.SwitchChannel(value); err != nil {
 						return req.Reply(err.Error())
 					}
-					return req.Reply(fmt.Sprintf("Channel '%s' is available and enabled", value))
+					return req.Reply(tr(req, "check.available", value))
 				},
 			},
 		},

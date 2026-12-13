@@ -7,7 +7,7 @@ import (
 )
 
 func TestSwitchModel_Success(t *testing.T) {
-	rt := &Runtime{
+	rt := &Runtime{Language: "en",
 		SwitchModel: func(value string) (string, error) {
 			return "old-model", nil
 		},
@@ -32,7 +32,7 @@ func TestSwitchModel_Success(t *testing.T) {
 }
 
 func TestSwitchModel_MissingToKeyword(t *testing.T) {
-	rt := &Runtime{
+	rt := &Runtime{Language: "en",
 		SwitchModel: func(value string) (string, error) {
 			return "old", nil
 		},
@@ -56,7 +56,7 @@ func TestSwitchModel_MissingToKeyword(t *testing.T) {
 }
 
 func TestSwitchModel_MissingValue(t *testing.T) {
-	rt := &Runtime{
+	rt := &Runtime{Language: "en",
 		SwitchModel: func(value string) (string, error) {
 			return "old", nil
 		},
@@ -80,7 +80,7 @@ func TestSwitchModel_MissingValue(t *testing.T) {
 }
 
 func TestSwitchModel_Error(t *testing.T) {
-	rt := &Runtime{
+	rt := &Runtime{Language: "en",
 		SwitchModel: func(value string) (string, error) {
 			return "", fmt.Errorf("model not found")
 		},
@@ -104,7 +104,7 @@ func TestSwitchModel_Error(t *testing.T) {
 }
 
 func TestSwitchModel_NilDep(t *testing.T) {
-	ex := NewExecutor(NewRegistry(BuiltinDefinitions()), &Runtime{})
+	ex := NewExecutor(NewRegistry(BuiltinDefinitions()), &Runtime{Language: "en"})
 
 	var reply string
 	res := ex.Execute(context.Background(), Request{
@@ -123,7 +123,7 @@ func TestSwitchModel_NilDep(t *testing.T) {
 }
 
 func TestSwitchChannel_Redirect(t *testing.T) {
-	ex := NewExecutor(NewRegistry(BuiltinDefinitions()), &Runtime{})
+	ex := NewExecutor(NewRegistry(BuiltinDefinitions()), &Runtime{Language: "en"})
 
 	var reply string
 	res := ex.Execute(context.Background(), Request{
@@ -143,7 +143,7 @@ func TestSwitchChannel_Redirect(t *testing.T) {
 }
 
 func TestCheckChannel_Success(t *testing.T) {
-	rt := &Runtime{
+	rt := &Runtime{Language: "en",
 		SwitchChannel: func(value string) error {
 			return nil
 		},
@@ -168,7 +168,7 @@ func TestCheckChannel_Success(t *testing.T) {
 }
 
 func TestCheckChannel_Error(t *testing.T) {
-	rt := &Runtime{
+	rt := &Runtime{Language: "en",
 		SwitchChannel: func(value string) error {
 			return fmt.Errorf("channel '%s' not found", value)
 		},
@@ -192,7 +192,7 @@ func TestCheckChannel_Error(t *testing.T) {
 }
 
 func TestCheckChannel_NilDep(t *testing.T) {
-	ex := NewExecutor(NewRegistry(BuiltinDefinitions()), &Runtime{})
+	ex := NewExecutor(NewRegistry(BuiltinDefinitions()), &Runtime{Language: "en"})
 
 	var reply string
 	res := ex.Execute(context.Background(), Request{
@@ -211,7 +211,7 @@ func TestCheckChannel_NilDep(t *testing.T) {
 }
 
 func TestCheckChannel_MissingValue(t *testing.T) {
-	rt := &Runtime{
+	rt := &Runtime{Language: "en",
 		SwitchChannel: func(value string) error {
 			return nil
 		},
@@ -235,7 +235,7 @@ func TestCheckChannel_MissingValue(t *testing.T) {
 }
 
 func TestSwitch_BangPrefix(t *testing.T) {
-	rt := &Runtime{
+	rt := &Runtime{Language: "en",
 		SwitchModel: func(value string) (string, error) {
 			return "old", nil
 		},
@@ -259,7 +259,7 @@ func TestSwitch_BangPrefix(t *testing.T) {
 }
 
 func TestSwitch_NoSubCommand(t *testing.T) {
-	ex := NewExecutor(NewRegistry(BuiltinDefinitions()), &Runtime{})
+	ex := NewExecutor(NewRegistry(BuiltinDefinitions()), &Runtime{Language: "en"})
 
 	var reply string
 	res := ex.Execute(context.Background(), Request{

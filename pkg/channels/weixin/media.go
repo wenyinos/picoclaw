@@ -25,6 +25,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/h2non/filetype"
 
+	"github.com/sipeed/picoclaw/pkg/audio/silk"
 	"github.com/sipeed/picoclaw/pkg/bus"
 	basechannels "github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/logger"
@@ -1229,6 +1230,17 @@ func (c *WeixinChannel) sendMediaPart(
 		defer cleanup()
 	}
 
+	if part.Type == "audio" && c.config != nil && c.config.VoiceSilkEnabled {
+		convertedPath, convertedName, convertedType, convertErr := c.convertVoiceToSilk(localPath, filename, contentType)
+		if convertErr == nil {
+			localPath, filename, contentType = convertedPath, convertedName, convertedType
+		} else if !errors.Is(convertErr, silk.ErrUnsupported) && !errors.Is(convertErr, silk.ErrTooLong) && !errors.Is(convertErr, silk.ErrInvalidAudio) {
+			logger.WarnCF("weixin", "SILK conversion failed; using original audio", map[string]any{
+				"error": convertErr.Error(),
+			})
+		}
+	}
+
 	kind := outboundMediaKind(part.Type, filename, contentType)
 	uploaded, err := c.uploadLocalFile(ctx, localPath, filename, chatID, kind)
 	if err != nil {
@@ -1238,6 +1250,41 @@ func (c *WeixinChannel) sendMediaPart(
 		uploaded.voiceEncodeType = weixinVoiceEncodeType(filename, contentType)
 	}
 	return c.sendUploadedMedia(ctx, chatID, contextToken, part.Caption, kind, uploaded)
+}
+
+func (c *WeixinChannel) convertVoiceToSilk(localPath, filename, contentType string) (string, string, string, error) {
+	if !silk.Available() {
+		return "", "", "", silk.ErrUnsupported
+	}
+	ext := strings.ToLower(filepath.Ext(localPath))
+	if ext != ".mp3" && !strings.EqualFold(contentType, "audio/mpeg") && !strings.EqualFold(contentType, "audio/mp3") {
+		return "", "", "", silk.ErrInvalidAudio
+	}
+	data, err := os.ReadFile(localPath)
+	if err != nil {
+		return "", "", "", err
+	}
+	result, err := silk.EncodeMP3(data)
+	if err != nil {
+		return "", "", "", err
+	}
+	if result.Duration > time.Duration(c.config.EffectiveVoiceMaxSeconds())*time.Second {
+		return "", "", "", silk.ErrTooLong
+	}
+	store := c.GetMediaStore()
+	if store == nil {
+		return "", "", "", fmt.Errorf("weixin media store unavailable")
+	}
+	name := fmt.Sprintf("tts-%d.silk", time.Now().UnixNano())
+	ref, err := media.StoreGenerated(store, result.Data, name, "audio/silk", "tool:send_tts", "weixin:silk:"+filename)
+	if err != nil {
+		return "", "", "", err
+	}
+	path, err := store.Resolve(ref)
+	if err != nil {
+		return "", "", "", err
+	}
+	return path, name, "audio/silk", nil
 }
 
 func cloneMediaParts(parts []bus.MediaPart, from int) []bus.MediaPart {

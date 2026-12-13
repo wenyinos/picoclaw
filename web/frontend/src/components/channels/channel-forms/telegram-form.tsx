@@ -114,6 +114,39 @@ export function TelegramForm({
             registerFlusher={registerArrayFieldFlusher}
             resetVersion={arrayFieldResetVersion}
           />
+          <ChannelArrayListField
+            label={t("channels.field.dmAllowFrom")}
+            hint={t("channels.form.desc.dmAllowFrom")}
+            value={asStringArray(config.dm_allow_from)}
+            onChange={(value) => onChange("dm_allow_from", value)}
+            placeholder={t("channels.field.allowFromPlaceholder")}
+            parser={parseAllowFromInput}
+            fieldPath="dm_allow_from"
+            registerFlusher={registerArrayFieldFlusher}
+            resetVersion={arrayFieldResetVersion}
+          />
+          <ChannelArrayListField
+            label={t("channels.field.groupAllowFrom")}
+            hint={t("channels.form.desc.groupAllowFrom")}
+            value={asStringArray(config.group_allow_from)}
+            onChange={(value) => onChange("group_allow_from", value)}
+            placeholder={t("channels.field.allowFromPlaceholder")}
+            parser={parseAllowFromInput}
+            fieldPath="group_allow_from"
+            registerFlusher={registerArrayFieldFlusher}
+            resetVersion={arrayFieldResetVersion}
+          />
+          <ChannelArrayListField
+            label={t("channels.field.commandAllowFrom")}
+            hint={t("channels.form.desc.commandAllowFrom")}
+            value={asStringArray(config.command_allow_from)}
+            onChange={(value) => onChange("command_allow_from", value)}
+            placeholder={t("channels.field.allowFromPlaceholder")}
+            parser={parseAllowFromInput}
+            fieldPath="command_allow_from"
+            registerFlusher={registerArrayFieldFlusher}
+            resetVersion={arrayFieldResetVersion}
+          />
 
           <div>
             <SwitchCardField

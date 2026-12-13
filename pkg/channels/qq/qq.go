@@ -24,6 +24,7 @@ import (
 	"github.com/tencent-connect/botgo/dto"
 	"github.com/tencent-connect/botgo/openapi/options"
 
+	"github.com/sipeed/picoclaw/pkg/audio/silk"
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/config"
@@ -103,6 +104,7 @@ func NewQQChannel(bc *config.Channel, cfg *config.QQSettings, messageBus *bus.Me
 		channels.WithMaxMessageLength(cfg.MaxMessageLength),
 		channels.WithGroupTrigger(bc.GroupTrigger),
 		channels.WithReasoningChannelID(bc.ReasoningChannelID),
+		channels.WithBotLanguage(bc.BotLanguage),
 	)
 
 	return &QQChannel{
@@ -667,6 +669,46 @@ func (c *QQChannel) uploadMedia(
 	return uploaded.FileInfo, nil
 }
 
+func (c *QQChannel) convertVoiceToSilk(part bus.MediaPart, localPath string) (bus.MediaPart, string, error) {
+	if !silk.Available() {
+		return part, localPath, silk.ErrUnsupported
+	}
+	ext := strings.ToLower(filepath.Ext(localPath))
+	contentType := strings.ToLower(strings.TrimSpace(part.ContentType))
+	if ext != ".mp3" && contentType != "audio/mpeg" && contentType != "audio/mp3" {
+		return part, localPath, silk.ErrInvalidAudio
+	}
+	data, err := os.ReadFile(localPath)
+	if err != nil {
+		return part, localPath, fmt.Errorf("qq read voice: %w", err)
+	}
+	result, err := silk.EncodeMP3(data)
+	if err != nil {
+		return part, localPath, err
+	}
+	maxSeconds := c.config.EffectiveVoiceMaxSeconds()
+	if result.Duration > time.Duration(maxSeconds)*time.Second {
+		return part, localPath, silk.ErrTooLong
+	}
+	store := c.GetMediaStore()
+	if store == nil {
+		return part, localPath, fmt.Errorf("qq media store unavailable")
+	}
+	filename := fmt.Sprintf("tts-%d.silk", time.Now().UnixNano())
+	ref, err := media.StoreGenerated(store, result.Data, filename, "audio/silk", "tool:send_tts", "qq:silk:"+part.Ref)
+	if err != nil {
+		return part, localPath, err
+	}
+	convertedPath, err := store.Resolve(ref)
+	if err != nil {
+		return part, localPath, err
+	}
+	part.Ref = ref
+	part.Filename = filename
+	part.ContentType = "audio/silk"
+	return part, convertedPath, nil
+}
+
 func (c *QQChannel) buildMediaUpload(part bus.MediaPart) (*qqMediaUpload, error) {
 	payload := &qqMediaUpload{}
 
@@ -700,6 +742,26 @@ func (c *QQChannel) buildMediaUpload(part bus.MediaPart) (*qqMediaUpload, error)
 		payload.FileName = qqUploadFilename(part, resolved, payload.FileType)
 		return payload, nil
 	}
+
+	if part.Type == "audio" && c.config != nil && c.config.VoiceSilkEnabled {
+		convertedPart, convertedPath, convertErr := c.convertVoiceToSilk(part, resolved)
+		switch {
+		case convertErr == nil:
+			part = convertedPart
+			resolved = convertedPath
+		case errors.Is(convertErr, silk.ErrTooLong):
+			// Preserve the complete audio as a file rather than sending a
+			// partial or over-limit voice bubble.
+			part.Type = "file"
+		case errors.Is(convertErr, silk.ErrUnsupported):
+			// Keep the existing MP3 path on architectures without SILK.
+		default:
+			logger.WarnCF("qq", "SILK conversion failed; using original audio", map[string]any{
+				"error": convertErr.Error(),
+			})
+		}
+	}
+
 	payload.FileType = qqFileType(c.outboundMediaType(part, resolved))
 	payload.FileName = qqUploadFilename(part, resolved, payload.FileType)
 

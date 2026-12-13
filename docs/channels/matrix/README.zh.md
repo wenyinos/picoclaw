@@ -49,6 +49,6 @@ Matrix 渠道使用 Client-Server API 长轮询，支持文本、HTML 格式、�
 - 加密存储写入 `crypto_database_path`（默认 `<workspace>/matrix-crypto.gob`，
   权限 0600）。`crypto_passphrase` 控制 pickle key；为空时使用由 token 派生的
   密钥并记录警告。
-- 1.0.1 的加密房间支持 text、notice、image、file、audio、video 事件。媒体使用 AES-256-CTR 加密后上传为密文，事件携带 `file` 对象而不是
+- 1.1.0 的加密房间支持 text、notice、image、file、audio、video 事件。媒体使用 AES-256-CTR 加密后上传为密文，事件携带 `file` 对象而不是
   明文 `url`；明文媒体事件会在加密前被拒绝，保证附件不会以明文发出。
 - 不提供设备验证、密钥备份、SSSS 或交叉签名 UI。

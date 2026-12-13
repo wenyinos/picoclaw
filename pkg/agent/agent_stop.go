@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/sipeed/picoclaw/pkg/bottext"
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/commands"
 )
@@ -36,9 +37,10 @@ func (al *AgentLoop) tryHandleStopCommand(
 		}
 	}
 
-	reply := commands.FormatStopReply(result)
+	language := al.botLanguage()
+	reply := commands.FormatStopReplyForLanguage(result, language)
 	if err != nil {
-		reply = "Failed to stop task: " + err.Error()
+		reply = bottext.T(language, "stop.failed", err.Error())
 	}
 
 	if al.channelManager != nil {

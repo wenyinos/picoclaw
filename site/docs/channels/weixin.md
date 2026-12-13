@@ -81,7 +81,7 @@ PicoClaw automatically persists WeChat context tokens to disk, so conversation s
 
 Weixin (WeChat personal) is a voice-capable channel. Configure MiMo, Qwen-Audio-TTS or Voice Studio on the dashboard **Voice** page, enable **Allow voice replies** on the Weixin channel page, and let the model call `send_tts`.
 
-iLink `voice_item` accepts SILK only, while PicoClaw TTS emits MP3. In practice an MP3 `VoiceItem` is accepted by the API but not rendered by the WeChat client, so the current implementation sends the MP3 as a file attachment instead. This guarantees the user can receive and play it. Native SILK voice bubbles remain a future task once an encoder is available.
+iLink `voice_item` accepts SILK only. Since 1.1.0, `settings.voice_silk_enabled` uses the built-in encoder to send 24 kHz mono TTS as SILK voice bubbles; `settings.voice_max_seconds` accepts 5/15/30/60. When the switch is off or encoding fails, the MP3 is sent as a complete file attachment so the user can still receive and play it.
 
 ## ⚠️ Important Notes
 

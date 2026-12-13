@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/sipeed/picoclaw/pkg/audio/silk"
 )
 
 const qqVoiceMaxDuration = 60 * time.Second
@@ -24,6 +26,8 @@ func qqAudioDuration(localPath, filename, contentType string) (time.Duration, bo
 		return qqOggDuration(localPath)
 	case "mp3":
 		return qqMP3Duration(localPath)
+	case "silk":
+		return qqSilkDuration(localPath)
 	default:
 		return 0, false, nil
 	}
@@ -37,6 +41,8 @@ func qqAudioDurationFormat(localPath, filename, contentType string) string {
 		return "wav"
 	case strings.HasPrefix(contentType, "audio/mpeg"), strings.HasPrefix(contentType, "audio/mp3"):
 		return "mp3"
+	case contentType == "audio/silk":
+		return "silk"
 	case strings.HasPrefix(contentType, "audio/ogg"),
 		contentType == "application/ogg",
 		contentType == "application/x-ogg":
@@ -48,6 +54,8 @@ func qqAudioDurationFormat(localPath, filename, contentType string) string {
 		return "wav"
 	case ".mp3":
 		return "mp3"
+	case ".silk":
+		return "silk"
 	case ".ogg", ".opus":
 		return "ogg"
 	}
@@ -57,6 +65,8 @@ func qqAudioDurationFormat(localPath, filename, contentType string) string {
 		return "wav"
 	case ".mp3":
 		return "mp3"
+	case ".silk":
+		return "silk"
 	case ".ogg", ".opus":
 		return "ogg"
 	}
@@ -437,4 +447,16 @@ func qqParseMP3FrameHeader(raw []byte) (qqMP3FrameHeader, bool) {
 		frameLen:   frameLength,
 		samples:    samples,
 	}, true
+}
+
+func qqSilkDuration(localPath string) (time.Duration, bool, error) {
+	data, err := os.ReadFile(localPath)
+	if err != nil {
+		return 0, false, err
+	}
+	duration, err := silk.Duration(data)
+	if err != nil {
+		return 0, false, err
+	}
+	return duration, true, nil
 }

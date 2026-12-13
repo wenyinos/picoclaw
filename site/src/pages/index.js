@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '1.0.1',
+    value: '1.1.0',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -34,24 +34,24 @@ const stats = [
 const releaseHighlights = [
   {
     number: '01',
-    titleId: 'release.matrix-media.title',
-    title: 'Matrix encrypted media',
-    bodyId: 'release.matrix-media.body',
-    body: 'Images, files, audio and video are encrypted with AES-256-CTR before upload and sent as Matrix file objects; plaintext media is rejected in encrypted rooms.',
+    titleId: 'release.silk.title',
+    title: 'SILK voice bubbles',
+    bodyId: 'release.silk.body',
+    body: 'QQ and Weixin can encode 24 kHz mono TTS as Tencent SILK with a 60-second hard limit. Over-limit audio and encoder failures send the complete file instead of truncating it.',
   },
   {
     number: '02',
-    titleId: 'release.matrix-inbound.title',
-    title: 'Verified inbound media',
-    bodyId: 'release.matrix-inbound.body',
-    body: 'Downloaded ciphertext is checked against its SHA-256 digest and decrypted before it reaches the media store; MIME falls back to the filename when info.mimetype is absent.',
+    titleId: 'release.language.title',
+    title: 'Five-language bot text',
+    bodyId: 'release.language.body',
+    body: 'agents.defaults.bot_language localizes fixed commands, menus, help, usage and errors in zh, en, pt-BR, bn-IN and cs. Model replies are not forced.',
   },
   {
     number: '03',
-    titleId: 'release.matrix-boundary.title',
-    title: 'No schema change',
-    bodyId: 'release.matrix-boundary.body',
-    body: '1.0.1 keeps schema v4 and config schema v3, so existing config.json files load unchanged. Device verification, key backup/SSSS and cross-signing UI remain follow-ups.',
+    titleId: 'release.reliability.title',
+    title: 'Outbound reliability',
+    bodyId: 'release.reliability.body',
+    body: 'Raw tool-call markup is stripped from final and streaming replies, and failed final sends enter a bounded persisted outbox with three retries while delivery_unknown is never retried.',
   },
 ];
 
@@ -113,7 +113,7 @@ const features = [
     titleId: 'feature.channels.title',
     title: 'Chat apps you already use',
     bodyId: 'feature.channels.body',
-    body: 'Telegram, Discord, Slack, Feishu, WeCom, WeChat, QQ, DingTalk, LINE, IRC, MQTT, VK, DeltaChat and the native Pico WebSocket UI.',
+    body: 'Telegram, Discord, Slack, Feishu, WeCom, WeChat, QQ, DingTalk, LINE, IRC, MQTT, VK, DeltaChat and the native Pico WebSocket UI, with SILK voice bubbles and five-language command menus.',
   },
   {
     icon: '🔌',
@@ -191,13 +191,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 1.0.1: Matrix E2EE encrypted media with SHA-256 verification, plus the full 1.0.0 dsh-im IM surface, governed SQLite memory and a self-hosted Go runtime."
+      description="PicoClaw 1.1.0: SILK voice bubbles, five-language bot menus, per-bot agent binding and the full dsh-im IM surface, with governed SQLite memory and a self-hosted Go runtime."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v1.0.1 · Current stable</Translate>
+            <Translate id="homepage.badge">v1.1.0 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -244,13 +244,13 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 1.0.1</Translate>
+                <Translate id="release.title">New in 1.1.0</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  1.0.1 adds Matrix E2EE encrypted media on top of the 1.0.0
-                  IM surface, while keeping schema v4 and config schema v3.
-                  Existing config.json files still load.
+                  1.1.0 completes the IM surface: SILK voice bubbles,
+                  five-language bot text and a bounded outbound outbox,
+                  while keeping schema v4 and config schema v3.
                 </Translate>
               </p>
             </div>
@@ -357,7 +357,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 1.0.1 release. The upstream project is sipeed/picoclaw.
+                the 1.1.0 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

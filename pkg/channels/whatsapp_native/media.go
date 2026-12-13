@@ -69,6 +69,11 @@ func (c *WhatsAppNativeChannel) EditMessage(ctx context.Context, chatID, message
 	if !c.IsRunning() {
 		return channels.ErrNotRunning
 	}
+	// WhatsApp does not reliably apply edits in the LID self-chat; callers must
+	// send a new message so the placeholder is not left on stale content.
+	if isWhatsAppLIDSelfChat(chatID, c.ownLID()) {
+		return fmt.Errorf("whatsapp: message editing is not supported in LID self-chat")
+	}
 	c.mu.Lock()
 	client := c.client
 	c.mu.Unlock()

@@ -66,9 +66,11 @@ func NewAgentLoop(
 
 	queuePath := ""
 	journalPath := ""
+	outboxPath := ""
 	if defaultAgent != nil && defaultAgent.Workspace != "" {
 		queuePath = filepath.Join(defaultAgent.Workspace, "state", "pending-inbound.json")
 		journalPath = filepath.Join(defaultAgent.Workspace, "state", "inflight-turns.json")
+		outboxPath = filepath.Join(defaultAgent.Workspace, "state", "outbound-failed.json")
 	}
 
 	al := &AgentLoop{
@@ -81,6 +83,7 @@ func NewAgentLoop(
 		evolution:         bridge,
 		steering:          newSteeringQueue(parseSteeringMode(cfg.Agents.Defaults.SteeringMode)),
 		pendingInbound:    newBusyQueue(queuePath),
+		outboundOutbox:    newOutboundOutbox(outboxPath),
 		turnJournal:       newTurnJournal(journalPath),
 		chatBindings:      newChatBindingStore(),
 		batchInput:        newBatchInputStore(),
@@ -195,6 +198,7 @@ func registerSharedTools(
 				channel, chatID, content, replyToMessageID string,
 				mediaParts []bus.MediaPart,
 			) error {
+				content = GuardAssistantText(content, al.botLanguage())
 				outboundCtx := bus.NewOutboundContext(channel, chatID, replyToMessageID)
 				if chatKind := tools.ToolChatKind(ctx); chatKind != "" {
 					outboundCtx.ChatType = normalizeDirectChatType(chatKind)

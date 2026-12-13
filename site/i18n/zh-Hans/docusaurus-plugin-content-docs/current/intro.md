@@ -9,8 +9,8 @@ slug: /
 
 PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记本、家庭服务器或小板上，接入你常用的聊天应用，执行工具，并维护一个属于你的 workspace。
 
-本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.0.1** 版本。上游项目为
-[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。本 fork 的 0.7–1.0.1
+本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.1.0** 版本。上游项目为
+[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。本 fork 的 0.7–1.1.0
 版本号属于独立发布线，与上游 tag 不对应；上游最新 release 为 v0.3.1。
 
 `dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目。1.0.0 以其
@@ -18,7 +18,7 @@ PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记
 
 ## 这个分支的重点
 
-0.7–1.0.1 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统，并补齐 dsh-im 的
+0.7–1.1.0 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统，并补齐 dsh-im 的
 IM 能力面：
 
 | 领域 | 能力 |
@@ -31,7 +31,19 @@ IM 能力面：
 | 🖥️ **陪伴控制台** | `/memory` 提供总览、搜索、复核、关系/人设编辑、设置、数据库维护以及 0.7.26 升级向导。 |
 | 📦 **可迁移 workspace** | 相对路径、成对迁移 `memory.db` + `forget-ledger.db`，不写入机器相关绝对路径。 |
 
-## 1.0.1 新特性
+## 1.1.0 新特性
+
+1.1.0 补齐 IM 能力，同时保持主库 Schema v4、配置 Schema v3，旧配置可直接加载。
+
+- **五语言机器人文案**：`agents.defaults.bot_language` 默认 `zh`，可选 `en`、`pt-BR`、`bn-IN`、`cs`；只影响固定命令、菜单、help、usage 与错误，模型自由回复不强制语言。
+- **SILK 语音条**：QQ/微信可将 24kHz 单声道 TTS 编码为腾讯 SILK，硬限制 60 秒；超限音频按完整文件发送。
+- **出站可靠性**：最终回复与流式回复剥离工具调用原文；最终发送失败进入有界持久化 outbox。
+- **渠道能力**：Telegram 分域白名单；飞书话题、命令面板与助手中心卡；钉钉 card/text 格式与卡片菜单；WhatsApp LID 自聊处理；每 bot `agent_id` 与 `alias`；后台渠道连接测试。
+- **Matrix E2EE 媒体**：保留 1.0.1 能力。
+
+飞书、钉钉、WhatsApp 的 P1 行为由单元/协议测试覆盖，仍需真实租户验收；连接测试是凭证与连通性探测，不发送聊天消息。
+
+## 1.0.1 补丁（保留）
 
 1.0.1 新增 Matrix E2EE 加密媒体，同时保持主库 Schema v4、配置 Schema v3。
 图片、文件、音频、视频在上传前使用 AES-256-CTR 加密，以 `file` 对象发送；

@@ -1141,6 +1141,8 @@ This keeps the runtime lightweight while making new OpenAI-compatible backends m
 
 > **Note**: The `providers` format is deprecated. Use the new `model_list` format with `.security.yml` for better security.
 >
+> **`bot_language`**: Sets the language of fixed bot commands, menus, help, usage and error text (`zh`, `en`, `pt-BR`, `bn-IN`, `cs`; default `zh`). Model replies are not forced. The dashboard exposes the same setting under **Config → Agent → Menu language**.
+>
 > **`max_parallel_turns`**: Controls concurrent processing of messages from different sessions. `1` (default) = sequential; `2–8` = parallel (also configurable in the dashboard under **Config → Agent → Max Parallel Turns**). Messages from the same session are always serialized. See [Steering docs](../architecture/steering.md) for details.
 
 </details>

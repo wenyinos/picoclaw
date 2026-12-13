@@ -340,6 +340,7 @@ For day-to-day model management, Web UI is recommended. Use manual JSON editing 
 | `temperature` | float | — | LLM temperature (omit to use provider default) |
 | `max_tool_iterations` | int | 50 | Maximum tool call iterations per request |
 | `max_parallel_turns` | int | 1 | Maximum concurrent session turns (1 = sequential, max 8; same-session messages stay serialized) |
+| `bot_language` | string | `zh` | Fixed bot command/menu/help/usage/error language: `zh`, `en`, `pt-BR`, `bn-IN` or `cs`. Model replies are not forced |
 | `max_media_size` | int | 20971520 | Maximum media file size in bytes (default 20MB) |
 | `image_model` | string | — | Model name for image generation |
 | `image_model_fallbacks` | array | [] | Fallback image models |

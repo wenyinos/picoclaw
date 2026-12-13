@@ -447,6 +447,9 @@
       "randomReactionEmojiPlaceholder": "যেমন THUMBSUP, HEART, SMILE",
       "isLark": "Lark (আন্তর্জাতিক)",
       "allowFrom": "যাদের থেকে অনুমতি",
+      "dmAllowFrom": "সরাসরি বার্তার অনুমোদিত উৎস",
+      "groupAllowFrom": "গ্রুপ বার্তার অনুমোদিত উৎস",
+      "commandAllowFrom": "কমান্ডের অনুমোদিত উৎস",
       "allowFromPlaceholder": "যেমন 123456, 789012",
       "allowOrigins": "অনুমোদিত অরিজিন",
       "allowOriginsPlaceholder": "যেমন https://example.com, http://localhost:5173",
@@ -454,7 +457,17 @@
       "secretPlaceholder": "সিক্রেট লিখুন",
       "secretHintSet": "একটি মান ইতিমধ্যে সেট করা হয়েছে। অপরিবর্তিত রাখতে খালি রাখুন।",
       "allowedGroups": "অনুমোদিত গ্রুপ",
-      "allowedGroupsPlaceholder": "যেমন GROUP_OPENID, 6A1B..."
+      "allowedGroupsPlaceholder": "যেমন GROUP_OPENID, 6A1B...",
+      "voiceSilkEnabled": "SILK ভয়েস ব্যবহার করুন",
+      "voiceMaxSeconds": "ভয়েসের সর্বোচ্চ সময়",
+      "replyFormat": "উত্তরের বিন্যাস",
+      "replyFormatCard": "কার্ড (Markdown)",
+      "replyFormatText": "সাধারণ টেক্সট",
+      "cardMenu": "কার্ড মেনু",
+      "replyInThread": "থ্রেডে উত্তর",
+      "autoTopicOnMention": "মেনশনে টপিক খুলুন",
+      "nativeCommandPanel": "নেটিভ কমান্ড প্যানেল",
+      "assistantCenterCard": "সহকারী কেন্দ্র কার্ড"
     },
     "page": {
       "notFound": "চ্যানেল \"{{name}}\" সমর্থিত নয়।",
@@ -477,6 +490,17 @@
       "contextPrompt": "ঐচ্ছিক গাইডেন্স, উদ্ধৃত উৎস হিসেবে যুক্ত হবে।",
       "multiBotLabel": "একাধিক বট",
       "multiBotHint": "এই চ্যানেলের আরেকটি ইনস্ট্যান্স যোগ করুন, আলাদা সেটিংস ও সেশনসহ।",
+      "botIdentityLabel": "বট পরিচয়",
+      "botIdentityHint": "alias শুধু এই কনসোলে দেখা যায়। চ্যাটে /workspace ওভাররাইড না থাকলে agent বাইন্ডিং প্রযোজ্য হয়।",
+      "aliasLabel": "কনসোল alias",
+      "aliasPlaceholder": "যেমন: সাপোর্ট বট",
+      "agentBindingLabel": "সংযুক্ত agent",
+      "agentBindingDefault": "ডিফল্ট রাউটিং",
+      "testConnection": "সংযোগ পরীক্ষা",
+      "testConnectionHint": "সংরক্ষিত কনফিগারেশন ব্যবহার করে; কোনো agent সেশন বা মডেল কল তৈরি করে না।",
+      "testResultOk": "সংযুক্ত",
+      "testResultFail": "ব্যর্থ",
+      "testResultCopy": "ডায়াগনস্টিক কপি",
       "addInstance": "বট যোগ করুন",
       "deleteInstance": "ইনস্ট্যান্স মুছুন",
       "instanceNamePrompt": "নতুন বট ইনস্ট্যান্সের নাম (অক্ষর, সংখ্যা, - ও _):",
@@ -505,6 +529,9 @@
         "randomReactionEmoji": "PicoClaw প্রাপ্তি নিশ্চিত করতে ব্যবহারকারীর বার্তায় ইমোজি প্রতিক্রিয়া যোগ করে। উদাহরণ: \"THUMBSUP\", \"HEART\", \"SMILE\"। ডিফল্ট \"Pin\" ইমোজি ব্যবহার করতে খালি রাখুন।",
         "isLark": "Feishu ডোমেইন (open.feishu.cn) এর পরিবর্তে Lark আন্তর্জাতিক ডোমেইন (open.larksuite.com) ব্যবহার করুন।",
         "allowFrom": "অনুমোদিত ব্যবহারকারী বা গ্রুপ ID। একে একে আইটেম যোগ করুন, অথবা একাধিক মান একবারে পেস্ট করুন।",
+        "dmAllowFrom": "সরাসরি বার্তার জন্য অনুমোদিত ব্যবহারকারী ID। খালি থাকলে Allow From ব্যবহার হবে।",
+        "groupAllowFrom": "গ্রুপে অনুমোদিত ব্যবহারকারী বা গ্রুপ ID। খালি থাকলে Allow From ব্যবহার হবে।",
+        "commandAllowFrom": "বট কমান্ড চালানোর অনুমোদিত ব্যবহারকারী ID। খালি থাকলে অনুমোদিত সব ব্যবহারকারী কমান্ড চালাতে পারবেন।",
         "allowOrigins": "অনুমোদিত অরিজিন ডোমেইন। একে একে আইটেম যোগ করুন, অথবা একাধিক মান একবারে পেস্ট করুন।",
         "wsUrl": "WebSocket সার্ভিস URL।",
         "reconnectInterval": "বিচ্ছিন্ন হওয়ার পরে পুনঃসংযোগের ব্যবধান (সেকেন্ড)।",
@@ -548,7 +575,16 @@
         "mqttClientId": "MQTT ক্লায়েন্ট ID। স্বয়ংক্রিয়ভাবে তৈরি করতে খালি রাখুন।",
         "keepAlive": "সেকেন্ডে Keepalive ব্যবধান। ডিফল্ট 60।",
         "qos": "বার্তার সেবার গুণমান স্তর: 0 = সর্বাধিক একবার, 1 = কমপক্ষে একবার, 2 = ঠিক একবার।",
-        "allowedGroups": "ঐচ্ছিক QQ গ্রুপ OpenID তালিকা। খালি থাকলে সব গ্রুপ অনুমোদিত। অন্য গ্রুপের বার্তা উপেক্ষা করা হবে।"
+        "allowedGroups": "ঐচ্ছিক QQ গ্রুপ OpenID তালিকা। খালি থাকলে সব গ্রুপ অনুমোদিত। অন্য গ্রুপের বার্তা উপেক্ষা করা হবে।",
+        "voiceSilkEnabled": "সংক্ষিপ্ত TTS অডিওকে Tencent SILK হিসেবে এনকোড করে নেটিভ ভয়েস বার্তা পাঠায়। ভয়েস উত্তর সক্রিয় থাকতে হবে।",
+        "voiceMaxSeconds": "ভয়েস বার্তার সর্বোচ্চ দৈর্ঘ্য। এর বেশি হলে ফাইল হিসেবে পাঠানো হয়। কঠোর সীমা: ৬০ সেকেন্ড।",
+        "replyFormat": "চূড়ান্ত উত্তর কীভাবে পাঠানো হবে। কার্ড Markdown পাঠায়; টেক্সট সাধারণ টেক্সট পাঠায়।",
+        "cardMenu": "card_template_id ও robot_code কনফিগার থাকলে /menu একটি AI কার্ড হিসেবে দেখানো হয়; ব্যর্থ হলে টেক্সট মেনুতে ফিরে যায়।",
+        "replyInThread": "গ্রুপ বার্তার উত্তর নতুন বার্তার বদলে থ্রেড হিসেবে পাঠান।",
+        "feishuCardMenu": "/menu কে সাধারণ টেক্সটের বদলে ইন্টারঅ্যাকটিভ কার্ড হিসেবে দেখান।",
+        "autoTopicOnMention": "গ্রুপে বটকে মেনশন করলে একটি থ্রেড খোলে এবং সেই থ্রেডের পরের বার্তাগুলোকে মেনশন হিসেবে ধরে।",
+        "nativeCommandPanel": "/menu কার্ডের বোতামগুলোকে কার্যকর কমান্ড শর্টকাট করে; না পারলে টেক্সট মেনুতে ফিরে যায়।",
+        "assistantCenterCard": "/new এর পরে কমান্ড মেনু কার্ড পাঠায়।"
       }
     },
     "validation": {
@@ -998,7 +1034,9 @@
       "factory_reset_confirm_desc": "এটি সমস্ত কনফিগারেশন ফ্যাক্টরি ডিফল্টে রিসেট করবে। API কী এবং নিরাপত্তা ক্রেডেনশিয়াল সংরক্ষিত থাকবে। বর্তমান কনফিগারেশনের একটি ব্যাকআপ তৈরি করা হবে।",
       "factory_reset_confirm": "ডিফল্টে রিসেট করুন",
       "factory_reset_success": "কনফিগারেশন ফ্যাক্টরি ডিফল্টে রিসেট করা হয়েছে।",
-      "factory_reset_error": "কনফিগারেশন রিসেট করতে ব্যর্থ।"
+      "factory_reset_error": "কনফিগারেশন রিসেট করতে ব্যর্থ।",
+      "bot_language": "মেনু ভাষা",
+      "bot_language_hint": "বট কমান্ড, মেনু, সহায়তা ও নির্দিষ্ট উত্তরের ভাষা। ডিফল্ট: সরলীকৃত চীনা।"
     },
     "logs": {
       "log_level_error": "লগ লেভেল আপডেট করতে ব্যর্থ।",
@@ -1393,7 +1431,7 @@
     "cleaningCache": "পরিষ্কার হচ্ছে...",
     "cacheCleanSuccess": "{{count}}টি ক্যাশ করা অডিও ফাইল পরিষ্কার হয়েছে।",
     "cacheCleanError": "অডিও ক্যাশ পরিষ্কার করতে ব্যর্থ হয়েছে",
-    "cleanCacheHint": "এক মিনিটের বেশি পুরোনো TTS MP3 ক্যাশ ফাইল সরায়।"
+    "cleanCacheHint": "এক মিনিটের বেশি পুরোনো TTS অডিও ক্যাশ (MP3/SILK) মুছে ফেলে।"
   },
   "cron": {
     "title": "নির্ধারিত কাজ",

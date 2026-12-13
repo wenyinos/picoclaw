@@ -1,5 +1,39 @@
 # 变更日志
 
+## v1.1.0
+
+1.1.0 是 IM 补全版本：把 P0 出站可靠性、SILK 语音条、五语言机器人菜单和 P1 渠道能力一次完成。主库 Schema 保持 v4，配置 Schema 保持 v3，旧 `config.json` 可直接加载，不需要数据库迁移。
+
+### 新增
+
+- 机器人固定文案五语言：`agents.defaults.bot_language` 默认 `zh`，可选 `en`、`pt-BR`、`bn-IN`、`cs`；覆盖 `/menu`、`/help`、`/session`、`/status`、`/model`、`/workspace`、`/history`、`/context`、`/delivery`、usage 与错误等固定文本。模型自由回复不强制语言。
+- QQ / 微信 SILK 语音条（可选）：`voice_silk_enabled` 与 `voice_max_seconds`（5/15/30/60），内置纯 Go 编码器，24kHz 单声道 TTS 转 SILK；超时或编码失败完整文件发送。riscv64/loong64 与 `-race` 构建明确返回 unsupported。
+- 工具调用原文防护：最终回复、流式 Update/Finalize 和 `message` 工具统一拦截 `<run_code>`、`<function_calls>`、`antml:` 等协议原文。
+- 出站失败 outbox：最终发送失败写入 `<workspace>/state/outbound-failed.json`（0600、原子写），每聊天最多 4 条、最多重试 3 次，`delivery_unknown` 不自动重试。
+- Telegram 访问控制：`dm_allow_from`、`group_allow_from`、`command_allow_from` 分别限制私聊、群聊和命令执行；留空回退渠道 `allow_from`，命令白名单为空保持原行为。
+- 飞书 P1：群聊提及时自动开启话题（`auto_topic_on_mention`）、同话题后续免 @、`/menu` 卡片按钮回调（`native_command_panel`）、`/new` 后助手中心卡片（`assistant_center_card`）、语音输入且渠道开启语音回复时自动调用 `send_tts`。
+- 钉钉 P1：`reply_format=card|text`、`card_menu` 将 `/menu` 渲染为 AI 卡片，失败回退文字菜单。
+- WhatsApp LID 自聊：识别 `@lid` 自聊并禁用消息编辑，改为发送新的完整回答。
+- 每 bot 管理：渠道实例支持 `agent_id` 与控制台 `alias`；`/workspace` 的聊天级覆盖优先。控制台新增身份卡片、Agent 下拉、连接测试与诊断复制。
+- 连接测试：`POST /api/channels/{name}/test` 对 Telegram、Discord、Slack、飞书、钉钉、QQ 执行凭证/连通性探测，返回阶段、原因码、HTTP 状态与耗时，不返回 token 或原始响应；不创建会话、不调用模型。
+
+### 修复
+
+- 飞书卡片菜单按钮此前只展示不回调；启用 `native_command_panel` 后回调只接受菜单白名单命令，不接受任意文本。
+- 出站最终发送失败不再静默丢失，失败阶段与重试次数有持久记录。
+
+### 升级
+
+- 旧配置无需修改；新增字段全部可选。`FeishuSettings.voice_enabled` 保留为兼容字段，控制台与运行时以渠道级 `voice_enabled` 为准。
+- 如需机器人菜单显示中文以外的语言，在后台「设置 → 菜单语言」或 `agents.defaults.bot_language` 中选择。
+- QQ/微信语音条默认关闭；开启前先确认 TTS Provider 已配置，且音频为 24kHz 单声道 MP3。
+
+### 已知边界
+
+- 飞书、钉钉、WhatsApp 的 P1 能力通过单元测试与协议级测试验证，未在真实企业租户/账号上完成人工验收。
+- 连接测试是凭证与连通性探测，不是向真实聊天发送测试消息。
+- SILK 不支持 44.1kHz 输入，不提供音色克隆或平台原生表情。
+
 ## v1.0.1
 
 1.0.1 是 Matrix E2EE 媒体补丁：加密房间支持图片、文件、音频、视频收发。主库 Schema 保持 v4，配置 Schema 保持 v3，旧 `config.json` 可直接加载，不需要数据库迁移。

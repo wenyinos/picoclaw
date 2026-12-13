@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/sipeed/picoclaw/pkg/bottext"
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/commands"
 	"github.com/sipeed/picoclaw/pkg/config"
@@ -55,7 +56,7 @@ func (al *AgentLoop) handleCommand(
 	switch result.Outcome {
 	case commands.OutcomeHandled:
 		if result.Err != nil {
-			return mapCommandError(result), true
+			return mapCommandError(result, al.botLanguage()), true
 		}
 		if commandReply != "" && !isSilentStopRequest(msg) {
 			return commandReply, true
@@ -78,13 +79,14 @@ func (al *AgentLoop) applyExplicitSkillCommand(
 		return false, false, ""
 	}
 
+	language := al.botLanguage()
 	if agent == nil || agent.ContextBuilder == nil {
-		return true, true, commandsUnavailableSkillMessage()
+		return true, true, commandsUnavailableSkillMessage(language)
 	}
 
 	parts := strings.Fields(strings.TrimSpace(raw))
 	if len(parts) < 2 {
-		return true, true, buildUseCommandHelp(agent)
+		return true, true, buildUseCommandHelp(agent, language)
 	}
 
 	arg := strings.TrimSpace(parts[1])
@@ -92,28 +94,25 @@ func (al *AgentLoop) applyExplicitSkillCommand(
 		if opts != nil {
 			al.clearPendingSkills(opts.Dispatch.SessionKey)
 		}
-		return true, true, "Cleared pending skill override."
+		return true, true, bottext.T(language, "use.cleared")
 	}
 
 	skillName, ok := agent.ContextBuilder.ResolveSkillName(arg)
 	if !ok {
-		return true, true, fmt.Sprintf("Unknown skill: %s\nUse /list skills to see installed skills.", arg)
+		return true, true, bottext.T(language, "use.unknown", arg)
 	}
 
 	if len(parts) < 3 {
 		if opts == nil || strings.TrimSpace(opts.Dispatch.SessionKey) == "" {
-			return true, true, commandsUnavailableSkillMessage()
+			return true, true, commandsUnavailableSkillMessage(language)
 		}
 		al.setPendingSkills(opts.Dispatch.SessionKey, []string{skillName})
-		return true, true, fmt.Sprintf(
-			"Skill %q is armed for your next message. Send your next prompt normally, or use /use clear to cancel.",
-			skillName,
-		)
+		return true, true, bottext.T(language, "use.armed", skillName)
 	}
 
 	message := strings.TrimSpace(strings.Join(parts[2:], " "))
 	if message == "" {
-		return true, true, buildUseCommandHelp(agent)
+		return true, true, buildUseCommandHelp(agent, language)
 	}
 
 	if opts != nil {
@@ -134,8 +133,13 @@ func (al *AgentLoop) buildCommandsRuntime(
 
 	registry := al.GetRegistry()
 	cfg := al.GetConfig()
+	language := bottext.DefaultLanguage
+	if cfg != nil {
+		language = bottext.Normalize(cfg.Agents.Defaults.BotLanguage)
+	}
 	rt := &commands.Runtime{
 		Config:          cfg,
+		Language:        language,
 		ListAgentIDs:    registry.ListAgentIDs,
 		ListDefinitions: al.cmdRegistry.Definitions,
 		ListMCPServers: func(ctx context.Context) []commands.MCPServerInfo {

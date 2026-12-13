@@ -150,7 +150,10 @@ Voice is disabled for every channel by default. Configure MiMo, Qwen-Audio-TTS o
 dashboard **Voice** page, then enable **Allow voice replies** on the QQ channel page.
 
 `send_tts` produces non-streaming MP3. Audio up to 60 seconds is sent as a QQ voice
-message; longer or unparseable files fall back to a file attachment. Enabling voice does
+message; longer or unparseable files fall back to a file attachment. Since 1.1.0,
+`settings.voice_silk_enabled` encodes 24 kHz mono TTS as Tencent SILK and
+`settings.voice_max_seconds` accepts 5/15/30/60; failures or over-limit audio send the full
+file. Enabling voice does
 not automatically turn every assistant reply into audio.
 
 Inbound voice uses only the platform-provided `asr_refer_text`. If it is missing or empty,

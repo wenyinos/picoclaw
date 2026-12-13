@@ -1097,7 +1097,7 @@ func TestAgentLoop_Run_PendingStopStillContinuesQueuedFollowUp(t *testing.T) {
 	for !stopSeen {
 		select {
 		case outbound := <-msgBus.OutboundChan():
-			if outbound.ChatID == "target-chat" && outbound.Content == "Task stopped. Current task was canceled." {
+			if outbound.ChatID == "target-chat" && outbound.Content == "任务已停止，当前任务已取消。" {
 				stopSeen = true
 			}
 		case <-time.After(10 * time.Millisecond):
@@ -1838,7 +1838,7 @@ func TestAgentLoop_StopCommand_AbortsActiveTurnAndClearsQueuedSteering(t *testin
 
 	select {
 	case outbound := <-msgBus.OutboundChan():
-		want := "Task stopped. \"do work\" was canceled."
+		want := "任务已停止，\"do work\" 已取消。"
 		if outbound.Content != want {
 			t.Fatalf("stop reply = %q, want %q", outbound.Content, want)
 		}

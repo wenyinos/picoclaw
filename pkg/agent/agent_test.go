@@ -357,6 +357,7 @@ func newTestAgentLoop(
 				ModelName:         "test-model",
 				MaxTokens:         4096,
 				MaxToolIterations: 10,
+				BotLanguage:       "en",
 			},
 		},
 	}
@@ -1470,7 +1471,7 @@ func TestHandleCommand_UseCommandRejectsUnknownSkill(t *testing.T) {
 	if !handled {
 		t.Fatal("expected /use with unknown skill to be handled")
 	}
-	if !strings.Contains(reply, "Unknown skill: missing") {
+	if !strings.Contains(reply, "未知技能：missing") {
 		t.Fatalf("reply = %q, want unknown skill error", reply)
 	}
 }
@@ -1512,7 +1513,7 @@ func TestProcessMessage_UseCommandArmsSkillForNextMessage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("processMessage() arm error = %v", err)
 	}
-	if !strings.Contains(response, `Skill "shell" is armed for your next message.`) {
+	if !strings.Contains(response, `技能 "shell" 已为下一条消息准备好。`) {
 		t.Fatalf("arm response = %q, want armed confirmation", response)
 	}
 
@@ -3420,7 +3421,7 @@ func TestProcessMessage_CommandOutcomes(t *testing.T) {
 		},
 		Content: "/show channel",
 	})
-	if showResp != "Current Channel: whatsapp" {
+	if showResp != "当前渠道：whatsapp" {
 		t.Fatalf("unexpected /show reply: %q", showResp)
 	}
 	if provider.calls != 0 {
@@ -3452,7 +3453,7 @@ func TestProcessMessage_CommandOutcomes(t *testing.T) {
 		},
 		Content: "/new",
 	})
-	if newResp != "Started a new session." {
+	if newResp != "已开始新会话。" {
 		t.Fatalf("unexpected /new reply: %q", newResp)
 	}
 	if provider.calls != 1 {
@@ -3537,7 +3538,7 @@ func TestProcessMessage_ClearCommandClearsRoutedAgentSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("processMessage() error = %v", err)
 	}
-	if response != "Chat history cleared!" {
+	if response != "聊天历史已清空！" {
 		t.Fatalf("response = %q, want clear confirmation", response)
 	}
 
@@ -3609,7 +3610,7 @@ func TestProcessMessage_MCPCommandsHandledWithoutLLMCall(t *testing.T) {
 		Context: baseContext,
 		Content: "/list mcp",
 	})
-	if !strings.Contains(listResp, "- `github`") || !strings.Contains(listResp, "Deferred: yes") {
+	if !strings.Contains(listResp, "- `github`") || !strings.Contains(listResp, "延迟加载: 是") {
 		t.Fatalf("unexpected /list mcp reply: %q", listResp)
 	}
 	if provider.calls != 0 {
@@ -3672,7 +3673,7 @@ func TestProcessMessage_SwitchModelShowModelConsistency(t *testing.T) {
 		ChatID:   "chat1",
 		Content:  "/switch model to deepseek",
 	})
-	if !strings.Contains(switchResp, "Switched model from local to deepseek") {
+	if !strings.Contains(switchResp, "模型已从 local 切换为 deepseek") {
 		t.Fatalf("unexpected /switch reply: %q", switchResp)
 	}
 
@@ -3682,7 +3683,7 @@ func TestProcessMessage_SwitchModelShowModelConsistency(t *testing.T) {
 		ChatID:   "chat1",
 		Content:  "/show model",
 	})
-	if !strings.Contains(showResp, "Current Model: deepseek (Provider: openrouter)") {
+	if !strings.Contains(showResp, "当前模型：deepseek（Provider：openrouter）") {
 		t.Fatalf("unexpected /show model reply after switch: %q", showResp)
 	}
 
@@ -3739,7 +3740,7 @@ func TestProcessMessage_SwitchModelRejectsUnknownAlias(t *testing.T) {
 		ChatID:   "chat1",
 		Content:  "/show model",
 	})
-	if !strings.Contains(showResp, "Current Model: local (Provider: openai)") {
+	if !strings.Contains(showResp, "当前模型：local（Provider：openai）") {
 		t.Fatalf("unexpected /show model reply after rejected switch: %q", showResp)
 	}
 
@@ -3830,7 +3831,7 @@ func TestProcessMessage_SwitchModelRoutesSubsequentRequestsToSelectedProvider(t 
 		ChatID:   "chat1",
 		Content:  "/switch model to deepseek",
 	})
-	if !strings.Contains(switchResp, "Switched model from local to deepseek") {
+	if !strings.Contains(switchResp, "模型已从 local 切换为 deepseek") {
 		t.Fatalf("unexpected /switch reply: %q", switchResp)
 	}
 	agent := al.registry.GetDefaultAgent()
@@ -3911,7 +3912,7 @@ func TestProcessMessage_SwitchModelPreservesPrimaryProviderFallbackInheritance(t
 		ChatID:   "chat1",
 		Content:  "/switch model to second",
 	})
-	if !strings.Contains(switchResp, "Switched model from first to second") {
+	if !strings.Contains(switchResp, "模型已从 first 切换为 second") {
 		t.Fatalf("unexpected /switch reply: %q", switchResp)
 	}
 

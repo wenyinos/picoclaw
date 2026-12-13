@@ -50,7 +50,7 @@ build).
 - The crypto store is saved to `crypto_database_path` (default
   `<workspace>/matrix-crypto.gob`, mode 0600). Set `crypto_passphrase` to
   control the pickle key; empty uses a token-derived key with a warning.
-- In 1.0.1, encrypted rooms support text, notice, image, file, audio and video
+- In 1.1.0, encrypted rooms support text, notice, image, file, audio and video
   events. Media is encrypted with AES-256-CTR and uploaded
   as ciphertext; the event carries a `file` object instead of a plaintext `url`.
   Plaintext media is rejected before encryption.

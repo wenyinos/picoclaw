@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/sipeed/picoclaw/pkg/bottext"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
 )
@@ -339,6 +340,41 @@ func validateConfig(cfg *config.Config) []string {
 		errs = append(errs, fmt.Sprintf("gateway.port %d is out of valid range (1-65535)", cfg.Gateway.Port))
 	}
 
+	if !bottext.IsSupported(cfg.Agents.Defaults.BotLanguage) {
+		errs = append(errs, fmt.Sprintf(
+			"agents.defaults.bot_language %q is not supported (want zh, en, pt-BR, bn-IN or cs)",
+			cfg.Agents.Defaults.BotLanguage,
+		))
+	}
+
+	agentIDs := make(map[string]struct{})
+	if len(cfg.Agents.List) == 0 {
+		agentIDs["main"] = struct{}{}
+	} else {
+		for _, agentCfg := range cfg.Agents.List {
+			if id := strings.ToLower(strings.TrimSpace(agentCfg.ID)); id != "" {
+				agentIDs[id] = struct{}{}
+			}
+		}
+	}
+	for name, bc := range cfg.Channels {
+		if bc == nil {
+			continue
+		}
+		if agentID := strings.TrimSpace(bc.AgentID); agentID != "" {
+			if _, ok := agentIDs[strings.ToLower(agentID)]; !ok {
+				errs = append(errs, fmt.Sprintf(
+					"channel %q agent_id %q does not match a configured agent",
+					name,
+					agentID,
+				))
+			}
+		}
+		if alias := bc.DisplayName; len([]rune(alias)) > 64 {
+			errs = append(errs, fmt.Sprintf("channel %q alias must be 64 characters or fewer", name))
+		}
+	}
+
 	// Max parallel turns: 0 and 1 both mean sequential processing.
 	if cfg.Agents.Defaults.MaxParallelTurns < 0 || cfg.Agents.Defaults.MaxParallelTurns > 8 {
 		errs = append(errs, fmt.Sprintf(
@@ -357,6 +393,48 @@ func validateConfig(cfg *config.Config) []string {
 		}
 		if streaming.MinGrowthChars < 0 {
 			errs = append(errs, fmt.Sprintf("channel %q streaming.min_growth_chars must be >= 0", name))
+		}
+	}
+
+	for name, bc := range cfg.Channels {
+		if bc == nil || (bc.Type != config.ChannelQQ && bc.Type != config.ChannelWeixin) {
+			continue
+		}
+		var voice struct {
+			MaxSeconds int `json:"voice_max_seconds"`
+		}
+		if err := json.Unmarshal(bc.Settings, &voice); err != nil {
+			continue
+		}
+		switch voice.MaxSeconds {
+		case 0, 5, 15, 30, 60:
+		default:
+			errs = append(errs, fmt.Sprintf(
+				"channel %q voice_max_seconds %d is invalid (want 5, 15, 30 or 60)",
+				name,
+				voice.MaxSeconds,
+			))
+		}
+	}
+
+	for name, bc := range cfg.Channels {
+		if bc == nil || bc.Type != config.ChannelDingTalk {
+			continue
+		}
+		var ding struct {
+			ReplyFormat string `json:"reply_format"`
+		}
+		if err := json.Unmarshal(bc.Settings, &ding); err != nil {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(ding.ReplyFormat)) {
+		case "", "card", "text":
+		default:
+			errs = append(errs, fmt.Sprintf(
+				"channel %q reply_format %q is invalid (want card or text)",
+				name,
+				ding.ReplyFormat,
+			))
 		}
 	}
 
@@ -533,7 +611,8 @@ func normalizeChannelArrayFields(raw map[string]any) error {
 			}
 
 			options := stringArrayParserOptions{}
-			if jsonKey == "allow_from" {
+			switch jsonKey {
+			case "allow_from", "dm_allow_from", "group_allow_from", "command_allow_from":
 				options.stripHiddenChars = true
 			}
 			normalized, err := normalizeStringArrayValue(rawValue, options)

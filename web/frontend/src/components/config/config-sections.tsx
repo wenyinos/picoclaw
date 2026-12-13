@@ -264,6 +264,28 @@ export function AgentDefaultsSection({
       </Field>
 
       <Field
+        label={t("pages.config.bot_language")}
+        hint={t("pages.config.bot_language_hint")}
+        layout="setting-row"
+      >
+        <Select
+          value={form.botLanguage}
+          onValueChange={(value) => onFieldChange("botLanguage", value)}
+        >
+          <SelectTrigger className="h-9">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="zh">简体中文</SelectItem>
+            <SelectItem value="en">English</SelectItem>
+            <SelectItem value="pt-BR">Português (Brasil)</SelectItem>
+            <SelectItem value="bn-IN">বাংলা (ভারত)</SelectItem>
+            <SelectItem value="cs">Čeština</SelectItem>
+          </SelectContent>
+        </Select>
+      </Field>
+
+      <Field
         label={t("pages.config.summarize_threshold")}
         hint={t("pages.config.summarize_threshold_hint")}
         layout="setting-row"

@@ -20,6 +20,7 @@ export interface CoreConfigForm {
   contextWindow: string
   maxToolIterations: string
   maxParallelTurns: string
+  botLanguage: string
   summarizeMessageThreshold: string
   summarizeTokenPercent: string
   turnProfile: TurnProfileForm
@@ -133,6 +134,7 @@ export const EMPTY_FORM: CoreConfigForm = {
   contextWindow: "",
   maxToolIterations: "50",
   maxParallelTurns: "1",
+  botLanguage: "zh",
   summarizeMessageThreshold: "20",
   summarizeTokenPercent: "75",
   turnProfile: {
@@ -382,6 +384,7 @@ export function buildFormFromConfig(config: unknown): CoreConfigForm {
       EMPTY_FORM.maxToolIterations,
     ),
     maxParallelTurns: normalizeMaxParallelTurns(defaults.max_parallel_turns),
+    botLanguage: asString(defaults.bot_language) || "zh",
     summarizeMessageThreshold: asNumberString(
       defaults.summarize_message_threshold,
       EMPTY_FORM.summarizeMessageThreshold,

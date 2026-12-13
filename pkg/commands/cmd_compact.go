@@ -9,12 +9,12 @@ func compactCommand() Definition {
 		Usage:       "/compact",
 		Handler: func(_ context.Context, req Request, rt *Runtime) error {
 			if rt == nil || rt.Compact == nil {
-				return req.Reply(unavailableMsg)
+				return req.Reply(tr(req, "unavailable"))
 			}
 			if err := rt.Compact(); err != nil {
-				return req.Reply("Failed to compact context: " + err.Error())
+				return req.Reply(tr(req, "compact.failed", err.Error()))
 			}
-			return req.Reply("Context compaction requested.")
+			return req.Reply(tr(req, "compact.done"))
 		},
 	}
 }

@@ -18,6 +18,16 @@ export interface ChannelConfigResponse {
   configured_secrets: string[]
   config_key: string
   variant?: string
+  agent_ids?: string[]
+}
+
+export interface ChannelTestResult {
+  ok: boolean
+  stage: string
+  reason_code: string
+  http_status?: number
+  latency_ms: number
+  detail?: string
 }
 
 interface ChannelsCatalogResponse {
@@ -67,6 +77,15 @@ export async function getChannelConfig(
 ): Promise<ChannelConfigResponse> {
   return request<ChannelConfigResponse>(
     `/api/channels/${encodeURIComponent(channelName)}/config`,
+  )
+}
+
+export async function testChannel(
+  channelName: string,
+): Promise<ChannelTestResult> {
+  return request<ChannelTestResult>(
+    `/api/channels/${encodeURIComponent(channelName)}/test`,
+    { method: "POST" },
   )
 }
 

@@ -54,6 +54,7 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 		channel:   ts.channel,
 		chatID:    ts.chatID,
 		modelName: exec.llmModelName,
+		language:  p.al.botLanguage(),
 		ts:        ts,
 	}
 
@@ -369,6 +370,7 @@ type streamingChunkPublisher struct {
 	channel            string
 	chatID             string
 	modelName          string
+	language           string
 	published          bool
 	reasoningPublished bool
 	err                error
@@ -379,6 +381,7 @@ func (p *streamingChunkPublisher) Update(ctx context.Context, accumulated string
 	if p == nil || p.streamer == nil || strings.TrimSpace(accumulated) == "" {
 		return
 	}
+	accumulated = GuardAssistantText(accumulated, p.language)
 	if setter, ok := p.streamer.(interface{ SetModelName(modelName string) }); ok {
 		setter.SetModelName(p.modelName)
 	}
@@ -398,6 +401,7 @@ func (p *streamingChunkPublisher) UpdateReasoning(ctx context.Context, accumulat
 	if p == nil || p.streamer == nil || strings.TrimSpace(accumulated) == "" {
 		return
 	}
+	accumulated = GuardAssistantText(accumulated, p.language)
 	if setter, ok := p.streamer.(interface{ SetModelName(modelName string) }); ok {
 		setter.SetModelName(p.modelName)
 	}
@@ -439,6 +443,7 @@ func (p *streamingChunkPublisher) Finalize(ctx context.Context, content string, 
 	if strings.TrimSpace(content) == "" && !p.published {
 		return nil
 	}
+	content = GuardAssistantText(content, p.language)
 	if setter, ok := p.streamer.(interface{ SetModelName(modelName string) }); ok {
 		setter.SetModelName(p.modelName)
 	}

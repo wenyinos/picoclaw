@@ -99,3 +99,8 @@ picoclaw gateway
 | 触发方式 | 任意消息 | 默认需 @提及 |
 | 回复方式 | 直接回复 | 通过 session webhook 回复 |
 | 上下文 | 按用户维护会话 | 按群组维护会话 |
+
+## 1.1.0 回复格式与菜单
+
+- `reply_format`：`card`（默认，Markdown）或 `text`（只发纯文本）。
+- `card_menu`：配置 `card_template_id` 与 `robot_code` 后把 `/menu` 渲染为 AI 卡片；失败回退文字菜单。

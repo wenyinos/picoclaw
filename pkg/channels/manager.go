@@ -103,6 +103,7 @@ type Manager struct {
 	streamActive              sync.Map          // streamSuppressionKey → true (set when streamer.Finalize sent the message)
 	streamAuxiliaryTombstones sync.Map          // streamSuppressionKey → time.Time (drops late auxiliary messages after stream final)
 	channelHashes             map[string]string // channel name → config hash
+	outboundFailureHandler    func(bus.OutboundMessage)
 }
 
 type mediaStoreSetter interface {
@@ -117,6 +118,15 @@ func WithRuntimeEvents(eventBus runtimeevents.Bus) ManagerOption {
 	return func(m *Manager) {
 		m.runtimeEvents = eventBus
 	}
+}
+
+// SetOutboundFailureHandler registers a best-effort callback for final text
+// messages that exhausted the channel retry loop.
+func (m *Manager) SetOutboundFailureHandler(handler func(bus.OutboundMessage)) {
+	if m == nil {
+		return
+	}
+	m.outboundFailureHandler = handler
 }
 
 // ChannelLifecyclePayload describes channel lifecycle runtime events.

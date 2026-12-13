@@ -32,13 +32,15 @@ func commandRegistrationDelay(attempt int) time.Duration {
 // RegisterCommands registers bot commands on Telegram platform.
 func (c *TelegramChannel) RegisterCommands(ctx context.Context, defs []commands.Definition) error {
 	botCommands := make([]telego.BotCommand, 0, len(defs))
+	language := c.BotLanguage()
 	for _, def := range defs {
-		if def.Name == "" || def.Description == "" {
+		description := def.DescriptionFor(language)
+		if def.Name == "" || description == "" {
 			continue
 		}
 		botCommands = append(botCommands, telego.BotCommand{
 			Command:     def.Name,
-			Description: def.Description,
+			Description: description,
 		})
 	}
 

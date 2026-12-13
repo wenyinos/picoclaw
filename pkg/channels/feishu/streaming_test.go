@@ -463,9 +463,9 @@ func TestMenuCommandDetection(t *testing.T) {
 }
 
 func TestMenuCardListsCommands(t *testing.T) {
-	raw, err := buildMenuCard()
+	raw, err := buildMenuCard("zh")
 	if err != nil {
-		t.Fatalf("buildMenuCard() error = %v", err)
+		t.Fatalf("buildMenuCard error = %v", err)
 	}
 
 	var card struct {
@@ -497,7 +497,7 @@ func TestMenuCardListsCommands(t *testing.T) {
 	if card.Schema != "2.0" {
 		t.Fatalf("menu card schema = %q, want 2.0", card.Schema)
 	}
-	if card.Header.Title.Content != "Quick Menu" {
+	if card.Header.Title.Content != "快捷菜单" {
 		t.Fatalf("menu title = %q", card.Header.Title.Content)
 	}
 
@@ -535,7 +535,7 @@ func TestTryHandleMenuCommandSendsCard(t *testing.T) {
 		t.Fatalf("menu msg_type = %#v, want interactive", got)
 	}
 	content, _ := creates[0].body["content"].(string)
-	if !strings.Contains(content, "Quick Menu") {
+	if !strings.Contains(content, "快捷菜单") {
 		t.Fatalf("menu card missing title: %s", content)
 	}
 }
@@ -568,7 +568,7 @@ func TestTryHandleMenuCommandFallsBackToText(t *testing.T) {
 		t.Fatalf("fallback msg_type = %#v, want text", got)
 	}
 	content, _ := creates[1].body["content"].(string)
-	if !strings.Contains(content, "Commands:") {
+	if !strings.Contains(content, "命令：") {
 		t.Fatalf("fallback menu content = %s", content)
 	}
 }

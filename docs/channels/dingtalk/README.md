@@ -34,3 +34,8 @@ DingTalk is Alibaba's enterprise communication platform, widely used in Chinese 
 3. Obtain the Client ID and Client Secret from the application settings
 4. Configure OAuth and event subscriptions (if needed)
 5. Fill in the Client ID and Client Secret in the configuration file
+
+## 1.1.0 reply format and menu
+
+- `reply_format`: `card` (default, Markdown) or `text` (plain text only).
+- `card_menu`: renders `/menu` as an AI Card when `card_template_id` and `robot_code` are configured; failures fall back to the text menu.

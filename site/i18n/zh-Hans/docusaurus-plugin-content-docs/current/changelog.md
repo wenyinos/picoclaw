@@ -5,7 +5,32 @@ title: 更新日志
 
 # 更新日志
 
-## 1.0.1 —— 当前稳定版
+## 1.1.0 —— 当前稳定版
+
+1.1.0 完成 P0 出站可靠性、SILK 语音条、五语言机器人固定文案与 P1 渠道能力，
+主库 Schema 保持 v4、配置 Schema 保持 v3。旧 `config.json` 可直接加载。
+
+### 新增
+
+- `agents.defaults.bot_language`（默认 `zh`，可选 `en`、`pt-BR`、`bn-IN`、`cs`）本地化固定命令、菜单、help、usage 与错误文案；模型自由回复不强制语言。
+- QQ/微信 SILK 语音条：`voice_silk_enabled` 与 `voice_max_seconds`（5/15/30/60）。只编码 24kHz 单声道 TTS；超限或编码失败发送完整文件。riscv64/loong64 与 `-race` 构建返回 unsupported。
+- 最终回复、流式更新与 message 工具的工具调用原文防护。
+- 出站失败 outbox：`<workspace>/state/outbound-failed.json`（0600、原子写），每聊天最多 4 条、最多 3 次重试，`delivery_unknown` 不自动重试。
+- Telegram `dm_allow_from`、`group_allow_from`、`command_allow_from`。
+- 飞书 `auto_topic_on_mention`、`native_command_panel`、`assistant_center_card`，语音输入自动语音回复。
+- 钉钉 `reply_format=card|text` 与 `card_menu`。
+- WhatsApp native 识别 LID 自聊，禁用编辑并发送新的完整回答。
+- 每 bot `agent_id` 与控制台 `alias`，以及渠道连接测试 API 与后台诊断。
+- 新设置的五语言控制台文案。
+
+### 已知边界
+
+- 飞书、钉钉、WhatsApp 的 P1 行为由单元/协议测试覆盖，尚未在真实租户验收。
+- 连接测试是凭证与连通性探测，不发送聊天消息。
+- SILK 不接受 44.1kHz 输入。
+
+## 1.0.1 —— 上一稳定版
+
 
 1.0.1 新增 Matrix E2EE 加密媒体，主库 Schema 保持 v4、配置 Schema 保持 v3。
 图片、文件、音频、视频在上传前使用 AES-256-CTR 加密并以 `file` 对象发送；

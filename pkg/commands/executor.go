@@ -2,7 +2,8 @@ package commands
 
 import (
 	"context"
-	"fmt"
+
+	"github.com/sipeed/picoclaw/pkg/bottext"
 )
 
 type Outcome int
@@ -55,6 +56,9 @@ func (e *Executor) executeDefinition(ctx context.Context, req Request, def Defin
 	if req.Reply == nil {
 		req.Reply = func(string) error { return nil }
 	}
+	if req.Language == "" && e != nil {
+		req.Language = e.language()
+	}
 
 	// Simple command — no sub-commands
 	if len(def.SubCommands) == 0 {
@@ -68,7 +72,7 @@ func (e *Executor) executeDefinition(ctx context.Context, req Request, def Defin
 	// Sub-command routing
 	subName := nthToken(req.Text, 1)
 	if subName == "" {
-		err := req.Reply("Usage: " + def.EffectiveUsage())
+		err := req.Reply(bottext.T(e.language(), "usage.prefix") + def.EffectiveUsage())
 		return ExecuteResult{Outcome: OutcomeHandled, Command: def.Name, Err: err}
 	}
 
@@ -84,6 +88,13 @@ func (e *Executor) executeDefinition(ctx context.Context, req Request, def Defin
 	}
 
 	// Unknown sub-command
-	err := req.Reply(fmt.Sprintf("Unknown option: %s. Usage: %s", subName, def.EffectiveUsage()))
+	err := req.Reply(bottext.T(e.language(), "unknown.option", subName, def.EffectiveUsage()))
 	return ExecuteResult{Outcome: OutcomeHandled, Command: def.Name, Err: err}
+}
+
+func (e *Executor) language() string {
+	if e != nil && e.rt != nil {
+		return e.rt.Language
+	}
+	return bottext.DefaultLanguage
 }

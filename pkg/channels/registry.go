@@ -46,6 +46,7 @@ func RegisterSafeFactory[S any](
 		if bc == nil {
 			return nil, fmt.Errorf("channel %q: config not found", channelName)
 		}
+		bc.BotLanguage = cfg.Agents.Defaults.BotLanguage
 		decoded, err := bc.GetDecoded()
 		if err != nil {
 			return nil, fmt.Errorf("channel %q: failed to decode settings: %w", channelName, err)

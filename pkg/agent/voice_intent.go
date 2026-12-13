@@ -3,6 +3,7 @@ package agent
 import (
 	"strings"
 
+	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
@@ -136,6 +137,54 @@ func voiceReplyOverlays(agent *AgentInstance, message string) []PromptPart {
 		return nil
 	}
 	return []PromptPart{voiceReplyPromptPart()}
+}
+
+func autoVoiceReplyPromptPart() PromptPart {
+	return PromptPart{
+		ID:    "instruction.auto_voice_reply",
+		Layer: PromptLayerInstruction,
+		Slot:  PromptSlotOutput,
+		Source: PromptSource{
+			ID:   PromptSourceVoiceReply,
+			Name: "voice.auto_reply",
+		},
+		Title: "Voice reply enabled for voice input",
+		Content: "The user sent a voice message and this channel has voice replies enabled. " +
+			"Call the `send_tts` tool with the complete content the user should hear. " +
+			"Do not send a separate text reply; the voice message is the reply. " +
+			"If `send_tts` reports that voice is unavailable, answer with text instead.",
+		Stable: false,
+		Cache:  PromptCacheNone,
+	}
+}
+
+// autoVoiceReplyRequested reports whether voice replies are enabled for the
+// current channel. Only Feishu is wired in 1.1.0.
+func autoVoiceReplyRequested(cfg *config.Config, channel string) bool {
+	if cfg == nil || strings.TrimSpace(channel) == "" {
+		return false
+	}
+	bc := cfg.Channels.Get(channel)
+	if bc == nil || !bc.VoiceEnabled {
+		return false
+	}
+	return strings.EqualFold(bc.Type, config.ChannelFeishu)
+}
+
+// autoVoiceReplyOverlays requests a spoken reply when the inbound turn carried
+// audio and the channel has voice replies enabled. It is independent from the
+// explicit "reply with voice" intent.
+func autoVoiceReplyOverlays(agent *AgentInstance, message string, cfg *config.Config, channel string) []PromptPart {
+	if !agentHasTool(agent, "send_tts") || !audioAnnotationRe.MatchString(message) {
+		return nil
+	}
+	if voiceReplyRequested(message) {
+		return nil // the explicit overlay already covers this turn
+	}
+	if !autoVoiceReplyRequested(cfg, channel) {
+		return nil
+	}
+	return []PromptPart{autoVoiceReplyPromptPart()}
 }
 
 func toolCallsIncludeVoiceReply(toolCalls []providers.ToolCall) bool {

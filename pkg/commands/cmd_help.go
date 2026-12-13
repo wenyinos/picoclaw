@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"strings"
+
+	"github.com/sipeed/picoclaw/pkg/bottext"
 )
 
 func helpCommand() Definition {
@@ -13,30 +15,37 @@ func helpCommand() Definition {
 		Usage:       "/help",
 		Handler: func(_ context.Context, req Request, rt *Runtime) error {
 			var defs []Definition
-			if rt != nil && rt.ListDefinitions != nil {
-				defs = rt.ListDefinitions()
+			language := bottext.DefaultLanguage
+			if rt != nil {
+				language = bottext.Normalize(rt.Language)
+				if rt.ListDefinitions != nil {
+					defs = rt.ListDefinitions()
+				} else {
+					defs = BuiltinDefinitions()
+				}
 			} else {
 				defs = BuiltinDefinitions()
 			}
-			return req.Reply(formatHelpMessage(defs))
+			return req.Reply(formatHelpMessage(defs, language))
 		},
 	}
 }
 
-func formatHelpMessage(defs []Definition) string {
+func formatHelpMessage(defs []Definition, language string) string {
 	if len(defs) == 0 {
-		return "No commands available."
+		return bottext.T(language, "no.commands")
 	}
 
-	lines := make([]string, 0, len(defs))
+	lines := make([]string, 0, len(defs)+1)
+	lines = append(lines, bottext.T(language, "help.header"))
 	for _, def := range defs {
 		usage := def.EffectiveUsage()
 		if usage == "" {
 			usage = "/" + def.Name
 		}
-		desc := def.Description
+		desc := def.DescriptionFor(language)
 		if desc == "" {
-			desc = "No description"
+			desc = def.Name
 		}
 		lines = append(lines, fmt.Sprintf("%s - %s", usage, desc))
 	}

@@ -3,6 +3,8 @@ package commands
 import (
 	"context"
 	"strings"
+
+	"github.com/sipeed/picoclaw/pkg/bottext"
 )
 
 type Handler func(ctx context.Context, req Request, rt *Runtime) error
@@ -11,11 +13,15 @@ type Request struct {
 	Channel  string
 	ChatID   string
 	SenderID string
+	Language string
 	Text     string
 	Reply    func(text string) error
 }
 
-const unavailableMsg = "Command unavailable in current context."
+// tr returns a translated fixed command text using the request locale.
+func tr(req Request, key string, args ...any) string {
+	return bottext.T(req.Language, key, args...)
+}
 
 var commandPrefixes = []string{"/", "!"}
 

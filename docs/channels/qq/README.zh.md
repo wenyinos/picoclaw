@@ -90,6 +90,11 @@ QQ 语音默认关闭，需要在后台“语音”页配置服务，再在 QQ �
 `send_tts` 使用非流式 MP3。QQ 对不超过 60 秒的音频发送原生语音条；超长或无法解析时
 上传为文件。开启语音不会把所有助手回复自动转成语音。
 
+1.1.0 起可开启 `settings.voice_silk_enabled`，把 24kHz 单声道 TTS 编码为腾讯 SILK
+语音条；`settings.voice_max_seconds` 可设为 5/15/30/60（默认 60，不能超过 60）。
+超过该时长、非 24kHz 或编码失败时回退发送完整文件，不截断音频。riscv64/loong64
+与 `-race` 构建返回 unsupported，语音条开关不生效。
+
 QQ 入站语音只使用平台提供的 `asr_refer_text`。字段缺失或为空时直接回复“没听清，再说一遍”，
 不下载 SILK/WAV，也不运行本地 ASR。
 

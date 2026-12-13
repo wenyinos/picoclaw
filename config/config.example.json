@@ -10,6 +10,7 @@
       "temperature": 0.7,
       "max_tool_iterations": 20,
       "max_parallel_turns": 1,
+      "bot_language": "zh",
       "summarize_message_threshold": 20,
       "summarize_token_percent": 75,
       "split_on_marker": false,
@@ -115,6 +116,8 @@
     "telegram": {
       "enabled": false,
       "type": "telegram",
+      "agent_id": "",
+      "alias": "",
       "allow_from": ["YOUR_USER_ID"],
       "reasoning_channel_id": "",
       "settings": {
@@ -123,6 +126,9 @@
         "proxy": "",
         "use_markdown_v2": false,
         "use_rich_messages": false,
+        "dm_allow_from": [],
+        "group_allow_from": [],
+        "command_allow_from": [],
         "streaming": {
           "enabled": true
         }
@@ -153,7 +159,26 @@
         "receive_all_group_messages": false,
         "notify_group_events": false,
         "transport": "websocket",
-        "webhook_path": "/webhook/qq"
+        "webhook_path": "/webhook/qq",
+        "voice_silk_enabled": false,
+        "voice_max_seconds": 60
+      }
+    },
+    "weixin": {
+      "_comment": "Personal WeChat account channel.",
+      "enabled": false,
+      "type": "weixin",
+      "voice_enabled": false,
+      "allow_from": [],
+      "reasoning_channel_id": "",
+      "settings": {
+        "token": "YOUR_WEIXIN_TOKEN",
+        "account_id": "",
+        "base_url": "",
+        "cdn_base_url": "",
+        "proxy": "",
+        "voice_silk_enabled": false,
+        "voice_max_seconds": 60
       }
     },
     "wecom_app": {
@@ -249,7 +274,12 @@
         "encrypt_key": "",
         "verification_token": "",
         "random_reaction_emoji": [],
-        "is_lark": false
+        "is_lark": false,
+        "reply_in_thread": false,
+        "card_menu": false,
+        "auto_topic_on_mention": false,
+        "native_command_panel": false,
+        "assistant_center_card": false
       }
     },
     "dingtalk": {
@@ -259,7 +289,11 @@
       "reasoning_channel_id": "",
       "settings": {
         "client_id": "YOUR_CLIENT_ID",
-        "client_secret": "YOUR_CLIENT_SECRET"
+        "client_secret": "YOUR_CLIENT_SECRET",
+        "robot_code": "",
+        "card_template_id": "",
+        "reply_format": "card",
+        "card_menu": false
       }
     },
     "slack": {

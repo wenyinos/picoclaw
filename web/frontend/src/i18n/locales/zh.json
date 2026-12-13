@@ -85,7 +85,7 @@
     "cleaningCache": "正在清理…",
     "cacheCleanSuccess": "已清理 {{count}} 个缓存音频文件。",
     "cacheCleanError": "清理音频缓存失败",
-    "cleanCacheHint": "删除超过一分钟的 TTS 缓存 MP3。"
+    "cleanCacheHint": "清理超过一分钟的 TTS 音频缓存（MP3/SILK）。"
   },
   "launcherLogin": {
     "title": "登录",
@@ -520,6 +520,9 @@
       "randomReactionEmojiPlaceholder": "例如 THUMBSUP, HEART, SMILE",
       "isLark": "Lark（国际版）",
       "allowFrom": "允许来源",
+      "dmAllowFrom": "私聊允许来源",
+      "groupAllowFrom": "群聊允许来源",
+      "commandAllowFrom": "命令允许来源",
       "allowFromPlaceholder": "例如 123456, 789012",
       "allowOrigins": "允许来源域名",
       "allowOriginsPlaceholder": "例如 https://example.com, http://localhost:5173",
@@ -534,7 +537,17 @@
       "secretPlaceholder": "输入密钥",
       "secretHintSet": "配置已保存，留空表示不修改",
       "allowedGroups": "允许的群组",
-      "allowedGroupsPlaceholder": "例如 GROUP_OPENID、6A1B..."
+      "allowedGroupsPlaceholder": "例如 GROUP_OPENID、6A1B...",
+      "voiceSilkEnabled": "使用 SILK 语音",
+      "voiceMaxSeconds": "语音时长上限",
+      "replyFormat": "回复格式",
+      "replyFormatCard": "卡片（Markdown）",
+      "replyFormatText": "纯文本",
+      "cardMenu": "卡片菜单",
+      "replyInThread": "线程内回复",
+      "autoTopicOnMention": "提及时开启话题",
+      "nativeCommandPanel": "原生命令面板",
+      "assistantCenterCard": "助手中心卡片"
     },
     "page": {
       "notFound": "不支持频道“{{name}}”。",
@@ -561,6 +574,17 @@
       "contextPrompt": "可选的提示词，会作为引用来源上下文附加。",
       "multiBotLabel": "多机器人",
       "multiBotHint": "为同一渠道新增一个实例，使用独立配置与会话。",
+      "botIdentityLabel": "机器人身份",
+      "botIdentityHint": "别名只影响本控制台显示；当聊天没有 /workspace 覆盖时，Agent 绑定才会生效。",
+      "aliasLabel": "控制台别名",
+      "aliasPlaceholder": "例如 客服机器人",
+      "agentBindingLabel": "绑定 Agent",
+      "agentBindingDefault": "默认路由",
+      "testConnection": "测试连接",
+      "testConnectionHint": "使用已保存的配置，不创建 Agent 会话，也不调用模型。",
+      "testResultOk": "已连接",
+      "testResultFail": "连接失败",
+      "testResultCopy": "复制诊断",
       "addInstance": "新增机器人",
       "deleteInstance": "删除实例",
       "instanceNamePrompt": "新机器人实例名称（字母、数字、- 和 _）：",
@@ -589,6 +613,9 @@
         "randomReactionEmoji": "PicoClaw 会对用户消息添加表情回复以确认已收到。例如：\"THUMBSUP\", \"HEART\", \"SMILE\"。留空则使用默认的 \"Pin\" 表情。",
         "isLark": "使用 Lark 国际版域名（open.larksuite.com）替代飞书域名（open.feishu.cn）",
         "allowFrom": "允许访问的用户或群组 ID。可逐项添加，也支持一次粘贴多个值。",
+        "dmAllowFrom": "允许发起私聊的用户 ID。留空时沿用“允许来源”。",
+        "groupAllowFrom": "允许在群聊中触发的用户或群组 ID。留空时沿用“允许来源”。",
+        "commandAllowFrom": "允许执行机器人命令的用户 ID。留空时所有被允许的用户都可执行命令。",
         "allowOrigins": "允许访问的来源域名。可逐项添加，也支持一次粘贴多个值。",
         "wsUrl": "WebSocket 服务地址",
         "reconnectInterval": "断线后的重连间隔（秒）",
@@ -637,7 +664,16 @@
         "mqttClientId": "MQTT 客户端 ID，留空自动生成。",
         "keepAlive": "心跳间隔（秒），默认 60。",
         "qos": "消息质量等级：0=最多一次，1=至少一次，2=恰好一次。",
-        "allowedGroups": "可选的 QQ 群 OpenID 白名单；留空允许所有群。其他群的消息会被忽略。"
+        "allowedGroups": "可选的 QQ 群 OpenID 白名单；留空允许所有群。其他群的消息会被忽略。",
+        "voiceSilkEnabled": "将短 TTS 音频编码为腾讯 SILK，发送原生语音条。需要先开启允许语音回复。",
+        "voiceMaxSeconds": "语音条最大时长，超过后作为文件发送；硬上限 60 秒。",
+        "replyFormat": "最终回答的发送格式。卡片发送 Markdown，纯文本发送普通文本。",
+        "cardMenu": "配置卡片模板与机器人代码后，把 /menu 渲染为 AI 卡片；失败时回退文字菜单。",
+        "replyInThread": "群聊回复以话题线程形式发送，而不是新的聊天消息。",
+        "feishuCardMenu": "把 /menu 渲染为交互卡片，而不是纯文本。",
+        "autoTopicOnMention": "群聊中被提及时自动开启话题线程，后续同线程消息无需再次 @。",
+        "nativeCommandPanel": "让 /menu 卡片按钮真正执行命令；不可用时回退 /menu 文本菜单。",
+        "assistantCenterCard": "/new 之后发送命令菜单卡片。"
       }
     },
     "validation": {
@@ -1088,7 +1124,9 @@
       "factory_reset_confirm_desc": "这将把所有配置重置为出厂默认值。API 密钥和安全凭证将被保留。当前配置将被备份。",
       "factory_reset_confirm": "确认重置",
       "factory_reset_success": "配置已重置为出厂默认值。",
-      "factory_reset_error": "重置配置失败。"
+      "factory_reset_error": "重置配置失败。",
+      "bot_language": "菜单语言",
+      "bot_language_hint": "机器人命令、菜单、帮助和固定命令回复使用的语言，默认简体中文。"
     },
     "logs": {
       "log_level_error": "更新日志等级失败。",

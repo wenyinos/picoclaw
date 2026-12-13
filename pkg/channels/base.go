@@ -76,6 +76,11 @@ func WithReasoningChannelID(id string) BaseChannelOption {
 	return func(c *BaseChannel) { c.reasoningChannelID = id }
 }
 
+// WithBotLanguage sets the locale used for command/menu text.
+func WithBotLanguage(language string) BaseChannelOption {
+	return func(c *BaseChannel) { c.botLanguage = language }
+}
+
 // MessageLengthProvider is an opt-in interface that channels implement
 // to advertise their maximum message length. The Manager uses this via
 // type assertion to decide whether to split outbound messages.
@@ -95,6 +100,7 @@ type BaseChannel struct {
 	placeholderRecorder PlaceholderRecorder
 	owner               Channel // the concrete channel that embeds this BaseChannel
 	reasoningChannelID  string
+	botLanguage         string
 }
 
 func NewBaseChannel(
@@ -131,6 +137,14 @@ func NewBaseChannel(
 // A value of 0 means no limit.
 func (c *BaseChannel) MaxMessageLength() int {
 	return c.maxMessageLength
+}
+
+// BotLanguage returns the configured locale for command and menu text.
+func (c *BaseChannel) BotLanguage() string {
+	if c == nil {
+		return "zh"
+	}
+	return c.botLanguage
 }
 
 // ShouldRespondInGroup determines whether the bot should respond in a group chat.

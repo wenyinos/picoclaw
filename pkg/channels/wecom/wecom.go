@@ -13,6 +13,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/sipeed/picoclaw/pkg/bottext"
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/commands"
@@ -138,6 +139,7 @@ func NewChannel(bc *config.Channel, cfg *config.WeComSettings, messageBus *bus.M
 		messageBus,
 		bc.AllowFrom,
 		channels.WithReasoningChannelID(bc.ReasoningChannelID),
+		channels.WithBotLanguage(bc.BotLanguage),
 	)
 
 	ch := &WeComChannel{
@@ -595,7 +597,7 @@ func (c *WeComChannel) dispatchIncoming(reqID string, msg wecomIncomingMessage) 
 		if !c.IsAllowedSender(sender) {
 			return nil
 		}
-		return c.respondImmediate(reqID, wecomMenuText())
+		return c.respondImmediate(reqID, wecomMenuText(c.BotLanguage()))
 	}
 
 	turn := wecomTurn{
@@ -1008,21 +1010,24 @@ func isWeComMenuCommand(content string) bool {
 
 // wecomMenuText renders the command list as plain Markdown text because the
 // WeCom template card is not available for every bot/app configuration.
-func wecomMenuText() string {
+func wecomMenuText(language string) string {
+	language = bottext.Normalize(language)
 	var b strings.Builder
-	b.WriteString("**Commands**\n")
+	b.WriteString("**")
+	b.WriteString(bottext.T(language, "menu.header"))
+	b.WriteString("**\n")
 	for _, def := range commands.BuiltinDefinitions() {
 		if def.Name == "" {
 			continue
 		}
-		description := strings.TrimSpace(def.Description)
+		description := strings.TrimSpace(def.DescriptionFor(language))
 		if description == "" {
 			b.WriteString("/" + def.Name + "\n")
 			continue
 		}
 		b.WriteString("/" + def.Name + " - " + description + "\n")
 	}
-	b.WriteString("Use /menu or /m to show this list again.")
+	b.WriteString(bottext.T(language, "menu.footer"))
 	return b.String()
 }
 

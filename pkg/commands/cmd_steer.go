@@ -12,16 +12,16 @@ func steerCommand() Definition {
 		Usage:       "/steer <instruction>",
 		Handler: func(_ context.Context, req Request, rt *Runtime) error {
 			if rt == nil || rt.Steer == nil {
-				return req.Reply(unavailableMsg)
+				return req.Reply(tr(req, "unavailable"))
 			}
 			text := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(req.Text), nthToken(req.Text, 0)))
 			if text == "" {
-				return req.Reply("Usage: /steer <instruction>")
+				return req.Reply(tr(req, "steer.usage"))
 			}
 			if err := rt.Steer(text); err != nil {
-				return req.Reply("Failed to steer task: " + err.Error())
+				return req.Reply(tr(req, "steer.failed", err.Error()))
 			}
-			return req.Reply("Instruction submitted. The agent will read it at the next step.")
+			return req.Reply(tr(req, "steer.done"))
 		},
 	}
 }

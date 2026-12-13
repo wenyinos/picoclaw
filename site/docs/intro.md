@@ -11,9 +11,9 @@ PicoClaw is a self-hosted personal AI assistant written in Go. It runs on a lapt
 home server or a small board, connects to the chat apps you already use, executes
 tools, and keeps a workspace you own.
 
-This documentation follows the **`wenyinos/picoclaw` fork** at release **1.0.1**. The
+This documentation follows the **`wenyinos/picoclaw` fork** at release **1.1.0**. The
 upstream project is [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw). The fork's
-0.7–1.0.1 version numbers are an independent release line and do not correspond to
+0.7–1.1.0 version numbers are an independent release line and do not correspond to
 upstream tags; upstream's latest release is v0.3.1.
 
 `dsh-im` refers to the IM channel plugin for DeepSeek Harness (DSH), an external
@@ -22,7 +22,7 @@ target; dsh-im is not a PicoClaw runtime dependency.
 
 ## Why this fork
 
-The 0.7–1.0.1 lines turn the memory V4 foundation into a governed, fail-closed memory
+The 0.7–1.1.0 lines turn the memory V4 foundation into a governed, fail-closed memory
 system and add the dsh-im IM capability surface:
 
 | Area | What you get |
@@ -35,13 +35,27 @@ system and add the dsh-im IM capability surface:
 | 🖥️ **Companion dashboard** | `/memory` provides overview, search, review, relationship/persona editing, settings, Database maintenance and the 0.7.26 upgrade wizard. |
 | 📦 **Portable workspace** | Relative paths, `memory.db` + `forget-ledger.db` as a pair, no machine-specific absolute paths. |
 
-## What's new in 1.0.1
+## What's new in 1.1.0
 
-1.0.1 adds Matrix E2EE encrypted media while keeping schema v4 and config schema
-v3. Images, files, audio and video are encrypted with AES-256-CTR before upload,
-sent as `file` objects, verified against their SHA-256 digest on receive and
-decrypted into the media store; plaintext media in encrypted rooms is rejected.
-Device verification, key backup/SSSS and cross-signing UI remain unavailable.
+1.1.0 completes the IM surface while keeping schema v4 and config schema v3.
+Existing configs load unchanged.
+
+- **Robot text in five languages** — `agents.defaults.bot_language` (default
+  `zh`; also `en`, `pt-BR`, `bn-IN`, `cs`) localizes fixed commands, menus,
+  help, usage and errors. Model replies are not forced.
+- **SILK voice bubbles** — QQ/Weixin can encode 24 kHz mono TTS as Tencent SILK
+  with a 60-second hard limit; over-limit audio is sent as a file.
+- **Outbound reliability** — raw tool-call markup is stripped from final and
+  streaming replies, and failed final sends enter a bounded persisted outbox.
+- **Channel features** — Telegram scoped allowlists; Feishu topics, command
+  panel and assistant-center card; DingTalk card/text format and card menu;
+  WhatsApp LID self-chat handling; per-bot `agent_id` and `alias`; channel
+  connection tests in the dashboard.
+- **Matrix E2EE media** — retained from 1.0.1.
+
+Feishu, DingTalk and WhatsApp P1 behavior is covered by unit and protocol tests;
+live tenant verification is still required. The connection test probes
+credentials and connectivity rather than sending a chat message.
 
 ## 1.0.0: IM parity (retained)
 

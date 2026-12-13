@@ -64,6 +64,7 @@ type ModelInfo struct {
 // can coexist with long-lived callbacks (like GetModelInfo).
 type Runtime struct {
 	Config             *config.Config
+	Language           string
 	GetModelInfo       func() (name, provider string)
 	AskSideQuestion    func(ctx context.Context, question string) (string, error)
 	ListAgentIDs       func() []string

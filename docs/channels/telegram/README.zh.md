@@ -79,3 +79,7 @@ explain how to squash the last 3 commits
   }
 }
 ```
+
+## 1.1.0 访问控制
+
+`settings.dm_allow_from`、`settings.group_allow_from`、`settings.command_allow_from` 分别限制私聊、群聊与命令执行。留空回退渠道级 `allow_from`；命令白名单为空表示不额外限制。机器人菜单与固定命令文案跟随 `agents.defaults.bot_language`。

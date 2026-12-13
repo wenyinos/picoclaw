@@ -178,10 +178,15 @@ func (al *AgentLoop) processMessage(ctx context.Context, msg bus.InboundMessage)
 	}
 
 	// Per-chat /workspace can pin this conversation to another agent without
-	// changing the configured routing table.
+	// changing the configured routing table. A per-bot agent_id is the default
+	// when the chat has no explicit binding.
 	binding := al.getChatBinding(msg)
-	if binding.AgentID != "" && binding.AgentID != agent.ID {
-		if boundAgent, ok := al.registry.GetAgent(binding.AgentID); ok {
+	boundAgentID := binding.AgentID
+	if boundAgentID == "" {
+		boundAgentID = al.channelAgentID(msg.Channel)
+	}
+	if boundAgentID != "" && boundAgentID != agent.ID {
+		if boundAgent, ok := al.registry.GetAgent(boundAgentID); ok {
 			agent = boundAgent
 			route.AgentID = boundAgent.ID
 		}

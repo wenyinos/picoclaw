@@ -448,6 +448,9 @@
       "randomReactionEmojiPlaceholder": "ex: THUMBSUP, HEART, SMILE",
       "isLark": "Lark (Internacional)",
       "allowFrom": "Permitir De",
+      "dmAllowFrom": "Permitir De (Mensagem Direta)",
+      "groupAllowFrom": "Permitir De (Grupo)",
+      "commandAllowFrom": "Permitir De (Comandos)",
       "allowFromPlaceholder": "ex: 123456, 789012",
       "allowOrigins": "Origens Permitidas",
       "allowOriginsPlaceholder": "ex: https://exemplo.com, http://localhost:5173",
@@ -455,7 +458,17 @@
       "secretPlaceholder": "Digite o segredo",
       "secretHintSet": "Já existe um valor definido. Deixe em branco para mantê-lo inalterado.",
       "allowedGroups": "Grupos permitidos",
-      "allowedGroupsPlaceholder": "ex.: GROUP_OPENID, 6A1B..."
+      "allowedGroupsPlaceholder": "ex.: GROUP_OPENID, 6A1B...",
+      "voiceSilkEnabled": "Usar voz SILK",
+      "voiceMaxSeconds": "Limite de duração da voz",
+      "replyFormat": "Formato da resposta",
+      "replyFormatCard": "Cartão (Markdown)",
+      "replyFormatText": "Texto simples",
+      "cardMenu": "Menu em cartão",
+      "replyInThread": "Responder em thread",
+      "autoTopicOnMention": "Abrir tópico ao mencionar",
+      "nativeCommandPanel": "Painel de comandos nativo",
+      "assistantCenterCard": "Cartão central do assistente"
     },
     "page": {
       "notFound": "Canal \"{{name}}\" não é suportado.",
@@ -478,6 +491,17 @@
       "contextPrompt": "Orientação opcional anexada como contexto citado.",
       "multiBotLabel": "Vários bots",
       "multiBotHint": "Adicione outra instância deste canal com configurações e sessão próprias.",
+      "botIdentityLabel": "Identidade do bot",
+      "botIdentityHint": "O alias aparece apenas neste console. A vinculação de agente vale quando o chat não tem substituição por /workspace.",
+      "aliasLabel": "Alias do console",
+      "aliasPlaceholder": "ex.: Bot de suporte",
+      "agentBindingLabel": "Agente vinculado",
+      "agentBindingDefault": "Roteamento padrão",
+      "testConnection": "Testar conexão",
+      "testConnectionHint": "Usa a configuração salva; não cria sessão de agente nem chama o modelo.",
+      "testResultOk": "Conectado",
+      "testResultFail": "Falhou",
+      "testResultCopy": "Copiar diagnóstico",
       "addInstance": "Adicionar bot",
       "deleteInstance": "Excluir instância",
       "instanceNamePrompt": "Nome da nova instância (letras, números, - e _):",
@@ -506,6 +530,9 @@
         "randomReactionEmoji": "PicoClaw adiciona reações de emoji às mensagens dos usuários para confirmar recebimento. Exemplo: \"THUMBSUP\", \"HEART\", \"SMILE\". Deixe vazio para usar o emoji \"Pin\" padrão.",
         "isLark": "Usar o domínio internacional do Lark (open.larksuite.com) em vez do domínio do Feishu (open.feishu.cn).",
         "allowFrom": "IDs de usuário ou grupo permitidos. Adicione itens um a um ou cole vários valores de uma vez.",
+        "dmAllowFrom": "IDs de usuário permitidos em mensagens diretas. Vazio usa Permitir De.",
+        "groupAllowFrom": "IDs de usuário ou grupo permitidos em grupos. Vazio usa Permitir De.",
+        "commandAllowFrom": "IDs de usuário que podem executar comandos do bot. Vazio permite todos os remetentes autorizados.",
         "allowOrigins": "Domínios de origem permitidos. Adicione itens um a um ou cole vários valores de uma vez.",
         "wsUrl": "URL do serviço WebSocket.",
         "reconnectInterval": "Intervalo de reconexão após desconexão (segundos).",
@@ -549,7 +576,16 @@
         "mqttClientId": "ID do cliente MQTT. Deixe em branco para gerar automaticamente.",
         "keepAlive": "Intervalo de keepalive em segundos. O padrão é 60.",
         "qos": "Nível de qualidade de serviço da mensagem: 0 = no máximo uma vez, 1 = pelo menos uma vez, 2 = exatamente uma vez.",
-        "allowedGroups": "Lista opcional de OpenIDs de grupos QQ. Vazia permite todos os grupos. Mensagens de outros grupos são ignoradas."
+        "allowedGroups": "Lista opcional de OpenIDs de grupos QQ. Vazia permite todos os grupos. Mensagens de outros grupos são ignoradas.",
+        "voiceSilkEnabled": "Codifica áudios curtos de TTS como Tencent SILK para bolhas de voz nativas. Requer respostas de voz.",
+        "voiceMaxSeconds": "Duração máxima da bolha de voz. Áudios maiores são enviados como arquivo. Limite rígido: 60 segundos.",
+        "replyFormat": "Como as respostas finais são enviadas. Cartão envia Markdown; texto envia texto simples.",
+        "cardMenu": "Renderiza /menu como cartão de IA quando card_template_id e robot_code estão configurados. Usa o menu de texto em caso de falha.",
+        "replyInThread": "Responder mensagens de grupo em uma thread em vez de uma nova mensagem.",
+        "feishuCardMenu": "Renderizar /menu como cartão interativo em vez de texto simples.",
+        "autoTopicOnMention": "Quando o bot é mencionado em um grupo, abre uma thread e trata mensagens seguintes nela como menções.",
+        "nativeCommandPanel": "Transforma os botões do cartão /menu em atalhos de comando. Usa o menu de texto quando indisponível.",
+        "assistantCenterCard": "Envia o cartão de menu de comandos após /new."
       }
     },
     "mqtt": {
@@ -999,7 +1035,9 @@
       "factory_reset_confirm_desc": "Isso redefinirá todas as configurações para os padrões de fábrica. As chaves de API e credenciais de segurança serão preservadas. Um backup da configuração atual será criado.",
       "factory_reset_confirm": "Redefinir para Padrões",
       "factory_reset_success": "A configuração foi redefinida para os padrões de fábrica.",
-      "factory_reset_error": "Falha ao redefinir a configuração."
+      "factory_reset_error": "Falha ao redefinir a configuração.",
+      "bot_language": "Idioma do menu",
+      "bot_language_hint": "Idioma dos comandos, menus, ajuda e respostas fixas do bot. Padrão: chinês simplificado."
     },
     "logs": {
       "log_level_error": "Falha ao atualizar nível de log.",
@@ -1394,7 +1432,7 @@
     "cleaningCache": "Limpando...",
     "cacheCleanSuccess": "{{count}} arquivos de áudio em cache removidos.",
     "cacheCleanError": "Falha ao limpar o cache de áudio",
-    "cleanCacheHint": "Remove arquivos MP3 de TTS em cache com mais de um minuto."
+    "cleanCacheHint": "Remove arquivos de áudio TTS em cache (MP3/SILK) com mais de um minuto."
   },
   "cron": {
     "title": "Tarefas agendadas",

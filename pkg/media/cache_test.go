@@ -20,6 +20,14 @@ func TestCleanupTTSCacheRemovesOnlyOldTTSFiles(t *testing.T) {
 		t.Fatalf("Chtimes old: %v", err)
 	}
 
+	oldSilk := filepath.Join(dir, "tts-old.silk")
+	if err := os.WriteFile(oldSilk, []byte("old-silk"), 0o600); err != nil {
+		t.Fatalf("WriteFile old silk: %v", err)
+	}
+	if err := os.Chtimes(oldSilk, oldTime, oldTime); err != nil {
+		t.Fatalf("Chtimes old silk: %v", err)
+	}
+
 	recentPath := filepath.Join(dir, "tts-recent.mp3")
 	if err := os.WriteFile(recentPath, []byte("recent-audio"), 0o600); err != nil {
 		t.Fatalf("WriteFile recent: %v", err)
@@ -41,11 +49,14 @@ func TestCleanupTTSCacheRemovesOnlyOldTTSFiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CleanupTTSCache: %v", err)
 	}
-	if result.RemovedFiles != 1 || result.FreedBytes != int64(len("old-audio")) {
+	if result.RemovedFiles != 2 || result.FreedBytes != int64(len("old-audio")+len("old-silk")) {
 		t.Fatalf("result = %+v", result)
 	}
 	if _, err := os.Stat(oldPath); !os.IsNotExist(err) {
 		t.Fatalf("old TTS file still exists: %v", err)
+	}
+	if _, err := os.Stat(oldSilk); !os.IsNotExist(err) {
+		t.Fatalf("old SILK file still exists: %v", err)
 	}
 	for _, path := range []string{recentPath, otherPath, otherTTS} {
 		if _, err := os.Stat(path); err != nil {

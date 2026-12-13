@@ -196,3 +196,103 @@ func TestSend_RequiresRunningChannel(t *testing.T) {
 		t.Fatalf("Send() error = %v, want ErrNotRunning", err)
 	}
 }
+
+func TestSend_TextReplyFormatUsesTextOnly(t *testing.T) {
+	fake := &fakeDingTalkServer{}
+	ch, srv := fake.newChannel(t, config.DingTalkSettings{ReplyFormat: "text"})
+	ch.sessionWebhooks.Store("chat-1", srv.URL+"/webhook")
+
+	if _, err := ch.Send(context.Background(), bus.OutboundMessage{
+		Channel: "dingtalk",
+		ChatID:  "chat-1",
+		Content: "**hello**",
+	}); err != nil {
+		t.Fatalf("Send() error = %v", err)
+	}
+
+	_, _, _, _, webhooks, _ := fake.snapshot()
+	if len(webhooks) != 1 {
+		t.Fatalf("webhook calls = %d, want 1", len(webhooks))
+	}
+	if msgType := stringValue(webhooks[0]["msgtype"]); msgType != "text" {
+		t.Fatalf("msgtype = %q, want text", msgType)
+	}
+}
+
+func TestSend_RobotTextReplyFormatSkipsMarkdown(t *testing.T) {
+	fake := &fakeDingTalkServer{}
+	ch, _ := fake.newChannel(t, config.DingTalkSettings{RobotCode: "robot-1", ReplyFormat: "text"})
+
+	if _, err := ch.Send(context.Background(), bus.OutboundMessage{
+		Channel: "dingtalk",
+		ChatID:  "cid-group",
+		Context: bus.InboundContext{ChatType: "group"},
+		Content: "**hello**",
+	}); err != nil {
+		t.Fatalf("Send() error = %v", err)
+	}
+
+	_, _, _, calls, _, _ := fake.snapshot()
+	if len(calls) != 1 || calls[0].MsgKey != "sampleText" {
+		t.Fatalf("robot calls = %+v, want one sampleText call", calls)
+	}
+}
+
+func TestDingTalkMenuCommandDetection(t *testing.T) {
+	for _, text := range []string{"/menu", "/m", " /menu ", "/menu@bot"} {
+		if !isDingTalkMenuCommand(text) {
+			t.Fatalf("isDingTalkMenuCommand(%q) = false, want true", text)
+		}
+	}
+	for _, text := range []string{"menu", "/menu extra", "/status", ""} {
+		if isDingTalkMenuCommand(text) {
+			t.Fatalf("isDingTalkMenuCommand(%q) = true, want false", text)
+		}
+	}
+}
+
+func TestSendMenuCard(t *testing.T) {
+	fake := &fakeDingTalkServer{}
+	ch, _ := fake.newChannel(t, config.DingTalkSettings{
+		RobotCode:      "robot-1",
+		CardTemplateID: "card-template-1",
+		CardMenu:       true,
+	})
+
+	if !ch.sendMenuCard(context.Background(), "cid-group") {
+		t.Fatal("sendMenuCard() = false, want true")
+	}
+
+	_, creates, _, _, _, _ := fake.snapshot()
+	if len(creates) != 1 {
+		t.Fatalf("card creates = %d, want 1", len(creates))
+	}
+	data, ok := creates[0]["cardData"].(map[string]any)
+	if !ok {
+		t.Fatalf("cardData missing: %+v", creates[0])
+	}
+	params, ok := data["cardParamMap"].(map[string]any)
+	if !ok {
+		t.Fatalf("cardParamMap missing: %+v", data)
+	}
+	content := stringValue(params["content"])
+	if !strings.Contains(content, "/menu") || !strings.Contains(content, "/compact") {
+		t.Fatalf("menu content = %q", content)
+	}
+}
+
+func TestSendMenuCardFailureFallsBack(t *testing.T) {
+	fake := &fakeDingTalkServer{createFail: true}
+	ch, _ := fake.newChannel(t, config.DingTalkSettings{
+		RobotCode:      "robot-1",
+		CardTemplateID: "card-template-1",
+		CardMenu:       true,
+	})
+
+	if ch.sendMenuCard(context.Background(), "cid-group") {
+		t.Fatal("sendMenuCard() = true, want fallback on create failure")
+	}
+	if ch.cardMenuEnabled() != true {
+		t.Fatal("cardMenuEnabled() should stay true when configured")
+	}
+}

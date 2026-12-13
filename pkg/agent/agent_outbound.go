@@ -50,6 +50,7 @@ func (al *AgentLoop) PublishResponseIfNeededWithChatType(
 	ctx context.Context,
 	channel, chatID, chatType, sessionKey, response string,
 ) {
+	response = GuardAssistantText(response, al.botLanguage())
 	if response == "" {
 		return
 	}

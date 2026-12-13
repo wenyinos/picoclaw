@@ -3,6 +3,8 @@ package commands
 import (
 	"fmt"
 	"strings"
+
+	"github.com/sipeed/picoclaw/pkg/bottext"
 )
 
 // SubCommand defines a single sub-command within a parent command.
@@ -27,6 +29,12 @@ type Definition struct {
 	Aliases     []string
 	SubCommands []SubCommand // optional; when set, Executor routes to sub-command handlers
 	Handler     Handler      // for simple commands without sub-commands
+}
+
+// DescriptionFor returns the command description in the requested bot
+// language, falling back to the English Description field.
+func (d Definition) DescriptionFor(language string) string {
+	return bottext.CommandDescription(language, d.Name, d.Description)
 }
 
 // EffectiveUsage returns the usage string. When SubCommands are present,

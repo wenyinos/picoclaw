@@ -85,3 +85,7 @@ You can set `use_markdown_v2: true` to enable enhanced formatting options. This 
   }
 }
 ```
+
+## Access control in 1.1.0
+
+`settings.dm_allow_from`, `settings.group_allow_from` and `settings.command_allow_from` scope direct messages, group messages and command execution separately. Empty values fall back to the channel-level `allow_from`; an empty command list adds no restriction. The bot menu and fixed command text follow `agents.defaults.bot_language`.
