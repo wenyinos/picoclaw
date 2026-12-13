@@ -726,5 +726,11 @@
   },
   "release.config-compat.body": {
     "message": "voice_silk_enabled 与 voice_max_seconds 保留为弃用字段并忽略；Schema v4 与配置 Schema v3 不变。"
+  },
+  "release.no-migration.title": {
+    "message": "无需迁移"
+  },
+  "release.no-migration.body": {
+    "message": "主库 Schema 仍为 v4、配置 Schema 仍为 v3；替换二进制并重启 gateway 即可，不需要记忆迁移或配置重写。"
   }
 }

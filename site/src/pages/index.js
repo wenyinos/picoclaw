@@ -53,6 +53,13 @@ const releaseHighlights = [
     bodyId: 'release.config-compat.body',
     body: 'voice_silk_enabled and voice_max_seconds remain as deprecated JSON fields and are ignored. Schema v4 and config schema v3 are unchanged.',
   },
+  {
+    number: '04',
+    titleId: 'release.no-migration.title',
+    title: 'No migration required',
+    bodyId: 'release.no-migration.body',
+    body: 'Main schema stays v4 and config schema stays v3. Replace the binary and restart the gateway; no memory migration or config rewrite is needed.',
+  },
 ];
 
 const memoryGuarantees = [
