@@ -56,7 +56,6 @@ picoclaw gateway
 
 - **五语言机器人文案**：`agents.defaults.bot_language`（默认 `zh`，可选 `en`、`pt-BR`、`bn-IN`、`cs`）本地化固定命令、菜单、help、usage 与错误。
 - **Telegram 分域白名单**：`settings.dm_allow_from`、`group_allow_from`、`command_allow_from`；留空回退 `allow_from`。
-- **QQ/微信 SILK 语音条**：`voice_silk_enabled` + `voice_max_seconds`（5/15/30/60）；只编码 24kHz 单声道 TTS，更长音频按文件发送。
 - **飞书**：`auto_topic_on_mention`、`native_command_panel`、`assistant_center_card`，语音输入自动语音回复。
 - **钉钉**：`reply_format=card|text` 与 `card_menu`。
 - **WhatsApp native**：LID 自聊禁用编辑，改为发送新的完整回答。

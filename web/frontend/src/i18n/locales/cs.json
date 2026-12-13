@@ -457,8 +457,6 @@
       "secretHintSet": "Hodnota je již nastavena. Ponechte prázdné pro zachování beze změny.",
       "allowedGroups": "Povolené skupiny",
       "allowedGroupsPlaceholder": "např. GROUP_OPENID, 6A1B...",
-      "voiceSilkEnabled": "Použít SILK hlas",
-      "voiceMaxSeconds": "Limit délky hlasu",
       "replyFormat": "Formát odpovědi",
       "replyFormatCard": "Karta (Markdown)",
       "replyFormatText": "Prostý text",
@@ -575,8 +573,6 @@
         "keepAlive": "Interval keepalive v sekundách. Výchozí hodnota je 60.",
         "qos": "Úroveň QoS zpráv: 0 = nejvýše jednou, 1 = alespoň jednou, 2 = přesně jednou.",
         "allowedGroups": "Volitelný seznam OpenID skupin QQ. Prázdný seznam povolí všechny skupiny. Zprávy z ostatních skupin se ignorují.",
-        "voiceSilkEnabled": "Kóduje krátké TTS audio jako Tencent SILK pro nativní hlasové bubliny. Vyžaduje hlasové odpovědi.",
-        "voiceMaxSeconds": "Maximální délka hlasové bubliny. Delší audio se odešle jako soubor. Tvrdý limit: 60 sekund.",
         "replyFormat": "Jak se odesílají konečné odpovědi. Karta posílá Markdown; text posílá prostý text.",
         "cardMenu": "Vykreslí /menu jako AI kartu, pokud je nastaveno card_template_id a robot_code. Při selhání použije textové menu.",
         "replyInThread": "Odpovídat na skupinové zprávy ve vlákně místo nové zprávy.",
@@ -1430,7 +1426,7 @@
     "cleaningCache": "Čištění...",
     "cacheCleanSuccess": "Vyčištěno {{count}} souborů audia v mezipaměti.",
     "cacheCleanError": "Nepodařilo se vyčistit mezipaměť audia",
-    "cleanCacheHint": "Odstraní cachované zvukové soubory TTS (MP3/SILK) starší než jednu minutu."
+    "cleanCacheHint": "Odstraní cachované zvukové soubory TTS (MP3) starší než jednu minutu."
   },
   "cron": {
     "title": "Naplánované úlohy",

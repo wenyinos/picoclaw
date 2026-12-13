@@ -57,11 +57,9 @@ picoclaw gateway
 
 微信个人号支持语音回复。先在后台「语音」页配置 MiMo、Qwen-Audio-TTS 或 Voice Studio，再在微信渠道页开启「允许语音回复」，由模型调用 `send_tts`。
 
-iLink 的 `voice_item` 只接受 SILK 编码。1.1.0 起可开启渠道 `settings.voice_silk_enabled`，由内置编码器把 24kHz 单声道 TTS 转为 SILK 语音条；`settings.voice_max_seconds` 可设为 5/15/30/60（默认 60）。未开启、超过时长、非 24kHz 或编码失败时，TTS MP3 作为完整文件附件发送，确保用户能收到并播放。开启语音不会把每条助手回复自动转成音频。
+iLink 会静默丢弃 bot 方向的 `voice_item`（API 返回 0，客户端无气泡），因此微信不支持机器人语音条。1.1.2 起 `send_tts` 的 MP3 作为完整文件附件发送，用户可下载播放；旧配置中的 `voice_silk_enabled`/`voice_max_seconds` 会被忽略。开启语音不会把每条助手回复自动转成音频。
 
 ## ⚠️ 注意事项
 
 - **单端绑定**: iLink 令牌通常与单个会话绑定。在其他地方重新扫码激活可能会导致旧令牌失效。
 - **频率控制**: 为避免触发微信的风控反垃圾机制，请避免设置死循环触发、高频广播等恶意行为。
-
-> 1.1.1 修复：`send_tts` 的媒体类型是 `voice`，此前只有 `audio` 会进入 SILK 转换，导致 MP3 被当文件发送；现在 `voice` 同样转换，失败原因会写入日志。

@@ -11,9 +11,9 @@ PicoClaw is a self-hosted personal AI assistant written in Go. It runs on a lapt
 home server or a small board, connects to the chat apps you already use, executes
 tools, and keeps a workspace you own.
 
-This documentation follows the **`wenyinos/picoclaw` fork** at release **1.1.1**. The
+This documentation follows the **`wenyinos/picoclaw` fork** at release **1.1.2**. The
 upstream project is [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw). The fork's
-0.7–1.1.1 version numbers are an independent release line and do not correspond to
+0.7–1.1.2 version numbers are an independent release line and do not correspond to
 upstream tags; upstream's latest release is v0.3.1.
 
 `dsh-im` refers to the IM channel plugin for DeepSeek Harness (DSH), an external
@@ -22,7 +22,7 @@ target; dsh-im is not a PicoClaw runtime dependency.
 
 ## Why this fork
 
-The 0.7–1.1.1 lines turn the memory V4 foundation into a governed, fail-closed memory
+The 0.7–1.1.2 lines turn the memory V4 foundation into a governed, fail-closed memory
 system and add the dsh-im IM capability surface:
 
 | Area | What you get |
@@ -35,9 +35,18 @@ system and add the dsh-im IM capability surface:
 | 🖥️ **Companion dashboard** | `/memory` provides overview, search, review, relationship/persona editing, settings, Database maintenance and the 0.7.26 upgrade wizard. |
 | 📦 **Portable workspace** | Relative paths, `memory.db` + `forget-ledger.db` as a pair, no machine-specific absolute paths. |
 
+## What's new in 1.1.2
+
+1.1.2 removes SILK outbound and restores MP3 delivery. QQ uploads the original
+`send_tts` MP3 as a `file_type=3` voice message; Weixin sends it as a complete
+file attachment. SILK was not playable in production: go-silk output failed in
+QQ (the reference dsh-im/QQ SDK path uses silk-wasm), and iLink silently drops
+bot-direction `voice_item` messages. Legacy SILK config fields are accepted but
+ignored.
+
 ## What's new in 1.1.1
 
-1.1.1 fixes QQ/Weixin SILK voice bubbles while keeping schema v4 and config
+1.1.1 briefly fixed QQ/Weixin SILK conversion; it is superseded by the 1.1.2 removal. Schema v4 and config
 schema v3. `send_tts` produces media typed `voice`, but the 1.1.0 conversion
 gate only accepted `audio`, so the MP3 was sent as a file. Both types now
 convert, QQ classifies `voice` as a voice upload, and Weixin sends a voice item
@@ -52,8 +61,7 @@ Existing configs load unchanged.
 - **Robot text in five languages** — `agents.defaults.bot_language` (default
   `zh`; also `en`, `pt-BR`, `bn-IN`, `cs`) localizes fixed commands, menus,
   help, usage and errors. Model replies are not forced.
-- **SILK voice bubbles** — QQ/Weixin can encode 24 kHz mono TTS as Tencent SILK
-  with a 60-second hard limit; over-limit audio is sent as a file.
+- **SILK voice bubbles (removed in 1.1.2)** — the go-silk path was not playable in QQ and iLink drops bot voice items; 1.1.2 restores MP3 delivery.
 - **Outbound reliability** — raw tool-call markup is stripped from final and
   streaming replies, and failed final sends enter a bounded persisted outbox.
 - **Channel features** — Telegram scoped allowlists; Feishu topics, command

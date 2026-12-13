@@ -93,7 +93,7 @@ Voice Studio 支持 `preset` 和 `style`。请求固定使用 `format=mp3`、`sa
 | Telegram | 原生语音气泡（`SendVoice`）；MP3、OGG/OPUS、M4A 均可，不做转码 |
 | 企业微信 | 原生语音消息仅接受 AMR；MP3 自动降级为文件附件 |
 | QQ | 不超过 60 秒的 MP3 发送为语音条；超长或无法解析降级文件 |
-| 微信个人号 | iLink `voice_item` 仅接受 SILK；MP3 作为文件附件发送 |
+| 微信个人号 | iLink 会静默丢弃 bot 方向 `voice_item`；TTS MP3 作为文件附件发送 |
 
 只有 `send_tts` 生成的音频会被标记为语音；普通音乐或转发音频仍按音频附件发送。
 
@@ -190,4 +190,4 @@ API Key 不进入 `config.json`。后台通过现有安全机制写入权限受�
 
 ## 1.1.0 边界
 
-1.1.0 在 QQ/微信新增可选 SILK 语音条（`voice_silk_enabled`，最长 60 秒，仅 24kHz 单声道），可在支持架构上发送原生语音气泡；仍不支持在 PicoClaw 内上传参考音频做音色克隆（Voice Studio 的克隆音色需在平台控制台创建后填音色 ID）、Qwen3-TTS、Qwen 内联音色设计、每条回复自动转语音，也不会自动把超长音频拆成多条语音。Telegram 直接发送 MP3 语音气泡；企业微信原生语音条所需的 MP3 → AMR 转码不在本次范围内。明确的语音请求（例如“讲个笑话”“唱个歌”）会触发 `send_tts`，但这不等同于全量自动语音。
+1.1.2 删除 SILK 出站：QQ 直接把 MP3 作为 `file_type=3` 语音发送，微信把 MP3 作为文件附件发送；仍不支持在 PicoClaw 内上传参考音频做音色克隆（Voice Studio 的克隆音色需在平台控制台创建后填音色 ID）、Qwen3-TTS、Qwen 内联音色设计、每条回复自动转语音，也不会自动把超长音频拆成多条语音。Telegram 直接发送 MP3 语音气泡；企业微信原生语音条所需的 MP3 → AMR 转码不在本次范围内。明确的语音请求（例如“讲个笑话”“唱个歌”）会触发 `send_tts`，但这不等同于全量自动语音。

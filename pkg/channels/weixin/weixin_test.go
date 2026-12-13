@@ -8,17 +8,12 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/sipeed/picoclaw/pkg/audio/silk"
-	"github.com/sipeed/picoclaw/pkg/bus"
 	basechannels "github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/config"
-	"github.com/sipeed/picoclaw/pkg/media"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -336,7 +331,6 @@ func TestOutboundMediaKindMapsAudioToSupportedTypes(t *testing.T) {
 	}{
 		{"audio", "tts-1.mp3", "audio/mpeg", UploadMediaTypeFile},
 		{"audio", "", "audio/mpeg", UploadMediaTypeFile},
-		{"audio", "voice.silk", "", UploadMediaTypeVoice},
 		{"audio", "voice.amr", "", UploadMediaTypeFile},
 		{"audio", "voice.wav", "audio/wav", UploadMediaTypeFile},
 		{"audio", "", "application/octet-stream", UploadMediaTypeFile},
@@ -350,70 +344,6 @@ func TestOutboundMediaKindMapsAudioToSupportedTypes(t *testing.T) {
 				t.Fatalf("outboundMediaKind() = %d, want %d", got, tc.want)
 			}
 		})
-	}
-}
-
-func TestSendUploadedMedia_SendsSilkVoiceItem(t *testing.T) {
-	var requests []SendMessageReq
-	ch := &WeixinChannel{
-		api: &ApiClient{
-			BaseURL: "https://ilinkai.weixin.qq.com/",
-			HttpClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-				if r.URL.Path != "/ilink/bot/sendmessage" {
-					t.Fatalf("sendmessage path = %q, want /ilink/bot/sendmessage", r.URL.Path)
-				}
-				var req SendMessageReq
-				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-					t.Fatalf("decode sendmessage req: %v", err)
-				}
-				requests = append(requests, req)
-				return &http.Response{
-					StatusCode: http.StatusOK,
-					Body:       io.NopCloser(bytes.NewReader([]byte(`{"ret":0,"errcode":0}`))),
-					Header:     make(http.Header),
-				}, nil
-			})},
-		},
-		typingCache: make(map[string]typingTicketCacheEntry),
-	}
-
-	err := ch.sendUploadedMedia(
-		context.Background(),
-		"user-1",
-		"ctx-1",
-		"",
-		UploadMediaTypeVoice,
-		&uploadedFileInfo{
-			downloadParam:   "download-token",
-			aesKeyHex:       "31323334353637383930616263646566",
-			fileSize:        1024,
-			cipherSize:      1040,
-			filename:        "voice.silk",
-			voiceEncodeType: weixinVoiceEncodeSILK,
-		},
-	)
-	if err != nil {
-		t.Fatalf("sendUploadedMedia() error = %v", err)
-	}
-	if len(requests) != 1 {
-		t.Fatalf("sendUploadedMedia() sent %d requests, want 1", len(requests))
-	}
-	items := requests[0].Msg.ItemList
-	if len(items) != 1 || items[0].Type != MessageItemTypeVoice {
-		t.Fatalf("item = %+v, want voice item", items)
-	}
-	voice := items[0].VoiceItem
-	if voice == nil || voice.Media == nil {
-		t.Fatalf("voice item = %+v, want media", voice)
-	}
-	if voice.EncodeType != weixinVoiceEncodeSILK {
-		t.Fatalf("voice encode_type = %d, want %d (silk)", voice.EncodeType, weixinVoiceEncodeSILK)
-	}
-	if voice.Text != "" {
-		t.Fatalf("voice text = %q, want empty", voice.Text)
-	}
-	if items[0].FileItem != nil {
-		t.Fatal("voice item must not be serialized as a file")
 	}
 }
 
@@ -472,101 +402,5 @@ func TestSendUploadedMedia_SendsCaptionAsSeparateTextBeforeMedia(t *testing.T) {
 	}
 	if requests[1].Msg.ItemList[0].ImageItem == nil || requests[1].Msg.ItemList[0].ImageItem.Media == nil {
 		t.Fatalf("second request image media = %+v, want media ref", requests[1].Msg.ItemList[0].ImageItem)
-	}
-}
-
-func TestOutboundMediaKindVoiceType(t *testing.T) {
-	if got := outboundMediaKind("voice", "tts-1.silk", "audio/silk"); got != UploadMediaTypeVoice {
-		t.Fatalf("voice+silk kind = %d, want %d", got, UploadMediaTypeVoice)
-	}
-	if got := outboundMediaKind("voice", "tts-1.mp3", "audio/mpeg"); got != UploadMediaTypeFile {
-		t.Fatalf("voice+mp3 kind = %d, want %d", got, UploadMediaTypeFile)
-	}
-	if got := outboundMediaKind("audio", "tts-1.silk", "audio/silk"); got != UploadMediaTypeVoice {
-		t.Fatalf("audio+silk kind = %d, want %d", got, UploadMediaTypeVoice)
-	}
-}
-
-func TestSendMediaPartVoiceMP3ConvertsToSilk(t *testing.T) {
-	if !silk.Available() {
-		t.Skip("SILK unavailable on this build")
-	}
-	source, err := filepath.Abs("../../audio/silk/testdata/voice.mp3")
-	if err != nil {
-		t.Fatalf("Abs: %v", err)
-	}
-	info, err := os.Stat(source)
-	if err != nil {
-		t.Fatalf("Stat: %v", err)
-	}
-
-	var uploadReq GetUploadUrlReq
-	var sent SendMessageReq
-	var uploadedSize int64
-	var srv *httptest.Server
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/ilink/bot/getuploadurl":
-			if err := json.NewDecoder(r.Body).Decode(&uploadReq); err != nil {
-				t.Errorf("decode getuploadurl: %v", err)
-			}
-			_ = json.NewEncoder(w).Encode(GetUploadUrlResp{
-				APIStatus:     APIStatus{Ret: 0, Errcode: 0},
-				UploadFullURL: srv.URL + "/upload",
-			})
-		case "/upload":
-			n, _ := io.Copy(io.Discard, r.Body)
-			uploadedSize = n
-			w.Header().Set("X-Encrypted-Param", "token-1")
-			w.WriteHeader(http.StatusOK)
-		case "/ilink/bot/sendmessage":
-			if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
-				t.Errorf("decode sendmessage: %v", err)
-			}
-			_ = json.NewEncoder(w).Encode(SendMessageResp{APIStatus: APIStatus{Ret: 0, Errcode: 0}})
-		default:
-			t.Errorf("unexpected path %q", r.URL.Path)
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-	defer srv.Close()
-
-	store := media.NewFileMediaStoreWithCleanup(media.MediaCleanerConfig{Dir: t.TempDir()})
-	ref, err := store.Store(source, media.MediaMeta{Filename: "voice.mp3", ContentType: "audio/mpeg"}, "test")
-	if err != nil {
-		t.Fatalf("Store: %v", err)
-	}
-	base := basechannels.NewBaseChannel("weixin", nil, nil, nil)
-	base.SetMediaStore(store)
-	ch := &WeixinChannel{
-		BaseChannel: base,
-		config:      &config.WeixinSettings{VoiceSilkEnabled: true, VoiceMaxSeconds: 60},
-		api:         &ApiClient{BaseURL: srv.URL + "/", HttpClient: srv.Client()},
-	}
-
-	if err := ch.sendMediaPart(context.Background(), "user-1", "ctx-1", bus.MediaPart{
-		Type:        "voice",
-		Ref:         ref,
-		Filename:    "voice.mp3",
-		ContentType: "audio/mpeg",
-	}); err != nil {
-		t.Fatalf("sendMediaPart: %v", err)
-	}
-
-	if uploadReq.MediaType != UploadMediaTypeVoice {
-		t.Fatalf("media_type = %d, want %d (voice)", uploadReq.MediaType, UploadMediaTypeVoice)
-	}
-	if uploadReq.Rawsize <= 0 || uploadReq.Rawsize >= info.Size() {
-		t.Fatalf("rawsize = %d, want SILK smaller than source %d", uploadReq.Rawsize, info.Size())
-	}
-	if uploadedSize == 0 {
-		t.Fatal("CDN upload body is empty")
-	}
-	items := sent.Msg.ItemList
-	if len(items) != 1 || items[0].Type != MessageItemTypeVoice || items[0].VoiceItem == nil {
-		t.Fatalf("item = %+v, want voice item", items)
-	}
-	if got := items[0].VoiceItem.EncodeType; got != weixinVoiceEncodeSILK {
-		t.Fatalf("encode_type = %d, want %d", got, weixinVoiceEncodeSILK)
 	}
 }

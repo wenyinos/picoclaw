@@ -5,7 +5,15 @@ title: 更新日志
 
 # 更新日志
 
-## 1.1.1 —— 当前稳定版
+## 1.1.2 —— 当前稳定版
+
+1.1.2 删除 SILK 出站并恢复 MP3 投递，主库 Schema 保持 v4、配置 Schema 保持 v3。
+QQ 直接上传原始 `send_tts` MP3 作为 `file_type=3` 语音；微信作为完整文件附件发送。
+SILK 在生产不可用：go-silk 输出在 QQ 无法播放（dsh-im/QQ SDK 参考实现使用
+silk-wasm），iLink 会静默丢弃 bot 方向 `voice_item`。旧 `voice_silk_enabled` /
+`voice_max_seconds` 字段保留但忽略，旧配置仍可加载。
+
+## 1.1.1 —— 上一稳定版
 
 1.1.1 修复 QQ/微信 SILK 语音条，主库 Schema 保持 v4、配置 Schema 保持 v3。
 `send_tts` 的出站媒体类型是 `voice`，而 1.1.0 的转换条件只接受 `audio`，导致 MP3

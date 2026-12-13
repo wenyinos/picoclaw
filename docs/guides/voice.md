@@ -95,7 +95,7 @@ Channels that cannot deliver audio keep the switch visible but disabled. The das
 | Telegram | Native voice note via `SendVoice`; MP3, OGG/OPUS and M4A are accepted without transcoding |
 | WeCom | Native voice messages require AMR; MP3 falls back to a file attachment |
 | QQ | MP3 up to 60 seconds is sent as a voice message; longer or unparseable audio falls back to a file |
-| WeChat (personal) | iLink `voice_item` accepts SILK only; MP3 is sent as a file attachment |
+| WeChat (personal) | iLink silently drops bot-direction `voice_item`; TTS MP3 is sent as a file attachment |
 
 Only audio produced by `send_tts` is marked as voice. Ordinary music or forwarded audio remains an audio attachment.
 
@@ -192,4 +192,4 @@ The legacy `voice.tts_model_name` and `model_list` path remains supported when n
 
 ## Boundaries
 
-Version 1.1.0 adds optional SILK voice bubbles for QQ/Weixin (`voice_silk_enabled`, up to 60 seconds, 24 kHz mono only) on supported architectures. It does not support cloning a voice from an uploaded reference audio inside PicoClaw (Voice Studio clones must be created in its console and referenced by voice ID), Qwen3-TTS, Qwen inline voice design, automatic voice for every reply, or automatic splitting of long audio into multiple voice messages. Telegram sends MP3 voice notes directly; MP3 → AMR transcoding for native WeCom voice messages is out of scope. Explicit voice requests such as "讲个笑话" or "唱个歌" trigger `send_tts`, but that is not the same as converting every reply to voice.
+Version 1.1.2 removes SILK outbound: QQ sends MP3 as a `file_type=3` voice message and Weixin sends MP3 as a file attachment. It does not support cloning a voice from an uploaded reference audio inside PicoClaw (Voice Studio clones must be created in its console and referenced by voice ID), Qwen3-TTS, Qwen inline voice design, automatic voice for every reply, or automatic splitting of long audio into multiple voice messages. Telegram sends MP3 voice notes directly; MP3 → AMR transcoding for native WeCom voice messages is out of scope. Explicit voice requests such as "讲个笑话" or "唱个歌" trigger `send_tts`, but that is not the same as converting every reply to voice.

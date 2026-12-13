@@ -5,16 +5,26 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 1.1.1 from what is explicitly not wired. A
+This page separates what is shipped in 1.1.2 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
 capability added since 0.9.15 is opt-in and off by default. `dsh-im` is the IM channel
 plugin for DeepSeek Harness (DSH), an external project; its 5.13.0 channel surface is
 the parity target, not a runtime dependency.
 
+## Shipped in 1.1.2
+
+- **SILK outbound removed**: the go-silk encoder was not playable in QQ; the
+  dsh-im/QQ SDK reference uses silk-wasm. The package, conversion code and UI
+  switches are deleted.
+- **MP3 delivery restored**: QQ sends the original MP3 as a `file_type=3` voice
+  message; Weixin sends MP3 as a file because iLink drops bot-direction
+  `voice_item`.
+- Deprecated `voice_silk_enabled` / `voice_max_seconds` fields are ignored; old
+  configs still load. Schema v4 and config schema v3 are unchanged.
+
 ## Shipped in 1.1.1
 
-- **SILK voice-type fix**: `send_tts` media is typed `voice`; QQ/Weixin now
-  convert `audio|voice` to SILK instead of sending MP3 as a file.
+- **SILK voice-type fix (superseded)**: 1.1.1 adjusted conversion gates; 1.1.2 removed the feature.
 - QQ maps `voice` to the voice upload type; Weixin emits `voice_item` with
   `encode_type=6`.
 - Skip reasons (over limit, non-24 kHz mono, encoder failure) are logged.
@@ -24,8 +34,7 @@ the parity target, not a runtime dependency.
 
 - **Five-language bot text**: `agents.defaults.bot_language` localizes fixed
   commands, menus, help, usage and errors; model replies are not forced.
-- **SILK voice bubbles** for QQ/Weixin with a 60-second hard limit and full-file
-  fallback; unsupported architectures report `unsupported`.
+- **SILK voice bubbles (removed in 1.1.2)**: the go-silk encoder was not playable in QQ; MP3 delivery was restored.
 - **Outbound reliability**: raw tool-call markup guard and a bounded persisted
   outbox for final-send failures.
 - **Channel features**: Telegram scoped allowlists; Feishu topics, command panel
@@ -187,7 +196,7 @@ the parity target, not a runtime dependency.
   authoritative and non-empty, auto mode generates one sentence from `voice_request`.
 - Official searchable MiMo/Qwen voice lists.
 - QQ platform-ASR-only inbound voice for groups and C2C. WeChat TTS MP3 is sent as a
-  file attachment; iLink `voice_item` is SILK-only and native WeChat voice bubbles are
+  file attachment; iLink drops bot-direction `voice_item` and native WeChat voice bubbles are
   not shipped.
 - Voice and Memory dashboard pages localized in five languages.
 - MiMo TTS with preset, style and voice-design modes; independent Qwen-Audio-TTS

@@ -151,9 +151,8 @@ dashboard **Voice** page, then enable **Allow voice replies** on the QQ channel 
 
 `send_tts` produces non-streaming MP3. Audio up to 60 seconds is sent as a QQ voice
 message; longer or unparseable files fall back to a file attachment. Since 1.1.0,
-`settings.voice_silk_enabled` encodes 24 kHz mono TTS as Tencent SILK and
-`settings.voice_max_seconds` accepts 5/15/30/60; failures or over-limit audio send the full
-file. Enabling voice does
+Since 1.1.2 the original MP3 is uploaded directly as a QQ `file_type=3` voice message; if the
+platform rejects it, the file is sent instead. Legacy SILK settings are ignored. Enabling voice does
 not automatically turn every assistant reply into audio.
 
 Inbound voice uses only the platform-provided `asr_refer_text`. If it is missing or empty,

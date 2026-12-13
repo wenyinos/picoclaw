@@ -85,7 +85,7 @@
     "cleaningCache": "正在清理…",
     "cacheCleanSuccess": "已清理 {{count}} 个缓存音频文件。",
     "cacheCleanError": "清理音频缓存失败",
-    "cleanCacheHint": "清理超过一分钟的 TTS 音频缓存（MP3/SILK）。"
+    "cleanCacheHint": "删除超过一分钟的 TTS MP3 缓存文件。"
   },
   "launcherLogin": {
     "title": "登录",
@@ -538,8 +538,6 @@
       "secretHintSet": "配置已保存，留空表示不修改",
       "allowedGroups": "允许的群组",
       "allowedGroupsPlaceholder": "例如 GROUP_OPENID、6A1B...",
-      "voiceSilkEnabled": "使用 SILK 语音",
-      "voiceMaxSeconds": "语音时长上限",
       "replyFormat": "回复格式",
       "replyFormatCard": "卡片（Markdown）",
       "replyFormatText": "纯文本",
@@ -665,8 +663,6 @@
         "keepAlive": "心跳间隔（秒），默认 60。",
         "qos": "消息质量等级：0=最多一次，1=至少一次，2=恰好一次。",
         "allowedGroups": "可选的 QQ 群 OpenID 白名单；留空允许所有群。其他群的消息会被忽略。",
-        "voiceSilkEnabled": "将短 TTS 音频编码为腾讯 SILK，发送原生语音条。需要先开启允许语音回复。",
-        "voiceMaxSeconds": "语音条最大时长，超过后作为文件发送；硬上限 60 秒。",
         "replyFormat": "最终回答的发送格式。卡片发送 Markdown，纯文本发送普通文本。",
         "cardMenu": "配置卡片模板与机器人代码后，把 /menu 渲染为 AI 卡片；失败时回退文字菜单。",
         "replyInThread": "群聊回复以话题线程形式发送，而不是新的聊天消息。",

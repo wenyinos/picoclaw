@@ -97,10 +97,9 @@ QQ voice is opt-in per channel. Configure a provider on the dashboard **Voice** 
 message; longer or unparseable audio is uploaded as a file. Enabling voice does not convert
 every assistant reply automatically.
 
-Since 1.1.0, `settings.voice_silk_enabled` encodes 24 kHz mono TTS as Tencent SILK voice
-bubbles. `settings.voice_max_seconds` accepts 5/15/30/60 (default 60 and never higher).
-Audio over the limit, non-24 kHz input or encoder failures send the complete file instead of
-truncating it. riscv64/loong64 and `-race` builds report unsupported and ignore the switch.
+Since 1.1.2, PicoClaw no longer transcodes TTS to SILK; it uploads the original MP3 as a QQ
+`file_type=3` voice message and falls back to a file if the platform rejects it. The legacy
+`voice_silk_enabled` / `voice_max_seconds` settings are ignored.
 
 Inbound voice messages use the platform-provided `asr_refer_text` only. If the field is
 missing or empty, PicoClaw replies “没听清，再说一遍” and does not download SILK/WAV or run

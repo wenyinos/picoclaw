@@ -459,8 +459,6 @@
       "secretHintSet": "Já existe um valor definido. Deixe em branco para mantê-lo inalterado.",
       "allowedGroups": "Grupos permitidos",
       "allowedGroupsPlaceholder": "ex.: GROUP_OPENID, 6A1B...",
-      "voiceSilkEnabled": "Usar voz SILK",
-      "voiceMaxSeconds": "Limite de duração da voz",
       "replyFormat": "Formato da resposta",
       "replyFormatCard": "Cartão (Markdown)",
       "replyFormatText": "Texto simples",
@@ -577,8 +575,6 @@
         "keepAlive": "Intervalo de keepalive em segundos. O padrão é 60.",
         "qos": "Nível de qualidade de serviço da mensagem: 0 = no máximo uma vez, 1 = pelo menos uma vez, 2 = exatamente uma vez.",
         "allowedGroups": "Lista opcional de OpenIDs de grupos QQ. Vazia permite todos os grupos. Mensagens de outros grupos são ignoradas.",
-        "voiceSilkEnabled": "Codifica áudios curtos de TTS como Tencent SILK para bolhas de voz nativas. Requer respostas de voz.",
-        "voiceMaxSeconds": "Duração máxima da bolha de voz. Áudios maiores são enviados como arquivo. Limite rígido: 60 segundos.",
         "replyFormat": "Como as respostas finais são enviadas. Cartão envia Markdown; texto envia texto simples.",
         "cardMenu": "Renderiza /menu como cartão de IA quando card_template_id e robot_code estão configurados. Usa o menu de texto em caso de falha.",
         "replyInThread": "Responder mensagens de grupo em uma thread em vez de uma nova mensagem.",
@@ -1432,7 +1428,7 @@
     "cleaningCache": "Limpando...",
     "cacheCleanSuccess": "{{count}} arquivos de áudio em cache removidos.",
     "cacheCleanError": "Falha ao limpar o cache de áudio",
-    "cleanCacheHint": "Remove arquivos de áudio TTS em cache (MP3/SILK) com mais de um minuto."
+    "cleanCacheHint": "Remove arquivos de áudio TTS em cache (MP3) com mais de um minuto."
   },
   "cron": {
     "title": "Tarefas agendadas",

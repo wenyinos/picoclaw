@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '1.1.1',
+    value: '1.1.2',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -34,24 +34,24 @@ const stats = [
 const releaseHighlights = [
   {
     number: '01',
-    titleId: 'release.silkfix.title',
-    title: 'SILK voice fix',
-    bodyId: 'release.silkfix.body',
-    body: 'send_tts marks media as voice, but the 1.1.0 conversion gate only accepted audio. QQ and Weixin now convert both types instead of sending MP3 as a file.',
+    titleId: 'release.silk-removed.title',
+    title: 'SILK removed',
+    bodyId: 'release.silk-removed.body',
+    body: 'The go-silk encoder produced files that QQ could not play; the dsh-im/QQ SDK reference uses silk-wasm. The SILK package, conversion code and UI switches are deleted.',
   },
   {
     number: '02',
-    titleId: 'release.voicetype.title',
-    title: 'Voice-type routing',
-    bodyId: 'release.voicetype.body',
-    body: 'QQ counts voice media in its duration check and uploads it with voice file type; Weixin emits a voice_item with encode_type=6 for SILK.',
+    titleId: 'release.mp3-restored.title',
+    title: 'MP3 delivery restored',
+    bodyId: 'release.mp3-restored.body',
+    body: 'QQ uploads the original send_tts MP3 as a file_type=3 voice message. Weixin sends the MP3 as a complete file attachment because iLink drops bot-direction voice_item messages.',
   },
   {
     number: '03',
-    titleId: 'release.validation.title',
-    title: 'Verified conversion',
-    bodyId: 'release.validation.body',
-    body: 'The exact 22.968s 24 kHz mono sample encodes to SILK, and a mocked WeChat upload/send flow produces a voice item. Skip reasons are now logged.',
+    titleId: 'release.config-compat.title',
+    title: 'Old configs still load',
+    bodyId: 'release.config-compat.body',
+    body: 'voice_silk_enabled and voice_max_seconds remain as deprecated JSON fields and are ignored. Schema v4 and config schema v3 are unchanged.',
   },
 ];
 
@@ -191,13 +191,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 1.1.1: SILK voice bubbles for QQ/Weixin now convert send_tts voice media instead of sending MP3 files, with five-language menus, per-bot agent binding and the full dsh-im IM surface."
+      description="PicoClaw 1.1.2: SILK outbound removed; QQ sends MP3 as voice and Weixin sends MP3 as a file, with five-language menus, per-bot agent binding and the full dsh-im IM surface."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v1.1.1 · Current stable</Translate>
+            <Translate id="homepage.badge">v1.1.2 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -244,13 +244,13 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 1.1.1</Translate>
+                <Translate id="release.title">New in 1.1.2</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  1.1.1 fixes SILK voice bubbles: send_tts media is typed
-                  voice, and QQ/Weixin now convert it instead of sending an
-                  MP3 file. Schema v4 and config schema v3 are unchanged.
+                  1.1.2 removes SILK outbound. QQ sends the original MP3 as
+                  a voice message; Weixin sends MP3 as a file. Schema v4 and
+                  config schema v3 are unchanged.
                 </Translate>
               </p>
             </div>

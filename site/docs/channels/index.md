@@ -64,8 +64,6 @@ the current shape directly.
   errors.
 - **Telegram scoped allowlists** — `dm_allow_from`, `group_allow_from` and
   `command_allow_from` under `settings`; empty values fall back to `allow_from`.
-- **QQ / Weixin SILK voice** — `voice_silk_enabled` plus `voice_max_seconds`
-  (5/15/30/60); only 24 kHz mono TTS is encoded and longer audio is sent as a file.
 - **Feishu** — `auto_topic_on_mention`, `native_command_panel`,
   `assistant_center_card`, and automatic voice replies for voice input.
 - **DingTalk** — `reply_format=card|text` and `card_menu`.

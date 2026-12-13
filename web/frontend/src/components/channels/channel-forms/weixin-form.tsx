@@ -18,7 +18,7 @@ import {
   asStringArray,
   parseAllowFromInput,
 } from "@/components/channels/channel-array-utils"
-import { Field, SwitchCardField } from "@/components/shared-form"
+import { Field } from "@/components/shared-form"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -28,13 +28,6 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 
 type BindingState =
   | "idle"
@@ -363,44 +356,6 @@ export function WeixinForm({
         </CardContent>
       </Card>
 
-      <Card className="shadow-sm">
-        <CardContent className="divide-border/60 divide-y px-6 py-0 [&>div]:py-5">
-          <div>
-            <SwitchCardField
-              label={t("channels.field.voiceSilkEnabled")}
-              hint={t("channels.form.desc.voiceSilkEnabled")}
-              checked={config.voice_silk_enabled === true}
-              disabled={config.voice_enabled !== true}
-              onCheckedChange={(checked) =>
-                onChange("voice_silk_enabled", checked)
-              }
-              ariaLabel={t("channels.field.voiceSilkEnabled")}
-            />
-          </div>
-          <Field
-            label={t("channels.field.voiceMaxSeconds")}
-            hint={t("channels.form.desc.voiceMaxSeconds")}
-          >
-            <Select
-              value={String(config.voice_max_seconds ?? 60)}
-              onValueChange={(value) =>
-                onChange("voice_max_seconds", Number(value))
-              }
-            >
-              <SelectTrigger className="h-9">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {[5, 15, 30, 60].map((value) => (
-                  <SelectItem key={value} value={String(value)}>
-                    {value}s
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-        </CardContent>
-      </Card>
     </div>
   )
 }

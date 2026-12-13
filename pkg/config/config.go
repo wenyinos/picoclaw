@@ -731,22 +731,10 @@ type QQSettings struct {
 	AllowedGroups           FlexibleStringSlice `json:"allowed_groups,omitempty" yaml:"-"                 env:"PICOCLAW_CHANNELS_QQ_ALLOWED_GROUPS"`
 	Transport               string              `json:"transport,omitempty"         yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_TRANSPORT"`
 	WebhookPath             string              `json:"webhook_path,omitempty"      yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_WEBHOOK_PATH"`
-	VoiceSilkEnabled        bool                `json:"voice_silk_enabled,omitempty" yaml:"-"                    env:"PICOCLAW_CHANNELS_QQ_VOICE_SILK_ENABLED"`
-	VoiceMaxSeconds         int                 `json:"voice_max_seconds,omitempty"  yaml:"-"                    env:"PICOCLAW_CHANNELS_QQ_VOICE_MAX_SECONDS"`
-}
-
-// EffectiveVoiceMaxSeconds clamps the configured voice duration to the
-// platform limit. Only 5/15/30/60 are accepted; anything else becomes 60.
-func (c *QQSettings) EffectiveVoiceMaxSeconds() int {
-	if c == nil {
-		return 60
-	}
-	switch c.VoiceMaxSeconds {
-	case 5, 15, 30, 60:
-		return c.VoiceMaxSeconds
-	default:
-		return 60
-	}
+	// Deprecated: SILK outbound was removed in 1.1.2. The fields remain so
+	// existing config.json files still load; their values are ignored.
+	VoiceSilkEnabled bool `json:"voice_silk_enabled,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_QQ_VOICE_SILK_ENABLED"`
+	VoiceMaxSeconds  int  `json:"voice_max_seconds,omitempty"  yaml:"-" env:"PICOCLAW_CHANNELS_QQ_VOICE_MAX_SECONDS"`
 }
 
 // QQWebhookMode reports whether the QQ channel should receive events over HTTP
@@ -948,27 +936,15 @@ func (c *WeComSettings) SetSecret(secret string) {
 }
 
 type WeixinSettings struct {
-	Token            SecureString `json:"token,omitzero"       yaml:"token,omitempty" env:"PICOCLAW_CHANNELS_WEIXIN_TOKEN"`
-	AccountID        string       `json:"account_id,omitempty" yaml:"-"               env:"PICOCLAW_CHANNELS_WEIXIN_ACCOUNT_ID"`
-	BaseURL          string       `json:"base_url"             yaml:"-"               env:"PICOCLAW_CHANNELS_WEIXIN_BASE_URL"`
-	CDNBaseURL       string       `json:"cdn_base_url"         yaml:"-"               env:"PICOCLAW_CHANNELS_WEIXIN_CDN_BASE_URL"`
-	Proxy            string       `json:"proxy"                yaml:"-"               env:"PICOCLAW_CHANNELS_WEIXIN_PROXY"`
-	VoiceSilkEnabled bool         `json:"voice_silk_enabled,omitempty" yaml:"-"       env:"PICOCLAW_CHANNELS_WEIXIN_VOICE_SILK_ENABLED"`
-	VoiceMaxSeconds  int          `json:"voice_max_seconds,omitempty"  yaml:"-"       env:"PICOCLAW_CHANNELS_WEIXIN_VOICE_MAX_SECONDS"`
-}
-
-// EffectiveVoiceMaxSeconds clamps the configured voice duration to the
-// platform limit. Only 5/15/30/60 are accepted; anything else becomes 60.
-func (c *WeixinSettings) EffectiveVoiceMaxSeconds() int {
-	if c == nil {
-		return 60
-	}
-	switch c.VoiceMaxSeconds {
-	case 5, 15, 30, 60:
-		return c.VoiceMaxSeconds
-	default:
-		return 60
-	}
+	Token      SecureString `json:"token,omitzero"       yaml:"token,omitempty" env:"PICOCLAW_CHANNELS_WEIXIN_TOKEN"`
+	AccountID  string       `json:"account_id,omitempty" yaml:"-"               env:"PICOCLAW_CHANNELS_WEIXIN_ACCOUNT_ID"`
+	BaseURL    string       `json:"base_url"             yaml:"-"               env:"PICOCLAW_CHANNELS_WEIXIN_BASE_URL"`
+	CDNBaseURL string       `json:"cdn_base_url"         yaml:"-"               env:"PICOCLAW_CHANNELS_WEIXIN_CDN_BASE_URL"`
+	Proxy      string       `json:"proxy"                yaml:"-"               env:"PICOCLAW_CHANNELS_WEIXIN_PROXY"`
+	// Deprecated: SILK outbound was removed in 1.1.2. The fields remain so
+	// existing config.json files still load; their values are ignored.
+	VoiceSilkEnabled bool `json:"voice_silk_enabled,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_WEIXIN_VOICE_SILK_ENABLED"`
+	VoiceMaxSeconds  int  `json:"voice_max_seconds,omitempty"  yaml:"-" env:"PICOCLAW_CHANNELS_WEIXIN_VOICE_MAX_SECONDS"`
 }
 
 // SetToken sets the Weixin token and marks it as dirty for security saving

@@ -397,27 +397,6 @@ func validateConfig(cfg *config.Config) []string {
 	}
 
 	for name, bc := range cfg.Channels {
-		if bc == nil || (bc.Type != config.ChannelQQ && bc.Type != config.ChannelWeixin) {
-			continue
-		}
-		var voice struct {
-			MaxSeconds int `json:"voice_max_seconds"`
-		}
-		if err := json.Unmarshal(bc.Settings, &voice); err != nil {
-			continue
-		}
-		switch voice.MaxSeconds {
-		case 0, 5, 15, 30, 60:
-		default:
-			errs = append(errs, fmt.Sprintf(
-				"channel %q voice_max_seconds %d is invalid (want 5, 15, 30 or 60)",
-				name,
-				voice.MaxSeconds,
-			))
-		}
-	}
-
-	for name, bc := range cfg.Channels {
 		if bc == nil || bc.Type != config.ChannelDingTalk {
 			continue
 		}

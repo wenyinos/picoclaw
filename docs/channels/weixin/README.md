@@ -57,11 +57,9 @@ You can also manually configure the filter rules in `config.json` under the `cha
 
 Weixin (WeChat personal) is a voice-capable channel. Configure MiMo, Qwen-Audio-TTS or Voice Studio on the dashboard **Voice** page, enable **Allow voice replies** on the Weixin channel page, and let the model call `send_tts`.
 
-iLink `voice_item` accepts SILK only. Since 1.1.0, the channel option `settings.voice_silk_enabled` uses the built-in encoder to turn 24 kHz mono TTS into SILK voice bubbles; `settings.voice_max_seconds` accepts 5/15/30/60 (default 60). When the switch is off, audio exceeds the limit, input is not 24 kHz or encoding fails, the TTS MP3 is sent as a complete file attachment so the user can still receive and play it.
+iLink silently drops bot-direction `voice_item` messages (API returns 0, no client bubble), so Weixin does not support bot voice bubbles. Since 1.1.2, `send_tts` MP3 is sent as a complete file attachment that the user can download and play; the legacy `voice_silk_enabled` / `voice_max_seconds` settings are ignored.
 
 ## ⚠️ Important Notes
 
 - **One Account Only**: The iLink token binds to a single session. Starting a new interaction generally invalidates older tokens if another device authorizes.
 - **Message Rate Limits**: To avoid getting your account restricted by WeChat anti-spam systems, avoid loop triggers or high-frequency broadcasts.
-
-> 1.1.1 fix: `send_tts` media is typed `voice`; previously only `audio` entered SILK conversion, so MP3 was sent as a file. `voice` now converts too and skip reasons are logged.

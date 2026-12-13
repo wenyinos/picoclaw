@@ -5,7 +5,17 @@ title: Changelog
 
 # Changelog
 
-## 1.1.1 — current stable
+## 1.1.2 — current stable
+
+1.1.2 removes SILK outbound and restores MP3 delivery without changing schema v4 or
+config schema v3. QQ uploads the original `send_tts` MP3 as a `file_type=3` voice
+message; Weixin sends it as a complete file attachment. SILK was not playable in
+production: go-silk output failed in QQ (the dsh-im/QQ SDK reference uses
+silk-wasm), and iLink silently drops bot-direction `voice_item` messages. The
+legacy `voice_silk_enabled` / `voice_max_seconds` fields are accepted but ignored,
+so old configs still load.
+
+## 1.1.1 — previous stable
 
 1.1.1 fixes QQ/Weixin SILK voice bubbles without changing schema v4 or config
 schema v3. `send_tts` marks outbound media as `voice`, while the 1.1.0 conversion

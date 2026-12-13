@@ -85,7 +85,7 @@
     "cleaningCache": "Cleaning...",
     "cacheCleanSuccess": "Cleaned {{count}} cached audio files.",
     "cacheCleanError": "Failed to clean audio cache",
-    "cleanCacheHint": "Removes cached TTS audio files (MP3/SILK) older than one minute."
+    "cleanCacheHint": "Removes cached TTS MP3 files older than one minute."
   },
   "launcherLogin": {
     "title": "Sign in",
@@ -538,8 +538,6 @@
       "secretHintSet": "A value is already set. Leave blank to keep it unchanged.",
       "allowedGroups": "Allowed Groups",
       "allowedGroupsPlaceholder": "e.g. GROUP_OPENID, 6A1B...",
-      "voiceSilkEnabled": "Use SILK voice",
-      "voiceMaxSeconds": "Voice duration limit",
       "replyFormat": "Reply Format",
       "replyFormatCard": "Card (Markdown)",
       "replyFormatText": "Plain text",
@@ -665,8 +663,6 @@
         "keepAlive": "Keepalive interval in seconds. Defaults to 60.",
         "qos": "Message quality of service level: 0 = at most once, 1 = at least once, 2 = exactly once.",
         "allowedGroups": "Optional QQ group OpenID allowlist. Empty allows every group. Messages from other groups are ignored.",
-        "voiceSilkEnabled": "Encode short TTS audio as Tencent SILK for native voice bubbles. Requires voice replies.",
-        "voiceMaxSeconds": "Maximum voice bubble length. Audio longer than this is sent as a file. Hard limit: 60 seconds.",
         "replyFormat": "How final answers are delivered. Card sends Markdown; text sends plain text.",
         "cardMenu": "Render /menu as an AI Card when card_template_id and robot_code are configured. Falls back to the text menu.",
         "replyInThread": "Reply to group messages as a thread instead of a new chat message.",

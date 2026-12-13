@@ -5,11 +5,17 @@ title: 路线图与边界
 
 # 路线图与边界
 
-本页区分 1.1.1 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 起的记忆能力全部为 opt-in、默认关闭。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；其 5.13.0 渠道能力面是对齐目标，不是运行时依赖。
+本页区分 1.1.2 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 起的记忆能力全部为 opt-in、默认关闭。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；其 5.13.0 渠道能力面是对齐目标，不是运行时依赖。
+
+## 1.1.2 已交付
+
+- **删除 SILK 出站**：go-silk 输出在 QQ 无法播放；dsh-im/QQ SDK 参考实现使用 silk-wasm。SILK 包、转换代码与前端开关已删除。
+- **恢复 MP3 投递**：QQ 直接把原始 MP3 作为 `file_type=3` 语音发送；微信因 iLink 丢弃 bot 方向 `voice_item`，改为发送 MP3 文件。
+- `voice_silk_enabled`/`voice_max_seconds` 保留为弃用字段并忽略，旧配置仍可加载。Schema v4 与配置 Schema v3 不变。
 
 ## 1.1.1 已交付
 
-- **SILK 类型修复**：`send_tts` 的媒体类型是 `voice`；QQ/微信现在同时接受 `audio|voice` 并转换为 SILK，不再发送 MP3 文件。
+- **SILK 类型修复（已废弃）**：1.1.1 调整过转换条件，1.1.2 已删除该功能。
 - QQ 将 `voice` 映射为语音上传类型；微信生成 `voice_item` 且 `encode_type=6`。
 - 超限、非 24kHz 单声道与编码失败会记录日志。
 - 主库 Schema 保持 v4，配置 Schema 保持 v3；不需要迁移。
@@ -17,7 +23,7 @@ title: 路线图与边界
 ## 1.1.0 已交付
 
 - **五语言机器人文案**：`agents.defaults.bot_language` 本地化固定命令、菜单、help、usage 与错误；模型自由回复不强制语言。
-- **SILK 语音条**：QQ/微信支持 60 秒硬限制，超限或编码失败回退完整文件；不支持架构明确返回 `unsupported`。
+- **SILK 语音条（1.1.2 已删除）**：go-silk 在 QQ 无法播放，已恢复 MP3 投递。
 - **出站可靠性**：工具调用原文防护，以及最终发送失败的有界持久化 outbox。
 - **渠道能力**：Telegram 分域白名单；飞书话题、命令面板与助手中心卡；钉钉回复格式与卡片菜单；WhatsApp LID 自聊处理；每 bot `agent_id`/`alias`；渠道连接测试。
 - 主库 Schema 保持 v4，配置 Schema 保持 v3；不需要迁移。
@@ -94,7 +100,7 @@ title: 路线图与边界
 - 通过 `message.stop` 静默停止生成，中止当前回合且不产生 `/stop` 消息或停止确认。
 - MiMo 设计模式与 Qwen 风格模式支持 `custom` / `auto` 来源；自定义预设优先且不能为空，自动模式根据 `voice_request` 生成一句话。
 - 官方可搜索的 MiMo/Qwen 音色列表。
-- QQ 群聊与 C2C 入站语音只使用平台 ASR；微信 TTS MP3 作为文件附件发送，iLink `voice_item` 只接受 SILK，原生微信语音条未交付。
+- QQ 群聊与 C2C 入站语音只使用平台 ASR；微信 TTS MP3 作为文件附件发送，iLink 丢弃 bot 方向 `voice_item`，原生微信语音条不可用。
 - Voice 与 Memory 后台页面 5 种语言本地化。
 - MiMo 预置音色、风格指令与音色设计；独立 Qwen-Audio-TTS 原生协议；Provider 设置可编辑，API Key 只写保存。
 - 全局语音页、渠道级手动开启（全部默认关闭）与支持渠道的 MP3 投递；QQ 不超过 60 秒发送原生语音条。

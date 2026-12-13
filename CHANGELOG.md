@@ -1,5 +1,33 @@
 # 变更日志
 
+## v1.1.2
+
+1.1.2 删除 SILK 出站功能并恢复 MP3 发送。主库 Schema 保持 v4，配置 Schema 保持 v3，旧 `config.json` 可直接加载，不需要数据库迁移。
+
+### 删除
+
+- 删除 `pkg/audio/silk`、QQ/微信 SILK 转换、`media.StoreGenerated`、前端 SILK 开关与示例配置字段。
+- 删除 `go-silk`、`go-mp3` 依赖。
+- `voice_silk_enabled`、`voice_max_seconds` 保留为 Deprecated 并忽略，保证旧配置仍可加载。
+
+### 恢复
+
+- QQ：`send_tts` MP3 直接以 `file_type=3` 语音上传，不再转 SILK。
+- 微信：`send_tts` MP3 作为完整文件附件发送，不再发送 `voice_item`。
+- 历史 `tts-*.silk` 缓存仍会被清理，但不再生成新的 SILK 文件。
+
+### 原因
+
+- QQ 参考实现使用 silk-wasm；go-silk 输出码率约 18 kbps、电平低约 4.6 dB，QQ 客户端无法播放。SILK 可解码不等于平台可播放。
+- 微信 iLink 会静默丢弃 bot 方向的 `voice_item`（API 返回 0，客户端无气泡），官方插件也从不发送 VOICE。
+
+### 已知边界
+
+- 微信不支持原生语音气泡，这是平台限制。
+- QQ 语音条依赖平台对 MP3 的原生支持；拒绝时按文件发送。
+- 不提供 SILK 编码、44.1kHz 重采样、音色克隆或长音频拆分。
+
+## v1.1.1
 ## v1.1.1
 
 1.1.1 是 SILK 语音条修复补丁。主库 Schema 保持 v4，配置 Schema 保持 v3，旧 `config.json` 可直接加载，不需要数据库迁移。

@@ -55,7 +55,6 @@ Group history is never read automatically unless `inject_into_context` is enable
 | Per-bot agent binding | Channel `agent_id` | Empty | Must reference an existing agent. A chat-level `/workspace` override still wins |
 | Console alias | Channel `alias` | Empty | Dashboard display only; the instance routing key is unchanged |
 | Telegram DM/group/command allowlists | `settings.dm_allow_from`, `settings.group_allow_from`, `settings.command_allow_from` | Empty | Scope direct chats, group chats and command execution separately; empty falls back to the channel `allow_from`, and an empty command list adds no restriction |
-| QQ / Weixin SILK voice | Channel `voice_enabled` + `settings.voice_silk_enabled`, `settings.voice_max_seconds` | Off / 60s | Only 24 kHz mono TTS can be encoded; the limit accepts 5/15/30/60 and over-limit or encoder failures fall back to a full file |
 | Feishu topics and command panel | `settings.auto_topic_on_mention`, `native_command_panel`, `assistant_center_card` | Off | Opens a thread on group mentions and treats later thread messages as mentions; `/menu` card buttons execute commands; `/new` sends the assistant-center card |
 | DingTalk reply format and card menu | `settings.reply_format`, `card_menu` | `card` / off | `text` sends plain text only; with a card template and robot code, `/menu` renders as an AI Card and falls back to text |
 | WhatsApp LID self-chat | No new configuration | Automatic | Detects `@lid` self-chat, disables message edits and sends the complete answer as a new message |
