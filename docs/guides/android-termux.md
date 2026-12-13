@@ -2,7 +2,7 @@
 
 > Back to [Guides](README.md)
 
-This guide covers running the PicoClaw terminal binary on an ARM64 Android phone with Termux. Use the APK from [GitHub Releases](https://github.com/wenyinos/picoclaw/releases) if you want the Android app experience; use Termux when you want a lightweight command-line install on an older or resource-constrained device.
+This guide covers running the PicoClaw terminal binary on an ARM64 Android phone with Termux. This fork does not publish an APK; release assets include `picoclaw-android-universal.zip` for building your own APK shell with the official `sipeed/picoclaw_fui` Flutter project. Termux remains the lightweight option for older or resource-constrained devices.
 
 ## Requirements
 
