@@ -5,8 +5,8 @@ title: Install on Android
 
 # Install on Android
 
-This fork **does not publish an APK**. Its release assets include
-`picoclaw-android-universal.zip`, which contains the Android arm64 core and
+This fork **does not publish an APK**. Nightly builds and releases from this
+commit onward include `picoclaw-android-universal.zip`, which contains the Android arm64 core and
 launcher JNI libraries (`libpicoclaw.so`, `libpicoclaw-web.so`). The zip is the
 input for building an APK; it is not directly installable.
 

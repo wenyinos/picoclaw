@@ -5,7 +5,7 @@ title: 在 Android 上安装
 
 # 在 Android 上安装
 
-本 fork **不发布 APK**。Release 资产中提供
+本 fork **不发布 APK**。本次提交后的 nightly 与后续 release 会提供
 `picoclaw-android-universal.zip`，包含 Android arm64 的核心与 Launcher JNI 库
 （`libpicoclaw.so`、`libpicoclaw-web.so`）。该 zip 是构建 APK 的输入，不能直接安装。
 
