@@ -8,8 +8,10 @@ title: Changelog
 ## 1.0.0 — current stable
 
 1.0.0 adds the full dsh-im IM capability surface without changing the main
-schema (v4) or config schema (v3). Existing `config.json` files load unchanged;
-new capabilities are opt-in.
+schema (v4) or config schema (v3). `dsh-im` is the IM channel plugin for DeepSeek
+Harness (DSH), an external project; its 5.13.0 channel surface is the parity target,
+not a runtime dependency. Existing `config.json` files load unchanged; new
+capabilities are opt-in.
 
 ### Channels and shared capabilities
 

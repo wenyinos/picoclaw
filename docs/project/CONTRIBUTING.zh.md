@@ -4,6 +4,11 @@
 
 PicoClaw 本身在很大程度上是借助 AI 辅助开发的——我们拥抱这种方式，并围绕它构建了贡献流程。
 
+本仓库是 `wenyinos/picoclaw` fork。原项目为
+[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)；本 fork 使用自己的版本线与
+发布说明。向本仓库贡献时，请把 `wenyinos/picoclaw` 作为 upstream 远程仓库；如果
+改动是提交给原项目，请遵循上游的贡献流程。
+
 ## 目录
 
 - [行为准则](#行为准则)

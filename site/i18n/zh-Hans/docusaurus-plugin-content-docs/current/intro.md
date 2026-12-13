@@ -9,11 +9,17 @@ slug: /
 
 PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记本、家庭服务器或小板上，接入你常用的聊天应用，执行工具，并维护一个属于你的 workspace。
 
-本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.0.0** 版本。上游项目为 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。
+本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.0.0** 版本。上游项目为
+[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。本 fork 的 0.7–1.0.0
+版本号属于独立发布线，与上游 tag 不对应；上游最新 release 为 v0.3.1。
+
+`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目。1.0.0 以其
+5.13.0 的渠道能力面作为对齐目标；dsh-im 不是 PicoClaw 的运行时依赖。
 
 ## 这个分支的重点
 
-0.7 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统：
+0.7–1.0.0 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统，并补齐 dsh-im 的
+IM 能力面：
 
 | 领域 | 能力 |
 | --- | --- |

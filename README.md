@@ -21,13 +21,25 @@
 
 ---
 
+> **Fork notice:** This repository is the `wenyinos/picoclaw` fork of
+> [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw). The fork was created in
+> September 2026 from the upstream `main` branch, after upstream's latest tagged
+> release (v0.3.1). Version numbers in this repository (0.7 through 1.0.0) are this
+> fork's own release line and do not correspond to upstream tags. The fork keeps the
+> upstream Go module path (`github.com/sipeed/picoclaw`) so existing imports continue
+> to resolve; as a result, `go install github.com/wenyinos/picoclaw/...@<version>` is
+> not supported. Use a release binary or build from a checkout with `make build`.
+
 ## A personal assistant that remembers
 
 PicoClaw is a small, self-hosted AI assistant that runs on a laptop, a home server, or a $10 board. It connects to the chat apps and model providers you already use, executes tools, and keeps a workspace you own.
 
-**1.0.0 is the current stable release.** It adds the full dsh-im IM capability surface: WeCom App, Email, Matrix (goolm text E2EE), iMessage attachments on every platform, Feishu live COT/cards/threads/merged-forward, DingTalk AI Card/media, QQ native menu, Slack/Discord streaming, Discord Approve/Reject buttons, WhatsApp native access modes/media/edit, WeChat quota queue, group history with optional context injection, queue/steer persistence and restart notices, proactive delivery with session sync, context enhancement, inbound image policy, multi-instance dashboard, and an expanded bot command set. It retains the 0.9.35 evidence-gated memory retrieval and the prior chunked semantic index, query routing and MMR, Max Parallel Turns, Voice Studio, companion state, Zhihu tools and per-tool private/group switches. The main schema remains v4 and config schema v3; new features are opt-in and default off. See the [1.0.0 release notes](docs/releases/v1.0.0.md) for configuration examples and upgrade notes.
+**1.0.0 is the current stable release.** `dsh-im` is the IM channel plugin for DeepSeek Harness (DSH), an external project; this release uses its 5.13.0 channel surface as the capability-parity target, not as a runtime dependency. 1.0.0 adds that full IM surface: WeCom App, Email, Matrix (goolm text E2EE), iMessage attachments on every platform, Feishu live COT/cards/threads/merged-forward, DingTalk AI Card/media, QQ native menu, Slack/Discord streaming, Discord Approve/Reject buttons, WhatsApp native access modes/media/edit, WeChat quota queue, group history with optional context injection, queue/steer persistence and restart notices, proactive delivery with session sync, context enhancement, inbound image policy, multi-instance dashboard, and an expanded bot command set. It retains the 0.9.35 evidence-gated memory retrieval and the prior chunked semantic index, query routing and MMR, Max Parallel Turns, Voice Studio, companion state, Zhihu tools and per-tool private/group switches. The main schema remains v4 and config schema v3; new features are opt-in and default off. See the [1.0.0 release notes (Chinese)](docs/releases/v1.0.0.md) for configuration examples and upgrade notes; release notes are Chinese-only by convention, and this README plus the [site changelog](https://wenyinos.github.io/picoclaw/docs/changelog) provide the English summary.
 
 ### Release progress
+
+This table tracks this fork's independent release line. Upstream `sipeed/picoclaw`
+has its own tags and release notes; upstream's latest release is v0.3.1.
 
 | Version | Status | Main work |
 |---|---|---|
@@ -164,6 +176,11 @@ make build-launcher     # desktop launcher with embedded Web UI
 
 Artifacts are written to `build/`.
 
+`go install github.com/wenyinos/picoclaw/cmd/picoclaw@<version>` does not work for
+this fork: `go.mod` intentionally declares the upstream module path
+(`github.com/sipeed/picoclaw`) and keeps upstream `replace` directives, so Go rejects
+the remote install. Build from this checkout or use a release binary.
+
 If you invoke Go directly, include the project build tags:
 
 ```bash
@@ -226,7 +243,20 @@ See [Long-term memory](docs/guides/memory.md) for the data model, deduplication 
 
 ## Migrating to 1.0.0
 
-0.7 keeps `workspace/memory/memory.db` as the source of truth and upgrades it from schema v3 to v4 in one segment. **0.7.2 and later never migrate on startup**: an existing v3 database opens in fail-closed mode (`schema migration required` on reads/writes) until you run `picoclaw memory migrate` or use `/memory` → “Database maintenance → Migration”. Databases older than v3 are rejected: open them once with a 0.6.x build to reach v3 first. See [Memory schema v4](docs/reference/memory-schema-v4.md) for the full matrix.
+1.0.0 itself does not change the main memory schema or the config schema: a current
+v4 database and an existing `config.json` load as-is, and the new IM features are
+opt-in. The steps below are the one-time **v3 → v4 memory migration introduced in the
+0.7 line**; they are only needed when the workspace predates schema v4, or when an
+older v4 database is missing the required `personas.domain_id` column. If
+`picoclaw memory stats` already reports schema v4 with the column present, skip to
+step 5.
+
+The memory database remains `workspace/memory/memory.db`. **0.7.2 and later never
+migrate on startup**: an existing v3 database opens in fail-closed mode (`schema
+migration required` on reads/writes) until you run `picoclaw memory migrate` or use
+`/memory` → “Database maintenance → Migration”. Databases older than v3 are rejected:
+open them once with a 0.6.x build to reach v3 first. See [Memory schema
+v4](docs/reference/memory-schema-v4.md) for the full matrix.
 
 1. **Stop the services**
 
@@ -240,9 +270,9 @@ See [Long-term memory](docs/guides/memory.md) for the data model, deduplication 
    cp -a ~/.picoclaw/workspace ~/.picoclaw/workspace.backup-$(date +%F)
    ```
 
-3. **Start 1.0.0 and open the migration page**
+3. **Start 1.0.0 and run the memory migration if needed**
 
-   Memory reads and writes stay disabled until the explicit migration runs. Open `http://localhost:18800/memory` → “Database maintenance → Migration” and run it.
+   For a pre-v4 database, memory reads and writes stay disabled until the explicit migration runs. Open `http://localhost:18800/memory` → “Database maintenance → Migration” and run it.
 
    ```bash
    systemctl --user start picoclaw picoclaw-launcher
@@ -294,9 +324,10 @@ Chat channels include Telegram, Discord, Slack, Feishu/Lark, WeCom, WeChat, QQ, 
 ## Documentation
 
 - [Online documentation](https://wenyinos.github.io/picoclaw/)
+- [1.0.0 release notes (Chinese)](docs/releases/v1.0.0.md)
 - [Project poster](docs/assets/picoclaw-poster.png)
 - [Long-term memory](docs/guides/memory.md) · [中文](docs/guides/memory.zh.md)
-- [Migrating to 0.7.x / memory schema v4](docs/reference/memory-schema-v4.md)
+- [Memory schema v4 migration (v3 → v4)](docs/reference/memory-schema-v4.md)
 - [Historical 0.5.x migration](docs/migration/0.5.10.md)
 - [Changelog](CHANGELOG.md)
 - [Configuration](docs/guides/configuration.md)
@@ -309,7 +340,30 @@ Chat channels include Telegram, Discord, Slack, Feishu/Lark, WeCom, WeChat, QQ, 
 
 ## About this repository
 
-This repository maintains PicoClaw 1.0.0 with the full dsh-im IM capability surface (WeCom App, Email, Matrix goolm text E2EE, iMessage attachments, Feishu live COT, DingTalk AI Card, QQ native menu, Slack/Discord streaming, Discord approvals, WhatsApp native modes, WeChat quota queue, group history, proactive delivery, multi-instance dashboard), the SQLite memory V4 system (permission domains, independent forget ledger and receipt backends, recovery readiness gate, one-time repair wizard, evidence-bound summaries, owner-only governance, evidence-root cleanup across JSONL and Seahorse, full send-point egress, hybrid retrieval with whole-entry/chunk vectors, MMR and scene capsules), opt-in companion mood/relationship-stage/milestone state, QQ group/C2C capabilities with bare `group_openid` routing and `allowed_groups`, private-chat-only exec with strict isolation, workspace-wide file management and `workspace/memory` deletion protection, structured `run_program`, a `/cron` scheduled-task dashboard, intent-based multi-provider voice synthesis with per-channel authorization, including the Voice Studio (Aliyun LingQue) provider with platform and cloned voice IDs, Telegram native MP3 voice notes, optional Telegram rich messages, workspace tools for image search/download and structured questions, unified Tavily/SerpAPI/Zhihu search providers plus Zhihu site search/hotlist/Zhida/knowledge-base/PDF-PPT tools sharing one Access Secret, per-tool private/group switches, a stability-fixed Web console with a persistent stop-generation button, dashboard Max Parallel Turns (1–8) and manual semantic index backfill, opt-in model-based extraction, proactive outreach, semantic retrieval (prompt + `memory` tool), per-channel/per-domain routing with per-domain personas, a GoQQBot-based QQ transport with built-in token refresh and reconnect, a dashboard-wide agent temperature setting, `memory` search `limit` support, and OpenCode Go session-header support. Release binaries are published from this repository.
+This is the `wenyinos/picoclaw` fork, not the upstream `sipeed/picoclaw` project. It
+starts from an upstream `main` snapshot taken after the v0.3.1 release and uses its own
+version line; the fork notice at the top and the release-progress table above explain
+the module-path and `go install` constraints.
+
+The main differences from upstream are:
+
+- **Governed long-term memory (schema v4)** — permission domains, review queue,
+  versioned personas, an independent HMAC forget ledger, fail-closed recovery,
+  evidence-bound summaries, send-point egress checks, hybrid retrieval with
+  whole-entry/chunk vectors, MMR and scene capsules.
+- **Companion features** — relationship/persona state, opt-in mood, stage and
+  milestone tracking, and the `/memory` dashboard.
+- **Broader IM surface** — the 1.0.0 dsh-im parity work (WeCom App, Email, Matrix
+  goolm text E2EE, iMessage, group history, queue/steer persistence, proactive
+  delivery, Discord approvals, multi-instance dashboard) plus the earlier
+  Feishu/DingTalk/QQ/Slack/Discord/WhatsApp/WeChat updates listed above.
+- **Execution and workspace safety** — private-chat-only `exec`, bwrap isolation,
+  workspace path guards, and `workspace/memory` deletion protection.
+- **Voice and search** — multi-provider TTS (MiMo, Qwen-Audio-TTS, Voice Studio),
+  Telegram native MP3 voice notes, Tavily/SerpAPI/Zhihu search, and image sending.
+
+Release binaries are built and published from this repository. Upstream documentation
+does not describe these fork-specific behaviours.
 
 ## License
 

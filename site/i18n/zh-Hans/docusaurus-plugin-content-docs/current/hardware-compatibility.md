@@ -114,5 +114,5 @@ PicoClaw 本身极为轻量。实际瓶颈在于访问 LLM API 端点的网络�
 
 在未列出的硬件上测试过 PicoClaw？欢迎贡献：
 
-1. 在 [github.com/sipeed/picoclaw](https://github.com/wenyinos/picoclaw/issues) 提交 Issue，注明芯片、板卡/产品名称、架构和操作系统。
+1. 在 [github.com/wenyinos/picoclaw](https://github.com/wenyinos/picoclaw/issues) 提交 Issue，注明芯片、板卡/产品名称、架构和操作系统。
 2. 或直接提交 PR 更新本页面。

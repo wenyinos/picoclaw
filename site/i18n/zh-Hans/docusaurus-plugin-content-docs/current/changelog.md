@@ -8,7 +8,9 @@ title: 更新日志
 ## 1.0.0 —— 当前稳定版
 
 1.0.0 一次性补齐 dsh-im 的 IM 能力，主库 Schema 保持 v4、配置 Schema 保持 v3。
-旧 `config.json` 可直接加载，新能力均为可选。
+`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；本版本以其
+5.13.0 渠道能力面作为对齐目标，不引入运行时依赖。旧 `config.json` 可直接加载，
+新能力均为可选。
 
 ### 渠道与共享能力
 

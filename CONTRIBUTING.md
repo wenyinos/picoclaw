@@ -4,6 +4,12 @@ Thank you for your interest in contributing to PicoClaw! This project is a commu
 
 PicoClaw itself was substantially developed with AI assistance — we embrace this approach and have built our contribution process around it.
 
+This repository is the `wenyinos/picoclaw` fork. The original project is
+[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw); this fork uses its own version
+line and release notes. For contributions to this repository, use
+`wenyinos/picoclaw` as the upstream remote. Changes intended for the original project
+should follow upstream's contribution process instead.
+
 ## Table of Contents
 
 - [Code of Conduct](#code-of-conduct)
@@ -49,7 +55,7 @@ For documentation contributions, prefer the layout and naming conventions in [`d
    ```
 3. Add the upstream remote:
    ```bash
-   git remote add upstream https://github.com/sipeed/picoclaw.git
+   git remote add upstream https://github.com/wenyinos/picoclaw.git
    ```
 
 ---

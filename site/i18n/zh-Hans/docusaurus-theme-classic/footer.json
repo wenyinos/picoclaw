@@ -17,11 +17,11 @@
   },
   "link.item.label.GitHub Issues": {
     "message": "GitHub Issues",
-    "description": "The label of footer link with label=GitHub Issues linking to https://github.com/sipeed/picoclaw/issues"
+    "description": "The label of footer link with label=GitHub Issues linking to https://github.com/wenyinos/picoclaw/issues"
   },
   "link.item.label.GitHub Discussions": {
     "message": "GitHub 讨论区",
-    "description": "The label of footer link with label=GitHub Discussions linking to https://github.com/sipeed/picoclaw/discussions"
+    "description": "The label of footer link with label=GitHub Discussions linking to https://github.com/wenyinos/picoclaw/discussions"
   },
   "link.item.label.Roadmap": {
     "message": "路线图",
@@ -33,7 +33,7 @@
   },
   "link.item.label.Releases": {
     "message": "版本发布",
-    "description": "The label of footer link with label=Releases linking to https://github.com/sipeed/picoclaw/releases"
+    "description": "The label of footer link with label=Releases linking to https://github.com/wenyinos/picoclaw/releases"
   },
   "link.title.Docs": {
     "message": "文档",
@@ -56,7 +56,7 @@
     "description": "Footer link to Sipeed Twitter"
   },
   "copyright": {
-    "message": "Copyright © 2026 Sipeed. Built with Docusaurus.",
+    "message": "Copyright © 2026 PicoClaw contributors. Documentation derived from the MIT-licensed PicoClaw project. Built with Docusaurus.",
     "description": "The footer copyright"
   }
 }

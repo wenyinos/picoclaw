@@ -21,13 +21,23 @@
 
 ---
 
+> **Fork 声明：** 本仓库是 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)
+> 的 `wenyinos/picoclaw` fork。Fork 创建于 2026 年 9 月，基线是上游 `main` 分支，
+> 当时上游最新 tag 为 v0.3.1。本仓库的版本号（0.7 到 1.0.0）属于 fork 自己的发布线，
+> 与上游 tag 不对应。Fork 保留上游 Go module 路径（`github.com/sipeed/picoclaw`）
+> 以兼容既有 import，因此不支持 `go install github.com/wenyinos/picoclaw/...@<版本>`；
+> 请使用 release 二进制，或在仓库内执行 `make build`。
+
 ## 一个会记住你的个人助手
 
 PicoClaw 是一个可以运行在笔记本、家庭服务器或十美元开发板上的自托管 AI 助手。它接入你现有的聊天应用和模型服务，能执行工具，并把数据保存在你自己的 workspace 里。
 
-**1.0.0 是当前稳定版本。** 本版本一次性补齐 dsh-im 5.13.0 覆盖的 IM 能力：企业微信应用、邮件、Matrix（goolm 文本 E2EE）、iMessage 全平台附件、飞书 live COT/卡片/线程/合并转发、钉钉 AI Card/媒体、QQ 原生菜单、Slack/Discord 流式、Discord 批准/拒绝按钮、WhatsApp native 访问模式/媒体/编辑、微信发送额度队列、群历史与可选上下文注入、排队/插话持久化与重启提示、主动投递与会话同步、上下文增强、入站图片策略、多实例控制台与扩展命令集。保留 0.9.35 的检索证据门槛、0.9.33 的分块语义索引/查询分流/MMR、最大并行会话、Voice Studio、伴侣状态、知乎工具与工具私聊/群聊双开关。主库 Schema 仍为 v4，配置 Schema 为 v3；新能力默认关闭。配置示例与升级说明见 [1.0.0 发布说明](../releases/v1.0.0.md)。
+**1.0.0 是当前稳定版本。** `dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；本版本以其 5.13.0 的渠道能力面作为对齐目标，不引入运行时依赖。1.0.0 一次性补齐该 IM 能力面：企业微信应用、邮件、Matrix（goolm 文本 E2EE）、iMessage 全平台附件、飞书 live COT/卡片/线程/合并转发、钉钉 AI Card/媒体、QQ 原生菜单、Slack/Discord 流式、Discord 批准/拒绝按钮、WhatsApp native 访问模式/媒体/编辑、微信发送额度队列、群历史与可选上下文注入、排队/插话持久化与重启提示、主动投递与会话同步、上下文增强、入站图片策略、多实例控制台与扩展命令集。保留 0.9.35 的检索证据门槛、0.9.33 的分块语义索引/查询分流/MMR、最大并行会话、Voice Studio、伴侣状态、知乎工具与工具私聊/群聊双开关。主库 Schema 仍为 v4，配置 Schema 为 v3；新能力默认关闭。配置示例与升级说明见 [1.0.0 发布说明](../releases/v1.0.0.md)。
 
 ### 版本进度
+
+本表只记录本 fork 的独立版本线。上游 `sipeed/picoclaw` 有自己的 tag 与发布说明；
+上游最新 release 为 v0.3.1。
 
 | 版本 | 状态 | 主要内容 |
 |---|---|---|
@@ -162,6 +172,10 @@ make build-launcher     # 内嵌 Web UI 的桌面 Launcher
 
 产物输出到 `build/`。
 
+本 fork 不支持 `go install github.com/wenyinos/picoclaw/cmd/picoclaw@<版本>`：
+`go.mod` 有意保留上游 module 路径（`github.com/sipeed/picoclaw`）和上游 `replace`
+指令，Go 会拒绝远程安装。请使用 release 二进制，或在当前仓库内构建。
+
 如果直接调用 Go，请带上项目构建标签：
 
 ```bash
@@ -224,7 +238,17 @@ picoclaw memory render
 
 ## 迁移到 1.0.0
 
-0.7 仍以 `workspace/memory/memory.db` 为唯一事实源，并把 schema 从 v3 单段升级到 v4。**0.7.2 起不再在启动时自动迁移**：已有 v3 数据库（或缺对象的 v4 库）以故障关闭模式打开，普通读写返回 `schema migration required`，直到运行 `picoclaw memory migrate` 或使用 `/memory` → “数据库维护 → 迁移”。v1 / v2 数据库不会被就地升级：先用 0.6.x 打开一次升到 v3。完整步骤见 [Memory Schema v4](../reference/memory-schema-v4.zh.md)。
+1.0.0 本身不改主库 Schema，也不改配置 Schema：当前 v4 数据库和旧 `config.json`
+都可以直接加载，新增 IM 能力均为可选。下面的步骤是 **0.7 系列引入的一次性
+v3 → v4 记忆迁移**，只适用于尚未升级到 v4 的 workspace，或缺少 required
+`personas.domain_id` 列的旧 v4 库。若 `picoclaw memory stats` 已显示 schema v4
+且该列存在，可直接跳到第 5 步。
+
+记忆库仍是 `workspace/memory/memory.db`。**0.7.2 起不再在启动时自动迁移**：已有
+v3 数据库（或缺对象的 v4 库）以故障关闭模式打开，普通读写返回 `schema migration
+required`，直到运行 `picoclaw memory migrate` 或使用 `/memory` → “数据库维护 →
+迁移”。v1 / v2 数据库不会被就地升级：先用 0.6.x 打开一次升到 v3。完整步骤见
+[Memory Schema v4](../reference/memory-schema-v4.zh.md)。
 
 1. **停止服务**
 
@@ -238,7 +262,9 @@ picoclaw memory render
    cp -a ~/.picoclaw/workspace ~/.picoclaw/workspace.backup-$(date +%F)
    ```
 
-3. **启动 1.0.0 并打开迁移/修复页**
+3. **启动 1.0.0，必要时执行记忆迁移**
+
+   如果数据库仍是 v3，记忆读写会保持关闭，直到显式迁移完成。
 
    ```bash
    systemctl --user start picoclaw picoclaw-launcher
@@ -306,7 +332,26 @@ PicoClaw 支持 OpenAI 兼容接口，以及 Anthropic、Gemini、Bedrock、Azur
 
 ## 关于本仓库
 
-本仓库维护 PicoClaw 1.0.0，包含全量 IM 能力（企业微信应用、邮件、Matrix goolm 文本 E2EE、iMessage 附件、飞书 live COT、钉钉 AI Card、QQ 原生菜单、Slack/Discord 流式、Discord 审批、WhatsApp native、微信群发队列、群历史、主动投递、多实例控制台），SQLite 记忆 V4（权限域、独立遗忘账本与分后端回执、恢复门禁、一次性修复向导、证据约束摘要、owner-only 治理、JSONL/Seahorse 来源根清理、完整发送点门禁、整条/分块混合检索与 MMR 场景胶囊）、可选的伴侣情绪/关系阶段/关系里程碑、QQ 群聊/C2C 能力（裸 `group_openid` 路由与 `allowed_groups`）、私聊脚本执行与严格隔离、workspace 完整文件管理与 `workspace/memory` 删除保护、结构化 `run_program`、`/cron` 定时任务管理页、按意图触发的多 Provider 语音合成与渠道级授权（含 Voice Studio 平台音色与克隆音色 ID）、Telegram 原生 MP3 语音气泡、可选 Telegram 富消息、图片发送与 workspace 文件工具、统一 Tavily/SerpAPI/知乎搜索 Provider，以及知乎站内搜索/热榜/直答/知识库/PDF-PPT 小工具（共享一个 Access Secret）、工具私聊/群聊双开关、修复后的 Web 控制台与常驻停止生成按钮、后台最大并行会话设置（1–8）与手动语义索引回填、可选的模型抽取/主动联系/语义检索（提示词与 `memory` 工具）/按渠道与按域路由（含按域 persona）、基于 GoQQBot 的 QQ 传输层（内置 token 刷新与重连）、后台 Agent 全局温度设置与 `memory` search 的 `limit` 支持，以及 OpenCode Go session header 支持。发布二进制由本仓库构建。
+本仓库是 `wenyinos/picoclaw` fork，不是上游 `sipeed/picoclaw` 本体。Fork 基线是
+v0.3.1 之后的上游 `main` 快照，并使用自己的版本线；上方的 Fork 声明与版本进度表
+说明了 module 路径和 `go install` 限制。
+
+与上游的主要差异：
+
+- **受治理的长期记忆（Schema v4）** —— 权限域、复核队列、版本化 persona、
+  独立 HMAC 遗忘账本、故障关闭恢复、证据约束摘要、发送点门禁，以及整条/分块
+  混合检索、MMR 与场景胶囊。
+- **陪伴能力** —— 关系/persona 状态、可选的助手情绪/关系阶段/关系里程碑，
+  以及 `/memory` 控制台。
+- **更完整的 IM 能力** —— 1.0.0 的 dsh-im 对齐（企业微信应用、邮件、Matrix
+  goolm 文本 E2EE、iMessage、群历史、排队/插话持久化、主动投递、Discord 审批、
+  多实例控制台），以及前文列出的飞书/钉钉/QQ/Slack/Discord/WhatsApp/微信更新。
+- **执行与 workspace 安全** —— 仅私聊 `exec`、bwrap 隔离、workspace 路径校验
+  与 `workspace/memory` 删除保护。
+- **语音与搜索** —— 多 Provider TTS（MiMo、Qwen-Audio-TTS、Voice Studio）、
+  Telegram 原生 MP3 语音气泡、Tavily/SerpAPI/知乎搜索与图片发送。
+
+发布二进制由本仓库构建。上游文档不描述这些 fork 特有行为。
 
 ## 许可证
 

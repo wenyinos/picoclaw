@@ -22,6 +22,16 @@
       }
     }
   },
+  "memory": {
+    "enabled": true,
+    "db_path": "memory/memory.db",
+    "budget_tokens": 1200,
+    "auto_extract": true,
+    "private_channel_exclusions": [],
+    "inject_fictional": false,
+    "review_required": true,
+    "episodic_retention_days": 365
+  },
   "evolution": {
     "enabled": false,
     "mode": "observe",
@@ -144,6 +154,63 @@
         "notify_group_events": false,
         "transport": "websocket",
         "webhook_path": "/webhook/qq"
+      }
+    },
+    "wecom_app": {
+      "enabled": false,
+      "type": "wecom_app",
+      "allow_from": [],
+      "reasoning_channel_id": "",
+      "settings": {
+        "corp_id": "YOUR_CORP_ID",
+        "agent_id": "YOUR_AGENT_ID",
+        "secret": "YOUR_APP_SECRET",
+        "token": "YOUR_CALLBACK_TOKEN",
+        "encoding_aes_key": "YOUR_43_CHAR_ENCODING_AES_KEY",
+        "webhook_path": "/webhook/wecom-app",
+        "send_thinking_message": true
+      }
+    },
+    "email": {
+      "enabled": false,
+      "type": "email",
+      "allow_from": [],
+      "reasoning_channel_id": "",
+      "settings": {
+        "imap_host": "imap.example.com",
+        "imap_port": 993,
+        "imap_tls": true,
+        "smtp_host": "smtp.example.com",
+        "smtp_port": 465,
+        "smtp_ssl": true,
+        "username": "bot@example.com",
+        "password": "YOUR_EMAIL_APP_PASSWORD",
+        "folder": "INBOX",
+        "poll_interval_secs": 30
+      }
+    },
+    "matrix": {
+      "enabled": false,
+      "type": "matrix",
+      "allow_from": [],
+      "reasoning_channel_id": "",
+      "settings": {
+        "homeserver": "https://matrix.org",
+        "user_id": "@picoclaw:matrix.org",
+        "access_token": "YOUR_MATRIX_ACCESS_TOKEN",
+        "e2ee_mode": "off",
+        "threads_mode": "inherit",
+        "trigger_on_reply": "never"
+      }
+    },
+    "imessage": {
+      "enabled": false,
+      "type": "imessage",
+      "allow_from": [],
+      "reasoning_channel_id": "",
+      "settings": {
+        "service": "iMessage",
+        "poll_interval_secs": 5
       }
     },
     "maixcam": {

@@ -25,7 +25,9 @@ For channel-specific setup, start with [Chat Apps Configuration](guides/chat-app
 - Keep each English document and its Simplified Chinese translation next to each other.
 - Use English as the base filename with no locale suffix.
 - Use lowercase locale suffixes for translations, for example `configuration.zh.md` or `README.zh.md`.
-- All documents under `docs/` are maintained in English and Simplified Chinese only; do not add other locales.
+- Guides, reference, operations, security, architecture, channel and migration docs are maintained in English and Simplified Chinese only; do not add other locales.
+- `docs/releases/` is Chinese-only by convention: each tag gets one `v<version>.md` release note. The English summary lives in the root `README.md` and the documentation site changelog.
+- `docs/design/` may contain locale-specific working notes without a matching English source.
 - Keep module-specific docs next to the code they describe instead of moving them into `docs/`.
 
 ## Recommended Directories
@@ -40,6 +42,7 @@ For channel-specific setup, start with [Chat Apps Configuration](guides/chat-app
 - `docs/channels/`: channel-specific integration guides.
 - `docs/design/`: design proposals and investigations.
 - `docs/migration/`: migration notes.
+- `docs/releases/`: Chinese release notes, one file per tag.
 
 ## Recommended Naming
 
@@ -73,7 +76,7 @@ For channel-specific setup, start with [Chat Apps Configuration](guides/chat-app
 - In most cases, each translated file should have an English source document:
   - `docs/guides/configuration.zh.md` usually sits beside `docs/guides/configuration.md`
   - `docs/project/README.zh.md` usually corresponds to `README.md`
-- Exception: `docs/design/` may contain locale-specific working notes without an English source document. The naming rules still apply there.
+- Exception: `docs/design/` may contain locale-specific working notes without an English source document, and `docs/releases/` is intentionally Chinese-only. The naming rules still apply there.
 
 ## Code-Adjacent Docs
 

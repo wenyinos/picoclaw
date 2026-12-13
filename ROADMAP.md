@@ -6,7 +6,9 @@
 
 This page separates what ships in **1.0.0** from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
-capability added since 0.9.15 is opt-in and off by default.
+capability added since 0.9.15 is opt-in and off by default. `dsh-im` is the IM channel
+plugin for DeepSeek Harness (DSH), an external project; its 5.13.0 channel surface is
+the parity target, not a runtime dependency.
 
 ## Shipped in 1.0.0
 

@@ -112,5 +112,5 @@ If the binary starts and connects to an API, your hardware is supported.
 
 Tested PicoClaw on hardware not listed here? We welcome contributions:
 
-1. Open an issue at [github.com/sipeed/picoclaw](https://github.com/wenyinos/picoclaw/issues) with the chip, board/product name, architecture, and OS.
+1. Open an issue at [github.com/wenyinos/picoclaw](https://github.com/wenyinos/picoclaw/issues) with the chip, board/product name, architecture, and OS.
 2. Or submit a PR to update this page directly.

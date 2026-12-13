@@ -12,11 +12,18 @@ home server or a small board, connects to the chat apps you already use, execute
 tools, and keeps a workspace you own.
 
 This documentation follows the **`wenyinos/picoclaw` fork** at release **1.0.0**. The
-upstream project is [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw).
+upstream project is [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw). The fork's
+0.7–1.0.0 version numbers are an independent release line and do not correspond to
+upstream tags; upstream's latest release is v0.3.1.
+
+`dsh-im` refers to the IM channel plugin for DeepSeek Harness (DSH), an external
+project. The 1.0.0 release uses its 5.13.0 channel surface as the capability-parity
+target; dsh-im is not a PicoClaw runtime dependency.
 
 ## Why this fork
 
-The 0.7 line turns the memory V4 foundation into a governed, fail-closed memory system:
+The 0.7–1.0.0 lines turn the memory V4 foundation into a governed, fail-closed memory
+system and add the dsh-im IM capability surface:
 
 | Area | What you get |
 | --- | --- |
