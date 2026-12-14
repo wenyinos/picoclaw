@@ -3,6 +3,7 @@ package openai_compat
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -2358,5 +2359,94 @@ func TestSerializeMessages_StripsSystemParts(t *testing.T) {
 	raw := string(data)
 	if strings.Contains(raw, "system_parts") {
 		t.Fatal("system_parts should not appear in serialized output")
+	}
+}
+
+func TestParseStreamResponse_TruncatedTextWithoutCompletion(t *testing.T) {
+	stream := "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n"
+
+	resp, err := parseStreamResponse(t.Context(), strings.NewReader(stream), nil)
+	if err == nil {
+		t.Fatal("expected truncation error")
+	}
+	var truncErr *protocoltypes.StreamTruncatedError
+	if !errors.As(err, &truncErr) {
+		t.Fatalf("error = %T %v, want StreamTruncatedError", err, err)
+	}
+	if resp == nil {
+		t.Fatal("expected partial response to be preserved")
+	}
+	if resp.Content != "partial" {
+		t.Fatalf("Content = %q, want partial", resp.Content)
+	}
+	if !resp.Partial {
+		t.Fatal("Partial = false, want true")
+	}
+	if resp.FinishReason == "stop" {
+		t.Fatalf("FinishReason = stop, want non-stop for truncated stream")
+	}
+	if truncErr.Partial == nil || truncErr.Partial.Content != "partial" {
+		t.Fatalf("truncErr.Partial = %#v, want partial content", truncErr.Partial)
+	}
+}
+
+func TestParseStreamResponse_TruncatedToolCallPreservesPartial(t *testing.T) {
+	stream := "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"function\":{\"name\":\"echo\",\"arguments\":\"{\\\"q\\\":\\\"hi\\\"}\"}}]}}]}\n\n"
+
+	resp, err := parseStreamResponse(t.Context(), strings.NewReader(stream), nil)
+	var truncErr *protocoltypes.StreamTruncatedError
+	if !errors.As(err, &truncErr) {
+		t.Fatalf("error = %v, want StreamTruncatedError", err)
+	}
+	if resp == nil || !resp.Partial {
+		t.Fatalf("resp = %#v, want partial response", resp)
+	}
+	if len(resp.ToolCalls) != 1 || resp.ToolCalls[0].Name != "echo" {
+		t.Fatalf("ToolCalls = %#v, want one echo call", resp.ToolCalls)
+	}
+	if resp.ToolCalls[0].Arguments["q"] != "hi" {
+		t.Fatalf("ToolCalls[0].Arguments = %#v, want q=hi", resp.ToolCalls[0].Arguments)
+	}
+}
+
+func TestParseStreamResponse_FinishReasonOnlyIsComplete(t *testing.T) {
+	stream := "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\n"
+
+	resp, err := parseStreamResponse(t.Context(), strings.NewReader(stream), nil)
+	if err != nil {
+		t.Fatalf("parseStreamResponse() error = %v", err)
+	}
+	if resp.Partial {
+		t.Fatal("Partial = true, want false")
+	}
+	if resp.FinishReason != "stop" || resp.Content != "ok" {
+		t.Fatalf("resp = %#v, want stop/ok", resp)
+	}
+}
+
+func TestParseStreamResponse_DoneOnlyIsComplete(t *testing.T) {
+	stream := "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n"
+
+	resp, err := parseStreamResponse(t.Context(), strings.NewReader(stream), nil)
+	if err != nil {
+		t.Fatalf("parseStreamResponse() error = %v", err)
+	}
+	if resp.Partial || resp.FinishReason != "stop" || resp.Content != "ok" {
+		t.Fatalf("resp = %#v, want complete stop/ok", resp)
+	}
+}
+
+func TestParseStreamResponse_ScannerErrorRetainsPartial(t *testing.T) {
+	body := &errAfterDataReadCloser{
+		data:      []byte("data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n"),
+		chunkSize: 16,
+	}
+
+	resp, err := parseStreamResponse(t.Context(), body, nil)
+	if err == nil || !strings.Contains(err.Error(), "streaming read error") {
+		t.Fatalf("error = %v, want streaming read error", err)
+	}
+	if resp == nil || !resp.Partial || resp.Content != "partial" {
+		t.Fatalf("resp = %#v, want partial content retained", resp)
 	}
 }

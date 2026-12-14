@@ -24,12 +24,9 @@ func isTTSCacheFile(name string) bool {
 	if !strings.HasPrefix(name, "tts-") {
 		return false
 	}
-	switch strings.ToLower(filepath.Ext(name)) {
-	case ".mp3", ".silk":
-		return true
-	default:
-		return false
-	}
+	// The TTS pipeline only produces MP3 now. SILK outbound support was
+	// removed; never clean or claim .silk files (or other extensions).
+	return strings.ToLower(filepath.Ext(name)) == ".mp3"
 }
 
 func isImageCacheFile(name string) bool {
@@ -44,10 +41,10 @@ func isImageCacheFile(name string) bool {
 	}
 }
 
-// CleanupTTSCache removes cached TTS audio files (MP3/SILK) older than
-// minAge. It only touches regular files directly under dir whose names match
-// tts-*.mp3 or tts-*.silk, never directories, symlinks or unrelated media.
-// Files newer than minAge are kept so an in-flight synthesis is not deleted.
+// CleanupTTSCache removes cached TTS MP3 files older than minAge. It only
+// touches regular files directly under dir whose names match tts-*.mp3, never
+// directories, symlinks, .silk files or unrelated media. Files newer than
+// minAge are kept so an in-flight synthesis is not deleted.
 func CleanupTTSCache(dir string, minAge time.Duration) (TTSCacheCleanupResult, error) {
 	var result TTSCacheCleanupResult
 	dir = strings.TrimSpace(dir)

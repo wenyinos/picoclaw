@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -239,7 +240,8 @@ func (h *Handler) handleTestVoiceConfig(w http.ResponseWriter, r *http.Request) 
 		}
 		result, synthErr := requestProvider.SynthesizeWithRequest(r.Context(), synthesis)
 		if synthErr != nil {
-			http.Error(w, synthErr.Error(), http.StatusBadGateway)
+			status, message := voiceTestHTTPError(synthErr)
+			http.Error(w, message, status)
 			return
 		}
 		audioBytes, synthErr = io.Copy(io.Discard, result.Stream)
@@ -251,7 +253,8 @@ func (h *Handler) handleTestVoiceConfig(w http.ResponseWriter, r *http.Request) 
 	} else {
 		stream, synthErr := provider.Synthesize(r.Context(), voiceTestText)
 		if synthErr != nil {
-			http.Error(w, synthErr.Error(), http.StatusBadGateway)
+			status, message := voiceTestHTTPError(synthErr)
+			http.Error(w, message, status)
 			return
 		}
 		audioBytes, synthErr = io.Copy(io.Discard, stream)
@@ -273,6 +276,36 @@ func (h *Handler) handleTestVoiceConfig(w http.ResponseWriter, r *http.Request) 
 		LatencyMS:  time.Since(started).Milliseconds(),
 		AudioBytes: audioBytes,
 	})
+}
+
+func voiceTestHTTPError(err error) (int, string) {
+	var httpErr *tts.TTSHTTPError
+	if errors.As(err, &httpErr) {
+		status := http.StatusBadGateway
+		switch httpErr.Category {
+		case tts.TTSHTTPCategoryAuth:
+			if httpErr.StatusCode == http.StatusForbidden {
+				status = http.StatusForbidden
+			} else {
+				status = http.StatusUnauthorized
+			}
+		case tts.TTSHTTPCategoryRateLimit:
+			status = http.StatusTooManyRequests
+		case tts.TTSHTTPCategoryTransient:
+			status = http.StatusBadGateway
+		case tts.TTSHTTPCategoryRequest:
+			status = http.StatusBadRequest
+		default:
+			switch {
+			case httpErr.StatusCode >= 500:
+				status = http.StatusBadGateway
+			case httpErr.StatusCode >= 400:
+				status = http.StatusBadRequest
+			}
+		}
+		return status, httpErr.Error()
+	}
+	return http.StatusBadGateway, err.Error()
 }
 
 func mergeVoiceProviderConfig(

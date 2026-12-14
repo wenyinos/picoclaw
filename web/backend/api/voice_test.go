@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/media"
 )
 
@@ -436,11 +437,12 @@ func TestVoiceConfigAPI_TestSynthesisWithoutSaving(t *testing.T) {
 			http.Error(w, "missing key", http.StatusUnauthorized)
 			return
 		}
+		audio := testValidMP3Bytes()
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"choices": []any{map[string]any{
 				"message": map[string]any{
 					"audio": map[string]any{
-						"data": base64.StdEncoding.EncodeToString([]byte("ID3test-audio")),
+						"data": base64.StdEncoding.EncodeToString(audio),
 					},
 				},
 			}},
@@ -469,7 +471,7 @@ func TestVoiceConfigAPI_TestSynthesisWithoutSaving(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
-	if !response.OK || response.AudioBytes != int64(len("ID3test-audio")) {
+	if !response.OK || response.AudioBytes != int64(len(testValidMP3Bytes())) {
 		t.Fatalf("response = %+v", response)
 	}
 	if strings.Contains(rec.Body.String(), "test-key") {
@@ -560,5 +562,85 @@ func TestVoiceConfigAPI_MediaCleanupValidation(t *testing.T) {
 	rec := performVoiceRequest(t, mux, http.MethodPut, string(body))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func testValidMP3Bytes() []byte {
+	frameLen := 144 * 128 * 1000 / 48000
+	frame := func() []byte {
+		f := make([]byte, frameLen)
+		f[0] = 0xFF
+		f[1] = 0xFB
+		f[2] = 9<<4 | 0x04
+		f[3] = 0xC0
+		return f
+	}()
+	out := make([]byte, 0, frameLen*2)
+	out = append(out, frame...)
+	out = append(out, frame...)
+	return out
+}
+
+func TestVoiceTestAPI_MapsUpstreamStatusAndNeverEchoesBody(t *testing.T) {
+	logPath := filepath.Join(t.TempDir(), "api-voice.log")
+	if err := logger.EnableFileLogging(logPath); err != nil {
+		t.Fatalf("EnableFileLogging: %v", err)
+	}
+	defer logger.DisableFileLogging()
+
+	const secret = "SECRET_TTS_UPSTREAM_RESPONSE_BODY"
+	cases := []struct {
+		upstream   int
+		wantStatus int
+		wantCat    string
+	}{
+		{upstream: http.StatusUnauthorized, wantStatus: http.StatusUnauthorized, wantCat: "auth"},
+		{upstream: http.StatusForbidden, wantStatus: http.StatusForbidden, wantCat: "auth"},
+		{upstream: http.StatusTooManyRequests, wantStatus: http.StatusTooManyRequests, wantCat: "rate_limit"},
+		{upstream: http.StatusInternalServerError, wantStatus: http.StatusBadGateway, wantCat: "transient"},
+	}
+	for _, tc := range cases {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("X-Request-Id", "req-api-"+http.StatusText(tc.upstream))
+			w.WriteHeader(tc.upstream)
+			_, _ = w.Write([]byte(`{"error":"` + secret + `"}`))
+		}))
+		handler, mux := newVoiceTestHandler(t)
+		_ = handler
+		body, _ := json.Marshal(map[string]any{
+			"provider": "mimo",
+			"profile": map[string]any{
+				"base_url":      server.URL + "/v1",
+				"model":         "mimo-v2.5-tts",
+				"default_mode":  "preset",
+				"default_voice": "mimo_default",
+				"api_key":       "test-key",
+			},
+		})
+		req := httptest.NewRequest(http.MethodPost, "/api/voice/test", bytes.NewReader(body))
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		server.Close()
+
+		if rec.Code != tc.wantStatus {
+			t.Fatalf("upstream %d: status = %d, want %d, body=%s", tc.upstream, rec.Code, tc.wantStatus, rec.Body.String())
+		}
+		if strings.Contains(rec.Body.String(), secret) {
+			t.Fatalf("upstream %d: API response leaked body: %s", tc.upstream, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), tc.wantCat) {
+			t.Fatalf("upstream %d: response lacks category %q: %s", tc.upstream, tc.wantCat, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), "req-api-") {
+			t.Fatalf("upstream %d: response lacks request id: %s", tc.upstream, rec.Body.String())
+		}
+	}
+
+	logged, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("ReadFile(log): %v", err)
+	}
+	if strings.Contains(string(logged), secret) {
+		t.Fatalf("captured logs leaked upstream body: %s", logged)
 	}
 }

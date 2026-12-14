@@ -128,3 +128,34 @@ func TestSaveConfig_VoiceAPIKeysGoToSecurityFile(t *testing.T) {
 		t.Fatal("channel list must remain initialized")
 	}
 }
+
+func TestVoiceProviderPrivateHostOptionsLoadAndLegacyDefault(t *testing.T) {
+	dir := t.TempDir()
+	legacyPath := filepath.Join(dir, "legacy.json")
+	legacy := `{"version":3,"voice":{"tts":{"active_provider":"qwen-audio-tts","providers":{"qwen-audio-tts":{"base_url":"https://dashscope.aliyuncs.com/compatible-mode/v1","model":"qwen-audio-3.1-tts-flash","default_voice":"longanhuan_v3.1"}}}}}`
+	if err := os.WriteFile(legacyPath, []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfig(legacyPath)
+	if err != nil {
+		t.Fatalf("legacy LoadConfig: %v", err)
+	}
+	profile := cfg.Voice.TTS.Providers["qwen-audio-tts"]
+	if profile.AllowPrivateHosts || len(profile.PrivateHostWhitelist) != 0 {
+		t.Fatalf("legacy profile must default to no private download access: %+v", profile)
+	}
+
+	newPath := filepath.Join(dir, "new.json")
+	raw := `{"version":3,"voice":{"tts":{"active_provider":"qwen-audio-tts","providers":{"qwen-audio-tts":{"base_url":"https://dashscope.aliyuncs.com/compatible-mode/v1","model":"qwen-audio-3.1-tts-flash","default_voice":"longanhuan_v3.1","private_host_whitelist":["127.0.0.1","10.0.0.0/8"]}}}}}`
+	if err := os.WriteFile(newPath, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = LoadConfig(newPath)
+	if err != nil {
+		t.Fatalf("new LoadConfig: %v", err)
+	}
+	profile = cfg.Voice.TTS.Providers["qwen-audio-tts"]
+	if len(profile.PrivateHostWhitelist) != 2 || profile.PrivateHostWhitelist[0] != "127.0.0.1" {
+		t.Fatalf("private_host_whitelist = %#v", profile.PrivateHostWhitelist)
+	}
+}

@@ -63,7 +63,8 @@ func NewProviderWithTimeout(apiKey, apiBase, userAgent string, timeoutSeconds in
 		apiBase:   baseURL,
 		userAgent: userAgent,
 		httpClient: &http.Client{
-			Timeout: timeout,
+			Timeout:       timeout,
+			CheckRedirect: common.NewOriginBoundCheckRedirectForBase(baseURL),
 		},
 	}
 }

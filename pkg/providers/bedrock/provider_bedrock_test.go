@@ -839,8 +839,13 @@ func TestParseStreamResponse_DefaultFinishReason(t *testing.T) {
 	stream := newMockStream(events)
 	resp, err := parseStreamResponse(context.Background(), stream, nil)
 
-	require.NoError(t, err)
-	assert.Equal(t, "stop", resp.FinishReason)
+	require.Error(t, err)
+	require.NotNil(t, resp)
+	assert.True(t, resp.Partial)
+	assert.NotEqual(t, "stop", resp.FinishReason)
+	assert.Equal(t, "partial", resp.Content)
+	var truncErr *protocoltypes.StreamTruncatedError
+	require.ErrorAs(t, err, &truncErr)
 }
 
 func TestParseStreamResponse_NilStream(t *testing.T) {

@@ -134,6 +134,16 @@ func (t *LoadImageTool) Execute(ctx context.Context, args map[string]any) *ToolR
 		))
 	}
 
+	// Validate dimensions from the header before registering the file so a
+	// tiny file claiming huge dimensions cannot enter the media pipeline.
+	dims, err := media.InspectImageFile(resolved)
+	if err != nil {
+		return ErrorResult(fmt.Sprintf("invalid image: %v", err))
+	}
+	if err := media.ValidateImageDimensions(dims, media.MaxImagePixels); err != nil {
+		return ErrorResult(fmt.Sprintf("image too large: %v", err))
+	}
+
 	filename := filepath.Base(resolved)
 	scope := fmt.Sprintf("tool:load_image:%s:%s", channel, chatID)
 

@@ -105,7 +105,7 @@ func (p *Provider) Chat(
 		return nil, fmt.Errorf("claude API call: %w", err)
 	}
 
-	return parseResponse(resp), nil
+	return parseResponseWithError(resp)
 }
 
 func (p *Provider) chatStreaming(
@@ -117,17 +117,30 @@ func (p *Provider) chatStreaming(
 	defer stream.Close()
 
 	var msg anthropic.Message
+	sawMessageStop := false
 	for stream.Next() {
 		event := stream.Current()
+		if event.Type == "message_stop" {
+			sawMessageStop = true
+		}
 		if err := msg.Accumulate(event); err != nil {
 			return nil, fmt.Errorf("claude streaming accumulate: %w", err)
 		}
 	}
 	if err := stream.Err(); err != nil {
-		return nil, fmt.Errorf("claude API call: %w", err)
+		partial := buildResponse(&msg, "", true)
+		return partial, fmt.Errorf("claude API call: %w", err)
+	}
+	if !sawMessageStop {
+		partial := buildResponse(&msg, "", true)
+		return partial, &protocoltypes.StreamTruncatedError{
+			Provider: "anthropic",
+			Reason:   "stream ended before message_stop",
+			Partial:  partial,
+		}
 	}
 
-	return parseResponse(&msg), nil
+	return parseResponseWithError(&msg)
 }
 
 func (p *Provider) GetDefaultModel() string {
@@ -345,35 +358,16 @@ func translateTools(tools []ToolDefinition) []anthropic.ToolUnionParam {
 	return result
 }
 
+// parseResponse converts an Anthropic message into an LLMResponse. It returns
+// an empty FinishReason for a missing stop_reason (never "stop"); callers that
+// need to reject incomplete responses should use parseResponseWithError.
 func parseResponse(resp *anthropic.Message) *LLMResponse {
-	var content strings.Builder
-	var reasoning strings.Builder
-	var toolCalls []ToolCall
+	result, _ := parseResponseWithError(resp)
+	return result
+}
 
-	for _, block := range resp.Content {
-		switch block.Type {
-		case "thinking":
-			tb := block.AsThinking()
-			reasoning.WriteString(tb.Thinking)
-		case "text":
-			tb := block.AsText()
-			content.WriteString(tb.Text)
-		case "tool_use":
-			tu := block.AsToolUse()
-			var args map[string]any
-			if err := json.Unmarshal(tu.Input, &args); err != nil {
-				log.Printf("anthropic: failed to decode tool call input for %q: %v", tu.Name, err)
-				args = map[string]any{"raw": string(tu.Input)}
-			}
-			toolCalls = append(toolCalls, ToolCall{
-				ID:        tu.ID,
-				Name:      tu.Name,
-				Arguments: args,
-			})
-		}
-	}
-
-	finishReason := "stop"
+func parseResponseWithError(resp *anthropic.Message) (*LLMResponse, error) {
+	finishReason := ""
 	switch resp.StopReason {
 	case anthropic.StopReasonToolUse:
 		finishReason = "tool_calls"
@@ -381,6 +375,45 @@ func parseResponse(resp *anthropic.Message) *LLMResponse {
 		finishReason = "length"
 	case anthropic.StopReasonEndTurn:
 		finishReason = "stop"
+	case anthropic.StopReasonStopSequence:
+		finishReason = "stop"
+	case "":
+		partial := buildResponse(resp, "", true)
+		return partial, &protocoltypes.StreamTruncatedError{
+			Provider: "anthropic",
+			Reason:   "response missing stop_reason",
+			Partial:  partial,
+		}
+	default:
+		finishReason = string(resp.StopReason)
+	}
+
+	return buildResponse(resp, finishReason, false), nil
+}
+
+func buildResponse(resp *anthropic.Message, finishReason string, partial bool) *LLMResponse {
+	var content strings.Builder
+	var reasoning strings.Builder
+	var toolCalls []ToolCall
+
+	for _, block := range resp.Content {
+		switch block.Type {
+		case "thinking":
+			reasoning.WriteString(block.Thinking)
+		case "text":
+			content.WriteString(block.Text)
+		case "tool_use":
+			var args map[string]any
+			if err := json.Unmarshal(block.Input, &args); err != nil {
+				log.Printf("anthropic: failed to decode tool call input for %q: %v", block.Name, err)
+				args = map[string]any{"raw": string(block.Input)}
+			}
+			toolCalls = append(toolCalls, ToolCall{
+				ID:        block.ID,
+				Name:      block.Name,
+				Arguments: args,
+			})
+		}
 	}
 
 	return &LLMResponse{
@@ -388,6 +421,7 @@ func parseResponse(resp *anthropic.Message) *LLMResponse {
 		Reasoning:    reasoning.String(),
 		ToolCalls:    toolCalls,
 		FinishReason: finishReason,
+		Partial:      partial,
 		Usage: &UsageInfo{
 			PromptTokens:     int(resp.Usage.InputTokens),
 			CompletionTokens: int(resp.Usage.OutputTokens),

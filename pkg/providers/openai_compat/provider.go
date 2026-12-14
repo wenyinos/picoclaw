@@ -658,11 +658,15 @@ func parseStreamResponse(
 	}
 	activeTools := map[int]*toolAccum{}
 
+	sawDone := false
+	sawFinishReason := false
+
 	processEvent := func(data string) error {
 		if strings.TrimSpace(data) == "" {
 			return nil
 		}
 		if strings.TrimSpace(data) == "[DONE]" {
+			sawDone = true
 			return io.EOF
 		}
 
@@ -745,8 +749,9 @@ func parseStreamResponse(
 			}
 		}
 
-		if choice.FinishReason != nil {
+		if choice.FinishReason != nil && strings.TrimSpace(*choice.FinishReason) != "" {
 			finishReason = *choice.FinishReason
+			sawFinishReason = true
 		}
 
 		return nil
@@ -788,12 +793,8 @@ func parseStreamResponse(
 		eventData.WriteString(data)
 	}
 
-	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("streaming read error: %w", err)
-	}
 	if eventData.Len() > 0 {
-		err := processEvent(eventData.String())
-		if err != nil && err != io.EOF {
+		if err := processEvent(eventData.String()); err != nil && err != io.EOF {
 			return nil, err
 		}
 	}
@@ -823,19 +824,38 @@ func parseStreamResponse(
 		})
 	}
 
+	buildResponse := func(partial bool, reason string) *LLMResponse {
+		return &LLMResponse{
+			Content:          textContent.String(),
+			ReasoningContent: reasoningContent.String(),
+			Reasoning:        reasoning.String(),
+			ReasoningDetails: reasoningDetails,
+			ToolCalls:        toolCalls,
+			FinishReason:     reason,
+			Usage:            usage,
+			Partial:          partial,
+		}
+	}
+
+	if err := scanner.Err(); err != nil {
+		partialResp := buildResponse(true, finishReason)
+		return partialResp, fmt.Errorf("streaming read error: %w", err)
+	}
+
+	if !sawDone && !sawFinishReason {
+		partialResp := buildResponse(true, finishReason)
+		return partialResp, &protocoltypes.StreamTruncatedError{
+			Provider: "openai_compat",
+			Reason:   "stream ended without [DONE] or finish_reason",
+			Partial:  partialResp,
+		}
+	}
+
 	if finishReason == "" {
 		finishReason = "stop"
 	}
 
-	return &LLMResponse{
-		Content:          textContent.String(),
-		ReasoningContent: reasoningContent.String(),
-		Reasoning:        reasoning.String(),
-		ReasoningDetails: reasoningDetails,
-		ToolCalls:        toolCalls,
-		FinishReason:     finishReason,
-		Usage:            usage,
-	}, nil
+	return buildResponse(false, finishReason), nil
 }
 
 func normalizeModel(model, apiBase string) string {

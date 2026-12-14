@@ -357,6 +357,12 @@ func (p *Pipeline) CallLLM(
 		if errors.Is(err, ErrMemoryEgressDenied) {
 			break
 		}
+		// A truncated stream is not a transient error and must never be
+		// retried automatically once output may already be visible.
+		var truncatedErr *providers.StreamTruncatedError
+		if errors.As(err, &truncatedErr) {
+			break
+		}
 		isContextError := !isTransientError && (strings.Contains(errMsg, "context_length_exceeded") ||
 			strings.Contains(errMsg, "context window") ||
 			strings.Contains(errMsg, "context_window") ||
@@ -538,6 +544,26 @@ func (p *Pipeline) CallLLM(
 				"error":     err.Error(),
 			})
 		return ControlBreak, fmt.Errorf("LLM call failed after retries: %w", err)
+	}
+	if exec.response == nil {
+		cancelConfiguredStreamingLLM(turnCtx, exec)
+		return ControlBreak, fmt.Errorf("LLM call returned nil response")
+	}
+	// A response marked partial is truncated/incomplete: do not execute its
+	// collected tool calls or promote its text to a final assistant answer.
+	if exec.response.Partial {
+		cancelConfiguredStreamingLLM(turnCtx, exec)
+		logger.WarnCF("agent", "LLM response was partial; refusing to use collected tools or text",
+			map[string]any{
+				"agent_id":   ts.agent.ID,
+				"iteration":  iteration,
+				"tool_calls": len(exec.response.ToolCalls),
+			})
+		return ControlBreak, fmt.Errorf("LLM response incomplete: %w", &providers.StreamTruncatedError{
+			Provider: "agent",
+			Reason:   "response marked partial",
+			Partial:  exec.response,
+		})
 	}
 
 	// AfterLLM hook

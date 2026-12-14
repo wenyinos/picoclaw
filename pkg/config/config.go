@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1142,19 +1143,26 @@ type VoiceTTSConfig struct {
 }
 
 type VoiceTTSProviderConfig struct {
-	BaseURL             string       `json:"base_url,omitempty"`
-	Model               string       `json:"model,omitempty"`
-	DesignModel         string       `json:"design_model,omitempty"`
-	DefaultMode         string       `json:"default_mode,omitempty"`
-	DefaultVoice        string       `json:"default_voice,omitempty"`
-	DefaultStyle        string       `json:"default_style,omitempty"`
-	VoiceDesign         string       `json:"voice_design,omitempty"`
-	VoiceDesignMode     string       `json:"voice_design_mode,omitempty"`
-	DefaultInstruction  string       `json:"default_instruction,omitempty"`
-	InstructionMode     string       `json:"instruction_mode,omitempty"`
-	OptimizeTextPreview bool         `json:"optimize_text_preview,omitempty"`
-	SampleRate          int          `json:"sample_rate,omitempty"`
-	APIKey              SecureString `json:"api_key,omitzero" yaml:"api_key,omitempty"`
+	BaseURL             string `json:"base_url,omitempty"`
+	Model               string `json:"model,omitempty"`
+	DesignModel         string `json:"design_model,omitempty"`
+	DefaultMode         string `json:"default_mode,omitempty"`
+	DefaultVoice        string `json:"default_voice,omitempty"`
+	DefaultStyle        string `json:"default_style,omitempty"`
+	VoiceDesign         string `json:"voice_design,omitempty"`
+	VoiceDesignMode     string `json:"voice_design_mode,omitempty"`
+	DefaultInstruction  string `json:"default_instruction,omitempty"`
+	InstructionMode     string `json:"instruction_mode,omitempty"`
+	OptimizeTextPreview bool   `json:"optimize_text_preview,omitempty"`
+	SampleRate          int    `json:"sample_rate,omitempty"`
+	// PrivateHostWhitelist explicitly permits private/loopback download
+	// destinations (IP or CIDR) for provider-returned TTS audio URLs. It is
+	// empty by default so the download guard blocks private networks.
+	PrivateHostWhitelist FlexibleStringSlice `json:"private_host_whitelist,omitempty"`
+	// AllowPrivateHosts explicitly authorizes any private destination for
+	// self-hosted TTS audio URLs. Defaults to false.
+	AllowPrivateHosts bool         `json:"allow_private_hosts,omitempty"`
+	APIKey            SecureString `json:"api_key,omitzero" yaml:"api_key,omitempty"`
 }
 
 type ModelStreamingConfig struct {
@@ -2229,55 +2237,65 @@ func LoadConfig(path string) (*Config, error) {
 			map[string]any{"from": versionInfo.Version, "to": CurrentVersion},
 		)
 	case CurrentVersion:
-		// Current version
-		cfg, err = loadConfig(data)
-		if err != nil {
-			logger.ErrorCF(
-				"config",
-				formatDiagnosticLogMessage("Failed to load config", err),
-				map[string]any{"path": path},
-			)
-			return nil, err
-		}
-		// Load security configuration
-		secPath := securityPath(path)
-		err = loadSecurityConfig(cfg, secPath)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("failed to load security config: %w", err)
-		}
+		return loadCurrentConfig(path, data)
 
 	default:
 		return nil, fmt.Errorf("unsupported config version: %d", versionInfo.Version)
 	}
 
+	return finalizeLoadedConfig(cfg, data)
+}
+
+// loadCurrentConfig loads a v3 config and its paired security file without
+// running legacy migrations (which may write while the caller holds a lock).
+func loadCurrentConfig(path string, data []byte) (*Config, error) {
+	cfg, err := loadConfig(data)
+	if err != nil {
+		logger.ErrorCF(
+			"config",
+			formatDiagnosticLogMessage("Failed to load config", err),
+			map[string]any{"path": path},
+		)
+		return nil, err
+	}
+	secPath := securityPath(path)
+	err = loadSecurityConfig(cfg, secPath)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("failed to load security config: %w", err)
+	}
+	return finalizeLoadedConfig(cfg, data)
+}
+
+func finalizeLoadedConfig(cfg *Config, data []byte) (*Config, error) {
 	applyLegacyBindingsMigration(data, cfg)
 
 	gatewayHostBeforeEnv := cfg.Gateway.Host
 
-	if err = env.Parse(cfg); err != nil {
+	if err := env.Parse(cfg); err != nil {
 		return nil, err
 	}
 	applySkillsRegistryEnvCompat(cfg)
 
-	if err = cfg.ValidateExecSecurity(); err != nil {
+	if err := cfg.ValidateExecSecurity(); err != nil {
 		return nil, err
 	}
-	if err = InitChannelList(cfg.Channels); err != nil {
+	if err := InitChannelList(cfg.Channels); err != nil {
 		return nil, err
 	}
-	if err = cfg.ValidateTurnProfile(); err != nil {
+	if err := cfg.ValidateTurnProfile(); err != nil {
 		return nil, err
 	}
-	cfg.Gateway.Host, err = resolveGatewayHostFromEnv(gatewayHostBeforeEnv)
+	host, err := resolveGatewayHostFromEnv(gatewayHostBeforeEnv)
 	if err != nil {
 		return nil, fmt.Errorf("invalid gateway host: %w", err)
 	}
+	cfg.Gateway.Host = host
 
 	// Expand multi-key configs into separate entries for key-level failover
 	cfg.ModelList = expandMultiKeyModels(cfg.ModelList)
 
 	// Validate model_list for uniqueness and required fields
-	if err = cfg.ValidateModelList(); err != nil {
+	if err := cfg.ValidateModelList(); err != nil {
 		return nil, err
 	}
 
@@ -2476,6 +2494,12 @@ func toNameIndex(list []*ModelConfig) []string {
 }
 
 func SaveConfig(path string, cfg *Config) error {
+	return WithConfigWriteLock(context.Background(), path, func() error {
+		return saveConfigWithoutLock(path, cfg)
+	})
+}
+
+func saveConfigWithoutLock(path string, cfg *Config) error {
 	if cfg.Version < CurrentVersion {
 		cfg.Version = CurrentVersion
 	}
@@ -2494,16 +2518,16 @@ func SaveConfig(path string, cfg *Config) error {
 	}()
 	cfg.ModelList = nonVirtualModels
 
-	if err := saveSecurityConfig(securityPath(path), cfg); err != nil {
+	securityData, err := marshalSecurityConfig(cfg)
+	if err != nil {
 		logger.ErrorCF("config", "cannot save .security.yml", map[string]any{"error": err})
 		return err
 	}
-
 	data, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return err
 	}
-	return fileutil.WriteFileAtomic(path, data, 0o600)
+	return writeConfigPair(path, securityData, data)
 }
 
 func (c *Config) WorkspacePath() string {
@@ -2571,16 +2595,18 @@ func (c *Config) SecurityCopyFrom(path string) error {
 // ResetToDefaults backs up the current config, creates a default config,
 // preserves security credentials from the existing config, and saves it.
 func ResetToDefaults(configPath string) error {
-	if err := MakeBackup(configPath); err != nil {
-		return fmt.Errorf("backup before reset: %w", err)
-	}
-	cfg := DefaultConfig()
-	cfg.Session.ApplyDmScope()
-	cfg.Session.DeriveDmScope()
-	if err := cfg.SecurityCopyFrom(configPath); err != nil {
-		logger.WarnF("could not preserve security config", map[string]any{"error": err})
-	}
-	return SaveConfig(configPath, cfg)
+	return WithConfigWriteLock(context.Background(), configPath, func() error {
+		if err := MakeBackup(configPath); err != nil {
+			return fmt.Errorf("backup before reset: %w", err)
+		}
+		cfg := DefaultConfig()
+		cfg.Session.ApplyDmScope()
+		cfg.Session.DeriveDmScope()
+		if err := cfg.SecurityCopyFrom(configPath); err != nil {
+			logger.WarnF("could not preserve security config", map[string]any{"error": err})
+		}
+		return saveConfigWithoutLock(configPath, cfg)
+	})
 }
 
 func expandMultiKeyModels(models []*ModelConfig) []*ModelConfig {

@@ -663,6 +663,9 @@ type scriptedTransport struct {
 	toolCallResult *sdkmcp.CallToolResult
 	toolCallErr    error
 
+	toolCallStarted chan struct{}
+	toolCallRelease <-chan struct{}
+
 	mu            sync.Mutex
 	toolCallCalls int
 	closed        bool
@@ -734,6 +737,20 @@ func (t *scriptedTransport) Write(ctx context.Context, msg jsonrpc.Message) erro
 		t.mu.Lock()
 		t.toolCallCalls++
 		t.mu.Unlock()
+
+		if t.toolCallStarted != nil {
+			select {
+			case t.toolCallStarted <- struct{}{}:
+			default:
+			}
+		}
+		if t.toolCallRelease != nil {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-t.toolCallRelease:
+			}
+		}
 
 		if t.toolCallErr != nil {
 			return t.toolCallErr

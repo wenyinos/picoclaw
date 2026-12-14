@@ -3,6 +3,7 @@ package cliprovider
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -10,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // --- JSONL Event Parsing Tests ---
@@ -163,18 +165,30 @@ func TestParseJSONLEvents_TurnFailed(t *testing.T) {
 
 func TestParseJSONLEvents_ErrorWithContent(t *testing.T) {
 	p := &CodexCliProvider{}
-	// If there's an error but also content, return the content (partial success)
+	// Partial text is preserved, but failure is explicit (error + Partial marker)
 	events := `{"type":"turn.started"}
 {"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"Partial result."}}
 {"type":"error","message":"connection reset"}
 {"type":"turn.failed","error":{"message":"connection reset"}}`
 
 	resp, err := p.parseJSONLEvents(events)
-	if err != nil {
-		t.Fatalf("should not error when content exists: %v", err)
+	if err == nil {
+		t.Fatal("expected error even when partial content exists")
+	}
+	if !strings.Contains(err.Error(), "connection reset") {
+		t.Errorf("error = %q, want contain connection reset", err.Error())
+	}
+	if resp == nil {
+		t.Fatal("expected partial response to be preserved")
 	}
 	if resp.Content != "Partial result." {
 		t.Errorf("Content = %q, want %q", resp.Content, "Partial result.")
+	}
+	if !resp.Partial {
+		t.Error("Partial = false, want true")
+	}
+	if resp.FinishReason == "stop" || resp.FinishReason == "tool_calls" {
+		t.Errorf("FinishReason = %q, want explicit failure reason", resp.FinishReason)
 	}
 }
 
@@ -549,6 +563,9 @@ func TestCodexCliProvider_MockCLI_ContextCancel(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error on canceled context")
 	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("error = %v, want context.Canceled", err)
+	}
 }
 
 func TestCodexCliProvider_EmptyCommand(t *testing.T) {
@@ -591,5 +608,151 @@ func TestCodexCliProvider_Integration(t *testing.T) {
 	lower := strings.ToLower(strings.TrimSpace(resp.Content))
 	if !strings.Contains(lower, "hello") {
 		t.Errorf("Content = %q, expected to contain 'hello'", resp.Content)
+	}
+}
+
+func TestParseJSONLEvents_LargeLineOver64KiB(t *testing.T) {
+	p := &CodexCliProvider{}
+	large := strings.Repeat("x", 80*1024)
+	item := codexEvent{
+		Type: "item.completed",
+		Item: &codexEventItem{ID: "item_1", Type: "agent_message", Text: large},
+	}
+	itemJSON, _ := json.Marshal(item)
+	events := `{"type":"turn.started"}` + "\n" + string(itemJSON) + "\n" + `{"type":"turn.completed"}`
+
+	resp, err := p.parseJSONLEvents(events)
+	if err != nil {
+		t.Fatalf("parseJSONLEvents() error = %v", err)
+	}
+	if resp.Content != large {
+		t.Fatalf("Content length = %d, want %d", len(resp.Content), len(large))
+	}
+	if resp.Partial || resp.FinishReason != "stop" {
+		t.Fatalf("resp = Partial:%v FinishReason:%q, want complete stop", resp.Partial, resp.FinishReason)
+	}
+}
+
+func TestParseJSONLEvents_TruncatedTrailingJSONL(t *testing.T) {
+	p := &CodexCliProvider{}
+	events := `{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"Partial result."}}
+{"type":"turn.completed"`
+
+	resp, err := p.parseJSONLEvents(events)
+	if err == nil {
+		t.Fatal("expected error for truncated trailing JSONL")
+	}
+	if !strings.Contains(err.Error(), "truncated JSONL") {
+		t.Fatalf("error = %q, want truncated JSONL", err)
+	}
+	if resp == nil || resp.Content != "Partial result." {
+		t.Fatalf("resp = %#v, want partial content preserved", resp)
+	}
+	if !resp.Partial {
+		t.Error("Partial = false, want true")
+	}
+	if resp.FinishReason == "stop" {
+		t.Error("FinishReason = stop, want truncated")
+	}
+}
+
+func TestParseJSONLEvents_ScannerBufferLimitReturnsError(t *testing.T) {
+	p := &CodexCliProvider{}
+	large := strings.Repeat("x", 11*1024*1024)
+
+	resp, err := p.parseJSONLEvents(large)
+	if err == nil {
+		t.Fatal("expected scanner error for oversized line")
+	}
+	if !strings.Contains(err.Error(), "truncated JSONL output") {
+		t.Fatalf("error = %q, want truncated JSONL output", err)
+	}
+	if resp != nil {
+		t.Fatalf("resp = %#v, want nil without partial content", resp)
+	}
+}
+
+func TestParseJSONLEvents_ErrorBeforeTextStillReportsFailure(t *testing.T) {
+	p := &CodexCliProvider{}
+	events := `{"type":"turn.started"}
+{"type":"error","message":"connection reset"}
+{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"Text after error."}}`
+
+	resp, err := p.parseJSONLEvents(events)
+	if err == nil {
+		t.Fatal("expected error when error event exists")
+	}
+	if !strings.Contains(err.Error(), "connection reset") {
+		t.Fatalf("error = %q, want connection reset", err)
+	}
+	if resp == nil || resp.Content != "Text after error." || !resp.Partial {
+		t.Fatalf("resp = %#v, want partial content after error", resp)
+	}
+	if resp.FinishReason == "stop" {
+		t.Fatal("FinishReason = stop, want explicit error reason")
+	}
+}
+
+func TestCodexCliProvider_MockCLI_NonZeroExitWithStdout(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("mock CLI scripts not supported on Windows")
+	}
+	tmpDir := t.TempDir()
+	scriptPath := filepath.Join(tmpDir, "codex")
+	script := `#!/bin/bash
+echo '{"type":"turn.started"}'
+echo '{"type":"item.completed","item":{"id":"1","type":"agent_message","text":"non-zero result"}}'
+echo '{"type":"turn.completed"}'
+exit 1`
+	if err := os.WriteFile(scriptPath, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	p := &CodexCliProvider{command: scriptPath}
+	resp, err := p.Chat(context.Background(), []Message{{Role: "user", Content: "Hello"}}, nil, "", nil)
+	if err == nil {
+		t.Fatal("expected non-zero exit to return an error")
+	}
+	if resp == nil {
+		t.Fatal("expected buffered stdout partial response")
+	}
+	if resp.Content != "non-zero result" {
+		t.Fatalf("Content = %q, want non-zero result", resp.Content)
+	}
+	if !resp.Partial {
+		t.Error("Partial = false, want true")
+	}
+	if resp.FinishReason == "stop" {
+		t.Fatalf("FinishReason = stop, want failure reason")
+	}
+}
+
+func TestCodexCliProvider_MockCLI_ContextDeadlineWithPartialStdout(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("mock CLI scripts not supported on Windows")
+	}
+	tmpDir := t.TempDir()
+	scriptPath := filepath.Join(tmpDir, "codex")
+	script := `#!/bin/bash
+echo '{"type":"item.completed","item":{"id":"1","type":"agent_message","text":"partial before deadline"}}'
+while true; do :; done`
+	if err := os.WriteFile(scriptPath, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := &CodexCliProvider{command: scriptPath}
+	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
+	defer cancel()
+	resp, err := p.Chat(ctx, []Message{{Role: "user", Content: "Hello"}}, nil, "", nil)
+	if err == nil {
+		t.Fatal("expected context deadline error")
+	}
+	if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
+		t.Fatalf("error = %v, want context deadline/canceled", err)
+	}
+	if resp != nil {
+		if !resp.Partial || resp.FinishReason == "stop" {
+			t.Fatalf("resp = %#v, want explicit partial non-stop marker", resp)
+		}
 	}
 }

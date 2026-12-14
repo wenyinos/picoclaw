@@ -150,3 +150,30 @@ func TestLoadImage_SuccessPath(t *testing.T) {
 		t.Errorf("expected resolved path %q, got %q", imgPath, resolved)
 	}
 }
+
+func TestLoadImage_RejectsHugeDimensions(t *testing.T) {
+	dir := t.TempDir()
+	pngPath := filepath.Join(dir, "huge.png")
+	data := []byte{
+		0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+		0x00, 0x00, 0x00, 0x0D,
+		0x49, 0x48, 0x44, 0x52,
+		0x00, 0x00, 0xC3, 0x50, // width = 50000
+		0x00, 0x00, 0xC3, 0x50, // height = 50000
+		0x08, 0x02, 0x00, 0x00, 0x00,
+		0x00, 0x00, 0x00, 0x00, // CRC does not matter for header dimensions
+	}
+	if err := os.WriteFile(pngPath, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	store := media.NewFileMediaStore()
+	tool := NewLoadImageTool(dir, false, 0, store)
+	ctx := WithToolContext(context.Background(), "test", "chat1")
+	result := tool.Execute(ctx, map[string]any{"path": pngPath})
+	if !result.IsError {
+		t.Fatalf("expected huge-dimension image rejection, got: %s", result.ForLLM)
+	}
+	if len(result.Media) != 0 {
+		t.Fatalf("rejected image must not register media: %v", result.Media)
+	}
+}

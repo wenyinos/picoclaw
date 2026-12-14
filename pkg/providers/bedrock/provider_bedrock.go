@@ -314,7 +314,8 @@ func parseStreamResponse(
 	}()
 
 	var textContent strings.Builder
-	finishReason := "stop"
+	finishReason := ""
+	sawMessageStop := false
 	var usage *UsageInfo
 	toolCalls := make([]ToolCall, 0)
 
@@ -392,6 +393,7 @@ func parseStreamResponse(
 
 			case *types.ConverseStreamOutputMemberMessageStop:
 				// Message complete
+				sawMessageStop = true
 				switch e.Value.StopReason {
 				case types.StopReasonToolUse:
 					finishReason = "tool_calls"
@@ -403,6 +405,8 @@ func parseStreamResponse(
 					finishReason = "stop"
 				case types.StopReasonContentFiltered:
 					finishReason = "content_filter"
+				case "":
+					finishReason = ""
 				default:
 					finishReason = "stop"
 				}
@@ -425,8 +429,34 @@ func parseStreamResponse(
 	}
 
 done:
+	partialResponse := func() *LLMResponse {
+		return &LLMResponse{
+			Content:      textContent.String(),
+			ToolCalls:    toolCalls,
+			FinishReason: finishReason,
+			Usage:        usage,
+			Partial:      true,
+		}
+	}
+
 	if err := stream.Err(); err != nil {
-		return nil, fmt.Errorf("bedrock conversestream: %w", err)
+		return partialResponse(), fmt.Errorf("bedrock conversestream: %w", err)
+	}
+	if !sawMessageStop {
+		partialResp := partialResponse()
+		return partialResp, &protocoltypes.StreamTruncatedError{
+			Provider: "bedrock",
+			Reason:   "event stream closed before MessageStop",
+			Partial:  partialResp,
+		}
+	}
+	if strings.TrimSpace(finishReason) == "" {
+		partialResp := partialResponse()
+		return partialResp, &protocoltypes.StreamTruncatedError{
+			Provider: "bedrock",
+			Reason:   "MessageStop without stop reason",
+			Partial:  partialResp,
+		}
 	}
 
 	return &LLMResponse{

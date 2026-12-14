@@ -1,6 +1,7 @@
 package tts
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -126,7 +127,7 @@ func TestMimoProviderModesRequestContracts(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"choices": []any{map[string]any{
 				"message": map[string]any{
-					"audio":              map[string]any{"data": base64.StdEncoding.EncodeToString([]byte("ID3mimo"))},
+					"audio":              map[string]any{"data": base64.StdEncoding.EncodeToString(validTestMP3(2))},
 					"final_text_preview": "generated preview",
 				},
 			}},
@@ -245,7 +246,7 @@ func TestMimoCustomPresetWinsOverRequestDescription(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"choices": []any{map[string]any{
 				"message": map[string]any{
-					"audio": map[string]any{"data": base64.StdEncoding.EncodeToString([]byte("ID3mimo"))},
+					"audio": map[string]any{"data": base64.StdEncoding.EncodeToString(validTestMP3(2))},
 				},
 			}},
 		})
@@ -331,7 +332,7 @@ func TestMimoProviderDoesNotTryFallbackPath(t *testing.T) {
 func TestQwenProviderNativeProtocolAndDownload(t *testing.T) {
 	t.Parallel()
 
-	const audioPayload = "ID3qwen-audio"
+	audioPayload := validTestMP3(3)
 	var (
 		paths      []string
 		authHeader string
@@ -353,7 +354,7 @@ func TestQwenProviderNativeProtocolAndDownload(t *testing.T) {
 			if r.Header.Get("Authorization") != "" {
 				t.Error("audio download must not carry Authorization")
 			}
-			_, _ = w.Write([]byte(audioPayload))
+			_, _ = w.Write(audioPayload)
 		default:
 			http.NotFound(w, r)
 		}
@@ -368,6 +369,7 @@ func TestQwenProviderNativeProtocolAndDownload(t *testing.T) {
 	)
 	profile.SampleRate = 24000
 	profile.InstructionMode = InstructionModeAuto
+	profile.PrivateHostWhitelist = config.FlexibleStringSlice{"127.0.0.1"}
 	provider, err := NewQwenTTSProviderFromConfig(profile)
 	if err != nil {
 		t.Fatalf("NewQwenTTSProviderFromConfig: %v", err)
@@ -382,8 +384,8 @@ func TestQwenProviderNativeProtocolAndDownload(t *testing.T) {
 	}
 	data, _ := io.ReadAll(result.Stream)
 	_ = result.Stream.Close()
-	if string(data) != audioPayload {
-		t.Fatalf("audio = %q", data)
+	if !bytes.Equal(data, audioPayload) {
+		t.Fatalf("audio mismatch: got %d bytes, want %d", len(data), len(audioPayload))
 	}
 	if authHeader != "Bearer qwen-key" {
 		t.Fatalf("authorization = %q", authHeader)
@@ -423,7 +425,7 @@ func TestQwenCustomPresetWinsOverRequestStyle(t *testing.T) {
 				},
 			})
 		case "/audio.mp3":
-			_, _ = w.Write([]byte("ID3qwen-audio"))
+			_, _ = w.Write(validTestMP3(2))
 		default:
 			http.NotFound(w, r)
 		}
@@ -439,6 +441,7 @@ func TestQwenCustomPresetWinsOverRequestStyle(t *testing.T) {
 	profile.DefaultMode = ModeStyle
 	profile.DefaultInstruction = "warm preset instruction"
 	profile.InstructionMode = InstructionModeCustom
+	profile.PrivateHostWhitelist = config.FlexibleStringSlice{"127.0.0.1"}
 	provider, err := NewQwenTTSProviderFromConfig(profile)
 	if err != nil {
 		t.Fatalf("provider: %v", err)
@@ -582,6 +585,7 @@ func TestQwenProviderRejectsNonMP3Download(t *testing.T) {
 		"key",
 	)
 	profile.SampleRate = 24000
+	profile.PrivateHostWhitelist = config.FlexibleStringSlice{"127.0.0.1"}
 	provider, err := NewQwenTTSProviderFromConfig(profile)
 	if err != nil {
 		t.Fatalf("provider: %v", err)
@@ -667,10 +671,8 @@ func TestResolveVoiceStudioEndpointOriginOnly(t *testing.T) {
 func TestVoiceStudioProviderNativeProtocolAndClonedVoiceID(t *testing.T) {
 	t.Parallel()
 
-	const (
-		audioPayload = "ID3voice-studio-audio"
-		clonedVoice  = "c0a1f5d2-1111-4bbb-9ccc-0123456789ab"
-	)
+	const clonedVoice = "c0a1f5d2-1111-4bbb-9ccc-0123456789ab"
+	audioPayload := validTestMP3(3)
 	var (
 		paths      []string
 		authHeader string
@@ -692,7 +694,7 @@ func TestVoiceStudioProviderNativeProtocolAndClonedVoiceID(t *testing.T) {
 			if r.Header.Get("Authorization") != "" {
 				t.Error("audio download must not carry Authorization")
 			}
-			_, _ = w.Write([]byte(audioPayload))
+			_, _ = w.Write(audioPayload)
 		default:
 			http.NotFound(w, r)
 		}
@@ -706,6 +708,7 @@ func TestVoiceStudioProviderNativeProtocolAndClonedVoiceID(t *testing.T) {
 		"voice-studio-key",
 	)
 	profile.InstructionMode = InstructionModeAuto
+	profile.PrivateHostWhitelist = config.FlexibleStringSlice{"127.0.0.1"}
 	provider, err := NewVoiceStudioTTSProviderFromConfig(profile)
 	if err != nil {
 		t.Fatalf("NewVoiceStudioTTSProviderFromConfig: %v", err)
@@ -721,8 +724,8 @@ func TestVoiceStudioProviderNativeProtocolAndClonedVoiceID(t *testing.T) {
 	}
 	data, _ := io.ReadAll(result.Stream)
 	_ = result.Stream.Close()
-	if string(data) != audioPayload {
-		t.Fatalf("audio = %q", data)
+	if !bytes.Equal(data, audioPayload) {
+		t.Fatalf("audio mismatch: got %d bytes, want %d", len(data), len(audioPayload))
 	}
 	if result.FileExt != ".mp3" || result.ContentType != "audio/mpeg" {
 		t.Fatalf("metadata = %q/%q", result.FileExt, result.ContentType)

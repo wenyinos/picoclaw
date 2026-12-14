@@ -5,13 +5,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -20,10 +23,79 @@ import (
 	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
-// headerTransport is an http.RoundTripper that adds custom headers to requests
+var (
+	// ErrManagerClosed is returned when calls are attempted after Close started.
+	ErrManagerClosed = errors.New("manager is closed")
+	// ErrCloseTimeout is returned when Close cannot drain in-flight tool calls
+	// before its wait deadline.
+	ErrCloseTimeout = errors.New("mcp manager close timed out")
+)
+
+const defaultCloseWaitTimeout = 2 * time.Second
+
+// headerTransport is an http.RoundTripper that adds custom headers only to the
+// credential's initial origin. Redirects or external requests to another
+// origin never receive the configured headers.
 type headerTransport struct {
-	base    http.RoundTripper
-	headers map[string]string
+	base          http.RoundTripper
+	headers       map[string]string
+	initialOrigin string
+	originMu      sync.Mutex
+}
+
+func requestURLOrigin(u *url.URL) string {
+	if u == nil {
+		return ""
+	}
+	scheme := strings.ToLower(strings.TrimSpace(u.Scheme))
+	host := strings.ToLower(strings.TrimSpace(u.Hostname()))
+	if scheme == "" || host == "" {
+		return ""
+	}
+	port := u.Port()
+	if port == "" {
+		switch scheme {
+		case "http":
+			port = "80"
+		case "https":
+			port = "443"
+		}
+	}
+	if port == "" {
+		return scheme + "://" + host
+	}
+	return scheme + "://" + net.JoinHostPort(host, port)
+}
+
+func originFromURLString(raw string) string {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return ""
+	}
+	return requestURLOrigin(parsed)
+}
+
+func sameOriginRedirectPolicy(initialURL string) func(*http.Request, []*http.Request) error {
+	origin := originFromURLString(initialURL)
+	return func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return fmt.Errorf("stopped after 10 redirects")
+		}
+		if origin == "" || requestURLOrigin(req.URL) != origin {
+			return fmt.Errorf("mcp redirect refused: cross-origin redirect from %s to %s",
+				origin, requestURLOrigin(req.URL))
+		}
+		return nil
+	}
+}
+
+func (t *headerTransport) origin(req *http.Request) string {
+	t.originMu.Lock()
+	defer t.originMu.Unlock()
+	if t.initialOrigin == "" && req != nil {
+		t.initialOrigin = requestURLOrigin(req.URL)
+	}
+	return t.initialOrigin
 }
 
 func expandHomeCommandPath(command string) string {
@@ -48,9 +120,16 @@ func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	// Clone the request to avoid modifying the original
 	req = req.Clone(req.Context())
 
-	// Add custom headers
-	for key, value := range t.headers {
-		req.Header.Set(key, value)
+	// Add custom headers only to the initial target origin.
+	origin := t.origin(req)
+	if origin != "" && requestURLOrigin(req.URL) == origin {
+		for key, value := range t.headers {
+			req.Header.Set(key, value)
+		}
+	} else {
+		for key := range t.headers {
+			req.Header.Del(key)
+		}
 	}
 
 	// Use the base transport
@@ -128,11 +207,15 @@ type ServerConnection struct {
 
 // Manager manages multiple MCP server connections
 type Manager struct {
-	servers       map[string]*ServerConnection
-	runtimeEvents runtimeevents.Bus
-	mu            sync.RWMutex
-	closed        atomic.Bool    // changed from bool to atomic.Bool to avoid TOCTOU race
-	wg            sync.WaitGroup // tracks in-flight CallTool calls
+	servers          map[string]*ServerConnection
+	runtimeEvents    runtimeevents.Bus
+	mu               sync.RWMutex
+	closed           atomic.Bool    // changed from bool to atomic.Bool to avoid TOCTOU race
+	wg               sync.WaitGroup // tracks in-flight CallTool calls
+	inflightMu       sync.Mutex
+	inflight         int
+	idleCh           chan struct{} // closed when inflight returns to zero
+	closeWaitTimeout time.Duration // optional override for Close wait limit
 }
 
 var connectServerFunc = connectServer
@@ -305,8 +388,8 @@ func (m *Manager) ConnectServer(
 
 	if m.closed.Load() {
 		_ = conn.Session.Close()
-		m.publishServerEvent(runtimeevents.KindMCPServerFailed, name, cfg, 0, fmt.Errorf("manager is closed"))
-		return fmt.Errorf("manager is closed")
+		m.publishServerEvent(runtimeevents.KindMCPServerFailed, name, cfg, 0, ErrManagerClosed)
+		return ErrManagerClosed
 	}
 
 	m.servers[name] = conn
@@ -374,15 +457,16 @@ func connectServer(
 			DisableStandaloneSSE: disableStandaloneSSE,
 		}
 
-		// Add custom headers if provided
+		// Bind credential headers and redirect policy to the configured origin.
+		sseTransport.HTTPClient = &http.Client{
+			Transport: &headerTransport{
+				base:          http.DefaultTransport,
+				headers:       cfg.Headers,
+				initialOrigin: originFromURLString(cfg.URL),
+			},
+			CheckRedirect: sameOriginRedirectPolicy(cfg.URL),
+		}
 		if len(cfg.Headers) > 0 {
-			// Create a custom HTTP client with header-injecting transport
-			sseTransport.HTTPClient = &http.Client{
-				Transport: &headerTransport{
-					base:    http.DefaultTransport,
-					headers: cfg.Headers,
-				},
-			}
 			logger.DebugCF("mcp", "Added custom HTTP headers",
 				map[string]any{
 					"server":       name,
@@ -509,27 +593,22 @@ func (m *Manager) CallTool(
 	serverName, toolName string,
 	arguments map[string]any,
 ) (*mcp.CallToolResult, error) {
-	// Check if closed before acquiring lock (fast path)
-	if m.closed.Load() {
-		return nil, fmt.Errorf("manager is closed")
-	}
-
 	m.mu.RLock()
-	// Double-check after acquiring lock to prevent TOCTOU race
+	// The closed check and wg.Add happen under the same lock Close uses to
+	// mark the manager closed, preventing Add/Wait races.
 	if m.closed.Load() {
 		m.mu.RUnlock()
-		return nil, fmt.Errorf("manager is closed")
+		return nil, ErrManagerClosed
 	}
 	conn, ok := m.servers[serverName]
-	if ok {
-		m.wg.Add(1) // Add to WaitGroup while holding the lock
-	}
-	m.mu.RUnlock()
-
 	if !ok {
+		m.mu.RUnlock()
 		return nil, fmt.Errorf("server %s not found", serverName)
 	}
-	defer m.wg.Done()
+	m.wg.Add(1)
+	m.beginInflightCall()
+	m.mu.RUnlock()
+	defer m.endInflightCall()
 
 	params := &mcp.CallToolParams{
 		Name:      toolName,
@@ -618,7 +697,7 @@ func (m *Manager) reconnectServer(
 	defer staleConn.reconnectMu.Unlock()
 
 	if m.closed.Load() {
-		return nil, fmt.Errorf("manager is closed")
+		return nil, ErrManagerClosed
 	}
 
 	m.mu.RLock()
@@ -640,7 +719,7 @@ func (m *Manager) reconnectServer(
 	if m.closed.Load() {
 		m.mu.Unlock()
 		_ = freshConn.Session.Close()
-		return nil, fmt.Errorf("manager is closed")
+		return nil, ErrManagerClosed
 	}
 
 	currentConn, ok = m.servers[serverName]
@@ -663,17 +742,45 @@ func (m *Manager) reconnectServer(
 	return currentConn, nil
 }
 
-// Close closes all server connections
+// Close closes all server connections, waiting at most the manager's close
+// timeout for in-flight tool calls to finish.
 func (m *Manager) Close() error {
-	// Use Swap to atomically set closed=true and get the previous value
-	// This prevents TOCTOU race with CallTool's closed check
-	if m.closed.Swap(true) {
-		return nil // already closed
+	timeout := m.closeWaitTimeout
+	if timeout <= 0 {
+		timeout = defaultCloseWaitTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return m.CloseWithContext(ctx)
+}
+
+// CloseWithContext marks the manager closed, waits for in-flight CallTool
+// calls until ctx is done, then closes all server connections. The lock is
+// released while waiting so reconnect operations can finish without deadlock.
+func (m *Manager) CloseWithContext(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
 	}
 
-	// Wait for all in-flight CallTool calls to finish before closing sessions
-	// After closed=true is set, no new CallTool can start (they check closed first)
-	m.wg.Wait()
+	// Mark closed while holding mu so CallTool cannot register after the
+	// closed check in the same critical section.
+	m.mu.Lock()
+	m.closed.Store(true)
+	m.inflightMu.Lock()
+	var idleCh chan struct{}
+	if m.inflight > 0 {
+		idleCh = m.idleCh
+	}
+	m.inflightMu.Unlock()
+	m.mu.Unlock()
+
+	if idleCh != nil {
+		select {
+		case <-idleCh:
+		case <-ctx.Done():
+			return fmt.Errorf("%w: %w", ErrCloseTimeout, ctx.Err())
+		}
+	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -702,6 +809,26 @@ func (m *Manager) Close() error {
 	}
 
 	return nil
+}
+
+func (m *Manager) beginInflightCall() {
+	m.inflightMu.Lock()
+	defer m.inflightMu.Unlock()
+	if m.inflight == 0 {
+		m.idleCh = make(chan struct{})
+	}
+	m.inflight++
+}
+
+func (m *Manager) endInflightCall() {
+	m.inflightMu.Lock()
+	m.inflight--
+	if m.inflight == 0 && m.idleCh != nil {
+		close(m.idleCh)
+		m.idleCh = nil
+	}
+	m.inflightMu.Unlock()
+	m.wg.Done()
 }
 
 // GetAllTools returns all tools from all connected servers

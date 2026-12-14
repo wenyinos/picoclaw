@@ -33,6 +33,7 @@ func TestCleanExpiredTTSOrphans(t *testing.T) {
 	}
 
 	oldOrphan := write("tts-old.mp3", 31*time.Minute)
+	oldSilk := write("tts-old.silk", 31*time.Minute)
 	freshOrphan := write("tts-fresh.mp3", 5*time.Minute)
 	oldOther := write("image-old.png", 31*time.Minute)
 	registered := write("tts-registered.mp3", 31*time.Minute)
@@ -49,7 +50,7 @@ func TestCleanExpiredTTSOrphans(t *testing.T) {
 	if removed != 1 {
 		t.Fatalf("removed = %d, want 1", removed)
 	}
-	for _, path := range []string{freshOrphan, oldOther, registered} {
+	for _, path := range []string{oldSilk, freshOrphan, oldOther, registered} {
 		if _, err := os.Stat(path); err != nil {
 			t.Fatalf("file %s should remain: %v", path, err)
 		}

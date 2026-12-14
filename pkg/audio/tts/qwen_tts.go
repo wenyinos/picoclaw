@@ -7,9 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
-	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
@@ -25,6 +23,7 @@ type QwenTTSProvider struct {
 	defaultMode     string
 	sampleRate      int
 	httpClient      *http.Client
+	downloadOpts    ttsDownloadOptions
 }
 
 type qwenAudioStream struct {
@@ -51,6 +50,13 @@ func NewQwenTTSProviderFromConfig(
 	if err != nil {
 		return nil, err
 	}
+	downloadOpts := ttsDownloadOptions{
+		PrivateHostWhitelist: []string(profile.PrivateHostWhitelist),
+		AllowPrivateHosts:    profile.AllowPrivateHosts,
+	}
+	if err := validateTTSDownloadOptions(downloadOpts); err != nil {
+		return nil, err
+	}
 	sampleRate := 24000
 	return &QwenTTSProvider{
 		apiKey:          apiKey,
@@ -62,6 +68,7 @@ func NewQwenTTSProviderFromConfig(
 		defaultMode:     profile.DefaultMode,
 		sampleRate:      sampleRate,
 		httpClient:      &http.Client{Timeout: providerTimeout},
+		downloadOpts:    downloadOpts,
 	}, nil
 }
 
@@ -162,7 +169,7 @@ func (t *QwenTTSProvider) SynthesizeWithRequest(
 		return nil, fmt.Errorf("failed to read Qwen TTS response: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Qwen TTS API error (status %d): %s", resp.StatusCode, truncateDiagnostic(body))
+		return nil, newTTSHTTPErrorFromResponse("Qwen TTS", resp, body)
 	}
 
 	var payload struct {
@@ -180,7 +187,7 @@ func (t *QwenTTSProvider) SynthesizeWithRequest(
 		return nil, fmt.Errorf("Qwen TTS response is missing output.audio.url")
 	}
 
-	audioBytes, err := downloadTTSAudio(ctx, audioURL)
+	audioBytes, err := downloadTTSAudio(ctx, audioURL, t.downloadOpts)
 	if err != nil {
 		return nil, err
 	}
@@ -194,54 +201,4 @@ func (t *QwenTTSProvider) SynthesizeWithRequest(
 		FileExt:     ".mp3",
 		ContentType: "audio/mpeg",
 	}, nil
-}
-
-// downloadTTSAudio downloads and size-limits an audio URL returned by a
-// provider. Both Qwen-Audio-TTS and Voice Studio return a signed URL instead
-// of inline audio.
-func downloadTTSAudio(ctx context.Context, rawURL string) ([]byte, error) {
-	parsed, err := url.Parse(rawURL)
-	if err != nil {
-		return nil, fmt.Errorf("invalid TTS audio URL: %w", err)
-	}
-	if parsed.Scheme != "http" && parsed.Scheme != "https" {
-		return nil, fmt.Errorf("TTS audio URL scheme must be http or https")
-	}
-	if parsed.Host == "" || parsed.User != nil {
-		return nil, fmt.Errorf("invalid TTS audio URL")
-	}
-
-	client := &http.Client{
-		Timeout: 60 * time.Second,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 5 {
-				return fmt.Errorf("too many TTS audio redirects")
-			}
-			if req.URL.Scheme != "http" && req.URL.Scheme != "https" {
-				return fmt.Errorf("TTS audio redirect scheme is not allowed")
-			}
-			if req.URL.Host == "" || req.URL.User != nil {
-				return fmt.Errorf("invalid TTS audio redirect URL")
-			}
-			return nil
-		},
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create TTS audio download request: %w", err)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("failed to download TTS audio: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		body, _ := readLimited(resp.Body, 2048)
-		return nil, fmt.Errorf("TTS audio download failed (status %d): %s", resp.StatusCode, truncateDiagnostic(body))
-	}
-	audio, err := readLimited(resp.Body, maxAudioBytes)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read TTS audio: %w", err)
-	}
-	return audio, nil
 }

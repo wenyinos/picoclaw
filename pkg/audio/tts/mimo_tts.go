@@ -274,7 +274,7 @@ func (t *MimoTTSProvider) SynthesizeWithRequest(
 		return nil, fmt.Errorf("failed to read MiMo TTS response: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("MiMo TTS API error (status %d): %s", resp.StatusCode, truncateDiagnostic(body))
+		return nil, newTTSHTTPErrorFromResponse("MiMo TTS", resp, body)
 	}
 
 	var payload struct {
@@ -340,26 +340,4 @@ func readLimited(r io.Reader, limit int64) ([]byte, error) {
 		return nil, fmt.Errorf("response exceeds %d byte limit", limit)
 	}
 	return data, nil
-}
-
-func truncateDiagnostic(body []byte) string {
-	const maxDiagnostic = 2048
-	text := strings.TrimSpace(string(body))
-	if len(text) > maxDiagnostic {
-		text = text[:maxDiagnostic] + "..."
-	}
-	return text
-}
-
-func validateMP3Audio(data []byte) error {
-	if len(data) < 4 {
-		return fmt.Errorf("TTS audio is not a valid MP3")
-	}
-	if bytes.HasPrefix(data, []byte("ID3")) {
-		return nil
-	}
-	if data[0] == 0xFF && data[1]&0xE0 == 0xE0 {
-		return nil
-	}
-	return fmt.Errorf("TTS audio is not a valid MP3")
 }

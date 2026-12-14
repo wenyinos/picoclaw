@@ -2,28 +2,131 @@ package media
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"image"
 	_ "image/gif"
 	"image/jpeg"
 	_ "image/png"
+	"io"
 	"math"
+	"os"
 )
+
+const (
+	// MaxImageDimension is the maximum width or height accepted for an image.
+	// Header dimensions are checked before any full pixel decode.
+	MaxImageDimension = 16384
+	// MaxImagePixels is the per-image pixel ceiling (40 megapixels).
+	MaxImagePixels int64 = 40_000_000
+	// MaxTotalImagePixels is the cumulative pixel budget for one turn.
+	MaxTotalImagePixels int64 = 80_000_000
+)
+
+var (
+	ErrInvalidImageDimensions  = errors.New("invalid image dimensions")
+	ErrImageDimensionsTooLarge = errors.New("image dimensions exceed limit")
+	ErrUnsupportedImageFormat  = errors.New("unsupported or unrecognized image format")
+)
+
+// ImageDimensions is the lightweight metadata read from an image header
+// without decoding the full pixel buffer.
+type ImageDimensions struct {
+	Width  int
+	Height int
+	Format string
+	Pixels int64
+}
+
+// InspectImageReader reads only the image header using image.DecodeConfig and
+// reports its dimensions. Unknown formats fail closed instead of being
+// accepted without a pixel bound.
+func InspectImageReader(r io.Reader) (ImageDimensions, error) {
+	cfg, format, err := image.DecodeConfig(r)
+	if err != nil {
+		return ImageDimensions{}, fmt.Errorf("%w: %v", ErrUnsupportedImageFormat, err)
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 {
+		return ImageDimensions{}, fmt.Errorf("%w: %dx%d", ErrInvalidImageDimensions, cfg.Width, cfg.Height)
+	}
+	w, h := int64(cfg.Width), int64(cfg.Height)
+	return ImageDimensions{
+		Width:  cfg.Width,
+		Height: cfg.Height,
+		Format: format,
+		Pixels: w * h,
+	}, nil
+}
+
+// InspectImageBytes reads the image header from in-memory bytes.
+func InspectImageBytes(data []byte) (ImageDimensions, error) {
+	return InspectImageReader(bytes.NewReader(data))
+}
+
+// InspectImageFile reads the image header from a local file without decoding
+// the full image.
+func InspectImageFile(path string) (ImageDimensions, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return ImageDimensions{}, err
+	}
+	defer f.Close()
+	return InspectImageReader(f)
+}
+
+// ValidateImageDimensions enforces single-edge and total pixel limits.
+func ValidateImageDimensions(dims ImageDimensions, maxPixels int64) error {
+	if dims.Width <= 0 || dims.Height <= 0 {
+		return fmt.Errorf("%w: %dx%d", ErrInvalidImageDimensions, dims.Width, dims.Height)
+	}
+	if dims.Width > MaxImageDimension || dims.Height > MaxImageDimension {
+		return fmt.Errorf(
+			"%w: %dx%d exceeds max dimension %d",
+			ErrImageDimensionsTooLarge,
+			dims.Width,
+			dims.Height,
+			MaxImageDimension,
+		)
+	}
+	if maxPixels <= 0 {
+		maxPixels = MaxImagePixels
+	}
+	pixels := int64(dims.Width) * int64(dims.Height)
+	if pixels > maxPixels {
+		return fmt.Errorf(
+			"%w: %dx%d (%d pixels) exceeds max %d pixels",
+			ErrImageDimensionsTooLarge,
+			dims.Width,
+			dims.Height,
+			pixels,
+			maxPixels,
+		)
+	}
+	return nil
+}
 
 // PrepareModelImage optionally downsizes and re-encodes an image so the model
 // copy fits the configured byte budget. The original file is never modified.
-// When the source already fits, the original bytes and MIME are returned.
-// Formats without a standard decoder (for example WebP) are returned unchanged
-// and the caller decides whether to skip them.
+// Dimensions and pixel budget are validated from the header before any full
+// decode; oversized or unrecognized images are rejected rather than passed
+// through. When the source already fits, the original bytes and MIME are
+// returned.
 func PrepareModelImage(data []byte, mime string, maxBytes int64) ([]byte, string, bool) {
-	if maxBytes <= 0 || int64(len(data)) <= maxBytes {
-		return data, mime, true
+	dims, err := InspectImageBytes(data)
+	if err != nil {
+		return nil, "", false
 	}
+	if err := ValidateImageDimensions(dims, MaxImagePixels); err != nil {
+		return nil, "", false
+	}
+	// Validate that the image can actually be decoded. Corrupt or truncated
+	// images are rejected instead of being passed through unchanged.
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
-		// Formats without a standard decoder (for example WebP) cannot be
-		// resized here. Reject an oversized copy rather than silently sending
-		// bytes above the configured budget.
 		return nil, "", false
+	}
+	if maxBytes <= 0 || int64(len(data)) <= maxBytes {
+		return data, mime, true
 	}
 	for _, maxDim := range []int{2048, 1600, 1280, 1024, 768, 512} {
 		for _, quality := range []int{82, 72, 60} {

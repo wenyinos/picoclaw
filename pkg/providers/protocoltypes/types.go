@@ -35,6 +35,10 @@ type LLMResponse struct {
 	Usage            *UsageInfo        `json:"usage,omitempty"`
 	Reasoning        string            `json:"reasoning"`
 	ReasoningDetails []ReasoningDetail `json:"reasoning_details"`
+	// Partial marks a response that was produced before an incomplete,
+	// truncated, or failed stream/process finished. Partial responses must not
+	// be treated as a complete answer or used to execute tool calls.
+	Partial bool `json:"partial,omitempty"`
 }
 
 type StreamChunk struct {

@@ -7,64 +7,67 @@ import (
 	"time"
 )
 
-func TestCleanupTTSCacheRemovesOnlyOldTTSFiles(t *testing.T) {
+func TestCleanupTTSCacheRemovesOnlyOldTTSMP3Files(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-
-	oldPath := filepath.Join(dir, "tts-old.mp3")
-	if err := os.WriteFile(oldPath, []byte("old-audio"), 0o600); err != nil {
-		t.Fatalf("WriteFile old: %v", err)
-	}
 	oldTime := time.Now().Add(-2 * time.Minute)
-	if err := os.Chtimes(oldPath, oldTime, oldTime); err != nil {
-		t.Fatalf("Chtimes old: %v", err)
+
+	writeAged := func(name string, aged bool) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(name), 0o600); err != nil {
+			t.Fatalf("WriteFile(%s): %v", name, err)
+		}
+		if aged {
+			if err := os.Chtimes(path, oldTime, oldTime); err != nil {
+				t.Fatalf("Chtimes(%s): %v", name, err)
+			}
+		}
+		return path
 	}
 
-	oldSilk := filepath.Join(dir, "tts-old.silk")
-	if err := os.WriteFile(oldSilk, []byte("old-silk"), 0o600); err != nil {
-		t.Fatalf("WriteFile old silk: %v", err)
-	}
-	if err := os.Chtimes(oldSilk, oldTime, oldTime); err != nil {
-		t.Fatalf("Chtimes old silk: %v", err)
-	}
-
-	recentPath := filepath.Join(dir, "tts-recent.mp3")
-	if err := os.WriteFile(recentPath, []byte("recent-audio"), 0o600); err != nil {
-		t.Fatalf("WriteFile recent: %v", err)
-	}
-	otherPath := filepath.Join(dir, "image.png")
-	if err := os.WriteFile(otherPath, []byte("not-audio"), 0o600); err != nil {
-		t.Fatalf("WriteFile other: %v", err)
-	}
-	otherTTS := filepath.Join(dir, "tts-other.wav")
-	if err := os.WriteFile(otherTTS, []byte("not-mp3"), 0o600); err != nil {
-		t.Fatalf("WriteFile otherTTS: %v", err)
-	}
+	oldPath := writeAged("tts-old.mp3", true)
+	oldSilk := writeAged("tts-old.silk", true)
+	freshSilk := writeAged("tts-fresh.silk", false)
+	recentPath := writeAged("tts-recent.mp3", false)
+	otherPath := writeAged("image.png", true)
+	otherTTS := writeAged("tts-other.wav", true)
 	subdir := filepath.Join(dir, "tts-dir.mp3")
 	if err := os.Mkdir(subdir, 0o700); err != nil {
 		t.Fatalf("Mkdir: %v", err)
+	}
+	if err := os.Chtimes(subdir, oldTime, oldTime); err != nil {
+		t.Fatalf("Chtimes(dir): %v", err)
+	}
+	symlink := filepath.Join(dir, "tts-link.mp3")
+	_ = os.Symlink(oldPath, symlink)
+	if _, err := os.Lstat(symlink); err == nil {
+		if err := os.Chtimes(symlink, oldTime, oldTime); err != nil {
+			// Chtimes follows the symlink; ignore if not supported.
+			_ = err
+		}
 	}
 
 	result, err := CleanupTTSCache(dir, time.Minute)
 	if err != nil {
 		t.Fatalf("CleanupTTSCache: %v", err)
 	}
-	if result.RemovedFiles != 2 || result.FreedBytes != int64(len("old-audio")+len("old-silk")) {
+	if result.RemovedFiles != 1 || result.FreedBytes != int64(len("tts-old.mp3")) {
 		t.Fatalf("result = %+v", result)
 	}
 	if _, err := os.Stat(oldPath); !os.IsNotExist(err) {
-		t.Fatalf("old TTS file still exists: %v", err)
+		t.Fatalf("old TTS mp3 still exists: %v", err)
 	}
-	if _, err := os.Stat(oldSilk); !os.IsNotExist(err) {
-		t.Fatalf("old SILK file still exists: %v", err)
-	}
-	for _, path := range []string{recentPath, otherPath, otherTTS} {
+	for _, path := range []string{oldSilk, freshSilk, recentPath, otherPath, otherTTS} {
 		if _, err := os.Stat(path); err != nil {
-			t.Fatalf("unrelated file %s removed: %v", path, err)
+			t.Fatalf("file %s should not be removed: %v", path, err)
 		}
 	}
 	if info, err := os.Stat(subdir); err != nil || !info.IsDir() {
 		t.Fatalf("TTS-named directory removed: %v", err)
+	}
+	if info, err := os.Lstat(symlink); err == nil && info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("symlink was replaced/deleted")
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -60,29 +61,62 @@ func (p *CodexCliProvider) Chat(
 
 	// Execute the CLI through the shared isolation wrapper so external provider
 	// processes honor the configured isolation policy.
-	err := isolation.Run(cmd)
+	runErr := isolation.Run(cmd)
+	stdoutStr := stdout.String()
+	stderrStr := strings.TrimSpace(stderr.String())
 
-	// Parse JSONL from stdout even if exit code is non-zero,
-	// because codex writes diagnostic noise to stderr (e.g. rollout errors)
-	// but still produces valid JSONL output.
-	if stdoutStr := stdout.String(); stdoutStr != "" {
-		resp, parseErr := p.parseJSONLEvents(stdoutStr)
-		if parseErr == nil && resp != nil && (resp.Content != "" || len(resp.ToolCalls) > 0) {
-			return resp, nil
-		}
+	var resp *LLMResponse
+	var parseErr error
+	if strings.TrimSpace(stdoutStr) != "" {
+		resp, parseErr = p.parseJSONLEvents(stdoutStr)
 	}
 
-	if err != nil {
-		if ctx.Err() == context.Canceled {
-			return nil, ctx.Err()
+	// Parent cancellation/deadline always takes precedence over any buffered
+	// stdout; the process was terminated, not completed.
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		if resp != nil {
+			markCodexPartial(resp, "truncated")
 		}
-		if stderrStr := stderr.String(); stderrStr != "" {
-			return nil, fmt.Errorf("codex cli error: %s", stderrStr)
-		}
-		return nil, fmt.Errorf("codex cli error: %w", err)
+		return resp, ctxErr
 	}
 
-	return p.parseJSONLEvents(stdout.String())
+	if runErr != nil {
+		var exitErr error
+		if stderrStr != "" {
+			exitErr = fmt.Errorf("codex cli error: %s: %w", stderrStr, runErr)
+		} else {
+			exitErr = fmt.Errorf("codex cli error: %w", runErr)
+		}
+		// Non-zero exit with buffered stdout is a partial result, not success.
+		if resp != nil && (resp.Content != "" || len(resp.ToolCalls) > 0) {
+			markCodexPartial(resp, "error")
+			if parseErr != nil {
+				return resp, errors.Join(exitErr, parseErr)
+			}
+			return resp, exitErr
+		}
+		if parseErr != nil {
+			return resp, errors.Join(exitErr, parseErr)
+		}
+		return nil, exitErr
+	}
+	if parseErr != nil {
+		return resp, parseErr
+	}
+	if resp == nil {
+		return &LLMResponse{Content: "", FinishReason: ""}, nil
+	}
+	return resp, nil
+}
+
+func markCodexPartial(resp *LLMResponse, finishReason string) {
+	if resp == nil {
+		return
+	}
+	resp.Partial = true
+	if resp.FinishReason == "" || resp.FinishReason == "stop" || resp.FinishReason == "tool_calls" {
+		resp.FinishReason = finishReason
+	}
 }
 
 // GetDefaultModel returns the default model identifier.
@@ -167,18 +201,30 @@ func (p *CodexCliProvider) parseJSONLEvents(output string) (*LLMResponse, error)
 	var contentParts []string
 	var usage *UsageInfo
 	var lastError string
+	var (
+		sawFailure        bool
+		sawTurnCompleted  bool
+		sawEvent          bool
+		lastLineMalformed bool
+		lastMalformedErr  string
+	)
 
 	scanner := bufio.NewScanner(strings.NewReader(output))
+	scanner.Buffer(make([]byte, 0, 1024*1024), 10*1024*1024)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" {
 			continue
 		}
+		sawEvent = true
 
 		var event codexEvent
 		if err := json.Unmarshal([]byte(line), &event); err != nil {
-			continue // skip malformed lines
+			lastLineMalformed = true
+			lastMalformedErr = err.Error()
+			continue
 		}
+		lastLineMalformed = false
 
 		switch event.Type {
 		case "item.completed":
@@ -186,6 +232,7 @@ func (p *CodexCliProvider) parseJSONLEvents(output string) (*LLMResponse, error)
 				contentParts = append(contentParts, event.Item.Text)
 			}
 		case "turn.completed":
+			sawTurnCompleted = true
 			if event.Usage != nil {
 				promptTokens := event.Usage.InputTokens + event.Usage.CachedInputTokens
 				usage = &UsageInfo{
@@ -195,23 +242,72 @@ func (p *CodexCliProvider) parseJSONLEvents(output string) (*LLMResponse, error)
 				}
 			}
 		case "error":
-			lastError = event.Message
+			sawFailure = true
+			if strings.TrimSpace(event.Message) != "" {
+				lastError = event.Message
+			}
 		case "turn.failed":
-			if event.Error != nil {
+			sawFailure = true
+			if event.Error != nil && strings.TrimSpace(event.Error.Message) != "" {
 				lastError = event.Error.Message
+			} else if strings.TrimSpace(lastError) == "" {
+				lastError = "turn failed"
 			}
 		}
 	}
+	scanErr := scanner.Err()
 
-	if lastError != "" && len(contentParts) == 0 {
+	content := strings.Join(contentParts, "\n")
+	hasPartial := strings.TrimSpace(content) != "" || usage != nil
+	partialResp := func(reason string) *LLMResponse {
+		return &LLMResponse{
+			Content:      strings.TrimSpace(content),
+			FinishReason: reason,
+			Usage:        usage,
+			Partial:      true,
+		}
+	}
+
+	if scanErr != nil {
+		var resp *LLMResponse
+		if hasPartial {
+			resp = partialResp("truncated")
+		}
+		return resp, fmt.Errorf("codex cli: truncated JSONL output: %w", scanErr)
+	}
+	if lastLineMalformed {
+		var resp *LLMResponse
+		if hasPartial {
+			resp = partialResp("truncated")
+		}
+		return resp, fmt.Errorf("codex cli: truncated JSONL output: %s", lastMalformedErr)
+	}
+
+	if sawFailure {
+		if strings.TrimSpace(lastError) == "" {
+			lastError = "turn failed"
+		}
+		if hasPartial {
+			return partialResp("error"), fmt.Errorf("codex cli: %s", lastError)
+		}
 		return nil, fmt.Errorf("codex cli: %s", lastError)
 	}
 
-	content := strings.Join(contentParts, "\n")
+	if !sawTurnCompleted {
+		if !sawEvent {
+			// Empty output: preserve the existing "no events" behavior; callers
+			// that care about process exit status still see it from Chat.
+			return &LLMResponse{Content: "", FinishReason: ""}, nil
+		}
+		if hasPartial {
+			return partialResp("truncated"), fmt.Errorf("codex cli: stream ended before turn.completed")
+		}
+		return nil, fmt.Errorf("codex cli: stream ended before turn.completed")
+	}
 
-	// Extract tool calls from response text (same pattern as ClaudeCliProvider)
+	// Complete success: extract tool calls from response text (same pattern as
+	// ClaudeCliProvider).
 	toolCalls := extractToolCallsFromText(content)
-
 	finishReason := "stop"
 	if len(toolCalls) > 0 {
 		finishReason = "tool_calls"

@@ -28,6 +28,7 @@ type VoiceStudioTTSProvider struct {
 	instructionMode string
 	defaultMode     string
 	httpClient      *http.Client
+	downloadOpts    ttsDownloadOptions
 }
 
 type voiceStudioAudioStream struct {
@@ -54,6 +55,13 @@ func NewVoiceStudioTTSProviderFromConfig(
 	if err != nil {
 		return nil, err
 	}
+	downloadOpts := ttsDownloadOptions{
+		PrivateHostWhitelist: []string(profile.PrivateHostWhitelist),
+		AllowPrivateHosts:    profile.AllowPrivateHosts,
+	}
+	if err := validateTTSDownloadOptions(downloadOpts); err != nil {
+		return nil, err
+	}
 	return &VoiceStudioTTSProvider{
 		apiKey:          apiKey,
 		apiBase:         endpoint,
@@ -63,6 +71,7 @@ func NewVoiceStudioTTSProviderFromConfig(
 		instructionMode: effectiveInstructionMode(profile.InstructionMode),
 		defaultMode:     profile.DefaultMode,
 		httpClient:      &http.Client{Timeout: providerTimeout},
+		downloadOpts:    downloadOpts,
 	}, nil
 }
 
@@ -170,7 +179,7 @@ func (t *VoiceStudioTTSProvider) SynthesizeWithRequest(
 		return nil, fmt.Errorf("failed to read Voice Studio response: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Voice Studio API error (status %d): %s", resp.StatusCode, truncateDiagnostic(body))
+		return nil, newTTSHTTPErrorFromResponse("Voice Studio", resp, body)
 	}
 
 	var payload struct {
@@ -188,7 +197,7 @@ func (t *VoiceStudioTTSProvider) SynthesizeWithRequest(
 		return nil, fmt.Errorf("Voice Studio response is missing output.audio.url")
 	}
 
-	audioBytes, err := downloadTTSAudio(ctx, audioURL)
+	audioBytes, err := downloadTTSAudio(ctx, audioURL, t.downloadOpts)
 	if err != nil {
 		return nil, err
 	}

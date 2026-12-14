@@ -126,10 +126,11 @@ func (s *FileMediaStore) Dir() string {
 }
 
 // Store registers a local file under the given scope. The file must exist.
+// Path normalization and the Stat check happen under the same lock as the
+// mapping registration, and deletion paths take that same lock, so a freshly
+// registered ref can never race with an in-flight cleanup unlink.
 func (s *FileMediaStore) Store(localPath string, meta MediaMeta, scope string) (string, error) {
-	if _, err := os.Stat(localPath); err != nil {
-		return "", fmt.Errorf("media store: %s: %w", localPath, err)
-	}
+	path := normalizeMediaPath(localPath)
 
 	ref := "media://" + uuid.New().String()
 	meta.CleanupPolicy = normalizeCleanupPolicy(meta.CleanupPolicy)
@@ -137,15 +138,19 @@ func (s *FileMediaStore) Store(localPath string, meta MediaMeta, scope string) (
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.refs[ref] = mediaEntry{path: localPath, meta: meta, storedAt: s.nowFunc()}
+	if _, err := os.Stat(path); err != nil {
+		return "", fmt.Errorf("media store: %s: %w", localPath, err)
+	}
+
+	s.refs[ref] = mediaEntry{path: path, meta: meta, storedAt: s.nowFunc()}
 	if s.scopeToRefs[scope] == nil {
 		s.scopeToRefs[scope] = make(map[string]struct{})
 	}
 	s.scopeToRefs[scope][ref] = struct{}{}
 	s.refToScope[ref] = scope
-	s.refToPath[ref] = localPath
+	s.refToPath[ref] = path
 
-	pathState := s.pathStates[localPath]
+	pathState := s.pathStates[path]
 	if pathState.refCount == 0 {
 		pathState.deleteEligible = meta.CleanupPolicy == CleanupPolicyDeleteOnCleanup
 	} else if meta.CleanupPolicy == CleanupPolicyForgetOnly {
@@ -154,7 +159,7 @@ func (s *FileMediaStore) Store(localPath string, meta MediaMeta, scope string) (
 		pathState.deleteEligible = false
 	}
 	pathState.refCount++
-	s.pathStates[localPath] = pathState
+	s.pathStates[path] = pathState
 
 	return ref, nil
 }
@@ -184,17 +189,15 @@ func (s *FileMediaStore) ResolveWithMeta(ref string) (string, MediaMeta, error) 
 }
 
 // ReleaseAll removes all files under the given scope and cleans up mappings.
-// Phase 1 (under lock): remove entries from maps.
-// Phase 2 (no lock): delete store-managed files from disk once their final
-// path ref is gone.
+// Map updates and file removals are serialized with Store under the same lock
+// so a concurrent re-registration fails or observes a still-present file.
 func (s *FileMediaStore) ReleaseAll(scope string) error {
-	// Phase 1: collect paths and remove from maps under lock
 	var paths []string
 
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	refs, ok := s.scopeToRefs[scope]
 	if !ok {
-		s.mu.Unlock()
 		return nil
 	}
 
@@ -208,38 +211,30 @@ func (s *FileMediaStore) ReleaseAll(scope string) error {
 		}
 	}
 	delete(s.scopeToRefs, scope)
-	s.mu.Unlock()
 
-	// Phase 2: delete files without holding the lock
 	for _, p := range paths {
-		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
-			logger.WarnCF("media", "release: failed to remove file", map[string]any{
-				"path":  p,
-				"error": err.Error(),
-			})
-		}
+		s.removePathLocked("release", p)
 	}
 
 	return nil
 }
 
 // CleanExpired removes all entries older than MaxAge.
-// Phase 1 (under lock): identify expired entries and remove from maps.
-// Phase 2 (no lock): delete store-managed files from disk to minimize lock contention.
+// Expiry removal and unlink are serialized with Store under the same lock.
 func (s *FileMediaStore) CleanExpired() int {
 	if s.cleanerCfg.MaxAge <= 0 {
 		return 0
 	}
 
-	// Phase 1: collect expired entries under lock
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cutoff := s.nowFunc().Add(-s.cleanerCfg.MaxAge)
 	type expiredEntry struct {
 		ref        string
 		deletePath string
 	}
-
-	s.mu.Lock()
-	cutoff := s.nowFunc().Add(-s.cleanerCfg.MaxAge)
 	var expired []expiredEntry
+	var deletePaths []string
 
 	for ref, entry := range s.refs {
 		if entry.storedAt.Before(cutoff) {
@@ -255,23 +250,14 @@ func (s *FileMediaStore) CleanExpired() int {
 			expiredItem := expiredEntry{ref: ref}
 			if deletePath, shouldDelete := s.releaseRefLocked(ref, entry.path); shouldDelete {
 				expiredItem.deletePath = deletePath
+				deletePaths = append(deletePaths, deletePath)
 			}
 			expired = append(expired, expiredItem)
 		}
 	}
-	s.mu.Unlock()
 
-	// Phase 2: delete files without holding the lock
-	for _, e := range expired {
-		if e.deletePath == "" {
-			continue
-		}
-		if err := os.Remove(e.deletePath); err != nil && !os.IsNotExist(err) {
-			logger.WarnCF("media", "cleanup: failed to remove file", map[string]any{
-				"path":  e.deletePath,
-				"error": err.Error(),
-			})
-		}
+	for _, p := range deletePaths {
+		s.removePathLocked("cleanup", p)
 	}
 
 	return len(expired)
@@ -324,7 +310,7 @@ func (s *FileMediaStore) cleanExpiredOrphans(match func(string) bool) int {
 		if err != nil || !info.Mode().IsRegular() || !info.ModTime().Before(cutoff) {
 			continue
 		}
-		path := filepath.Join(dir, name)
+		path := normalizeMediaPath(filepath.Join(dir, name))
 		if state, registered := s.pathStates[path]; registered && state.refCount > 0 {
 			continue
 		}
@@ -337,6 +323,32 @@ func (s *FileMediaStore) cleanExpiredOrphans(match func(string) bool) int {
 		removed++
 	}
 	return removed
+}
+
+func normalizeMediaPath(path string) string {
+	if path == "" {
+		return path
+	}
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	path = filepath.Clean(path)
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		path = resolved
+	}
+	return path
+}
+
+func (s *FileMediaStore) removePathLocked(stage, path string) {
+	if path == "" {
+		return
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		logger.WarnCF("media", stage+": failed to remove file", map[string]any{
+			"path":  path,
+			"error": err.Error(),
+		})
+	}
 }
 
 func normalizeCleanupPolicy(policy CleanupPolicy) CleanupPolicy {

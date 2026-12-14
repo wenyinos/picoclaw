@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/providers/common"
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 )
 
 const (
@@ -41,14 +42,16 @@ func NewGeminiProvider(
 	if strings.TrimSpace(apiBase) == "" {
 		apiBase = geminiDefaultAPIBase
 	}
+	apiBase = strings.TrimRight(strings.TrimSpace(apiBase), "/")
 	client := common.NewHTTPClient(proxy)
+	client.CheckRedirect = common.NewOriginBoundCheckRedirectForBase(apiBase)
 	if requestTimeoutSeconds > 0 {
 		client.Timeout = time.Duration(requestTimeoutSeconds) * time.Second
 	}
 
 	return &GeminiProvider{
 		apiKey:        strings.TrimSpace(apiKey),
-		apiBase:       strings.TrimRight(strings.TrimSpace(apiBase), "/"),
+		apiBase:       apiBase,
 		httpClient:    client,
 		extraBody:     cloneAnyMap(extraBody),
 		customHeaders: cloneStringMap(customHeaders),
@@ -159,7 +162,14 @@ func (p *GeminiProvider) ChatStreamEvents(
 	req.Header.Set("Accept", "text/event-stream")
 
 	// Streaming should not use a whole-request timeout; context cancellation is the guard.
-	streamClient := &http.Client{Transport: p.httpClient.Transport}
+	checkRedirect := p.httpClient.CheckRedirect
+	if checkRedirect == nil && p.apiBase != "" {
+		checkRedirect = common.NewOriginBoundCheckRedirectForBase(p.apiBase)
+	}
+	streamClient := &http.Client{
+		Transport:     p.httpClient.Transport,
+		CheckRedirect: checkRedirect,
+	}
 	resp, err := streamClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to send request: %w", err)
@@ -531,6 +541,9 @@ func parseGeminiStreamResponse(
 	toolCallOrder := make([]string, 0)
 	fallbackIndex := 0
 
+	sawDone := false
+	sawFinishReason := false
+
 	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 0, 1024*1024), 10*1024*1024)
 	for scanner.Scan() {
@@ -547,6 +560,7 @@ func parseGeminiStreamResponse(
 			continue
 		}
 		if data == "[DONE]" {
+			sawDone = true
 			break
 		}
 
@@ -597,8 +611,9 @@ func parseGeminiStreamResponse(
 					toolCallsByID[key] = tc
 				}
 			}
-			if candidate.FinishReason != "" {
+			if strings.TrimSpace(candidate.FinishReason) != "" {
 				finishReason = candidate.FinishReason
+				sawFinishReason = true
 			}
 		}
 
@@ -611,8 +626,28 @@ func parseGeminiStreamResponse(
 		}
 	}
 
+	partialResponse := func() *LLMResponse {
+		return &LLMResponse{
+			Content:          contentBuilder.String(),
+			ReasoningContent: reasoningBuilder.String(),
+			ToolCalls:        nil,
+			FinishReason:     normalizeGeminiFinishReason("", 0),
+			Usage:            usage,
+			Partial:          true,
+		}
+	}
+
 	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("streaming read error: %w", err)
+		return partialResponse(), fmt.Errorf("streaming read error: %w", err)
+	}
+
+	if !sawDone && !sawFinishReason {
+		partialResp := partialResponse()
+		return partialResp, &protocoltypes.StreamTruncatedError{
+			Provider: "gemini",
+			Reason:   "stream ended without finishReason or [DONE]",
+			Partial:  partialResp,
+		}
 	}
 
 	toolCalls := make([]ToolCall, 0, len(toolCallOrder))
@@ -620,27 +655,38 @@ func parseGeminiStreamResponse(
 		toolCalls = append(toolCalls, toolCallsByID[key])
 	}
 
+	normalizedReason := normalizeGeminiFinishReason(finishReason, len(toolCalls))
+	if normalizedReason == "" && sawDone {
+		normalizedReason = "stop"
+	}
 	return &LLMResponse{
 		Content:          contentBuilder.String(),
 		ReasoningContent: reasoningBuilder.String(),
 		ToolCalls:        toolCalls,
-		FinishReason:     normalizeGeminiFinishReason(finishReason, len(toolCalls)),
+		FinishReason:     normalizedReason,
 		Usage:            usage,
 	}, nil
 }
 
 func normalizeGeminiFinishReason(reason string, toolCalls int) string {
+	trimmed := strings.TrimSpace(reason)
+	if trimmed == "" {
+		if toolCalls > 0 {
+			return "tool_calls"
+		}
+		return ""
+	}
 	if toolCalls > 0 {
 		return "tool_calls"
 	}
 
-	switch strings.ToUpper(strings.TrimSpace(reason)) {
+	switch strings.ToUpper(trimmed) {
 	case "MAX_TOKENS":
 		return "length"
-	case "", "STOP":
+	case "STOP":
 		return "stop"
 	default:
-		return strings.ToLower(strings.TrimSpace(reason))
+		return strings.ToLower(trimmed)
 	}
 }
 

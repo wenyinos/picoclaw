@@ -173,11 +173,12 @@ func encodeImageToDataURL(
 			})
 			return ""
 		}
-		data, outMime, ok := policy.prepare(localPath, mime, info, maxSize)
-		if !ok || len(data) == 0 {
+		data, outMime, pixels, prepErr := policy.prepareWithBudget(localPath, mime, info, maxSize, budget)
+		if prepErr != nil || len(data) == 0 {
 			logger.WarnCF("agent", "Image skipped by input policy", map[string]any{
-				"path": localPath,
-				"size": info.Size(),
+				"path":  localPath,
+				"size":  info.Size(),
+				"error": prepErr,
 			})
 			return ""
 		}
@@ -191,6 +192,7 @@ func encodeImageToDataURL(
 		if budget != nil {
 			budget.count++
 			budget.bytes += int64(len(data))
+			budget.pixels += pixels
 		}
 		return "data:" + outMime + ";base64," + base64.StdEncoding.EncodeToString(data)
 	}

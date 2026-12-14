@@ -29,6 +29,11 @@ func securityPath(configPath string) string {
 	return filepath.Join(configDir, SecurityConfigFile)
 }
 
+// SecurityPath returns the paired security file path for a config path.
+func SecurityPath(configPath string) string {
+	return securityPath(configPath)
+}
+
 // loadSecurityConfig loads the security configuration from security.yml
 // and merges secure field values into the config.
 func loadSecurityConfig(cfg *Config, securityPath string) error {
@@ -209,16 +214,24 @@ func applyLegacySkillsSecurityNode(cfg *Config, skillsNode *yaml.Node) error {
 	return nil
 }
 
-// saveSecurityConfig saves the security configuration to security.yml
-func saveSecurityConfig(securityPath string, sec *Config) error {
+// marshalSecurityConfig encodes the security projection to YAML.
+func marshalSecurityConfig(sec *Config) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
-	err := enc.Encode(sec)
-	if err != nil {
-		return fmt.Errorf("failed to marshal security config: %w", err)
+	if err := enc.Encode(sec); err != nil {
+		return nil, fmt.Errorf("failed to marshal security config: %w", err)
 	}
-	return fileutil.WriteFileAtomic(securityPath, buf.Bytes(), 0o600)
+	return buf.Bytes(), nil
+}
+
+// saveSecurityConfig saves the security configuration to security.yml
+func saveSecurityConfig(securityPath string, sec *Config) error {
+	data, err := marshalSecurityConfig(sec)
+	if err != nil {
+		return err
+	}
+	return fileutil.WriteFileAtomic(securityPath, data, 0o600)
 }
 
 // SensitiveDataCache caches the strings.Replacer for filtering sensitive data.
