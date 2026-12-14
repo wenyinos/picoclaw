@@ -494,6 +494,9 @@ export async function loadOlderMessages(): Promise<boolean> {
       selection !== sessionSelectionGeneration ||
       sessionId !== activeSessionIdRef
     ) {
+      if (sessionId === activeSessionIdRef) {
+        updateChatStore({ isLoadingOlder: false })
+      }
       return false
     }
     updateChatStore((prev) => ({
