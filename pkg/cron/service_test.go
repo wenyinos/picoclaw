@@ -674,3 +674,19 @@ func TestCronService_UpdateJobSaveFailureKeepsOldStateAndDoesNotNotify(t *testin
 	}
 	assertNoWakeNotification(t, cs)
 }
+
+func TestComputeNextRunUsesScheduleTimezone(t *testing.T) {
+	cs := NewCronService("", nil)
+	// 2026-01-01 00:00:00 UTC; 09:00 in Asia/Shanghai is 01:00 UTC.
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
+	sched := &CronSchedule{Kind: "cron", Expr: "0 9 * * *", TZ: "Asia/Shanghai"}
+	next := cs.computeNextRun(sched, now)
+	if next == nil {
+		t.Fatal("expected next run")
+	}
+	got := time.UnixMilli(*next).UTC()
+	want := time.Date(2026, 1, 1, 1, 0, 0, 0, time.UTC)
+	if !got.Equal(want) {
+		t.Fatalf("next = %v, want %v", got, want)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -369,8 +370,19 @@ func (cs *CronService) computeNextRun(schedule *CronSchedule, nowMS int64) *int6
 			return nil
 		}
 
-		// Use gronx to calculate next run time
+		// Use gronx to calculate next run time in the configured timezone.
 		now := time.UnixMilli(nowMS)
+		if tz := strings.TrimSpace(schedule.TZ); tz != "" {
+			loc, locErr := time.LoadLocation(tz)
+			if locErr != nil {
+				logger.ErrorCF("cron", "Invalid schedule timezone", map[string]any{
+					"tz":    tz,
+					"error": locErr.Error(),
+				})
+				return nil
+			}
+			now = now.In(loc)
+		}
 		nextTime, err := gronx.NextTickAfter(schedule.Expr, now, false)
 		if err != nil {
 			logger.ErrorCF("cron", "Failed to compute next run", map[string]any{

@@ -61,6 +61,7 @@ interface JobDraft {
   at: string
   everySeconds: string
   cronExpr: string
+  tz: string
   deliver: boolean
   enabled: boolean
   scheduleDirty: boolean
@@ -77,6 +78,7 @@ function emptyDraft(): JobDraft {
     at: "",
     everySeconds: "3600",
     cronExpr: "0 9 * * *",
+    tz: "",
     deliver: false,
     enabled: true,
     scheduleDirty: true,
@@ -101,6 +103,7 @@ function draftFromJob(job: CronJob): JobDraft {
         ? String(Math.round(schedule.everyMs / 1000))
         : "3600",
     cronExpr: schedule.kind === "cron" ? schedule.expr || "" : "0 9 * * *",
+    tz: schedule.tz || "",
     deliver: job.payload.deliver === true,
     enabled: job.enabled,
     scheduleDirty: false,
@@ -201,7 +204,8 @@ export function CronPage() {
       key === "scheduleKind" ||
       key === "at" ||
       key === "everySeconds" ||
-      key === "cronExpr"
+      key === "cronExpr" ||
+      key === "tz"
     setDraft((current) => ({
       ...current,
       [key]: value,
@@ -230,7 +234,12 @@ export function CronPage() {
       toast.error(t("cron.invalidCron"))
       return null
     }
-    return { kind: "cron" as const, expr: draft.cronExpr.trim() }
+    const tz = draft.tz.trim()
+    return {
+      kind: "cron" as const,
+      expr: draft.cronExpr.trim(),
+      ...(tz ? { tz } : {}),
+    }
   }
 
   const buildBaseFields = () => {
