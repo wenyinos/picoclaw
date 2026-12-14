@@ -44,20 +44,21 @@ func newEvolutionBridge(
 	}
 
 	modelID := resolvedEvolutionModelID(cfg, provider)
+	evoProvider := evolutionProviderForConfig(cfg, provider, modelID)
 	runtime, err := evolution.NewRuntime(evolution.RuntimeOptions{
 		Config: cfg.Evolution,
 		PatternClusterer: evolution.NewLLMPatternClusterer(
-			provider,
+			evoProvider,
 			modelID,
 			evolution.NewHeuristicPatternClusterer(cfg.Evolution.EffectiveMinTaskCount(), nil),
 			cfg.Evolution.EffectiveMinTaskCount(),
 			nil,
 		),
 		GeneratorFactory: func(workspace string) evolution.DraftGenerator {
-			return evolution.NewDraftGeneratorForWorkspace(workspace, provider, modelID)
+			return evolution.NewDraftGeneratorForWorkspace(workspace, evoProvider, modelID)
 		},
 		SuccessJudgeFactory: func(workspace string) evolution.SuccessJudge {
-			return evolution.NewLLMTaskSuccessJudge(provider, modelID, &evolution.HeuristicSuccessJudge{})
+			return evolution.NewLLMTaskSuccessJudge(evoProvider, modelID, &evolution.HeuristicSuccessJudge{})
 		},
 		ApplierFactory: func(workspace string) *evolution.Applier {
 			return evolution.NewApplier(evolution.NewPaths(workspace, cfg.Evolution.StateDir), nil)
@@ -88,6 +89,39 @@ func newEvolutionBridge(
 	}
 
 	return bridge, nil
+}
+
+func evolutionProviderForConfig(
+	cfg *config.Config,
+	provider providers.LLMProvider,
+	modelID string,
+) providers.LLMProvider {
+	if cfg == nil || provider == nil || !cfg.Evolution.LLMEnabled || len(cfg.Evolution.LLMAllowedReceivers) == 0 {
+		return nil
+	}
+	providerName := ""
+	configuredModel := modelID
+	if mc, err := cfg.GetModelConfig(modelID); err == nil && mc != nil {
+		providerName = strings.TrimSpace(mc.Provider)
+		if strings.TrimSpace(mc.Model) != "" {
+			configuredModel = strings.TrimSpace(mc.Model)
+		}
+	}
+	if providerName == "" {
+		if p, m, ok := strings.Cut(configuredModel, "/"); ok && p != "" && m != "" {
+			providerName = p
+			configuredModel = m
+		}
+	}
+	allowed := []string(cfg.Evolution.LLMAllowedReceivers)
+	if providerName != "" && modelID != "" && configuredModel != "" && modelID != configuredModel {
+		for _, raw := range allowed {
+			if strings.EqualFold(strings.TrimSpace(raw), providerName+"/"+configuredModel) {
+				allowed = append(allowed, providerName+"/"+modelID)
+			}
+		}
+	}
+	return evolution.NewAuthorizedProvider(provider, providerName, configuredModel, allowed)
 }
 
 func resolvedEvolutionModelID(cfg *config.Config, provider providers.LLMProvider) string {
@@ -201,6 +235,10 @@ func (b *evolutionBridge) handleTurnEndAsync(meta EventMeta, payload TurnEndPayl
 		AttemptedSkillNames:   append([]string(nil), payload.AttemptedSkills...),
 		FinalSuccessfulPath:   append([]string(nil), payload.FinalSuccessfulPath...),
 		SkillContextSnapshots: toEvolutionSkillContextSnapshots(payload.SkillContextSnapshots),
+		Channel:               payload.Channel,
+		ChatType:              payload.ChatType,
+		SourceProvider:        payload.SourceProvider,
+		SourceModel:           payload.SourceModel,
 	}
 	if isEvolutionHeartbeatInput(input) {
 		return false

@@ -9,17 +9,16 @@ import (
 
 func TestLauncherAuthSetupRejectsCrossSiteFirstRun(t *testing.T) {
 	store := &fakePasswordStore{}
-	mux := http.NewServeMux()
-	RegisterLauncherAuthRoutes(mux, LauncherAuthRouteOpts{
-		SessionCookie: "session-cookie-value",
+	mux, _ := newAuthTestMux(LauncherAuthRouteOpts{
 		PasswordStore: store,
+		SetupToken:    "bootstrap-secret",
 	})
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(
 		http.MethodPost,
 		"http://127.0.0.1:18800/api/auth/setup",
-		strings.NewReader(`{"password":"CrossSitePwn123!","confirm":"CrossSitePwn123!"}`),
+		strings.NewReader(`{"password":"CrossSitePwn123!","confirm":"CrossSitePwn123!","bootstrap_token":"bootstrap-secret"}`),
 	)
 	req.Header.Set("Origin", "https://evil.example")
 	req.Header.Set("Referer", "https://evil.example/attack")
@@ -37,17 +36,16 @@ func TestLauncherAuthSetupRejectsCrossSiteFirstRun(t *testing.T) {
 
 func TestLauncherAuthSetupAllowsSameOriginFirstRun(t *testing.T) {
 	store := &fakePasswordStore{}
-	mux := http.NewServeMux()
-	RegisterLauncherAuthRoutes(mux, LauncherAuthRouteOpts{
-		SessionCookie: "session-cookie-value",
+	mux, _ := newAuthTestMux(LauncherAuthRouteOpts{
 		PasswordStore: store,
+		SetupToken:    "bootstrap-secret",
 	})
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(
 		http.MethodPost,
 		"http://127.0.0.1:18800/api/auth/setup",
-		strings.NewReader(`{"password":"LocalSetup123!","confirm":"LocalSetup123!"}`),
+		strings.NewReader(`{"password":"LocalSetup123!","confirm":"LocalSetup123!","bootstrap_token":"bootstrap-secret"}`),
 	)
 	req.Header.Set("Origin", "http://127.0.0.1:18800")
 	req.Header.Set("Sec-Fetch-Site", "same-origin")

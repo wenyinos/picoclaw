@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -16,13 +17,13 @@ import (
 )
 
 func TestProactiveChatAllowed(t *testing.T) {
-	allowed := []string{"", "direct", "private", "c2c"}
+	allowed := []string{"direct", "private", "DIRECT"}
 	for _, ct := range allowed {
 		if !proactiveChatAllowed(ct) {
 			t.Errorf("chat type %q must be allowed", ct)
 		}
 	}
-	blocked := []string{"group", "Group", "guild", "channel", "room", "public"}
+	blocked := []string{"", "unknown", "c2c", "group", "Group", "guild", "channel", "room", "public"}
 	for _, ct := range blocked {
 		if proactiveChatAllowed(ct) {
 			t.Errorf("chat type %q must be blocked", ct)
@@ -334,5 +335,95 @@ func TestMoodLevelFromTopicCompatibility(t *testing.T) {
 	}
 	if moodRecallTopic("HIGH") != "mood_check:high" || moodRecallTopic("") != "mood_check:low" {
 		t.Fatalf("moodRecallTopic mapping drifted")
+	}
+}
+
+func TestProactiveRecallProvider_UnknownChatTypeFailsClosed(t *testing.T) {
+	al, cfg, _, _, cleanup := newTestAgentLoop(t)
+	defer cleanup()
+	cfg.Memory = config.MemoryConfig{Enabled: true, ProactiveRecallEnabled: true, ProactiveSilenceHours: 1}
+	seedState(t, al, cfg.Agents.Defaults.Workspace, "telegram:42", "", time.Now().Add(-3*time.Hour))
+	if section, _ := al.ProactiveRecallProvider()(context.Background()); section != "" {
+		t.Fatalf("unknown chat type must not receive proactive section: %q", section)
+	}
+}
+
+func TestProactiveRecallFailedDeliveryRetriesWithBackoffAndLimit(t *testing.T) {
+	oldBackoff := recallRetryBackoff
+	recallRetryBackoff = 0
+	t.Cleanup(func() { recallRetryBackoff = oldBackoff })
+
+	al, cfg, _, _, cleanup := newTestAgentLoop(t)
+	defer cleanup()
+	cfg.Memory = config.MemoryConfig{Enabled: true, ProactiveRecallEnabled: true, ProactiveSilenceHours: 72}
+	seedState(t, al, cfg.Agents.Defaults.Workspace, "telegram:42", "direct", time.Now().Add(-time.Hour))
+	store, err := memstore.OpenForWorkspace(cfg.Agents.Defaults.Workspace, memstore.Config{Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	due := time.Now().Add(-time.Hour).UnixMilli()
+	if _, err := store.CreateCommitment(context.Background(), memstore.Commitment{
+		Text: "提醒用户吃药", Status: memstore.CommitmentConfirmed, DueAt: &due,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	provider := al.ProactiveRecallProvider()
+	section, settle := provider(context.Background())
+	if section == "" || settle == nil {
+		t.Fatal("expected initial due commitment section")
+	}
+	settle(heartbeat.ProactiveFailed)
+	for attempt := 1; attempt <= maxRecallRetries; attempt++ {
+		sec, st := provider(context.Background())
+		if sec == "" || st == nil {
+			t.Fatalf("retry %d did not produce a section", attempt)
+		}
+		recalls, _ := store.ListRecalls(context.Background(), memstore.DomainLegacyUnassigned, 10)
+		if len(recalls) != 1 || recalls[0].TargetRef != "retry:"+strconv.Itoa(attempt) {
+			t.Fatalf("retry %d recall = %+v", attempt, recalls)
+		}
+		st(heartbeat.ProactiveFailed)
+	}
+	if extra, _ := provider(context.Background()); extra != "" {
+		t.Fatalf("retry limit exceeded: %q", extra)
+	}
+	recalls, _ := store.ListRecalls(context.Background(), memstore.DomainLegacyUnassigned, 10)
+	if len(recalls) != 1 || recalls[0].Status != memstore.RecallFailed {
+		t.Fatalf("final recall = %+v", recalls)
+	}
+}
+
+func TestProactiveRecallFailedDeliveryBacksOff(t *testing.T) {
+	oldBackoff := recallRetryBackoff
+	recallRetryBackoff = time.Hour
+	t.Cleanup(func() { recallRetryBackoff = oldBackoff })
+
+	al, cfg, _, _, cleanup := newTestAgentLoop(t)
+	defer cleanup()
+	cfg.Memory = config.MemoryConfig{Enabled: true, ProactiveRecallEnabled: true, ProactiveSilenceHours: 72}
+	seedState(t, al, cfg.Agents.Defaults.Workspace, "telegram:42", "direct", time.Now().Add(-time.Hour))
+	store, err := memstore.OpenForWorkspace(cfg.Agents.Defaults.Workspace, memstore.Config{Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	due := time.Now().Add(-time.Hour).UnixMilli()
+	if _, err := store.CreateCommitment(context.Background(), memstore.Commitment{
+		Text: "提醒用户喝水", Status: memstore.CommitmentConfirmed, DueAt: &due,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	provider := al.ProactiveRecallProvider()
+	section, settle := provider(context.Background())
+	if section == "" {
+		t.Fatal("expected initial due commitment section")
+	}
+	settle(heartbeat.ProactiveFailed)
+	retrySection, retrySettle := provider(context.Background())
+	if retrySection == "" || retrySettle == nil {
+		t.Fatal("expected first retry section")
+	}
+	retrySettle(heartbeat.ProactiveFailed)
+	if blocked, _ := provider(context.Background()); blocked != "" {
+		t.Fatalf("retry fired before backoff elapsed: %q", blocked)
 	}
 }

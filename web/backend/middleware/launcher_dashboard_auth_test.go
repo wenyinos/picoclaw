@@ -7,20 +7,63 @@ import (
 	"time"
 )
 
-func TestNewLauncherDashboardSessionCookie(t *testing.T) {
-	a, err := NewLauncherDashboardSessionCookie()
+func TestLauncherDashboardSessionsIssueValidateRevoke(t *testing.T) {
+	sessions := NewLauncherDashboardSessions()
+	first, err := sessions.Create()
 	if err != nil {
-		t.Fatalf("NewLauncherDashboardSessionCookie() error = %v", err)
+		t.Fatalf("Create() error = %v", err)
 	}
-	b, err := NewLauncherDashboardSessionCookie()
+	second, err := sessions.Create()
 	if err != nil {
-		t.Fatalf("NewLauncherDashboardSessionCookie() second error = %v", err)
+		t.Fatalf("Create() second error = %v", err)
 	}
-	if a == "" || b == "" {
-		t.Fatalf("session cookie values should be non-empty: %q %q", a, b)
+	if first == "" || second == "" {
+		t.Fatalf("session tokens should be non-empty: %q %q", first, second)
 	}
-	if a == b {
-		t.Fatal("session cookie values should be random")
+	if first == second {
+		t.Fatal("each login should issue an independent session token")
+	}
+	if !sessions.Valid(first) || !sessions.Valid(second) {
+		t.Fatal("freshly issued sessions should be valid")
+	}
+
+	sessions.Revoke(first)
+	if sessions.Valid(first) {
+		t.Fatal("revoked session should be invalid")
+	}
+	if !sessions.Valid(second) {
+		t.Fatal("revoking one session must keep other sessions valid")
+	}
+
+	sessions.RevokeAll()
+	if sessions.Valid(second) {
+		t.Fatal("RevokeAll should invalidate every session")
+	}
+}
+
+func TestLauncherDashboardSessionsExpireByServerClockAndRestart(t *testing.T) {
+	t0 := time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC)
+	sessions := NewLauncherDashboardSessions()
+	sessions.now = func() time.Time { return t0 }
+	token, err := sessions.Create()
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	if !sessions.Valid(token) {
+		t.Fatal("session should be valid before expiry")
+	}
+
+	sessions.now = func() time.Time {
+		return t0.Add(time.Duration(launcherDashboardSessionMaxAgeSec)*time.Second + time.Second)
+	}
+	if sessions.Valid(token) {
+		t.Fatal("session should expire based on server clock")
+	}
+
+	restarted := NewLauncherDashboardSessions()
+	restarted.now = func() time.Time { return t0 }
+	if restarted.Valid(token) {
+		t.Fatal("sessions must not survive a process restart")
 	}
 }
 
@@ -34,7 +77,7 @@ func mustLocalAutoLogin(t *testing.T, ttl time.Duration) *LauncherDashboardLocal
 }
 
 func TestLauncherDashboardAuth_AllowsPublicPaths(t *testing.T) {
-	cfg := LauncherDashboardAuthConfig{ExpectedCookie: "deadbeef"}
+	cfg := LauncherDashboardAuthConfig{Sessions: NewLauncherDashboardSessions()}
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusTeapot)
 	})
@@ -65,7 +108,7 @@ func TestLauncherDashboardAuth_AllowsPublicPaths(t *testing.T) {
 }
 
 func TestLauncherDashboardAuth_QueryTokenDoesNotAuthenticate(t *testing.T) {
-	cfg := LauncherDashboardAuthConfig{ExpectedCookie: "deadbeef"}
+	cfg := LauncherDashboardAuthConfig{Sessions: NewLauncherDashboardSessions()}
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		t.Fatal("next handler should not run without session cookie")
 	})
@@ -80,10 +123,10 @@ func TestLauncherDashboardAuth_QueryTokenDoesNotAuthenticate(t *testing.T) {
 }
 
 func TestLauncherDashboardAuth_LocalAutoLogin(t *testing.T) {
-	const cookieVal = "session-cookie-value"
+	sessions := NewLauncherDashboardSessions()
 	autoLogin := mustLocalAutoLogin(t, time.Minute)
 	cfg := LauncherDashboardAuthConfig{
-		ExpectedCookie: cookieVal,
+		Sessions:       sessions,
 		LocalAutoLogin: autoLogin,
 	}
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -137,8 +180,12 @@ func TestLauncherDashboardAuth_LocalAutoLogin(t *testing.T) {
 		t.Fatalf("local auto-login code=%d loc=%q", rec.Code, rec.Header().Get("Location"))
 	}
 	cookies := rec.Result().Cookies()
-	if len(cookies) != 1 || cookies[0].Name != LauncherDashboardCookieName || cookies[0].Value != cookieVal {
+	if len(cookies) != 1 || cookies[0].Name != LauncherDashboardCookieName {
 		t.Fatalf("cookies = %#v", cookies)
+	}
+	issued := cookies[0].Value
+	if issued == "" || !sessions.Valid(issued) {
+		t.Fatalf("auto-login should issue a server-side session, cookie=%q", issued)
 	}
 	if cookies[0].MaxAge != 31*24*3600 {
 		t.Fatalf("session cookie MaxAge = %d, want 31 days", cookies[0].MaxAge)
@@ -146,7 +193,7 @@ func TestLauncherDashboardAuth_LocalAutoLogin(t *testing.T) {
 
 	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodGet, "/", nil)
-	req.AddCookie(&http.Cookie{Name: LauncherDashboardCookieName, Value: cookieVal})
+	req.AddCookie(&http.Cookie{Name: LauncherDashboardCookieName, Value: issued})
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("cookie auth after auto-login status = %d", rec.Code)
@@ -154,7 +201,7 @@ func TestLauncherDashboardAuth_LocalAutoLogin(t *testing.T) {
 
 	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodGet, autoLogin.URLPath(), nil)
-	req.AddCookie(&http.Cookie{Name: LauncherDashboardCookieName, Value: cookieVal})
+	req.AddCookie(&http.Cookie{Name: LauncherDashboardCookieName, Value: issued})
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/" {
 		t.Fatalf("auto-login path with existing session code=%d loc=%q", rec.Code, rec.Header().Get("Location"))
@@ -169,10 +216,10 @@ func TestLauncherDashboardAuth_LocalAutoLogin(t *testing.T) {
 }
 
 func TestLauncherDashboardAuth_LocalAutoLoginRequiresValidNonceAndUnexpired(t *testing.T) {
-	const cookieVal = "session-cookie-value"
+	sessions := NewLauncherDashboardSessions()
 	newHandler := func(autoLogin *LauncherDashboardLocalAutoLogin) http.Handler {
 		return LauncherDashboardAuth(LauncherDashboardAuthConfig{
-			ExpectedCookie: cookieVal,
+			Sessions:       sessions,
 			LocalAutoLogin: autoLogin,
 		}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusOK)
@@ -199,8 +246,51 @@ func TestLauncherDashboardAuth_LocalAutoLoginRequiresValidNonceAndUnexpired(t *t
 	}
 }
 
+func TestLauncherDashboardAuth_ExpiredOrRestartedSessionRejected(t *testing.T) {
+	t0 := time.Date(2025, 2, 3, 4, 5, 6, 0, time.UTC)
+	sessions := NewLauncherDashboardSessions()
+	sessions.now = func() time.Time { return t0 }
+	token, err := sessions.Create()
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	h := LauncherDashboardAuth(LauncherDashboardAuthConfig{Sessions: sessions}, next)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/config", nil)
+	req.AddCookie(&http.Cookie{Name: LauncherDashboardCookieName, Value: token})
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("valid session status = %d", rec.Code)
+	}
+
+	sessions.now = func() time.Time {
+		return t0.Add(time.Duration(launcherDashboardSessionMaxAgeSec)*time.Second + time.Second)
+	}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/config", nil)
+	req.AddCookie(&http.Cookie{Name: LauncherDashboardCookieName, Value: token})
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expired session status = %d, want 401", rec.Code)
+	}
+
+	restarted := NewLauncherDashboardSessions()
+	h = LauncherDashboardAuth(LauncherDashboardAuthConfig{Sessions: restarted}, next)
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/config", nil)
+	req.AddCookie(&http.Cookie{Name: LauncherDashboardCookieName, Value: token})
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("session after restart status = %d, want 401", rec.Code)
+	}
+}
+
 func TestLauncherDashboardAuth_DotDotCannotBypass(t *testing.T) {
-	cfg := LauncherDashboardAuthConfig{ExpectedCookie: "deadbeef"}
+	cfg := LauncherDashboardAuthConfig{Sessions: NewLauncherDashboardSessions()}
 	next := http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
 		t.Fatal("next handler should not run without auth")
 	})
@@ -221,8 +311,12 @@ func TestLauncherDashboardAuth_DotDotCannotBypass(t *testing.T) {
 }
 
 func TestLauncherDashboardAuth_CookieOnly(t *testing.T) {
-	cookieVal := "session-cookie-value"
-	cfg := LauncherDashboardAuthConfig{ExpectedCookie: cookieVal}
+	sessions := NewLauncherDashboardSessions()
+	cookieVal, err := sessions.Create()
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	cfg := LauncherDashboardAuthConfig{Sessions: sessions}
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
@@ -236,6 +330,14 @@ func TestLauncherDashboardAuth_CookieOnly(t *testing.T) {
 		t.Fatalf("cookie auth: status = %d", rec.Code)
 	}
 
+	recUnknown := httptest.NewRecorder()
+	reqUnknown := httptest.NewRequest(http.MethodGet, "/api/config", nil)
+	reqUnknown.AddCookie(&http.Cookie{Name: LauncherDashboardCookieName, Value: "unknown-token"})
+	h.ServeHTTP(recUnknown, reqUnknown)
+	if recUnknown.Code != http.StatusUnauthorized {
+		t.Fatalf("unknown cookie auth: status = %d, want 401", recUnknown.Code)
+	}
+
 	rec2 := httptest.NewRecorder()
 	req2 := httptest.NewRequest(http.MethodGet, "/api/config", nil)
 	req2.Header.Set("Authorization", "Bearer dashboard-secret-9")
@@ -246,7 +348,7 @@ func TestLauncherDashboardAuth_CookieOnly(t *testing.T) {
 }
 
 func TestLauncherDashboardAuth_WebSocketUnauthorizedDoesNotRedirect(t *testing.T) {
-	cfg := LauncherDashboardAuthConfig{ExpectedCookie: "deadbeef"}
+	cfg := LauncherDashboardAuthConfig{Sessions: NewLauncherDashboardSessions()}
 	next := http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
 		t.Fatal("next handler should not run without auth")
 	})

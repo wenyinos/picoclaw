@@ -963,15 +963,19 @@ func TestRuntime_RunColdPathOnce_UsesLLMDraftGeneratorWhenProviderAvailable(t *t
 	store := evolution.NewStore(evolution.NewPaths(root, ""))
 
 	rule := evolution.LearningRecord{
-		ID:          "rule-1",
-		Kind:        evolution.RecordKindRule,
-		WorkspaceID: root,
-		CreatedAt:   time.Unix(1700000000, 0).UTC(),
-		Summary:     "weather native-name path",
-		Status:      evolution.RecordStatus("ready"),
-		EventCount:  4,
-		SuccessRate: 1,
-		WinningPath: []string{"weather"},
+		ID:             "rule-1",
+		Kind:           evolution.RecordKindRule,
+		WorkspaceID:    root,
+		CreatedAt:      time.Unix(1700000000, 0).UTC(),
+		Summary:        "weather native-name path",
+		Status:         evolution.RecordStatus("ready"),
+		EventCount:     4,
+		SuccessRate:    1,
+		WinningPath:    []string{"weather"},
+		AgentID:        "main",
+		Audience:       "shared",
+		SourceProvider: "test-provider",
+		SourceModel:    "test-model",
 	}
 	if err := store.AppendLearningRecords([]evolution.LearningRecord{rule}); err != nil {
 		t.Fatalf("AppendLearningRecords: %v", err)
@@ -1070,15 +1074,19 @@ func TestRuntime_RunColdPathOnce_UsesGeneratorFactoryWorkspaceForFallback(t *tes
 	}
 
 	rule := evolution.LearningRecord{
-		ID:          "rule-1",
-		Kind:        evolution.RecordKindRule,
-		WorkspaceID: root,
-		CreatedAt:   time.Unix(1700000000, 0).UTC(),
-		Summary:     "weather native-name path",
-		Status:      evolution.RecordStatus("ready"),
-		EventCount:  4,
-		SuccessRate: 1,
-		WinningPath: []string{"weather"},
+		ID:             "rule-1",
+		Kind:           evolution.RecordKindRule,
+		WorkspaceID:    root,
+		CreatedAt:      time.Unix(1700000000, 0).UTC(),
+		Summary:        "weather native-name path",
+		Status:         evolution.RecordStatus("ready"),
+		EventCount:     4,
+		SuccessRate:    1,
+		WinningPath:    []string{"weather"},
+		AgentID:        "main",
+		Audience:       "shared",
+		SourceProvider: "test-provider",
+		SourceModel:    "test-model",
 	}
 	if err := store.AppendLearningRecords([]evolution.LearningRecord{rule}); err != nil {
 		t.Fatalf("AppendLearningRecords: %v", err)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/sipeed/picoclaw/pkg/config"
 )
@@ -21,8 +22,8 @@ type SessionBinding struct {
 // the target must carry SyncSession=true.
 type SessionSync struct {
 	service             *Service
-	mirrorUserInput     bool
-	deliverModelAnswers bool
+	mirrorUserInput     atomic.Bool
+	deliverModelAnswers atomic.Bool
 
 	mu       sync.Mutex
 	sessions map[string]*sessionMirrorState
@@ -42,11 +43,30 @@ type sessionMirrorState struct {
 
 // NewSessionSync creates a mirror with explicit switches.
 func NewSessionSync(service *Service, mirrorUserInput, deliverModelAnswers bool) *SessionSync {
-	return &SessionSync{
-		service:             service,
-		mirrorUserInput:     mirrorUserInput,
-		deliverModelAnswers: deliverModelAnswers,
-		sessions:            make(map[string]*sessionMirrorState),
+	s := &SessionSync{
+		service:  service,
+		sessions: make(map[string]*sessionMirrorState),
+	}
+	s.mirrorUserInput.Store(mirrorUserInput)
+	s.deliverModelAnswers.Store(deliverModelAnswers)
+	return s
+}
+
+// UpdateConfig atomically applies new global switches. Disabling either the
+// feature or both mirror switches clears existing bindings so no further
+// mirroring occurs after the setting is turned off.
+func (s *SessionSync) UpdateConfig(cfg config.ProactiveDeliveryConfig) {
+	if s == nil {
+		return
+	}
+	mirror := cfg.Enabled && cfg.MirrorUserInput
+	answers := cfg.Enabled && cfg.DeliverModelAnswers
+	s.mirrorUserInput.Store(mirror)
+	s.deliverModelAnswers.Store(answers)
+	if !mirror && !answers {
+		s.mu.Lock()
+		s.sessions = make(map[string]*sessionMirrorState)
+		s.mu.Unlock()
 	}
 }
 
@@ -114,7 +134,7 @@ func (s *SessionSync) OnUserMessage(sessionKey, channel, chatID, text string) er
 func (s *SessionSync) OnUserMessageContext(ctx context.Context, sessionKey, channel, chatID, text string) error {
 	sessionKey = strings.TrimSpace(sessionKey)
 	text = strings.TrimSpace(text)
-	if sessionKey == "" || text == "" || !s.mirrorUserInput {
+	if sessionKey == "" || text == "" || !s.mirrorUserInput.Load() {
 		return nil
 	}
 
@@ -170,7 +190,7 @@ func (s *SessionSync) OnTurnEnd(sessionKey, finalText string, completed bool) er
 func (s *SessionSync) OnTurnEndContext(ctx context.Context, sessionKey, finalText string, completed bool) error {
 	sessionKey = strings.TrimSpace(sessionKey)
 	finalText = strings.TrimSpace(finalText)
-	if sessionKey == "" || !s.deliverModelAnswers {
+	if sessionKey == "" || !s.deliverModelAnswers.Load() {
 		return nil
 	}
 

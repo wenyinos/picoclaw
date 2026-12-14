@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/config"
 )
 
 func newTestSessionSync(t *testing.T, mirror, answers bool) (*SessionSync, *Registry, *capturedSend) {
@@ -215,5 +216,44 @@ func TestSessionSyncRetryAfterSendFailure(t *testing.T) {
 	}
 	if got := len(out.messages()); got != 2 {
 		t.Fatalf("retry messages = %d, want 2 (failed attempt + retry)", got)
+	}
+}
+
+func TestSessionSyncUpdateConfigDisablesAndUnbinds(t *testing.T) {
+	sync, reg, out := newTestSessionSync(t, true, true)
+	target := mustCreate(t, reg, testTarget("bot-a"))
+	if err := sync.BindSession("bot-a", target.TargetID, "s1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sync.OnUserMessage("s1", "web", "c", "before"); err != nil {
+		t.Fatal(err)
+	}
+	sync.UpdateConfig(config.ProactiveDeliveryConfig{Enabled: false, MirrorUserInput: true, DeliverModelAnswers: true})
+	before := len(out.messages())
+	if err := sync.OnUserMessage("s1", "web", "c", "after-off"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sync.OnTurnEnd("s1", "answer-off", true); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.messages()) != before {
+		t.Fatalf("disabled mirroring still delivered: %d -> %d", before, len(out.messages()))
+	}
+	// Re-enabling does not silently resurrect the cleared binding.
+	sync.UpdateConfig(config.ProactiveDeliveryConfig{Enabled: true, MirrorUserInput: true, DeliverModelAnswers: true})
+	if err := sync.OnUserMessage("s1", "web", "c", "after-on"); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.messages()) != before {
+		t.Fatalf("binding was not cleared on disable: %d -> %d", before, len(out.messages()))
+	}
+	if err := sync.BindSession("bot-a", target.TargetID, "s1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sync.OnUserMessage("s1", "web", "c", "rebound"); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.messages()) != before+1 {
+		t.Fatalf("rebound mirror did not deliver: %d", len(out.messages()))
 	}
 }

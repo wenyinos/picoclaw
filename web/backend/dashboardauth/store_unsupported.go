@@ -45,6 +45,11 @@ func (s *Store) IsInitialized(context.Context) (bool, error) {
 	return false, unsupportedPlatformError()
 }
 
+// InitializePassword reports that the store is unavailable on this platform.
+func (s *Store) InitializePassword(context.Context, string) (bool, error) {
+	return false, unsupportedPlatformError()
+}
+
 // SetPassword reports that the store is unavailable on this platform.
 func (s *Store) SetPassword(context.Context, string) error {
 	return unsupportedPlatformError()

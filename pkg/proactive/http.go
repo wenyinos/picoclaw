@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -35,12 +36,21 @@ type Authorize func(*http.Request) bool
 type HTTPHandler struct {
 	service   *Service
 	authorize Authorize
-	enabled   bool
+	enabled   atomic.Bool
 }
 
 // NewHTTPHandler creates the send endpoint handler.
 func NewHTTPHandler(service *Service, authorize Authorize, allowHTTP bool) *HTTPHandler {
-	return &HTTPHandler{service: service, authorize: authorize, enabled: allowHTTP}
+	h := &HTTPHandler{service: service, authorize: authorize}
+	h.enabled.Store(allowHTTP)
+	return h
+}
+
+// SetEnabled atomically updates the allow_http gate for later requests.
+func (h *HTTPHandler) SetEnabled(enabled bool) {
+	if h != nil {
+		h.enabled.Store(enabled)
+	}
 }
 
 type sendRequest struct {
@@ -64,7 +74,7 @@ type errorResponse struct {
 }
 
 func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !h.enabled {
+	if !h.enabled.Load() {
 		writeError(w, http.StatusNotFound, errorResponse{Code: HTTPCodeNotEnabled, Error: "proactive HTTP API is disabled"})
 		return
 	}
@@ -126,12 +136,21 @@ func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 type TargetsHTTPHandler struct {
 	registry  *Registry
 	authorize Authorize
-	enabled   bool
+	enabled   atomic.Bool
 }
 
 // NewTargetsHTTPHandler creates the target CRUD handler.
 func NewTargetsHTTPHandler(registry *Registry, authorize Authorize, allowHTTP bool) *TargetsHTTPHandler {
-	return &TargetsHTTPHandler{registry: registry, authorize: authorize, enabled: allowHTTP}
+	h := &TargetsHTTPHandler{registry: registry, authorize: authorize}
+	h.enabled.Store(allowHTTP)
+	return h
+}
+
+// SetEnabled atomically updates the allow_http gate for later requests.
+func (h *TargetsHTTPHandler) SetEnabled(enabled bool) {
+	if h != nil {
+		h.enabled.Store(enabled)
+	}
 }
 
 type targetsListResponse struct {
@@ -154,7 +173,7 @@ type deleteTargetRequest struct {
 }
 
 func (h *TargetsHTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !h.enabled {
+	if !h.enabled.Load() {
 		writeError(w, http.StatusNotFound, errorResponse{Code: HTTPCodeNotEnabled, Error: "proactive HTTP API is disabled"})
 		return
 	}
@@ -308,6 +327,8 @@ func deliveryHTTPStatus(err error) (int, string) {
 	switch ErrorCode(err) {
 	case CodeUnknownBot, CodeUnknownTarget:
 		return http.StatusNotFound, ErrorCode(err)
+	case CodeNotEnabled:
+		return http.StatusNotFound, CodeNotEnabled
 	case CodeTargetNotConnected:
 		return http.StatusConflict, CodeTargetNotConnected
 	case CodeInvalidRequest:

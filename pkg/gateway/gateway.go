@@ -77,18 +77,20 @@ const (
 )
 
 type services struct {
-	CronService      *cron.CronService
-	HeartbeatService *heartbeat.HeartbeatService
-	MediaStore       media.MediaStore
-	GroupHistory     *grouphistory.Store
-	Proactive        *proactive.Service
-	ChannelManager   *channels.Manager
-	DeviceService    *devices.Service
-	HealthServer     *health.Server
-	VoiceAgentCancel context.CancelFunc
-	manualReloadChan chan struct{}
-	reloading        atomic.Bool
-	authToken        string
+	CronService          *cron.CronService
+	HeartbeatService     *heartbeat.HeartbeatService
+	MediaStore           media.MediaStore
+	GroupHistory         *grouphistory.Store
+	Proactive            *proactive.Service
+	ProactiveHTTP        *proactive.HTTPHandler
+	ProactiveTargetsHTTP *proactive.TargetsHTTPHandler
+	ChannelManager       *channels.Manager
+	DeviceService        *devices.Service
+	HealthServer         *health.Server
+	VoiceAgentCancel     context.CancelFunc
+	manualReloadChan     chan struct{}
+	reloading            atomic.Bool
+	authToken            string
 }
 
 type startupBlockedProvider struct {
@@ -539,7 +541,8 @@ func setupAndStartServices(
 		cfg.Heartbeat.Enabled,
 	)
 	runningServices.HeartbeatService.SetBus(msgBus)
-	runningServices.HeartbeatService.SetHandler(createHeartbeatHandler(agentLoop))
+	runningServices.HeartbeatService.SetMetaHandler(createHeartbeatHandler(agentLoop))
+	runningServices.HeartbeatService.SetResponseSender(createHeartbeatResponseSender(runningServices.ChannelManager))
 	runningServices.HeartbeatService.SetProactiveProvider(agentLoop.ProactiveRecallProvider())
 	if err = runningServices.HeartbeatService.Start(); err != nil {
 		return nil, fmt.Errorf("error starting heartbeat service: %w", err)
@@ -572,63 +575,13 @@ func setupAndStartServices(
 	agentLoop.SetChannelManager(runningServices.ChannelManager)
 	agentLoop.SetMediaStore(runningServices.MediaStore)
 
-	if cfg.ProactiveDelivery.Enabled {
-		registry, registryErr := proactive.NewRegistryFromConfig(cfg.ProactiveDelivery, cfg.WorkspacePath())
-		if registryErr != nil {
-			logger.WarnCF("proactive", "failed to load delivery targets; proactive API disabled", map[string]any{
-				"error": registryErr.Error(),
-			})
-		} else {
-			service := proactive.NewService(
-				registry,
-				func(ctx context.Context, msg bus.OutboundMessage) error {
-					return runningServices.ChannelManager.SendMessage(ctx, msg)
-				},
-				func(ctx context.Context, msg bus.OutboundMediaMessage) error {
-					return runningServices.ChannelManager.SendMedia(ctx, msg)
-				},
-			)
-			service.SetSendReceiptFunc(func(ctx context.Context, msg bus.OutboundMessage) (proactive.DeliveryReceipt, error) {
-				res := runningServices.ChannelManager.SendMessageResult(ctx, msg)
-				receipt := proactive.DeliveryReceipt{}
-				if len(res.MessageIDs) > 0 {
-					receipt.MessageID = res.MessageIDs[0]
-				}
-				switch res.State {
-				case channels.DeliveryConfirmed:
-					receipt.Outcome = proactive.OutcomeSent
-					return receipt, nil
-				case channels.DeliveryPartial:
-					receipt.Outcome = proactive.OutcomePartial
-					return receipt, nil
-				case channels.DeliveryUnknown:
-					receipt.Outcome = proactive.OutcomeUnknown
-					return receipt, nil
-				default:
-					receipt.Outcome = proactive.OutcomeFailed
-					if res.Err != nil {
-						return receipt, res.Err
-					}
-					return receipt, channels.ErrSendFailed
-				}
-			})
-			for _, name := range runningServices.ChannelManager.GetEnabledChannels() {
-				channelName := name
-				service.RegisterBot(
-					channelName,
-					func(ctx context.Context, msg bus.OutboundMessage) error {
-						return runningServices.ChannelManager.SendMessage(ctx, msg)
-					},
-					func(ctx context.Context, msg bus.OutboundMediaMessage) error {
-						return runningServices.ChannelManager.SendMedia(ctx, msg)
-					},
-				)
-			}
-			runningServices.Proactive = service
-			if cfg.ProactiveDelivery.MirrorUserInput || cfg.ProactiveDelivery.DeliverModelAnswers {
-				agentLoop.SetProactiveSync(proactive.NewSessionSyncFromConfig(service, cfg.ProactiveDelivery))
-			}
-		}
+	if service, serviceErr := buildProactiveService(runningServices.ChannelManager, cfg); serviceErr != nil {
+		logger.WarnCF("proactive", "failed to load delivery targets; proactive API disabled", map[string]any{
+			"error": serviceErr.Error(),
+		})
+	} else {
+		runningServices.Proactive = service
+		agentLoop.SetProactiveSync(proactive.NewSessionSyncFromConfig(service, cfg.ProactiveDelivery))
 	}
 
 	transcriber := asr.DetectTranscriber(cfg)
@@ -662,16 +615,14 @@ func setupAndStartServices(
 	)
 
 	if runningServices.Proactive != nil {
+		allowHTTP := cfg.ProactiveDelivery.Enabled && cfg.ProactiveDelivery.AllowHTTP
 		authorize := proactiveAuthorize(authToken)
-		allowHTTP := cfg.ProactiveDelivery.AllowHTTP
-		runningServices.ChannelManager.RegisterHTTPHandler(
-			"/api/proactive/send",
-			proactive.NewHTTPHandler(runningServices.Proactive, authorize, allowHTTP),
+		runningServices.ProactiveHTTP = proactive.NewHTTPHandler(runningServices.Proactive, authorize, allowHTTP)
+		runningServices.ProactiveTargetsHTTP = proactive.NewTargetsHTTPHandler(
+			runningServices.Proactive.Registry(), authorize, allowHTTP,
 		)
-		runningServices.ChannelManager.RegisterHTTPHandler(
-			"/api/proactive/targets",
-			proactive.NewTargetsHTTPHandler(runningServices.Proactive.Registry(), authorize, allowHTTP),
-		)
+		runningServices.ChannelManager.RegisterHTTPHandler("/api/proactive/send", runningServices.ProactiveHTTP)
+		runningServices.ChannelManager.RegisterHTTPHandler("/api/proactive/targets", runningServices.ProactiveTargetsHTTP)
 	}
 
 	if err = runningServices.ChannelManager.StartAll(context.Background()); err != nil {
@@ -882,7 +833,8 @@ func restartServices(
 		cfg.Heartbeat.Enabled,
 	)
 	runningServices.HeartbeatService.SetBus(msgBus)
-	runningServices.HeartbeatService.SetHandler(createHeartbeatHandler(al))
+	runningServices.HeartbeatService.SetMetaHandler(createHeartbeatHandler(al))
+	runningServices.HeartbeatService.SetResponseSender(createHeartbeatResponseSender(runningServices.ChannelManager))
 	runningServices.HeartbeatService.SetProactiveProvider(al.ProactiveRecallProvider())
 	if err = runningServices.HeartbeatService.Start(); err != nil {
 		return fmt.Errorf("error restarting heartbeat service: %w", err)
@@ -931,6 +883,8 @@ func restartServices(
 	} else if cfg.Devices.Enabled {
 		fmt.Println("  ✓ Device event service restarted")
 	}
+
+	refreshProactiveRuntime(runningServices, al, cfg)
 
 	transcriber := asr.DetectTranscriber(cfg)
 	al.SetTranscriber(transcriber)
@@ -1066,19 +1020,148 @@ func setupCronTool(
 	return cronService, nil
 }
 
-func createHeartbeatHandler(agentLoop *agent.AgentLoop) func(prompt, channel, chatID string) *tools.ToolResult {
-	return func(prompt, channel, chatID string) *tools.ToolResult {
-		if channel == "" || chatID == "" {
-			channel, chatID = "cli", "direct"
-		}
+func registerProactiveBots(service *proactive.Service, cm *channels.Manager) {
+	if service == nil || cm == nil {
+		return
+	}
+	for _, name := range cm.GetEnabledChannels() {
+		channelName := name
+		service.RegisterBot(
+			channelName,
+			func(ctx context.Context, msg bus.OutboundMessage) error {
+				return cm.SendMessage(ctx, msg)
+			},
+			func(ctx context.Context, msg bus.OutboundMediaMessage) error {
+				return cm.SendMedia(ctx, msg)
+			},
+		)
+	}
+}
 
-		response, err := agentLoop.ProcessHeartbeat(context.Background(), prompt, channel, chatID)
+func buildProactiveService(cm *channels.Manager, cfg *config.Config) (*proactive.Service, error) {
+	if cfg == nil || cm == nil {
+		return nil, fmt.Errorf("proactive service requires config and channel manager")
+	}
+	registry, err := proactive.NewRegistryFromConfig(cfg.ProactiveDelivery, cfg.WorkspacePath())
+	if err != nil {
+		return nil, err
+	}
+	service := proactive.NewService(
+		registry,
+		func(ctx context.Context, msg bus.OutboundMessage) error {
+			return cm.SendMessage(ctx, msg)
+		},
+		func(ctx context.Context, msg bus.OutboundMediaMessage) error {
+			return cm.SendMedia(ctx, msg)
+		},
+	)
+	service.SetSendReceiptFunc(func(ctx context.Context, msg bus.OutboundMessage) (proactive.DeliveryReceipt, error) {
+		res := cm.SendMessageResult(ctx, msg)
+		receipt := proactive.DeliveryReceipt{}
+		if len(res.MessageIDs) > 0 {
+			receipt.MessageID = res.MessageIDs[0]
+		}
+		switch res.State {
+		case channels.DeliveryConfirmed:
+			receipt.Outcome = proactive.OutcomeSent
+			return receipt, nil
+		case channels.DeliveryPartial:
+			receipt.Outcome = proactive.OutcomePartial
+			return receipt, nil
+		case channels.DeliveryUnknown:
+			receipt.Outcome = proactive.OutcomeUnknown
+			return receipt, nil
+		default:
+			receipt.Outcome = proactive.OutcomeFailed
+			if res.Err != nil {
+				return receipt, res.Err
+			}
+			return receipt, channels.ErrSendFailed
+		}
+	})
+	registerProactiveBots(service, cm)
+	service.SetEnabled(cfg.ProactiveDelivery.Enabled)
+	return service, nil
+}
+
+func refreshProactiveRuntime(s *services, al *agent.AgentLoop, cfg *config.Config) {
+	if s == nil || s.ChannelManager == nil || cfg == nil {
+		return
+	}
+	needBuild := s.Proactive == nil
+	if s.Proactive != nil {
+		wantedPath := proactive.ResolveTargetsPath(cfg.ProactiveDelivery, cfg.WorkspacePath())
+		if filepath.Clean(s.Proactive.Registry().Path()) != filepath.Clean(wantedPath) {
+			needBuild = true
+		}
+	}
+	if needBuild {
+		service, err := buildProactiveService(s.ChannelManager, cfg)
+		if err != nil {
+			logger.WarnCF("proactive", "failed to rebuild proactive service", map[string]any{"error": err.Error()})
+			return
+		}
+		s.Proactive = service
+		allowHTTP := cfg.ProactiveDelivery.Enabled && cfg.ProactiveDelivery.AllowHTTP
+		authorize := proactiveAuthorize(s.authToken)
+		s.ProactiveHTTP = proactive.NewHTTPHandler(service, authorize, allowHTTP)
+		s.ProactiveTargetsHTTP = proactive.NewTargetsHTTPHandler(service.Registry(), authorize, allowHTTP)
+		s.ChannelManager.RegisterHTTPHandler("/api/proactive/send", s.ProactiveHTTP)
+		s.ChannelManager.RegisterHTTPHandler("/api/proactive/targets", s.ProactiveTargetsHTTP)
+		al.SetProactiveSync(proactive.NewSessionSyncFromConfig(service, cfg.ProactiveDelivery))
+		return
+	}
+	s.Proactive.SetEnabled(cfg.ProactiveDelivery.Enabled)
+	registerProactiveBots(s.Proactive, s.ChannelManager)
+	allowHTTP := cfg.ProactiveDelivery.Enabled && cfg.ProactiveDelivery.AllowHTTP
+	if s.ProactiveHTTP != nil {
+		s.ProactiveHTTP.SetEnabled(allowHTTP)
+	}
+	if s.ProactiveTargetsHTTP != nil {
+		s.ProactiveTargetsHTTP.SetEnabled(allowHTTP)
+	}
+	al.UpdateProactiveSyncConfig(cfg.ProactiveDelivery)
+}
+
+func createHeartbeatHandler(agentLoop *agent.AgentLoop) heartbeat.HeartbeatMetaHandler {
+	return func(prompt string, dest heartbeat.Destination) *tools.ToolResult {
+		response, err := agentLoop.ProcessHeartbeatWithDestination(
+			context.Background(), prompt, dest.Channel, dest.ChatID, dest.ChatType,
+		)
 		if err != nil {
 			return tools.ErrorResult(fmt.Sprintf("Heartbeat error: %v", err))
 		}
-		if response == "HEARTBEAT_OK" {
+		if strings.TrimSpace(response) == "HEARTBEAT_OK" {
 			return tools.SilentResult("Heartbeat OK")
 		}
-		return tools.SilentResult(response)
+		// Normal replies flow through the synchronous, failure-aware send path.
+		return &tools.ToolResult{ForUser: response}
+	}
+}
+
+func heartbeatOutcomeForDelivery(state channels.DeliveryState) heartbeat.ProactiveOutcome {
+	switch state {
+	case channels.DeliveryConfirmed:
+		return heartbeat.ProactiveSent
+	case channels.DeliveryUnknown, channels.DeliveryPartial:
+		return heartbeat.ProactiveUnknown
+	default:
+		return heartbeat.ProactiveFailed
+	}
+}
+
+func createHeartbeatResponseSender(cm *channels.Manager) heartbeat.ResponseSender {
+	if cm == nil {
+		return nil
+	}
+	return func(ctx context.Context, dest heartbeat.Destination, content string) heartbeat.ProactiveOutcome {
+		outCtx := bus.NewOutboundContext(dest.Channel, dest.ChatID, "")
+		outCtx.ChatType = dest.ChatType
+		msg := bus.NormalizeOutboundMessage(bus.OutboundMessage{
+			Context: outCtx,
+			Content: content,
+		})
+		res := cm.SendMessageResult(ctx, msg)
+		return heartbeatOutcomeForDelivery(res.State)
 	}
 }

@@ -90,6 +90,16 @@ func (al *AgentLoop) ProcessHeartbeat(
 	ctx context.Context,
 	content, channel, chatID string,
 ) (string, error) {
+	return al.ProcessHeartbeatWithDestination(ctx, content, channel, chatID, "")
+}
+
+// ProcessHeartbeatWithDestination runs a heartbeat turn using the real
+// destination chat type. Heartbeat sessions never write back the last inbound
+// target, and an unknown or shared chat type is never upgraded to direct.
+func (al *AgentLoop) ProcessHeartbeatWithDestination(
+	ctx context.Context,
+	content, channel, chatID, chatType string,
+) (string, error) {
 	if err := al.ensureHooksInitialized(ctx); err != nil {
 		return "", err
 	}
@@ -109,7 +119,7 @@ func (al *AgentLoop) ProcessHeartbeat(
 		dispatch.InboundContext = &bus.InboundContext{
 			Channel:  channel,
 			ChatID:   chatID,
-			ChatType: "direct",
+			ChatType: strings.ToLower(strings.TrimSpace(chatType)),
 			SenderID: "heartbeat",
 		}
 	}

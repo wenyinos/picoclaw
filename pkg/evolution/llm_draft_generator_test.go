@@ -62,6 +62,10 @@ func testLearningRule() evolution.LearningRecord {
 		SuccessRate:       0.86,
 		WinningPath:       []string{"weather", "native-name"},
 		MatchedSkillNames: []string{"weather"},
+		AgentID:           "main",
+		Audience:          "shared",
+		SourceProvider:    "test-provider",
+		SourceModel:       "test-model",
 	}
 }
 
@@ -144,11 +148,15 @@ func TestLLMDraftGenerator_BuildPromptIncludesMatchedSkillContent(t *testing.T) 
 	generator := evolution.NewLLMDraftGenerator(provider, "", &recordingDraftGenerator{})
 
 	_, err := generator.GenerateDraft(context.Background(), evolution.LearningRecord{
-		ID:          "rule-1",
-		Summary:     "calculate 100",
-		WinningPath: []string{"three-one-theorem", "four-two-theorem"},
-		EventCount:  2,
-		SuccessRate: 1,
+		ID:             "rule-1",
+		Summary:        "calculate 100",
+		WinningPath:    []string{"three-one-theorem", "four-two-theorem"},
+		EventCount:     2,
+		SuccessRate:    1,
+		AgentID:        "main",
+		Audience:       "shared",
+		SourceProvider: "test-provider",
+		SourceModel:    "test-model",
 	}, []skills.SkillInfo{{
 		Name:        "three-one-theorem",
 		Path:        skillPath,
@@ -216,9 +224,13 @@ func TestLLMDraftGenerator_BuildPromptIncludesTaskEvidence(t *testing.T) {
 	generator := evolution.NewLLMDraftGenerator(provider, "", &recordingDraftGenerator{})
 
 	_, err := generator.GenerateDraftWithEvidence(context.Background(), evolution.LearningRecord{
-		ID:      "rule-1",
-		Label:   "calculate-with-three-one-theorem",
-		Summary: "调用三一定理计算",
+		ID:             "rule-1",
+		Label:          "calculate-with-three-one-theorem",
+		Summary:        "调用三一定理计算",
+		AgentID:        "main",
+		Audience:       "shared",
+		SourceProvider: "test-provider",
+		SourceModel:    "test-model",
 	}, nil, evolution.DraftEvidence{
 		TaskRecords: []evolution.LearningRecord{
 			{
@@ -226,6 +238,10 @@ func TestLLMDraftGenerator_BuildPromptIncludesTaskEvidence(t *testing.T) {
 				Summary:        "调用三一定理计算100",
 				FinalOutput:    "100 + 31 = 131; 131 + 42 = 173; 173 - 53 = 120",
 				UsedSkillNames: []string{"three-one-theorem", "four-two-theorem", "five-three-theorem"},
+				AgentID:        "main",
+				Audience:       "shared",
+				SourceProvider: "test-provider",
+				SourceModel:    "test-model",
 			},
 		},
 	})

@@ -13,6 +13,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
@@ -45,6 +47,9 @@ const (
 	logPath   = "logs"
 	panicFile = "launcher_panic.log"
 	logFile   = "launcher.log"
+
+	launcherSetupTokenFile = "launcher-setup-token"
+	launcherSetupTokenEnv  = "PICOCLAW_LAUNCHER_SETUP_TOKEN"
 )
 
 var (
@@ -78,6 +83,38 @@ func isLoopbackLaunchHost(host string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+func generateLauncherSetupToken() (string, error) {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(buf), nil
+}
+
+// prepareLauncherSetupToken returns the one-time first-setup credential. An
+// explicit environment override wins; otherwise a fresh token is written to a
+// 0600 file under the launcher home directory.
+func prepareLauncherSetupToken(picoHome string) (token string, tokenPath string, err error) {
+	if envToken := strings.TrimSpace(os.Getenv(launcherSetupTokenEnv)); envToken != "" {
+		return envToken, "", nil
+	}
+	token, err = generateLauncherSetupToken()
+	if err != nil {
+		return "", "", err
+	}
+	if err := os.MkdirAll(picoHome, 0o700); err != nil {
+		return "", "", err
+	}
+	tokenPath = filepath.Join(picoHome, launcherSetupTokenFile)
+	if err := os.WriteFile(tokenPath, []byte(token+"\n"), 0o600); err != nil {
+		return "", "", err
+	}
+	if err := os.Chmod(tokenPath, 0o600); err != nil {
+		return "", "", err
+	}
+	return token, tokenPath, nil
 }
 
 func launcherBrowserLaunchSuffix(
@@ -619,10 +656,7 @@ func main() {
 	}
 	listeners := openResult.Listeners
 
-	dashboardSessionCookie, dashErr := middleware.NewLauncherDashboardSessionCookie()
-	if dashErr != nil {
-		logger.Fatalf("Dashboard auth setup failed: %v", dashErr)
-	}
+	dashboardSessions := middleware.NewLauncherDashboardSessions()
 
 	// Open the bcrypt password store (creates the DB file on first run).
 	authStore, authStoreErr := dashboardauth.New(picoHome)
@@ -669,27 +703,64 @@ func main() {
 
 	var localAutoLogin *middleware.LauncherDashboardLocalAutoLogin
 	needsInitialSetup := false
+	initializedKnown := false
 	if passwordStore != nil {
 		initialized, initErr := passwordStore.IsInitialized(context.Background())
 		if initErr != nil {
 			logger.ErrorC("web", fmt.Sprintf("Warning: could not check dashboard password state: %v", initErr))
-		} else if !initialized {
-			needsInitialSetup = true
-		} else if shouldEnableLocalAutoLogin(*noBrowser, openResult.ProbeHost) {
-			localAutoLogin, err = middleware.NewLauncherDashboardLocalAutoLogin(5 * time.Minute)
-			if err != nil {
-				logger.Fatalf("Failed to create local auto-login grant: %v", err)
+		} else {
+			initializedKnown = true
+			if !initialized {
+				needsInitialSetup = true
+			} else if shouldEnableLocalAutoLogin(*noBrowser, openResult.ProbeHost) {
+				localAutoLogin, err = middleware.NewLauncherDashboardLocalAutoLogin(5 * time.Minute)
+				if err != nil {
+					logger.Fatalf("Failed to create local auto-login grant: %v", err)
+				}
 			}
 		}
+	}
+
+	var setupToken string
+	var setupTokenPath string
+	if needsInitialSetup {
+		setupToken, setupTokenPath, err = prepareLauncherSetupToken(picoHome)
+		if err != nil {
+			logger.ErrorC("web", fmt.Sprintf("Warning: could not prepare dashboard setup token: %v", err))
+			setupToken = ""
+			setupTokenPath = ""
+		} else if setupTokenPath != "" {
+			logger.InfoC("web", fmt.Sprintf("Dashboard first-time setup token written to %s", setupTokenPath))
+		}
+	} else if initializedKnown {
+		// Remove any stale one-time token after the password is set.
+		staleTokenPath := filepath.Join(picoHome, launcherSetupTokenFile)
+		if removeErr := os.Remove(staleTokenPath); removeErr != nil && !os.IsNotExist(removeErr) {
+			logger.WarnC("web", fmt.Sprintf("Warning: could not remove stale setup token file: %v", removeErr))
+		}
+	}
+
+	clientIPResolver, err := middleware.NewClientIPResolver(launcherCfg.TrustedProxyCIDRs)
+	if err != nil {
+		logger.Fatalf("Invalid trusted proxy CIDR configuration: %v", err)
 	}
 
 	// Initialize Server components
 	mux := http.NewServeMux()
 
 	api.RegisterLauncherAuthRoutes(mux, api.LauncherAuthRouteOpts{
-		SessionCookie: dashboardSessionCookie,
-		PasswordStore: passwordStore,
-		StoreError:    authStoreErr,
+		Sessions:         dashboardSessions,
+		PasswordStore:    passwordStore,
+		StoreError:       authStoreErr,
+		SetupToken:       setupToken,
+		ClientIPResolver: clientIPResolver,
+		OnSetupComplete: func() {
+			if setupTokenPath != "" {
+				if removeErr := os.Remove(setupTokenPath); removeErr != nil && !os.IsNotExist(removeErr) {
+					logger.WarnC("web", fmt.Sprintf("Warning: could not remove setup token file: %v", removeErr))
+				}
+			}
+		},
 	})
 
 	// API Routes (e.g. /api/status)
@@ -719,7 +790,7 @@ func main() {
 	}
 
 	dashAuth := middleware.LauncherDashboardAuth(middleware.LauncherDashboardAuthConfig{
-		ExpectedCookie: dashboardSessionCookie,
+		Sessions:       dashboardSessions,
 		LocalAutoLogin: localAutoLogin,
 	}, accessControlledMux)
 
@@ -743,6 +814,11 @@ func main() {
 				fmt.Println("  First-time setup: open /launcher-setup to create the dashboard password.")
 			} else {
 				fmt.Println("  Launcher will open /launcher-setup automatically.")
+			}
+			if setupTokenPath != "" {
+				fmt.Printf("  First-time setup token file: %s\n", setupTokenPath)
+			} else if setupToken != "" {
+				fmt.Printf("  First-time setup token: provided via %s\n", launcherSetupTokenEnv)
 			}
 			fmt.Println()
 		}

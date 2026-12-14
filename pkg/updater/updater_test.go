@@ -8,15 +8,17 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"aead.dev/minisign"
 )
 
 // matchesMagic checks whether the file at path looks like a platform binary
@@ -41,18 +43,130 @@ func matchesMagic(path, platform string) (bool, error) {
 	return false, nil
 }
 
-type testReleaseAsset struct {
-	Name               string `json:"name"`
-	BrowserDownloadURL string `json:"browser_download_url"`
-	Digest             string `json:"digest,omitempty"`
+const testReleaseAPIPath = "/repos/sipeed/picoclaw/releases/latest"
+
+var testReleaseAPIURL = GetProdReleaseAPIURL()
+
+func officialAssetPath(name string) string {
+	return officialReleaseDownloadPrefix + "v1.2.3/" + name
 }
 
-type testReleasePayload struct {
-	TagName string             `json:"tag_name"`
-	Assets  []testReleaseAsset `json:"assets"`
+func officialAssetURL(name string) string {
+	return "https://github.com" + officialAssetPath(name)
 }
 
-const testReleaseAPIPath = "/api.github.com/repos/sipeed/picoclaw/releases/latest"
+type rewriteTransport struct {
+	target *url.URL
+	base   http.RoundTripper
+}
+
+func (rt *rewriteTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	clone := req.Clone(req.Context())
+	u := *clone.URL
+	u.Scheme = rt.target.Scheme
+	u.Host = rt.target.Host
+	clone.URL = &u
+	clone.Host = rt.target.Host
+	return rt.base.RoundTrip(clone)
+}
+
+func withTestServerClient(t *testing.T, server *httptest.Server) {
+	t.Helper()
+	target, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatalf("parse test server URL: %v", err)
+	}
+	origClient := httpClient
+	httpClient = &http.Client{
+		Transport: &rewriteTransport{target: target, base: http.DefaultTransport},
+		Timeout:   5 * time.Second,
+	}
+	t.Cleanup(func() {
+		httpClient = origClient
+	})
+}
+
+func newTestSigner(t *testing.T) (minisign.PrivateKey, string) {
+	t.Helper()
+	pub, priv, err := minisign.GenerateKey(nil)
+	if err != nil {
+		t.Fatalf("GenerateKey: %v", err)
+	}
+	keyText, err := pub.MarshalText()
+	if err != nil {
+		t.Fatalf("MarshalText public key: %v", err)
+	}
+	return priv, string(keyText)
+}
+
+func withTrustedPublicKey(t *testing.T, key string) {
+	t.Helper()
+	orig := officialReleasePublicKey
+	officialReleasePublicKey = key
+	t.Cleanup(func() {
+		officialReleasePublicKey = orig
+	})
+}
+
+func signedPayload(name string, archive []byte, priv minisign.PrivateKey) (releaseJSON, []byte) {
+	sum := sha256.Sum256(archive)
+	sig := minisign.Sign(priv, archive)
+	payload := releaseJSON{
+		TagName: "v1.2.3",
+		Assets: []releaseJSONAsset{
+			{
+				Name:               name,
+				BrowserDownloadURL: officialAssetURL(name),
+				Digest:             "sha256:" + hex.EncodeToString(sum[:]),
+			},
+			{
+				Name:               name + ".minisig",
+				BrowserDownloadURL: officialAssetURL(name + ".minisig"),
+			},
+		},
+	}
+	return payload, sig
+}
+
+func newReleaseServer(payload releaseJSON, handlers map[string]http.HandlerFunc) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == testReleaseAPIPath {
+			writeReleasePayload(w, payload)
+			return
+		}
+		if h, ok := handlers[r.URL.Path]; ok {
+			h(w, r)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+}
+
+func staticHandler(body []byte) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(body)
+	}
+}
+
+func writeOldTarget(t *testing.T) string {
+	t.Helper()
+	target := filepath.Join(t.TempDir(), "picoclaw")
+	if err := os.WriteFile(target, []byte("old binary content"), 0o755); err != nil {
+		t.Fatalf("write old target: %v", err)
+	}
+	return target
+}
+
+func assertTargetContent(t *testing.T, target, want string) {
+	t.Helper()
+	got, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatalf("read target: %v", err)
+	}
+	if string(got) != want {
+		t.Fatalf("target content = %q, want %q", string(got), want)
+	}
+}
 
 // TestDownloadAndExtractRelease_IntegrationLatestRelease downloads the latest
 // public release for a single platform as an opt-in smoke test.
@@ -63,15 +177,18 @@ func TestDownloadAndExtractRelease_IntegrationLatestRelease(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test in short mode")
 	}
+	if strings.TrimSpace(officialReleasePublicKey) == "" {
+		t.Skip("skipping integration test: no official release signing key configured")
+	}
 
 	const platform = "linux"
 	const arch = "amd64"
 	apiURL := GetProdReleaseAPIURL()
-	assetURL, checksum, err := findAssetInfo(apiURL, platform, arch)
+	asset, _, err := findReleaseAsset(apiURL, platform, arch, false)
 	if err != nil {
-		t.Fatalf("findAssetInfo failed for %s/%s: %v", platform, arch, err)
+		t.Fatalf("findReleaseAsset failed for %s/%s: %v", platform, arch, err)
 	}
-	t.Logf("asset URL: %s checksum: %s", assetURL, checksum)
+	t.Logf("asset URL: %s checksum: %s", asset.URL, asset.Checksum)
 
 	dir, err := DownloadAndExtractRelease(apiURL, platform, arch)
 	if err != nil {
@@ -106,43 +223,52 @@ func TestDownloadAndExtractRelease_IntegrationLatestRelease(t *testing.T) {
 	}
 }
 
-func TestFindAssetInfo_SelectsPreferredAsset(t *testing.T) {
-	var server *httptest.Server
-	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case testReleaseAPIPath:
-			writeReleasePayload(w, testReleasePayload{
-				TagName: "v0.2.6",
-				Assets: []testReleaseAsset{
-					{
-						Name:               "picoclaw_Linux_x86_64.zip",
-						BrowserDownloadURL: server.URL + "/assets/picoclaw_Linux_x86_64.zip",
-						Digest:             "sha256:" + strings.Repeat("1", 64),
-					},
-					{
-						Name:               "picoclaw_Linux_x86_64.tar.gz",
-						BrowserDownloadURL: server.URL + "/assets/picoclaw_Linux_x86_64.tar.gz",
-						Digest:             "sha256:" + strings.Repeat("2", 64),
-					},
-					{
-						Name:               "picoclaw_Windows_x86_64.zip",
-						BrowserDownloadURL: server.URL + "/assets/picoclaw_Windows_x86_64.zip",
-						Digest:             "sha256:" + strings.Repeat("3", 64),
-					},
-					{
-						Name:               "picoclaw_Windows_arm64.zip",
-						BrowserDownloadURL: server.URL + "/assets/picoclaw_Windows_arm64.zip",
-						Digest:             "sha256:" + strings.Repeat("4", 64),
-					},
-				},
-			})
-		default:
-			http.NotFound(w, r)
-		}
-	}))
+func TestFindReleaseAsset_SelectsStrictOfficialAsset(t *testing.T) {
+	payload := releaseJSON{
+		TagName: "v1.2.3",
+		Assets: []releaseJSONAsset{
+			{
+				Name:               "picoclaw_Linux_x86_64.tar.gz",
+				BrowserDownloadURL: officialAssetURL("picoclaw_Linux_x86_64.tar.gz"),
+				Digest:             "sha256:" + strings.Repeat("2", 64),
+			},
+			{
+				Name:               "picoclaw_Linux_x86_64.tar.gz.minisig",
+				BrowserDownloadURL: officialAssetURL("picoclaw_Linux_x86_64.tar.gz.minisig"),
+			},
+			{
+				Name:               "picoclaw_Linux_x86_64.zip",
+				BrowserDownloadURL: officialAssetURL("picoclaw_Linux_x86_64.zip"),
+				Digest:             "sha256:" + strings.Repeat("1", 64),
+			},
+			{
+				Name:               "picoclaw_Linux_x86_64_custom.tar.gz",
+				BrowserDownloadURL: officialAssetURL("picoclaw_Linux_x86_64_custom.tar.gz"),
+				Digest:             "sha256:" + strings.Repeat("9", 64),
+			},
+			{
+				Name:               "picoclaw_Windows_x86_64.zip",
+				BrowserDownloadURL: officialAssetURL("picoclaw_Windows_x86_64.zip"),
+				Digest:             "sha256:" + strings.Repeat("3", 64),
+			},
+			{
+				Name:               "picoclaw_Windows_x86_64.zip.minisig",
+				BrowserDownloadURL: officialAssetURL("picoclaw_Windows_x86_64.zip.minisig"),
+			},
+			{
+				Name:               "picoclaw_Windows_arm64.zip",
+				BrowserDownloadURL: officialAssetURL("picoclaw_Windows_arm64.zip"),
+				Digest:             "sha256:" + strings.Repeat("4", 64),
+			},
+			{
+				Name:               "picoclaw_Windows_arm64.zip.minisig",
+				BrowserDownloadURL: officialAssetURL("picoclaw_Windows_arm64.zip.minisig"),
+			},
+		},
+	}
+	server := newReleaseServer(payload, nil)
 	defer server.Close()
-
-	withTestHTTPClient(t, server.Client())
+	withTestServerClient(t, server)
 
 	tests := []struct {
 		name         string
@@ -152,186 +278,262 @@ func TestFindAssetInfo_SelectsPreferredAsset(t *testing.T) {
 		wantChecksum string
 	}{
 		{
-			name:         "linux prefers tar.gz over zip",
+			name:         "linux amd64 uses exact tar.gz",
 			platform:     "linux",
 			arch:         "amd64",
-			wantURL:      server.URL + "/assets/picoclaw_Linux_x86_64.tar.gz",
+			wantURL:      officialAssetURL("picoclaw_Linux_x86_64.tar.gz"),
 			wantChecksum: strings.Repeat("2", 64),
 		},
 		{
-			name:         "windows amd64 matches x86_64 zip",
+			name:         "windows amd64 uses exact x86_64 zip",
 			platform:     "windows",
 			arch:         "amd64",
-			wantURL:      server.URL + "/assets/picoclaw_Windows_x86_64.zip",
+			wantURL:      officialAssetURL("picoclaw_Windows_x86_64.zip"),
 			wantChecksum: strings.Repeat("3", 64),
 		},
 		{
-			name:         "windows arm64 matches arm64 zip",
+			name:         "windows arm64 uses exact arm64 zip",
 			platform:     "windows",
 			arch:         "arm64",
-			wantURL:      server.URL + "/assets/picoclaw_Windows_arm64.zip",
+			wantURL:      officialAssetURL("picoclaw_Windows_arm64.zip"),
 			wantChecksum: strings.Repeat("4", 64),
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			gotURL, gotChecksum, err := findAssetInfo(server.URL+testReleaseAPIPath, tc.platform, tc.arch)
+			asset, _, err := findReleaseAsset(testReleaseAPIURL, tc.platform, tc.arch, false)
 			if err != nil {
-				t.Fatalf(
-					"findAssetInfo(%q, %q, %q) error: %v",
-					server.URL+testReleaseAPIPath,
-					tc.platform,
-					tc.arch,
-					err,
-				)
+				t.Fatalf("findReleaseAsset(%q, %q) error: %v", tc.platform, tc.arch, err)
 			}
-			if gotURL != tc.wantURL {
-				t.Fatalf("assetURL = %q, want %q", gotURL, tc.wantURL)
+			if asset.URL != tc.wantURL {
+				t.Fatalf("assetURL = %q, want %q", asset.URL, tc.wantURL)
 			}
-			if gotChecksum != tc.wantChecksum {
-				t.Fatalf("checksum = %q, want %q", gotChecksum, tc.wantChecksum)
+			if asset.Checksum != tc.wantChecksum {
+				t.Fatalf("checksum = %q, want %q", asset.Checksum, tc.wantChecksum)
+			}
+		})
+	}
+
+	t.Run("unknown platform is rejected", func(t *testing.T) {
+		if _, _, err := findReleaseAsset(testReleaseAPIURL, "plan9", "amd64", false); err == nil {
+			t.Fatal("expected unsupported platform error")
+		}
+	})
+	t.Run("unknown arch is rejected", func(t *testing.T) {
+		if _, _, err := findReleaseAsset(testReleaseAPIURL, "linux", "mips", false); err == nil {
+			t.Fatal("expected unsupported arch error")
+		}
+	})
+}
+
+func TestFindReleaseAsset_RejectsSimilarAssetName(t *testing.T) {
+	payload := releaseJSON{
+		TagName: "v1.2.3",
+		Assets: []releaseJSONAsset{
+			{
+				Name:               "picoclaw_Linux_x86_64_custom.tar.gz",
+				BrowserDownloadURL: officialAssetURL("picoclaw_Linux_x86_64_custom.tar.gz"),
+				Digest:             "sha256:" + strings.Repeat("9", 64),
+			},
+			{
+				Name:               "picoclaw_Linux_x86_64_custom.tar.gz.minisig",
+				BrowserDownloadURL: officialAssetURL("picoclaw_Linux_x86_64_custom.tar.gz.minisig"),
+			},
+		},
+	}
+	server := newReleaseServer(payload, nil)
+	defer server.Close()
+	withTestServerClient(t, server)
+
+	if _, _, err := findReleaseAsset(testReleaseAPIURL, "linux", "amd64", false); err == nil {
+		t.Fatal("expected error for non-matching asset name")
+	}
+}
+
+func TestFindReleaseAsset_UsesChecksumAssetWhenDigestMissing(t *testing.T) {
+	const checksum = "77b564f36da6d1e02169d0ecc837728eecb9ef983c317d9186ac9651798b924c"
+	payload := releaseJSON{
+		TagName: "v1.2.3",
+		Assets: []releaseJSONAsset{
+			{
+				Name:               "picoclaw_Windows_x86_64.zip",
+				BrowserDownloadURL: officialAssetURL("picoclaw_Windows_x86_64.zip"),
+			},
+			{
+				Name:               "picoclaw_Windows_x86_64.zip.minisig",
+				BrowserDownloadURL: officialAssetURL("picoclaw_Windows_x86_64.zip.minisig"),
+			},
+			{
+				Name:               "checksums.txt",
+				BrowserDownloadURL: officialAssetURL("checksums.txt"),
+			},
+		},
+	}
+	server := newReleaseServer(payload, map[string]http.HandlerFunc{
+		officialAssetPath("checksums.txt"): staticHandler([]byte(
+			strings.Repeat("a", 64) + "  other.zip\n" +
+				checksum + "  picoclaw_Windows_x86_64.zip\n",
+		)),
+	})
+	defer server.Close()
+	withTestServerClient(t, server)
+
+	asset, _, err := findReleaseAsset(testReleaseAPIURL, "windows", "amd64", false)
+	if err != nil {
+		t.Fatalf("findReleaseAsset returned error: %v", err)
+	}
+	if asset.URL != officialAssetURL("picoclaw_Windows_x86_64.zip") {
+		t.Fatalf("assetURL = %q", asset.URL)
+	}
+	if asset.Checksum != checksum {
+		t.Fatalf("checksum = %q, want %q", asset.Checksum, checksum)
+	}
+}
+
+func TestResolveReleaseSource_OfficialOnlyByDefault(t *testing.T) {
+	valid := map[string]string{
+		"": GetProdReleaseAPIURL(),
+		"https://api.github.com/repos/sipeed/picoclaw/releases/latest":       GetProdReleaseAPIURL(),
+		"https://api.github.com/repos/sipeed/picoclaw/releases/tags/nightly": GetNightlyReleaseAPIURL(),
+		"https://github.com/sipeed/picoclaw/releases/latest":                 GetProdReleaseAPIURL(),
+		"https://github.com/sipeed/picoclaw/releases/tag/v1.2.3":             GetReleaseTagAPIURL("sipeed", "v1.2.3"),
+		"https://github.com/sipeed/picoclaw":                                 GetProdReleaseAPIURL(),
+		"https://github.com/sipeed/picoclaw/releases/tag/v1.2.3-nightly.1":   GetReleaseTagAPIURL("sipeed", "v1.2.3-nightly.1"),
+	}
+	for input, want := range valid {
+		got, policy, err := resolveReleaseSource(input, false)
+		if err != nil {
+			t.Fatalf("resolveReleaseSource(%q) error: %v", input, err)
+		}
+		if got != want {
+			t.Fatalf("resolveReleaseSource(%q) = %q, want %q", input, got, want)
+		}
+		if !policy.official {
+			t.Fatalf("resolveReleaseSource(%q) should use official policy", input)
+		}
+	}
+
+	invalid := []string{
+		"http://api.github.com/repos/sipeed/picoclaw/releases/latest",
+		"http://github.com/sipeed/picoclaw/releases/latest",
+		"https://api.github.com/repos/evil/picoclaw/releases/latest",
+		"https://api.github.com/repos/sipeed/evil/releases/latest",
+		"https://github.com/evil/picoclaw/releases/latest",
+		"https://github.com/sipeed/picoclaw-fork/releases/latest",
+		"https://evil.example/repos/sipeed/picoclaw/releases/latest",
+		"https://api.github.com.evil.example/repos/sipeed/picoclaw/releases/latest",
+		"https://api.github.com/repos/sipeed/picoclaw/releases/tags/bad/tag",
+		"https://api.github.com:8443/repos/sipeed/picoclaw/releases/latest",
+		"https://api.github.com/repos/sipeed/picoclaw/releases/latest?next=https://evil.example",
+		"ftp://github.com/sipeed/picoclaw/releases/latest",
+	}
+	for _, input := range invalid {
+		if _, _, err := resolveReleaseSource(input, false); err == nil {
+			t.Fatalf("resolveReleaseSource(%q) unexpectedly succeeded", input)
+		}
+	}
+
+	if _, _, err := resolveReleaseSource("https://release.example/payload.json", false); err == nil {
+		t.Fatal("custom source should require explicit authorization")
+	}
+	if _, _, err := resolveReleaseSource("http://release.example/payload.json", true); err == nil {
+		t.Fatal("custom source must still require HTTPS")
+	}
+	got, policy, err := resolveReleaseSource("https://release.example/payload.json", true)
+	if err != nil {
+		t.Fatalf("custom source with explicit authorization error: %v", err)
+	}
+	if got != "https://release.example/payload.json" || policy.official {
+		t.Fatalf("custom source resolved to %q official=%v", got, policy.official)
+	}
+}
+
+func TestFindReleaseAsset_RejectsUntrustedAssetURL(t *testing.T) {
+	cases := []struct {
+		name    string
+		assetID string
+	}{
+		{name: "http downgrade", assetID: "http://github.com" + officialAssetPath("picoclaw_Linux_x86_64.tar.gz")},
+		{name: "untrusted host", assetID: "https://evil.example/picoclaw_Linux_x86_64.tar.gz"},
+		{name: "official host wrong repo", assetID: "https://github.com/evil/picoclaw/releases/download/v1.2.3/picoclaw_Linux_x86_64.tar.gz"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			payload := releaseJSON{
+				TagName: "v1.2.3",
+				Assets: []releaseJSONAsset{
+					{
+						Name:               "picoclaw_Linux_x86_64.tar.gz",
+						BrowserDownloadURL: tc.assetID,
+						Digest:             "sha256:" + strings.Repeat("2", 64),
+					},
+					{
+						Name:               "picoclaw_Linux_x86_64.tar.gz.minisig",
+						BrowserDownloadURL: officialAssetURL("picoclaw_Linux_x86_64.tar.gz.minisig"),
+					},
+				},
+			}
+			server := newReleaseServer(payload, nil)
+			defer server.Close()
+			withTestServerClient(t, server)
+
+			if _, _, err := findReleaseAsset(testReleaseAPIURL, "linux", "amd64", false); err == nil {
+				t.Fatal("expected untrusted asset URL error")
 			}
 		})
 	}
 }
 
-func TestFindAssetInfo_UsesChecksumAssetWhenDigestMissing(t *testing.T) {
-	const checksum = "77b564f36da6d1e02169d0ecc837728eecb9ef983c317d9186ac9651798b924c"
+func TestUpdateSelf_AppliesVerifiedSignedRelease(t *testing.T) {
+	priv, pubKey := newTestSigner(t)
+	withTrustedPublicKey(t, pubKey)
 
-	var server *httptest.Server
-	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case testReleaseAPIPath:
-			writeReleasePayload(w, testReleasePayload{
-				TagName: "v0.2.6",
-				Assets: []testReleaseAsset{
-					{
-						Name:               "picoclaw_Windows_x86_64.zip",
-						BrowserDownloadURL: server.URL + "/assets/picoclaw_Windows_x86_64.zip",
-					},
-					{
-						Name:               "checksums.txt",
-						BrowserDownloadURL: server.URL + "/assets/checksums.txt",
-					},
-				},
-			})
-		case "/assets/checksums.txt":
-			_, _ = io.WriteString(w, checksum+"  picoclaw_Windows_x86_64.zip\n")
-		case "/assets/picoclaw_Windows_x86_64.zip":
-			w.WriteHeader(http.StatusInternalServerError)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer server.Close()
-
-	withTestHTTPClient(t, server.Client())
-
-	gotURL, gotChecksum, err := findAssetInfo(server.URL+testReleaseAPIPath, "windows", "amd64")
-	if err != nil {
-		t.Fatalf("findAssetInfo returned error: %v", err)
-	}
-	if gotURL != server.URL+"/assets/picoclaw_Windows_x86_64.zip" {
-		t.Fatalf("assetURL = %q, want %q", gotURL, server.URL+"/assets/picoclaw_Windows_x86_64.zip")
-	}
-	if gotChecksum != checksum {
-		t.Fatalf("checksum = %q, want %q", gotChecksum, checksum)
-	}
-}
-
-func TestDownloadAndExtractRelease_ExtractsTarGz(t *testing.T) {
-	tarGzContent := buildTestTarGz(t, map[string]string{
-		"picoclaw_Linux_x86_64/picoclaw": "test linux binary payload",
+	archive := buildTestTarGz(t, map[string]string{
+		"picoclaw_Linux_x86_64/picoclaw": "new binary content",
 	})
-	sum := sha256.Sum256(tarGzContent)
-	checksum := hex.EncodeToString(sum[:])
-
-	var server *httptest.Server
-	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case testReleaseAPIPath:
-			writeReleasePayload(w, testReleasePayload{
-				TagName: "v0.2.6",
-				Assets: []testReleaseAsset{
-					{
-						Name:               "picoclaw_Linux_x86_64.tar.gz",
-						BrowserDownloadURL: server.URL + "/assets/picoclaw_Linux_x86_64.tar.gz",
-						Digest:             "sha256:" + checksum,
-					},
-				},
-			})
-		case "/assets/picoclaw_Linux_x86_64.tar.gz":
-			w.Header().Set("Content-Type", "application/gzip")
-			_, _ = w.Write(tarGzContent)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
+	assetName := "picoclaw_Linux_x86_64.tar.gz"
+	payload, sig := signedPayload(assetName, archive, priv)
+	server := newReleaseServer(payload, map[string]http.HandlerFunc{
+		officialAssetPath(assetName):              staticHandler(archive),
+		officialAssetPath(assetName + ".minisig"): staticHandler(sig),
+	})
 	defer server.Close()
+	withTestServerClient(t, server)
 
-	withTestHTTPClient(t, server.Client())
-
-	dir, err := DownloadAndExtractRelease(server.URL+testReleaseAPIPath, "linux", "amd64")
-	if err != nil {
-		t.Fatalf("DownloadAndExtractRelease returned error: %v", err)
+	target := writeOldTarget(t)
+	if err := updateSelfFromRelease(testReleaseAPIURL, "linux", "amd64", "picoclaw", false, target); err != nil {
+		t.Fatalf("updateSelfFromRelease returned error: %v", err)
 	}
-	defer os.RemoveAll(dir)
-
-	binPath, err := findBinaryInDir(dir, "picoclaw")
-	if err != nil {
-		t.Fatalf("findBinaryInDir returned error: %v", err)
-	}
-
-	bs, err := os.ReadFile(binPath)
-	if err != nil {
-		t.Fatalf("ReadFile extracted asset: %v", err)
-	}
-	if got := string(bs); got != "test linux binary payload" {
-		t.Fatalf("extracted content = %q, want %q", got, "test linux binary payload")
-	}
+	assertTargetContent(t, target, "new binary content")
 }
 
 func TestDownloadAndExtractRelease_RetriesTransientAssetFailure(t *testing.T) {
+	priv, pubKey := newTestSigner(t)
+	withTrustedPublicKey(t, pubKey)
+
 	zipContent := buildTestZip(t, map[string]string{
 		"picoclaw.exe": "test windows binary payload",
 	})
-	sum := sha256.Sum256(zipContent)
-	checksum := hex.EncodeToString(sum[:])
+	assetName := "picoclaw_Windows_x86_64.zip"
+	payload, sig := signedPayload(assetName, zipContent, priv)
 
 	var assetAttempts int
-	var server *httptest.Server
-	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api.github.com/repos/sipeed/picoclaw/releases/latest":
-			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprintf(
-				w,
-				`{"tag_name":"v0.2.6","assets":[{"name":"picoclaw_Windows_x86_64.zip","browser_download_url":%q,"digest":"sha256:%s"}]}`,
-				server.URL+"/assets/picoclaw_Windows_x86_64.zip",
-				checksum,
-			)
-		case "/assets/picoclaw_Windows_x86_64.zip":
+	server := newReleaseServer(payload, map[string]http.HandlerFunc{
+		officialAssetPath(assetName): func(w http.ResponseWriter, _ *http.Request) {
 			assetAttempts++
 			if assetAttempts == 1 {
 				w.WriteHeader(http.StatusGatewayTimeout)
 				return
 			}
-			w.Header().Set("Content-Type", "application/zip")
 			_, _ = w.Write(zipContent)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
+		},
+		officialAssetPath(assetName + ".minisig"): staticHandler(sig),
+	})
 	defer server.Close()
+	withTestServerClient(t, server)
 
-	withTestHTTPClient(t, server.Client())
-
-	dir, err := DownloadAndExtractRelease(
-		server.URL+"/api.github.com/repos/sipeed/picoclaw/releases/latest",
-		"windows",
-		"amd64",
-	)
+	dir, err := DownloadAndExtractRelease(testReleaseAPIURL, "windows", "amd64")
 	if err != nil {
 		t.Fatalf("DownloadAndExtractRelease returned error: %v", err)
 	}
@@ -340,13 +542,242 @@ func TestDownloadAndExtractRelease_RetriesTransientAssetFailure(t *testing.T) {
 	if assetAttempts != 2 {
 		t.Fatalf("asset attempts = %d, want 2", assetAttempts)
 	}
-
 	bs, err := os.ReadFile(filepath.Join(dir, "picoclaw.exe"))
 	if err != nil {
 		t.Fatalf("ReadFile extracted asset: %v", err)
 	}
 	if got := string(bs); got != "test windows binary payload" {
 		t.Fatalf("extracted content = %q, want %q", got, "test windows binary payload")
+	}
+}
+
+func TestUpdateSelf_RejectsUntrustedReleasesAndKeepsOldBinary(t *testing.T) {
+	priv, pubKey := newTestSigner(t)
+	archive := buildTestTarGz(t, map[string]string{
+		"picoclaw_Linux_x86_64/picoclaw": "new binary content",
+	})
+	assetName := "picoclaw_Linux_x86_64.tar.gz"
+	validPayload, validSig := signedPayload(assetName, archive, priv)
+	_ = validPayload
+	_ = validSig
+
+	t.Run("forged digest", func(t *testing.T) {
+		withTrustedPublicKey(t, pubKey)
+		payload, sig := signedPayload(assetName, archive, priv)
+		payload.Assets[0].Digest = "sha256:" + strings.Repeat("0", 64)
+		server := newReleaseServer(payload, map[string]http.HandlerFunc{
+			officialAssetPath(assetName):              staticHandler(archive),
+			officialAssetPath(assetName + ".minisig"): staticHandler(sig),
+		})
+		defer server.Close()
+		withTestServerClient(t, server)
+
+		target := writeOldTarget(t)
+		err := updateSelfFromRelease(testReleaseAPIURL, "linux", "amd64", "picoclaw", false, target)
+		if err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
+			t.Fatalf("expected checksum mismatch, got %v", err)
+		}
+		assertTargetContent(t, target, "old binary content")
+	})
+
+	t.Run("forged checksum manifest", func(t *testing.T) {
+		withTrustedPublicKey(t, pubKey)
+		payload, sig := signedPayload(assetName, archive, priv)
+		payload.Assets[0].Digest = ""
+		payload.Assets = append(payload.Assets, releaseJSONAsset{
+			Name:               "checksums.txt",
+			BrowserDownloadURL: officialAssetURL("checksums.txt"),
+		})
+		server := newReleaseServer(payload, map[string]http.HandlerFunc{
+			officialAssetPath("checksums.txt"): staticHandler([]byte(
+				strings.Repeat("0", 64) + "  " + assetName + "\n",
+			)),
+			officialAssetPath(assetName):              staticHandler(archive),
+			officialAssetPath(assetName + ".minisig"): staticHandler(sig),
+		})
+		defer server.Close()
+		withTestServerClient(t, server)
+
+		target := writeOldTarget(t)
+		err := updateSelfFromRelease(testReleaseAPIURL, "linux", "amd64", "picoclaw", false, target)
+		if err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
+			t.Fatalf("expected checksum mismatch, got %v", err)
+		}
+		assertTargetContent(t, target, "old binary content")
+	})
+
+	t.Run("missing signature asset", func(t *testing.T) {
+		withTrustedPublicKey(t, pubKey)
+		payload, _ := signedPayload(assetName, archive, priv)
+		payload.Assets = payload.Assets[:1]
+		server := newReleaseServer(payload, map[string]http.HandlerFunc{
+			officialAssetPath(assetName): staticHandler(archive),
+		})
+		defer server.Close()
+		withTestServerClient(t, server)
+
+		target := writeOldTarget(t)
+		err := updateSelfFromRelease(testReleaseAPIURL, "linux", "amd64", "picoclaw", false, target)
+		if err == nil || !strings.Contains(err.Error(), "no signature found") {
+			t.Fatalf("expected missing signature error, got %v", err)
+		}
+		assertTargetContent(t, target, "old binary content")
+	})
+
+	t.Run("invalid signature", func(t *testing.T) {
+		withTrustedPublicKey(t, pubKey)
+		_, wrongPubKey := newTestSigner(t)
+		withTrustedPublicKey(t, wrongPubKey)
+		payload, sig := signedPayload(assetName, archive, priv)
+		server := newReleaseServer(payload, map[string]http.HandlerFunc{
+			officialAssetPath(assetName):              staticHandler(archive),
+			officialAssetPath(assetName + ".minisig"): staticHandler(sig),
+		})
+		defer server.Close()
+		withTestServerClient(t, server)
+
+		target := writeOldTarget(t)
+		err := updateSelfFromRelease(testReleaseAPIURL, "linux", "amd64", "picoclaw", false, target)
+		if err == nil || !strings.Contains(err.Error(), "signature verification failed") {
+			t.Fatalf("expected signature verification failure, got %v", err)
+		}
+		assertTargetContent(t, target, "old binary content")
+	})
+
+	t.Run("missing trusted signing key fails closed", func(t *testing.T) {
+		withTrustedPublicKey(t, "")
+		payload, sig := signedPayload(assetName, archive, priv)
+		server := newReleaseServer(payload, map[string]http.HandlerFunc{
+			officialAssetPath(assetName):              staticHandler(archive),
+			officialAssetPath(assetName + ".minisig"): staticHandler(sig),
+		})
+		defer server.Close()
+		withTestServerClient(t, server)
+
+		target := writeOldTarget(t)
+		err := updateSelfFromRelease(testReleaseAPIURL, "linux", "amd64", "picoclaw", false, target)
+		if err == nil || !strings.Contains(err.Error(), "no trusted release signing key") {
+			t.Fatalf("expected fail-closed trusted key error, got %v", err)
+		}
+		assertTargetContent(t, target, "old binary content")
+	})
+
+	t.Run("wrong binary in archive", func(t *testing.T) {
+		withTrustedPublicKey(t, pubKey)
+		wrongArchive := buildTestTarGz(t, map[string]string{
+			"picoclaw_Linux_x86_64/other": "new binary content",
+		})
+		payload, sig := signedPayload(assetName, wrongArchive, priv)
+		server := newReleaseServer(payload, map[string]http.HandlerFunc{
+			officialAssetPath(assetName):              staticHandler(wrongArchive),
+			officialAssetPath(assetName + ".minisig"): staticHandler(sig),
+		})
+		defer server.Close()
+		withTestServerClient(t, server)
+
+		target := writeOldTarget(t)
+		err := updateSelfFromRelease(testReleaseAPIURL, "linux", "amd64", "picoclaw", false, target)
+		if err == nil || !strings.Contains(err.Error(), "not found in archive") {
+			t.Fatalf("expected wrong binary error, got %v", err)
+		}
+		assertTargetContent(t, target, "old binary content")
+	})
+
+	t.Run("wrong platform or arch", func(t *testing.T) {
+		withTrustedPublicKey(t, pubKey)
+		server := newReleaseServer(validPayload, map[string]http.HandlerFunc{
+			officialAssetPath(assetName):              staticHandler(archive),
+			officialAssetPath(assetName + ".minisig"): staticHandler(validSig),
+		})
+		defer server.Close()
+		withTestServerClient(t, server)
+
+		target := writeOldTarget(t)
+		err := updateSelfFromRelease(testReleaseAPIURL, "linux", "mips", "picoclaw", false, target)
+		if err == nil || !strings.Contains(err.Error(), "unsupported arch") {
+			t.Fatalf("expected unsupported arch error, got %v", err)
+		}
+		assertTargetContent(t, target, "old binary content")
+
+		err = updateSelfFromRelease(testReleaseAPIURL, "windows", "amd64", "picoclaw", false, target)
+		if err == nil || !strings.Contains(err.Error(), "no release asset matching") {
+			t.Fatalf("expected missing platform asset error, got %v", err)
+		}
+		assertTargetContent(t, target, "old binary content")
+	})
+
+	t.Run("wrong binary name request", func(t *testing.T) {
+		withTrustedPublicKey(t, pubKey)
+		target := writeOldTarget(t)
+		err := updateSelfFromRelease(testReleaseAPIURL, "linux", "amd64", "other-binary", false, target)
+		if err == nil || !strings.Contains(err.Error(), "unsupported update binary") {
+			t.Fatalf("expected unsupported binary error, got %v", err)
+		}
+		assertTargetContent(t, target, "old binary content")
+	})
+
+	t.Run("http downgrade release url", func(t *testing.T) {
+		withTrustedPublicKey(t, pubKey)
+		target := writeOldTarget(t)
+		err := updateSelfFromRelease("http://api.github.com"+testReleaseAPIPath, "linux", "amd64", "picoclaw", false, target)
+		if err == nil || !strings.Contains(err.Error(), "untrusted release source") {
+			t.Fatalf("expected untrusted source error, got %v", err)
+		}
+		assertTargetContent(t, target, "old binary content")
+	})
+
+	t.Run("untrusted repository release url", func(t *testing.T) {
+		withTrustedPublicKey(t, pubKey)
+		target := writeOldTarget(t)
+		err := updateSelfFromRelease(
+			"https://api.github.com/repos/evil/picoclaw/releases/latest",
+			"linux", "amd64", "picoclaw", false, target,
+		)
+		if err == nil || !strings.Contains(err.Error(), "untrusted release source") {
+			t.Fatalf("expected untrusted source error, got %v", err)
+		}
+		assertTargetContent(t, target, "old binary content")
+	})
+}
+
+func TestDownloadAndExtractRelease_RejectsCrossHostRedirect(t *testing.T) {
+	priv, pubKey := newTestSigner(t)
+	withTrustedPublicKey(t, pubKey)
+
+	archive := buildTestTarGz(t, map[string]string{
+		"picoclaw_Linux_x86_64/picoclaw": "new binary content",
+	})
+	assetName := "picoclaw_Linux_x86_64.tar.gz"
+	payload, sig := signedPayload(assetName, archive, priv)
+	server := newReleaseServer(payload, map[string]http.HandlerFunc{
+		officialAssetPath(assetName): func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "https://evil.example/payload.tar.gz", http.StatusFound)
+		},
+		officialAssetPath(assetName + ".minisig"): staticHandler(sig),
+	})
+	defer server.Close()
+	withTestServerClient(t, server)
+
+	target := writeOldTarget(t)
+	err := updateSelfFromRelease(testReleaseAPIURL, "linux", "amd64", "picoclaw", false, target)
+	if err == nil || !strings.Contains(err.Error(), "redirect rejected") {
+		t.Fatalf("expected redirect rejection, got %v", err)
+	}
+	assertTargetContent(t, target, "old binary content")
+}
+
+func TestUpdateSelfChannel_RejectsUnknownChannel(t *testing.T) {
+	if err := UpdateSelfChannel("beta", "picoclaw"); err == nil {
+		t.Fatal("expected unsupported update channel error")
+	}
+	if got := GetReleaseAPIURL("evil"); got != "" {
+		t.Fatalf("GetReleaseAPIURL(evil) = %q, want empty", got)
+	}
+	if got := GetReleaseTagAPIURL("evil", "v1"); got != "" {
+		t.Fatalf("GetReleaseTagAPIURL(evil) = %q, want empty", got)
+	}
+	if got := GetReleaseTagAPIURL("sipeed", "../bad"); got != "" {
+		t.Fatalf("GetReleaseTagAPIURL(bad tag) = %q, want empty", got)
 	}
 }
 
@@ -398,18 +829,7 @@ func buildTestTarGz(t *testing.T, files map[string]string) []byte {
 	return buf.Bytes()
 }
 
-func writeReleasePayload(w http.ResponseWriter, payload testReleasePayload) {
+func writeReleasePayload(w http.ResponseWriter, payload releaseJSON) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(payload)
-}
-
-func withTestHTTPClient(t *testing.T, client *http.Client) {
-	t.Helper()
-
-	origClient := httpClient
-	httpClient = client
-	httpClient.Timeout = 5 * time.Second
-	t.Cleanup(func() {
-		httpClient = origClient
-	})
 }

@@ -47,6 +47,11 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 				finalSuccessfulPath = append([]string(nil), attemptedSkills...)
 			}
 		}
+		chatType := ""
+		if ts.opts.Dispatch.InboundContext != nil {
+			chatType = strings.TrimSpace(ts.opts.Dispatch.InboundContext.ChatType)
+		}
+		sourceProvider, sourceModel := agentPrimaryRecipient(ts.agent)
 		al.emitEvent(
 			runtimeevents.KindAgentTurnEnd,
 			ts.eventMeta("runTurn", "turn.end"),
@@ -64,6 +69,10 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 				SkillContextSnapshots: skillContextSnapshots,
 				ToolKinds:             ts.toolKindsSnapshot(),
 				ToolExecutions:        ts.toolExecutionsSnapshot(),
+				Channel:               ts.channel,
+				ChatType:              chatType,
+				SourceProvider:        sourceProvider,
+				SourceModel:           sourceModel,
 			},
 		)
 	}()

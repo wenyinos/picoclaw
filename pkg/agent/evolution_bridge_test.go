@@ -620,8 +620,10 @@ func TestEvolutionBridge_DraftModeUsesProviderDefaultModel(t *testing.T) {
 			},
 		},
 		Evolution: config.EvolutionConfig{
-			Enabled: true,
-			Mode:    "draft",
+			Enabled:             true,
+			Mode:                "draft",
+			LLMEnabled:          true,
+			LLMAllowedReceivers: config.FlexibleStringSlice{"*"},
 		},
 	}
 
@@ -664,8 +666,10 @@ func TestEvolutionBridge_DraftModePrefersConfigDefaultModelName(t *testing.T) {
 			},
 		},
 		Evolution: config.EvolutionConfig{
-			Enabled: true,
-			Mode:    "draft",
+			Enabled:             true,
+			Mode:                "draft",
+			LLMEnabled:          true,
+			LLMAllowedReceivers: config.FlexibleStringSlice{"*"},
 		},
 	}
 	cfg.Agents.Defaults.ModelName = "resolved-config-model"
@@ -998,9 +1002,11 @@ func TestAgentLoop_ReloadProviderAndConfig_RebuildsEvolutionBridge(t *testing.T)
 			},
 		},
 		Evolution: config.EvolutionConfig{
-			Enabled:  true,
-			Mode:     "apply",
-			StateDir: filepath.Join(t.TempDir(), "evolution-state"),
+			Enabled:             true,
+			Mode:                "apply",
+			StateDir:            filepath.Join(t.TempDir(), "evolution-state"),
+			LLMEnabled:          true,
+			LLMAllowedReceivers: config.FlexibleStringSlice{"*"},
 		},
 	}
 
@@ -1116,14 +1122,18 @@ func seedReadyRule(t *testing.T, workspace string) {
 
 	store := evolution.NewStore(evolution.NewPaths(workspace, ""))
 	rule := evolution.LearningRecord{
-		ID:            "rule-1",
-		Kind:          evolution.RecordKindRule,
-		WorkspaceID:   workspace,
-		CreatedAt:     time.Unix(1700000000, 0).UTC(),
-		Label:         "weather-native-name-path",
-		Summary:       "weather native-name path",
-		Status:        evolution.RecordStatus("ready"),
-		TaskRecordIDs: []string{"task-1", "task-2"},
+		ID:             "rule-1",
+		Kind:           evolution.RecordKindRule,
+		WorkspaceID:    workspace,
+		CreatedAt:      time.Unix(1700000000, 0).UTC(),
+		Label:          "weather-native-name-path",
+		Summary:        "weather native-name path",
+		Status:         evolution.RecordStatus("ready"),
+		TaskRecordIDs:  []string{"task-1", "task-2"},
+		AgentID:        "main",
+		Audience:       "shared",
+		SourceProvider: "openai",
+		SourceModel:    "test-model",
 	}
 	if err := store.AppendLearningRecords([]evolution.LearningRecord{rule}); err != nil {
 		t.Fatalf("AppendLearningRecords: %v", err)
@@ -1138,6 +1148,12 @@ func newEvolutionTestLoop(
 ) *AgentLoop {
 	t.Helper()
 
+	if evo.Enabled {
+		evo.LLMEnabled = true
+		if len(evo.LLMAllowedReceivers) == 0 {
+			evo.LLMAllowedReceivers = config.FlexibleStringSlice{"*"}
+		}
+	}
 	cfg := &config.Config{
 		Agents: config.AgentsConfig{
 			Defaults: config.AgentDefaults{

@@ -283,3 +283,51 @@ func TestServiceReceiptNonConfirmedOutcomesNotReportedSent(t *testing.T) {
 		t.Fatalf("failed outcome = %+v err=%v", receipt, err)
 	}
 }
+
+func TestServiceSeesExternalTargetRevocationAndCreation(t *testing.T) {
+	reg, path := newTestRegistry(t, 0)
+	out := &capturedSend{}
+	svc := NewService(reg, out.send, out.sendMedia)
+	target := mustCreate(t, reg, testTarget("bot-a"))
+	if receipt, err := svc.Send(context.Background(), "bot-a", target.TargetID, "hi", ""); err != nil || receipt.Outcome != OutcomeSent {
+		t.Fatalf("initial send = %+v err=%v", receipt, err)
+	}
+	editor, err := NewRegistry(path, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := editor.Delete("bot-a", target.TargetID); err != nil {
+		t.Fatal(err)
+	}
+	before := len(out.messages())
+	_, err = svc.Send(context.Background(), "bot-a", target.TargetID, "revoked", "")
+	if err == nil || !IsCode(err, CodeUnknownTarget) && !IsCode(err, CodeUnknownBot) {
+		t.Fatalf("send to revoked target error = %v", err)
+	}
+	if len(out.messages()) != before {
+		t.Fatal("revoked target received a message")
+	}
+	newTarget := mustCreate(t, editor, testTarget("bot-a"))
+	if receipt, err := svc.Send(context.Background(), "bot-a", newTarget.TargetID, "fresh", ""); err != nil || receipt.Outcome != OutcomeSent {
+		t.Fatalf("send to newly created target = %+v err=%v", receipt, err)
+	}
+}
+
+func TestServiceDisabledRejectsDelivery(t *testing.T) {
+	svc, reg, out := newTestService(t)
+	target := mustCreate(t, reg, testTarget("bot-a"))
+	svc.SetEnabled(false)
+	if _, err := svc.Send(context.Background(), "bot-a", target.TargetID, "hi", ""); !IsCode(err, CodeNotEnabled) {
+		t.Fatalf("disabled Send error = %v, want not-enabled", err)
+	}
+	if _, err := svc.SendMedia(context.Background(), "bot-a", target.TargetID, []bus.MediaPart{{Type: "image"}}); !IsCode(err, CodeNotEnabled) {
+		t.Fatalf("disabled SendMedia error = %v, want not-enabled", err)
+	}
+	if len(out.messages()) != 0 {
+		t.Fatalf("disabled service delivered %d messages", len(out.messages()))
+	}
+	svc.SetEnabled(true)
+	if receipt, err := svc.Send(context.Background(), "bot-a", target.TargetID, "hi", ""); err != nil || receipt.Outcome != OutcomeSent {
+		t.Fatalf("re-enabled send = %+v err=%v", receipt, err)
+	}
+}

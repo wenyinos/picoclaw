@@ -157,7 +157,7 @@ func (c *LLMPatternClusterer) BuildPatterns(
 	if fallback == nil {
 		fallback = NewHeuristicPatternClusterer(c.minCount, c.now)
 	}
-	if c.provider == nil {
+	if c.provider == nil || !allRecordsExternallyEvaluable(c.provider, tasks) {
 		return fallback.BuildPatterns(ctx, workspace, tasks, existing)
 	}
 	model := strings.TrimSpace(c.model)
@@ -167,6 +167,7 @@ func (c *LLMPatternClusterer) BuildPatterns(
 	if model == "" {
 		return fallback.BuildPatterns(ctx, workspace, tasks, existing)
 	}
+	existingForPrompt := filterExternallyEvaluable(c.provider, existing)
 
 	callCtx, cancel := withLLMCallTimeout(ctx, llmPatternClusterTimeout)
 	defer cancel()
@@ -177,7 +178,7 @@ func (c *LLMPatternClusterer) BuildPatterns(
 		},
 		{
 			Role:    "user",
-			Content: buildPatternClusterPrompt(workspace, tasks, existing),
+			Content: buildPatternClusterPrompt(workspace, tasks, existingForPrompt),
 		},
 	}, nil, model, map[string]any{"temperature": 0})
 	if err != nil || resp == nil || strings.TrimSpace(resp.Content) == "" {
@@ -210,7 +211,9 @@ func (c *LLMPatternClusterer) BuildPatternsWithEvidence(
 	if fallback == nil {
 		fallback = NewHeuristicPatternClusterer(c.minCount, c.now)
 	}
-	if c.provider == nil {
+	if c.provider == nil ||
+		!allRecordsExternallyEvaluable(c.provider, successfulTasks) ||
+		!allRecordsExternallyEvaluable(c.provider, evidenceTasks) {
 		return buildFallbackPatternsWithEvidence(
 			ctx,
 			fallback,
@@ -239,6 +242,7 @@ func (c *LLMPatternClusterer) BuildPatternsWithEvidence(
 	if len(evidenceTasks) == 0 {
 		evidenceTasks = successfulTasks
 	}
+	existingForPrompt := filterExternallyEvaluable(c.provider, existing)
 
 	callCtx, cancel := withLLMCallTimeout(ctx, llmPatternClusterTimeout)
 	defer cancel()
@@ -249,7 +253,7 @@ func (c *LLMPatternClusterer) BuildPatternsWithEvidence(
 		},
 		{
 			Role:    "user",
-			Content: buildPatternClusterPrompt(workspace, evidenceTasks, existing),
+			Content: buildPatternClusterPrompt(workspace, evidenceTasks, existingForPrompt),
 		},
 	}, nil, model, map[string]any{"temperature": 0})
 	if err != nil || resp == nil || strings.TrimSpace(resp.Content) == "" {
@@ -621,6 +625,12 @@ func buildPatternFromCluster(
 	pattern.TaskRecordIDs = taskIDs
 	pattern.ClusterReason = strings.TrimSpace(reason)
 	pattern.Status = RecordStatus("ready")
+	sourceMeta := mergePatternSourceMetadata(tasks, existing)
+	pattern.AgentID = sourceMeta.AgentID
+	pattern.Audience = sourceMeta.Audience
+	pattern.Private = sourceMeta.Private
+	pattern.SourceProvider = sourceMeta.SourceProvider
+	pattern.SourceModel = sourceMeta.SourceModel
 	pattern.Source = nil
 	pattern.SourceRecordIDs = nil
 	pattern.EventCount = 0
@@ -729,4 +739,38 @@ func labelSummary(label string) string {
 		return "Learned task pattern."
 	}
 	return strings.ToUpper(label[:1]) + label[1:] + "."
+}
+
+// mergePatternSourceMetadata derives conservative source markers for a
+// pattern. Mixed-agent, private or unmarked task evidence makes the pattern
+// local-only (Private=true or empty AgentID), preventing external evaluation.
+func mergePatternSourceMetadata(tasks []LearningRecord, existing LearningRecord) LearningRecord {
+	records := make([]LearningRecord, 0, len(tasks)+1)
+	records = append(records, tasks...)
+	if strings.TrimSpace(existing.AgentID) != "" || existing.Private {
+		records = append(records, existing)
+	}
+	if len(records) == 0 {
+		return LearningRecord{Private: true, Audience: "unknown"}
+	}
+	first := records[0]
+	if !first.ExternallyEvaluable() {
+		return LearningRecord{Private: true, Audience: "unknown"}
+	}
+	for _, record := range records[1:] {
+		if !record.ExternallyEvaluable() ||
+			record.AgentID != first.AgentID ||
+			!strings.EqualFold(record.Audience, first.Audience) ||
+			record.SourceProvider != first.SourceProvider ||
+			record.SourceModel != first.SourceModel {
+			return LearningRecord{Private: true, Audience: "unknown"}
+		}
+	}
+	return LearningRecord{
+		AgentID:        first.AgentID,
+		Audience:       first.Audience,
+		Private:        first.Private,
+		SourceProvider: first.SourceProvider,
+		SourceModel:    first.SourceModel,
+	}
 }

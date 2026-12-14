@@ -50,7 +50,9 @@ func (g *LLMDraftGenerator) GenerateDraftWithEvidence(
 	evidence DraftEvidence,
 ) (SkillDraft, error) {
 	rule = enrichRuleWithDraftEvidence(rule, evidence)
-	if g == nil || g.provider == nil {
+	if g == nil || g.provider == nil ||
+		!recordExternallyEvaluable(g.provider, rule) ||
+		!allRecordsExternallyEvaluable(g.provider, evidence.TaskRecords) {
 		return g.generateFallback(ctx, rule, matches, evidence)
 	}
 

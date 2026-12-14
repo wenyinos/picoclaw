@@ -5,9 +5,11 @@ package agent
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/heartbeat"
 	"github.com/sipeed/picoclaw/pkg/logger"
@@ -31,16 +33,13 @@ func (al *AgentLoop) ProactiveRecallProvider() heartbeat.ProactiveProvider {
 		if cfg == nil || !cfg.Memory.Enabled || !cfg.Memory.ProactiveRecallEnabled {
 			return "", nil
 		}
-		// Shared conversations are not the owner's private channel: never
-		// deliver private proactive content into a group or public chat.
-		if !proactiveChatAllowed(al.LastChatType()) {
-			return "", nil
-		}
+		// Shared/unknown conversations and missing destinations fail closed.
 		lastChannel := ""
+		chatType := ""
 		if al.state != nil {
-			lastChannel = al.state.GetLastChannel()
+			lastChannel, _, chatType = al.state.LastSnapshot()
 		}
-		if lastChannel == "" {
+		if lastChannel == "" || !proactiveChatAllowed(chatType) {
 			return "", nil
 		}
 		workspace := strings.TrimSpace(al.cfg.Agents.Defaults.Workspace)
@@ -122,16 +121,33 @@ func dueCommitmentProactive(
 		if topicCoolingDown(recalls, topic, now, cooldownDays) {
 			continue
 		}
-		recall, err := store.CreateRecall(ctx, memstore.Recall{
-			DomainID:    domainID,
-			Topic:       topic,
-			DedupKey:    "commitment:" + c.ID,
-			TriggerKind: "commitment",
-			ScheduledAt: c.DueAt,
-		})
-		if err != nil {
-			// Duplicate key: this promise was already recalled once.
-			continue
+		dedupKey := "commitment:" + c.ID
+		existing := findRecallByDedup(recalls, dedupKey)
+		var recallID string
+		if existing != nil {
+			if existing.Status != memstore.RecallFailed && existing.Status != memstore.RecallUnknown {
+				continue
+			}
+			attempt, ok := prepareRecallRetry(ctx, store, *existing, now)
+			if !ok {
+				continue
+			}
+			logger.DebugCF("memory", "retrying failed proactive recall", map[string]any{
+				"recall_id": existing.ID, "attempt": attempt,
+			})
+			recallID = existing.ID
+		} else {
+			recall, createErr := store.CreateRecall(ctx, memstore.Recall{
+				DomainID:    domainID,
+				Topic:       topic,
+				DedupKey:    dedupKey,
+				TriggerKind: "commitment",
+				ScheduledAt: c.DueAt,
+			})
+			if createErr != nil {
+				continue
+			}
+			recallID = recall.ID
 		}
 		section := fmt.Sprintf(`## Proactive check: due promise
 
@@ -139,7 +155,7 @@ You noted a promise to the user that is now due: %q.
 Decide whether to bring it up gently in one short message, or stay silent if
 the moment is wrong. Never frame it as a broken promise or blame the user.
 If nothing feels right, respond ONLY with: HEARTBEAT_OK`, c.Text)
-		return section, recallSettler(store, recall.ID)
+		return section, recallSettler(store, recallID)
 	}
 	return "", nil
 }
@@ -153,13 +169,19 @@ func scheduledProactive(
 	cooldownDays int,
 ) (string, func(heartbeat.ProactiveOutcome)) {
 	for _, r := range recalls {
-		if r.Status != memstore.RecallCandidate {
-			continue
-		}
-		if r.ScheduledAt == nil || *r.ScheduledAt > now.UnixMilli() {
-			continue
-		}
 		if r.TriggerKind == "silence" || r.TriggerKind == "mood_check" {
+			continue
+		}
+		switch r.Status {
+		case memstore.RecallCandidate:
+			if r.ScheduledAt == nil || *r.ScheduledAt > now.UnixMilli() {
+				continue
+			}
+		case memstore.RecallFailed, memstore.RecallUnknown:
+			if _, ok := prepareRecallRetry(ctx, store, r, now); !ok {
+				continue
+			}
+		default:
 			continue
 		}
 		if topicCoolingDown(recalls, r.Topic, now, cooldownDays) {
@@ -186,14 +208,23 @@ func moodProactive(
 	cooldownDays int,
 ) (string, func(heartbeat.ProactiveOutcome)) {
 	for _, r := range recalls {
-		if r.Status != memstore.RecallCandidate || r.TriggerKind != "mood_check" {
+		if r.TriggerKind != "mood_check" {
 			continue
 		}
 		level := moodLevelFromTopic(r.Topic)
 		if level == "" {
 			continue
 		}
-		if r.ScheduledAt != nil && *r.ScheduledAt > now.UnixMilli() {
+		switch r.Status {
+		case memstore.RecallCandidate:
+			if r.ScheduledAt != nil && *r.ScheduledAt > now.UnixMilli() {
+				continue
+			}
+		case memstore.RecallFailed, memstore.RecallUnknown:
+			if _, ok := prepareRecallRetry(ctx, store, r, now); !ok {
+				continue
+			}
+		default:
 			continue
 		}
 		if topicCoolingDown(recalls, r.Topic, now, cooldownDays) {
@@ -279,18 +310,73 @@ func (al *AgentLoop) silenceProactive(
 		return "", nil
 	}
 	dedupKey := fmt.Sprintf("silence:%s:%s", lastChannel, now.Format("2006-01-02"))
-	recall, err := store.CreateRecall(ctx, memstore.Recall{
-		DomainID:    domainID,
-		Topic:       "silence_greeting",
-		DedupKey:    dedupKey,
-		TriggerKind: "silence",
-	})
-	if err != nil {
-		// Duplicate key means today's greeting was already decided
-		// (sent, silent or failed); do not retry in the same day.
-		return "", nil
+	existing := findRecallByDedup(recalls, dedupKey)
+	var recallID string
+	if existing != nil {
+		if existing.Status != memstore.RecallFailed && existing.Status != memstore.RecallUnknown {
+			return "", nil
+		}
+		if _, ok := prepareRecallRetry(ctx, store, *existing, now); !ok {
+			return "", nil
+		}
+		recallID = existing.ID
+	} else {
+		recall, err := store.CreateRecall(ctx, memstore.Recall{
+			DomainID:    domainID,
+			Topic:       "silence_greeting",
+			DedupKey:    dedupKey,
+			TriggerKind: "silence",
+		})
+		if err != nil {
+			return "", nil
+		}
+		recallID = recall.ID
 	}
-	return buildSilencePromptSection(int(idle.Hours())), recallSettler(store, recall.ID)
+	return buildSilencePromptSection(int(idle.Hours())), recallSettler(store, recallID)
+}
+
+const maxRecallRetries = 3
+
+var recallRetryBackoff = 10 * time.Minute
+
+func recallRetryAttempt(r memstore.Recall) int {
+	if !strings.HasPrefix(r.TargetRef, "retry:") {
+		return 0
+	}
+	n, err := strconv.Atoi(strings.TrimPrefix(r.TargetRef, "retry:"))
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
+}
+
+func findRecallByDedup(recalls []memstore.Recall, dedupKey string) *memstore.Recall {
+	for i := range recalls {
+		if recalls[i].DedupKey == dedupKey {
+			return &recalls[i]
+		}
+	}
+	return nil
+}
+
+// prepareRecallRetry applies bounded backoff and increments the retry attempt
+// before a failed/unknown recall is offered again.
+func prepareRecallRetry(ctx context.Context, store *memstore.Store, r memstore.Recall, now time.Time) (int, bool) {
+	if r.Status != memstore.RecallFailed && r.Status != memstore.RecallUnknown {
+		return 0, false
+	}
+	if r.ScheduledAt != nil && *r.ScheduledAt > now.UnixMilli() {
+		return 0, false
+	}
+	attempt := recallRetryAttempt(r)
+	if attempt >= maxRecallRetries {
+		return 0, false
+	}
+	nextAttempt := attempt + 1
+	if err := store.ResetRecallForRetry(ctx, r.ID, nextAttempt, now.Add(recallRetryBackoff).UnixMilli()); err != nil {
+		return 0, false
+	}
+	return nextAttempt, true
 }
 
 // recallSettler records the heartbeat delivery outcome on one recall row.
@@ -382,14 +468,10 @@ func resolveProactiveGate(ctx context.Context, cfg *config.Config, store *memsto
 }
 
 // proactiveChatAllowed reports whether a chat type may receive private
-// proactive messages. Unknown or empty types are treated as direct because most
-// private channels do not set one; explicit shared types always fail closed.
+// proactive messages. Only explicit direct/private chats pass; empty, unknown
+// and shared types fail closed.
 func proactiveChatAllowed(chatType string) bool {
-	switch strings.ToLower(strings.TrimSpace(chatType)) {
-	case "group", "guild", "channel", "channel_group", "room", "public":
-		return false
-	}
-	return true
+	return bus.IsPrivateChatType(chatType)
 }
 
 // recallStatusForOutcome maps a heartbeat delivery outcome onto the explicit

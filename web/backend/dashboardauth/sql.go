@@ -16,6 +16,10 @@ const (
 
 	sqlCountCredentials = `SELECT COUNT(*) FROM dashboard_credentials WHERE id = 1`
 
+	sqlInsertHashIfEmpty = `
+		INSERT INTO dashboard_credentials (id, bcrypt_hash) VALUES (1, ?)
+		ON CONFLICT(id) DO NOTHING`
+
 	sqlUpsertHash = `
 		INSERT INTO dashboard_credentials (id, bcrypt_hash) VALUES (1, ?)
 		ON CONFLICT(id) DO UPDATE SET bcrypt_hash = excluded.bcrypt_hash`

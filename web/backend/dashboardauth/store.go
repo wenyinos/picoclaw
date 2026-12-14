@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"golang.org/x/crypto/bcrypt"
 	_ "modernc.org/sqlite" // register "sqlite" driver
@@ -40,6 +41,9 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A single connection serializes credential initialization/change writes
+	// and avoids SQLITE_BUSY during concurrent first setup.
+	db.SetMaxOpenConns(1)
 	if _, err = db.Exec(sqlCreateTable); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -53,18 +57,59 @@ func (s *Store) Close() error { return s.db.Close() }
 // DBPath returns the absolute path to the SQLite database file.
 func (s *Store) DBPath() string { return s.path }
 
-// IsInitialized reports whether a password hash has been stored.
+// IsInitialized reports whether a valid password hash has been stored.
+// Corrupt, empty, or unreadable stored hashes fail closed with an error rather
+// than being treated as "uninitialized".
 func (s *Store) IsInitialized(ctx context.Context) (bool, error) {
-	var n int
-	err := s.db.QueryRowContext(ctx, sqlCountCredentials).Scan(&n)
+	var hash string
+	err := s.db.QueryRowContext(ctx, sqlSelectHash).Scan(&hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
 	if err != nil {
 		return false, err
 	}
-	return n > 0, nil
+	if strings.TrimSpace(hash) == "" {
+		return false, errors.New("stored dashboard password hash is empty")
+	}
+	if _, err := bcrypt.Cost([]byte(hash)); err != nil {
+		return false, fmt.Errorf("stored dashboard password hash is corrupt: %w", err)
+	}
+	return true, nil
+}
+
+// InitializePassword atomically stores a bcrypt hash only when no password
+// exists yet. It returns created=false when a password already exists (or a
+// concurrent request won) and never overwrites an existing credential.
+func (s *Store) InitializePassword(ctx context.Context, plain string) (bool, error) {
+	if len([]rune(plain)) == 0 {
+		return false, errors.New("password must not be empty")
+	}
+	initialized, err := s.IsInitialized(ctx)
+	if err != nil {
+		return false, err
+	}
+	if initialized {
+		return false, nil
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(plain), bcryptCost)
+	if err != nil {
+		return false, err
+	}
+	res, err := s.db.ExecContext(ctx, sqlInsertHashIfEmpty, string(hash))
+	if err != nil {
+		return false, err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return affected > 0, nil
 }
 
 // SetPassword hashes plain with bcrypt (cost 12) and stores (or replaces) it.
-// The plaintext is never written to disk.
+// Callers must already be authenticated; use InitializePassword for the
+// unauthenticated first-setup flow. The plaintext is never written to disk.
 func (s *Store) SetPassword(ctx context.Context, plain string) error {
 	if len([]rune(plain)) == 0 {
 		return errors.New("password must not be empty")
@@ -78,7 +123,8 @@ func (s *Store) SetPassword(ctx context.Context, plain string) error {
 }
 
 // VerifyPassword returns true iff plain matches the stored bcrypt hash.
-// Returns (false, nil) when no password has been set yet.
+// Returns (false, nil) when no password has been set yet. Corrupt hashes
+// return an error.
 func (s *Store) VerifyPassword(ctx context.Context, plain string) (bool, error) {
 	var hash string
 	err := s.db.QueryRowContext(ctx, sqlSelectHash).Scan(&hash)

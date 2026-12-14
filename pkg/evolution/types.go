@@ -1,6 +1,9 @@
 package evolution
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 type RecordKind string
 
@@ -103,6 +106,25 @@ type LearningRecord struct {
 	LateAddedSkills      []string              `json:"late_added_skills,omitempty"`
 	FinalSnapshotTrigger string                `json:"final_snapshot_trigger,omitempty"`
 	MatchedSkillNames    []string              `json:"matched_skill_names,omitempty"`
+	AgentID              string                `json:"agent_id,omitempty"`
+	Audience             string                `json:"audience,omitempty"`
+	Private              bool                  `json:"private,omitempty"`
+	SourceProvider       string                `json:"source_provider,omitempty"`
+	SourceModel          string                `json:"source_model,omitempty"`
+}
+
+// ExternallyEvaluable reports whether a record carries explicit non-private
+// source markers. Private, unknown and unmarked records stay local.
+func (r LearningRecord) ExternallyEvaluable() bool {
+	if r.Private {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(r.Audience)) {
+	case "shared", "local":
+		return strings.TrimSpace(r.AgentID) != ""
+	default:
+		return false
+	}
 }
 
 type SkillDraft struct {

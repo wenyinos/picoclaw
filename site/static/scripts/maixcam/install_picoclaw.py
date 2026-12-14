@@ -189,7 +189,7 @@ def start_picoclaw_launcher() -> None:
     env.setdefault("NO_COLOR", "1")
 
     subprocess.Popen(
-        [launcher_path, "-no-browser", "-public"],
+        [launcher_path, "-no-browser"],
         env=env,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,

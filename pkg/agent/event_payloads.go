@@ -53,6 +53,10 @@ type TurnEndPayload struct {
 	SkillContextSnapshots []SkillContextSnapshot
 	ToolKinds             []string
 	ToolExecutions        []ToolExecutionRecord
+	Channel               string
+	ChatType              string
+	SourceProvider        string
+	SourceModel           string
 }
 
 // LLMRequestPayload describes an outbound LLM request.

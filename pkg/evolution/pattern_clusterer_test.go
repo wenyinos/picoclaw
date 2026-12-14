@@ -67,7 +67,7 @@ func TestHeuristicPatternClusterer_GroupsChineseSummariesWithoutLLM(t *testing.T
 		},
 	}
 
-	patterns, clusteredIDs, err := clusterer.BuildPatterns(context.Background(), "workspace", tasks, nil)
+	patterns, clusteredIDs, err := clusterer.BuildPatterns(context.Background(), "workspace", externalRecords(tasks), nil)
 	if err != nil {
 		t.Fatalf("BuildPatterns: %v", err)
 	}
@@ -121,7 +121,7 @@ func TestLLMPatternClusterer_FallsBackWhenLLMReturnsNoUsableClusters(t *testing.
 		},
 	}
 
-	patterns, clusteredIDs, err := clusterer.BuildPatterns(context.Background(), "workspace", tasks, nil)
+	patterns, clusteredIDs, err := clusterer.BuildPatterns(context.Background(), "workspace", externalRecords(tasks), nil)
 	if err != nil {
 		t.Fatalf("BuildPatterns: %v", err)
 	}
@@ -174,7 +174,7 @@ func TestLLMPatternClusterer_PromptFiltersExistingPatternsByWorkspace(t *testing
 		},
 	}
 
-	if _, _, err := clusterer.BuildPatterns(context.Background(), "workspace-a", tasks, existing); err != nil {
+	if _, _, err := clusterer.BuildPatterns(context.Background(), "workspace-a", externalRecords(tasks), externalRecords(existing)); err != nil {
 		t.Fatalf("BuildPatterns: %v", err)
 	}
 	if len(provider.messages) != 2 {
@@ -230,8 +230,8 @@ func TestLLMPatternClusterer_RejectsClusterBelowEvidenceSuccessRatio(t *testing.
 	patterns, clusteredIDs, err := clusterer.BuildPatternsWithEvidence(
 		context.Background(),
 		"workspace-a",
-		successfulTasks,
-		evidenceTasks,
+		externalRecords(successfulTasks),
+		externalRecords(evidenceTasks),
 		nil,
 		0.8,
 	)
@@ -291,8 +291,8 @@ func TestLLMPatternClusterer_RejectsIncompleteEvidenceAssignment(t *testing.T) {
 	patterns, clusteredIDs, err := clusterer.BuildPatternsWithEvidence(
 		context.Background(),
 		"workspace-a",
-		successfulTasks,
-		evidenceTasks,
+		externalRecords(successfulTasks),
+		externalRecords(evidenceTasks),
 		nil,
 		0.8,
 	)
@@ -382,8 +382,8 @@ func assertClustererMarksAllAcceptedEvidenceClustered(
 	patterns, clusteredIDs, err := clusterer.BuildPatternsWithEvidence(
 		context.Background(),
 		"workspace-a",
-		successfulTasks,
-		evidenceTasks,
+		externalRecords(successfulTasks),
+		externalRecords(evidenceTasks),
 		nil,
 		0.5,
 	)

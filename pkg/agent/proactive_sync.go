@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/sipeed/picoclaw/pkg/commands"
+	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/proactive"
 )
@@ -14,6 +15,15 @@ func (al *AgentLoop) SetProactiveSync(sync *proactive.SessionSync) {
 		return
 	}
 	al.proactiveSync = sync
+}
+
+// UpdateProactiveSyncConfig hot-updates mirror switches without dropping
+// existing bindings unless mirroring is disabled.
+func (al *AgentLoop) UpdateProactiveSyncConfig(cfg config.ProactiveDeliveryConfig) {
+	if al == nil || al.proactiveSync == nil {
+		return
+	}
+	al.proactiveSync.UpdateConfig(cfg)
 }
 
 // mirrorProactiveUser optionally mirrors one user input to a bound target.

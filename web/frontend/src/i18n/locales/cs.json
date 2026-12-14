@@ -29,6 +29,8 @@
   "launcherSetup": {
     "title": "Nastavení hesla k dashboardu",
     "description": "Zvolte heslo pro ochranu přístupu k dashboardu. Budete ho zadávat při každém přihlášení.",
+    "tokenLabel": "Nastavovací token",
+    "tokenPlaceholder": "Vložte jednorázový token ze souboru launcher-setup-token",
     "passwordLabel": "Heslo",
     "passwordPlaceholder": "Alespoň 8 znaků",
     "confirmLabel": "Potvrzení hesla",

@@ -263,6 +263,29 @@ func (s *Store) ListRecalls(ctx context.Context, domainID string, limit int) ([]
 	return out, rows.Err()
 }
 
+// ResetRecallForRetry puts a failed or unknown recall back into the candidate
+// state for a bounded retry. The attempt counter is kept in target_ref (which
+// is otherwise unused) so no schema change is needed.
+func (s *Store) ResetRecallForRetry(ctx context.Context, id string, attempt int, nextAt int64) error {
+	if attempt < 1 {
+		attempt = 1
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE memory_recalls SET status=?, target_ref=?, scheduled_at=?
+		 WHERE id=? AND status IN (?,?)`,
+		RecallCandidate, "retry:"+fmt.Sprintf("%d", attempt), nextAt,
+		id, RecallFailed, RecallUnknown)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("memstore: recall %q is not retryable", id)
+	}
+	return s.bumpRevisionLocked(ctx)
+}
+
 // MarkRecallStatus transitions a recall. A recall whose target or source no
 // longer authorizes delivery moves to cancelled instead of being sent.
 func (s *Store) MarkRecallStatus(ctx context.Context, id, status string) error {

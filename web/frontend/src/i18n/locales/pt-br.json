@@ -29,6 +29,8 @@
   "launcherSetup": {
     "title": "Definir senha do dashboard",
     "description": "Escolha uma senha para proteger o acesso a este dashboard. Você a usará toda vez que entrar.",
+    "tokenLabel": "Token de configuração",
+    "tokenPlaceholder": "Cole o token único do arquivo launcher-setup-token",
     "passwordLabel": "Senha",
     "passwordPlaceholder": "Pelo menos 8 caracteres",
     "confirmLabel": "Confirmar senha",

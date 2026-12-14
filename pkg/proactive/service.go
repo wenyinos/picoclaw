@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 )
@@ -17,6 +18,7 @@ const (
 	CodeTargetNotConnected = "target-not-connected"
 	CodeDeliveryFailed     = "delivery-failed"
 	CodeInvalidRequest     = "invalid-request"
+	CodeNotEnabled         = "not-enabled"
 )
 
 // Delivery outcomes carried by DeliveryReceipt.Outcome.
@@ -94,6 +96,7 @@ func deliveryError(code string, err error) *DeliveryError {
 // Service resolves botId+targetId pairs and sends through injected adapters.
 type Service struct {
 	registry *Registry
+	enabled  atomic.Bool
 
 	mu        sync.RWMutex
 	send      SendFunc
@@ -108,13 +111,27 @@ type Service struct {
 // nil; Send then reports target-not-connected rather than panicking. A bot is
 // considered known when the registry contains at least one target for it.
 func NewService(registry *Registry, text SendFunc, media SendMediaFunc) *Service {
-	return &Service{
+	s := &Service{
 		registry:  registry,
 		send:      text,
 		sendMedia: media,
 		bots:      make(map[string]SendFunc),
 		botMedia:  make(map[string]SendMediaFunc),
 	}
+	s.enabled.Store(true)
+	return s
+}
+
+// SetEnabled atomically enables or disables outbound delivery. A disabled
+// service rejects both Send and SendMedia with CodeNotEnabled.
+func (s *Service) SetEnabled(enabled bool) {
+	if s != nil {
+		s.enabled.Store(enabled)
+	}
+}
+
+func (s *Service) Enabled() bool {
+	return s != nil && s.enabled.Load()
 }
 
 // Registry returns the underlying registry.
@@ -150,6 +167,9 @@ func (s *Service) Send(ctx context.Context, botID, targetID, text, format string
 	targetID = strings.TrimSpace(targetID)
 	receipt := DeliveryReceipt{BotID: botID, TargetID: targetID, Outcome: OutcomeFailed}
 
+	if !s.Enabled() {
+		return receipt, deliveryError(CodeNotEnabled, errors.New("proactive delivery is disabled"))
+	}
 	if botID == "" {
 		return receipt, deliveryError(CodeUnknownBot, errors.New("bot_id is required"))
 	}
@@ -225,6 +245,9 @@ func (s *Service) SendMedia(
 	targetID = strings.TrimSpace(targetID)
 	receipt := DeliveryReceipt{BotID: botID, TargetID: targetID, Outcome: OutcomeFailed}
 
+	if !s.Enabled() {
+		return receipt, deliveryError(CodeNotEnabled, errors.New("proactive delivery is disabled"))
+	}
 	if botID == "" {
 		return receipt, deliveryError(CodeUnknownBot, errors.New("bot_id is required"))
 	}

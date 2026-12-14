@@ -68,6 +68,10 @@ type TurnCaseInput struct {
 	AttemptedSkillNames   []string
 	FinalSuccessfulPath   []string
 	SkillContextSnapshots []SkillContextSnapshot
+	Channel               string
+	ChatType              string
+	SourceProvider        string
+	SourceModel           string
 }
 
 func NewRuntime(opts RuntimeOptions) (*Runtime, error) {
@@ -116,6 +120,7 @@ func (rt *Runtime) FinalizeTurn(ctx context.Context, input TurnCaseInput) error 
 	workspaceID := input.Workspace
 	createdAt := rt.now()
 
+	audience := deriveEvolutionAudience(input.Channel, input.ChatType)
 	record := LearningRecord{
 		ID:             buildTaskRecordID(input, createdAt),
 		Kind:           RecordKindTask,
@@ -127,6 +132,11 @@ func (rt *Runtime) FinalizeTurn(ctx context.Context, input TurnCaseInput) error 
 		Status:         RecordStatus("new"),
 		Success:        &success,
 		UsedSkillNames: append([]string(nil), usedSkillNames...),
+		AgentID:        strings.TrimSpace(input.AgentID),
+		Audience:       audience,
+		Private:        audience == "private" || audience == "unknown",
+		SourceProvider: strings.TrimSpace(input.SourceProvider),
+		SourceModel:    strings.TrimSpace(input.SourceModel),
 	}
 
 	paths := NewPaths(input.Workspace, rt.cfg.StateDir)
@@ -153,6 +163,20 @@ func (rt *Runtime) FinalizeTurn(ctx context.Context, input TurnCaseInput) error 
 		"used_skills": len(record.UsedSkillNames),
 	})
 	return nil
+}
+
+func deriveEvolutionAudience(channel, chatType string) string {
+	if strings.EqualFold(strings.TrimSpace(channel), "cli") {
+		return "local"
+	}
+	switch strings.ToLower(strings.TrimSpace(chatType)) {
+	case "direct", "private":
+		return "private"
+	case "group", "guild", "channel", "public", "room", "channel_group", "thread", "topic":
+		return "shared"
+	default:
+		return "unknown"
+	}
 }
 
 func buildTaskRecordID(input TurnCaseInput, createdAt time.Time) string {

@@ -2,8 +2,10 @@ package middleware
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"net/url"
@@ -30,11 +32,6 @@ const (
 	LauncherDashboardSetupPath = "/launcher-setup"
 )
 
-// NewLauncherDashboardSessionCookie creates the per-process session cookie value.
-func NewLauncherDashboardSessionCookie() (string, error) {
-	return randomURLToken(launcherSessionCookieBytes)
-}
-
 func randomURLToken(n int) (string, error) {
 	buf := make([]byte, n)
 	if _, err := rand.Read(buf); err != nil {
@@ -43,9 +40,124 @@ func randomURLToken(n int) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
+// LauncherDashboardSessions is an in-memory server-side dashboard session
+// table. Each login issues an independent random token; only its SHA-256 hash
+// is kept in memory. Sessions expire by the server clock and are lost on
+// process restart, so all existing dashboard cookies become invalid after a
+// restart. Logout revokes only the presented token; password changes can
+// revoke every session.
+type LauncherDashboardSessions struct {
+	mu       sync.Mutex
+	now      func() time.Time
+	ttl      time.Duration
+	sessions map[string]launcherDashboardSession
+}
+
+type launcherDashboardSession struct {
+	expires time.Time
+}
+
+// NewLauncherDashboardSessions creates an empty in-memory session store.
+func NewLauncherDashboardSessions() *LauncherDashboardSessions {
+	return &LauncherDashboardSessions{
+		now:      time.Now,
+		ttl:      time.Duration(launcherDashboardSessionMaxAgeSec) * time.Second,
+		sessions: make(map[string]launcherDashboardSession),
+	}
+}
+
+// Create issues a new random session token and records its hash server-side.
+func (s *LauncherDashboardSessions) Create() (string, error) {
+	if s == nil {
+		return "", errors.New("dashboard session store is not configured")
+	}
+	token, err := randomURLToken(launcherSessionCookieBytes)
+	if err != nil {
+		return "", err
+	}
+	now := s.currentTime()
+	key := launcherSessionKey(token)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pruneExpiredLocked(now)
+	s.sessions[key] = launcherDashboardSession{expires: now.Add(s.sessionTTL())}
+	return token, nil
+}
+
+// Valid reports whether token is an active, unexpired session.
+func (s *LauncherDashboardSessions) Valid(token string) bool {
+	if s == nil || token == "" {
+		return false
+	}
+	key := launcherSessionKey(token)
+	now := s.currentTime()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, ok := s.sessions[key]
+	if !ok {
+		return false
+	}
+	if !now.Before(sess.expires) {
+		delete(s.sessions, key)
+		return false
+	}
+	return true
+}
+
+// Revoke removes a single session token.
+func (s *LauncherDashboardSessions) Revoke(token string) {
+	if s == nil || token == "" {
+		return
+	}
+	key := launcherSessionKey(token)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.sessions, key)
+}
+
+// RevokeAll invalidates every existing dashboard session.
+func (s *LauncherDashboardSessions) RevokeAll() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	clear(s.sessions)
+}
+
+func (s *LauncherDashboardSessions) currentTime() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
+}
+
+func (s *LauncherDashboardSessions) sessionTTL() time.Duration {
+	if s.ttl > 0 {
+		return s.ttl
+	}
+	return time.Duration(launcherDashboardSessionMaxAgeSec) * time.Second
+}
+
+func (s *LauncherDashboardSessions) pruneExpiredLocked(now time.Time) {
+	for key, sess := range s.sessions {
+		if !now.Before(sess.expires) {
+			delete(s.sessions, key)
+		}
+	}
+}
+
+func launcherSessionKey(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
 // LauncherDashboardAuthConfig holds runtime material for dashboard access checks.
 type LauncherDashboardAuthConfig struct {
-	ExpectedCookie string
+	// Sessions is the server-side session table shared with the login handlers.
+	Sessions *LauncherDashboardSessions
 	// LocalAutoLogin enables one-shot startup auto-login.
 	LocalAutoLogin *LauncherDashboardLocalAutoLogin
 	// SecureCookie sets the session cookie's Secure flag. If nil, DefaultLauncherDashboardSecureCookie is used.
@@ -168,7 +280,12 @@ func handleLauncherLocalAutoLogin(w http.ResponseWriter, r *http.Request, cfg La
 		return
 	}
 	if cfg.LocalAutoLogin != nil && cfg.LocalAutoLogin.consume(r.URL.Query().Get("nonce")) {
-		SetLauncherDashboardSessionCookie(w, r, cfg.ExpectedCookie, cfg.SecureCookie)
+		token, err := cfg.Sessions.Create()
+		if err != nil {
+			rejectLauncherDashboardAuth(w, r, LauncherDashboardLocalAutoLoginPath)
+			return
+		}
+		SetLauncherDashboardSessionCookie(w, r, token, cfg.SecureCookie)
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
@@ -288,10 +405,11 @@ func isPublicLauncherDashboardStatic(method, p string) bool {
 }
 
 func validLauncherDashboardAuth(r *http.Request, cfg LauncherDashboardAuthConfig) bool {
+	if cfg.Sessions == nil {
+		return false
+	}
 	if c, err := r.Cookie(LauncherDashboardCookieName); err == nil {
-		if subtle.ConstantTimeCompare([]byte(c.Value), []byte(cfg.ExpectedCookie)) == 1 {
-			return true
-		}
+		return cfg.Sessions.Valid(c.Value)
 	}
 	return false
 }

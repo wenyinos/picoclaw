@@ -27,6 +27,18 @@ func (s *fakePasswordStore) IsInitialized(context.Context) (bool, error) {
 	return s.initialized, nil
 }
 
+func (s *fakePasswordStore) InitializePassword(_ context.Context, plain string) (bool, error) {
+	if s.err != nil {
+		return false, s.err
+	}
+	if s.initialized {
+		return false, nil
+	}
+	s.password = plain
+	s.initialized = true
+	return true, nil
+}
+
 func (s *fakePasswordStore) SetPassword(_ context.Context, plain string) error {
 	if s.err != nil {
 		return s.err
@@ -43,13 +55,43 @@ func (s *fakePasswordStore) VerifyPassword(_ context.Context, plain string) (boo
 	return s.initialized && plain == s.password, nil
 }
 
+func newAuthTestMux(opts LauncherAuthRouteOpts) (*http.ServeMux, *middleware.LauncherDashboardSessions) {
+	if opts.Sessions == nil {
+		opts.Sessions = middleware.NewLauncherDashboardSessions()
+	}
+	mux := http.NewServeMux()
+	RegisterLauncherAuthRoutes(mux, opts)
+	return mux, opts.Sessions
+}
+
+func postJSON(t *testing.T, handler http.Handler, path, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	if cookie != nil {
+		req.AddCookie(cookie)
+	}
+	handler.ServeHTTP(rec, req)
+	return rec
+}
+
+func sessionCookieFrom(t *testing.T, rec *httptest.ResponseRecorder) *http.Cookie {
+	t.Helper()
+	cookies := rec.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Name != middleware.LauncherDashboardCookieName {
+		t.Fatalf("cookies = %#v", cookies)
+	}
+	if cookies[0].Value == "" {
+		t.Fatal("session cookie value should be non-empty")
+	}
+	return cookies[0]
+}
+
 func TestLauncherAuthLoginAndStatus(t *testing.T) {
 	const password = "dashboard-test-password"
-	const sess = "session-cookie-value"
 	store := &fakePasswordStore{initialized: true, password: password}
-	mux := http.NewServeMux()
-	RegisterLauncherAuthRoutes(mux, LauncherAuthRouteOpts{
-		SessionCookie: sess,
+	mux, _ := newAuthTestMux(LauncherAuthRouteOpts{
 		PasswordStore: store,
 	})
 
@@ -71,6 +113,7 @@ func TestLauncherAuthLoginAndStatus(t *testing.T) {
 		}
 	})
 
+	var cookie *http.Cookie
 	t.Run("login_ok", func(t *testing.T) {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"password":"`+password+`"}`))
@@ -80,16 +123,13 @@ func TestLauncherAuthLoginAndStatus(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("login code = %d body=%s", rec.Code, rec.Body.String())
 		}
-		cookies := rec.Result().Cookies()
-		if len(cookies) != 1 || cookies[0].Name != middleware.LauncherDashboardCookieName {
-			t.Fatalf("cookies = %#v", cookies)
-		}
+		cookie = sessionCookieFrom(t, rec)
 	})
 
 	t.Run("status_authenticated", func(t *testing.T) {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, "/api/auth/status", nil)
-		req.AddCookie(&http.Cookie{Name: middleware.LauncherDashboardCookieName, Value: sess})
+		req.AddCookie(cookie)
 		mux.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status code = %d", rec.Code)
@@ -104,12 +144,15 @@ func TestLauncherAuthLoginAndStatus(t *testing.T) {
 }
 
 func TestLauncherAuthUninitializedStoreRequiresSetup(t *testing.T) {
-	const sess = "session-cookie-value"
+	const setupToken = "bootstrap-token-123"
 	store := &fakePasswordStore{}
-	mux := http.NewServeMux()
-	RegisterLauncherAuthRoutes(mux, LauncherAuthRouteOpts{
-		SessionCookie: sess,
+	setupComplete := 0
+	mux, _ := newAuthTestMux(LauncherAuthRouteOpts{
 		PasswordStore: store,
+		SetupToken:    setupToken,
+		OnSetupComplete: func() {
+			setupComplete++
+		},
 	})
 
 	rec := httptest.NewRecorder()
@@ -140,85 +183,220 @@ func TestLauncherAuthUninitializedStoreRequiresSetup(t *testing.T) {
 		t.Fatalf("login before setup code = %d body=%s", rec.Code, rec.Body.String())
 	}
 
-	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(
-		http.MethodPost,
-		"/api/auth/setup",
-		strings.NewReader(`{"password":"12345678","confirm":"12345678"}`),
-	)
-	req.Header.Set("Content-Type", "application/json")
-	mux.ServeHTTP(rec, req)
+	rec = postJSON(t, mux, "/api/auth/setup", `{"password":"12345678","confirm":"12345678"}`, nil)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("setup without token code = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if store.initialized {
+		t.Fatal("setup without bootstrap token must not initialize store")
+	}
+
+	rec = postJSON(t, mux, "/api/auth/setup",
+		`{"password":"12345678","confirm":"12345678","bootstrap_token":"wrong"}`, nil)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("setup with wrong token code = %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	rec = postJSON(t, mux, "/api/auth/setup",
+		`{"password":"12345678","confirm":"12345678","bootstrap_token":"`+setupToken+`"}`, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("setup code = %d body=%s", rec.Code, rec.Body.String())
 	}
+	if setupComplete != 1 {
+		t.Fatalf("setup complete callback count = %d, want 1", setupComplete)
+	}
 
-	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"password":"12345678"}`))
-	req.Header.Set("Content-Type", "application/json")
-	mux.ServeHTTP(rec, req)
+	rec = postJSON(t, mux, "/api/auth/login", `{"password":"12345678"}`, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("login after setup code = %d body=%s", rec.Code, rec.Body.String())
 	}
 }
 
-func TestLauncherAuthSetupRequiresSessionWhenInitialized(t *testing.T) {
-	const sess = "session-cookie-value"
-	store := &fakePasswordStore{initialized: true, password: "old-password"}
-	mux := http.NewServeMux()
-	RegisterLauncherAuthRoutes(mux, LauncherAuthRouteOpts{
-		SessionCookie: sess,
-		PasswordStore: store,
+func TestLauncherAuthInitialSetupRequiresBootstrapTokenAndFailsClosed(t *testing.T) {
+	t.Run("remote_without_token_rejected", func(t *testing.T) {
+		store := &fakePasswordStore{}
+		mux, _ := newAuthTestMux(LauncherAuthRouteOpts{
+			PasswordStore: store,
+			SetupToken:    "bootstrap-secret",
+		})
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(
+			http.MethodPost,
+			"/api/auth/setup",
+			strings.NewReader(`{"password":"12345678","confirm":"12345678"}`),
+		)
+		req.Header.Set("Content-Type", "application/json")
+		req.RemoteAddr = "203.0.113.9:12345"
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("remote setup without token code = %d body=%s", rec.Code, rec.Body.String())
+		}
+		if store.initialized {
+			t.Fatal("remote setup without token must not initialize store")
+		}
 	})
 
-	body := strings.NewReader(`{"password":"new-password","confirm":"new-password"}`)
-	req := httptest.NewRequest(http.MethodPost, "/api/auth/setup", body)
-	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
+	t.Run("valid_header_token_succeeds", func(t *testing.T) {
+		store := &fakePasswordStore{}
+		mux, _ := newAuthTestMux(LauncherAuthRouteOpts{
+			PasswordStore: store,
+			SetupToken:    "bootstrap-secret",
+		})
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(
+			http.MethodPost,
+			"/api/auth/setup",
+			strings.NewReader(`{"password":"12345678","confirm":"12345678"}`),
+		)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-PicoClaw-Setup-Token", "bootstrap-secret")
+		req.RemoteAddr = "203.0.113.9:12345"
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("setup with valid header token code = %d body=%s", rec.Code, rec.Body.String())
+		}
+		if !store.initialized || store.password != "12345678" {
+			t.Fatalf("store = %+v", store)
+		}
+	})
+
+	t.Run("missing_configured_token_fails_closed", func(t *testing.T) {
+		store := &fakePasswordStore{}
+		mux, _ := newAuthTestMux(LauncherAuthRouteOpts{PasswordStore: store})
+		rec := postJSON(t, mux, "/api/auth/setup",
+			`{"password":"12345678","confirm":"12345678","bootstrap_token":"anything"}`, nil)
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("setup without configured token code = %d body=%s", rec.Code, rec.Body.String())
+		}
+		if store.initialized {
+			t.Fatal("misconfigured setup must not initialize store")
+		}
+	})
+
+	t.Run("token_ignored_once_initialized", func(t *testing.T) {
+		store := &fakePasswordStore{initialized: true, password: "old-password"}
+		mux, _ := newAuthTestMux(LauncherAuthRouteOpts{
+			PasswordStore: store,
+			SetupToken:    "bootstrap-secret",
+		})
+		rec := postJSON(t, mux, "/api/auth/setup",
+			`{"password":"new-password","confirm":"new-password","bootstrap_token":"bootstrap-secret"}`, nil)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("setup with token but no session code = %d body=%s", rec.Code, rec.Body.String())
+		}
+		if store.password != "old-password" {
+			t.Fatalf("password changed without session: %q", store.password)
+		}
+	})
+}
+
+func TestLauncherAuthSetupRequiresSessionWhenInitialized(t *testing.T) {
+	store := &fakePasswordStore{initialized: true, password: "old-password"}
+	mux, sessions := newAuthTestMux(LauncherAuthRouteOpts{
+		PasswordStore: store,
+		SetupToken:    "bootstrap-secret",
+	})
+
+	rec := postJSON(t, mux, "/api/auth/setup", `{"password":"new-password","confirm":"new-password"}`, nil)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("setup without session code = %d body=%s", rec.Code, rec.Body.String())
 	}
 
-	body = strings.NewReader(`{"password":"new-password","confirm":"new-password"}`)
-	req = httptest.NewRequest(http.MethodPost, "/api/auth/setup", body)
-	req.Header.Set("Content-Type", "application/json")
-	req.AddCookie(&http.Cookie{Name: middleware.LauncherDashboardCookieName, Value: sess})
-	rec = httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
+	loginRec := postJSON(t, mux, "/api/auth/login", `{"password":"old-password"}`, nil)
+	if loginRec.Code != http.StatusOK {
+		t.Fatalf("login code = %d body=%s", loginRec.Code, loginRec.Body.String())
+	}
+	cookie := sessionCookieFrom(t, loginRec)
+
+	rec = postJSON(t, mux, "/api/auth/setup", `{"password":"new-password","confirm":"new-password"}`, cookie)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("setup with session code = %d body=%s", rec.Code, rec.Body.String())
 	}
 	if store.password != "new-password" {
 		t.Fatalf("password = %q, want new-password", store.password)
 	}
+	if sessions.Valid(cookie.Value) {
+		t.Fatal("password change should revoke existing dashboard sessions")
+	}
 }
 
-func TestLauncherAuthInitialSetupAllowsDirectSetup(t *testing.T) {
-	store := &fakePasswordStore{}
-	mux := http.NewServeMux()
-	RegisterLauncherAuthRoutes(mux, LauncherAuthRouteOpts{
-		SessionCookie: "session-cookie-value",
+func TestLauncherAuthLogoutAndPasswordChangeSessionRevocation(t *testing.T) {
+	const password = "dashboard-test-password"
+	store := &fakePasswordStore{initialized: true, password: password}
+	mux, sessions := newAuthTestMux(LauncherAuthRouteOpts{
 		PasswordStore: store,
 	})
-
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(
-		http.MethodPost,
-		"/api/auth/setup",
-		strings.NewReader(`{"password":"12345678","confirm":"12345678"}`),
+	mux.HandleFunc("GET /api/protected", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	handler := middleware.LauncherDashboardAuth(
+		middleware.LauncherDashboardAuthConfig{Sessions: sessions},
+		mux,
 	)
-	req.Header.Set("Content-Type", "application/json")
-	mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("setup without grant code = %d body=%s", rec.Code, rec.Body.String())
+	statusFor := func(cookie *http.Cookie) int {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/api/protected", nil)
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		handler.ServeHTTP(rec, req)
+		return rec.Code
+	}
+
+	firstRec := postJSON(t, handler, "/api/auth/login", `{"password":"`+password+`"}`, nil)
+	if firstRec.Code != http.StatusOK {
+		t.Fatalf("first login code = %d body=%s", firstRec.Code, firstRec.Body.String())
+	}
+	first := sessionCookieFrom(t, firstRec)
+	secondRec := postJSON(t, handler, "/api/auth/login", `{"password":"`+password+`"}`, nil)
+	if secondRec.Code != http.StatusOK {
+		t.Fatalf("second login code = %d body=%s", secondRec.Code, secondRec.Body.String())
+	}
+	second := sessionCookieFrom(t, secondRec)
+	if first.Value == second.Value {
+		t.Fatal("two logins must issue different session tokens")
+	}
+	if got := statusFor(first); got != http.StatusNoContent {
+		t.Fatalf("first session protected status = %d", got)
+	}
+	if got := statusFor(second); got != http.StatusNoContent {
+		t.Fatalf("second session protected status = %d", got)
+	}
+
+	logoutRec := postJSON(t, handler, "/api/auth/logout", `{}`, first)
+	if logoutRec.Code != http.StatusOK {
+		t.Fatalf("logout code = %d body=%s", logoutRec.Code, logoutRec.Body.String())
+	}
+	if got := statusFor(first); got != http.StatusUnauthorized {
+		t.Fatalf("logged-out session status = %d, want 401", got)
+	}
+	if got := statusFor(second); got != http.StatusNoContent {
+		t.Fatalf("other session should stay valid after logout, status = %d", got)
+	}
+
+	changeRec := postJSON(t, handler, "/api/auth/setup",
+		`{"password":"new-dashboard-password","confirm":"new-dashboard-password"}`, second)
+	if changeRec.Code != http.StatusOK {
+		t.Fatalf("change password code = %d body=%s", changeRec.Code, changeRec.Body.String())
+	}
+	if got := statusFor(second); got != http.StatusUnauthorized {
+		t.Fatalf("session after password change status = %d, want 401", got)
+	}
+	if rec := postJSON(t, handler, "/api/auth/login", `{"password":"`+password+`"}`, nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("old password login code = %d, want 401", rec.Code)
+	}
+	newLogin := postJSON(t, handler, "/api/auth/login", `{"password":"new-dashboard-password"}`, nil)
+	if newLogin.Code != http.StatusOK {
+		t.Fatalf("new password login code = %d body=%s", newLogin.Code, newLogin.Body.String())
+	}
+	if got := statusFor(sessionCookieFrom(t, newLogin)); got != http.StatusNoContent {
+		t.Fatalf("new session protected status = %d", got)
 	}
 }
 
 func TestLauncherAuthStoreUnavailableFailsClosed(t *testing.T) {
-	mux := http.NewServeMux()
-	RegisterLauncherAuthRoutes(mux, LauncherAuthRouteOpts{
-		SessionCookie: "session-cookie-value",
-		StoreError:    errors.New("open auth store"),
+	mux, _ := newAuthTestMux(LauncherAuthRouteOpts{
+		StoreError: errors.New("open auth store"),
 	})
 
 	for _, tc := range []struct {
@@ -246,10 +424,7 @@ func TestLauncherAuthStoreUnavailableFailsClosed(t *testing.T) {
 }
 
 func TestLauncherAuthLogoutRequiresPostAndJSON(t *testing.T) {
-	mux := http.NewServeMux()
-	RegisterLauncherAuthRoutes(mux, LauncherAuthRouteOpts{
-		SessionCookie: "session-cookie-value",
-	})
+	mux, _ := newAuthTestMux(LauncherAuthRouteOpts{})
 
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/auth/logout", nil))
@@ -276,9 +451,7 @@ func TestLauncherAuthLogoutRequiresPostAndJSON(t *testing.T) {
 
 func TestLauncherAuthLoginRateLimit(t *testing.T) {
 	store := &fakePasswordStore{initialized: true, password: "correct-password"}
-	mux := http.NewServeMux()
-	RegisterLauncherAuthRoutes(mux, LauncherAuthRouteOpts{
-		SessionCookie: "session-cookie-value",
+	mux, _ := newAuthTestMux(LauncherAuthRouteOpts{
 		PasswordStore: store,
 	})
 
@@ -335,10 +508,7 @@ func TestReferrerPolicyMiddleware(t *testing.T) {
 }
 
 func TestLauncherAuthLogoutEmptyBody(t *testing.T) {
-	mux := http.NewServeMux()
-	RegisterLauncherAuthRoutes(mux, LauncherAuthRouteOpts{
-		SessionCookie: "session-cookie-value",
-	})
+	mux, _ := newAuthTestMux(LauncherAuthRouteOpts{})
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/auth/logout", nil)
 	req.Header.Set("Content-Type", "application/json")
@@ -350,10 +520,7 @@ func TestLauncherAuthLogoutEmptyBody(t *testing.T) {
 }
 
 func TestLauncherAuthLogoutRejectsTrailingJSON(t *testing.T) {
-	mux := http.NewServeMux()
-	RegisterLauncherAuthRoutes(mux, LauncherAuthRouteOpts{
-		SessionCookie: "session-cookie-value",
-	})
+	mux, _ := newAuthTestMux(LauncherAuthRouteOpts{})
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/auth/logout", strings.NewReader(`{}{}`))
 	req.Header.Set("Content-Type", "application/json")

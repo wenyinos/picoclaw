@@ -600,8 +600,12 @@ func (al *AgentLoop) runAgentLoop(
 	previousSeen := al.LastSeenAt()
 	al.recordCompanionInbound(opts, previousSeen)
 
-	// Record last channel for heartbeat notifications (skip internal channels and cli)
-	if opts.Dispatch.Channel() != "" &&
+	// Record last channel for heartbeat notifications (skip internal channels,
+	// cli and synthetic heartbeat turns so a heartbeat cannot overwrite the
+	// real inbound audience).
+	isHeartbeatTurn := strings.EqualFold(strings.TrimSpace(opts.Dispatch.SessionKey), "heartbeat")
+	if !isHeartbeatTurn &&
+		opts.Dispatch.Channel() != "" &&
 		opts.Dispatch.ChatID() != "" &&
 		!constants.IsInternalChannel(opts.Dispatch.Channel()) {
 		channelKey := fmt.Sprintf("%s:%s", opts.Dispatch.Channel(), opts.Dispatch.ChatID())

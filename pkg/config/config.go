@@ -198,6 +198,12 @@ type EvolutionConfig struct {
 	MinSuccessRatio float64  `json:"min_success_ratio,omitempty"`
 	ColdPathTrigger string   `json:"cold_path_trigger,omitempty"`
 	ColdPathTimes   []string `json:"cold_path_times,omitempty"`
+	// LLMEnabled is a separate opt-in switch for sending evolution evidence to
+	// a model. It defaults to false (local heuristics only).
+	LLMEnabled bool `json:"llm_enabled,omitempty"`
+	// LLMAllowedReceivers lists authorized receiver identities in provider or
+	// provider/model form. Empty means no external model calls.
+	LLMAllowedReceivers FlexibleStringSlice `json:"llm_allowed_receivers,omitempty"`
 	// Deprecated: use MinTaskCount.
 	MinCaseCount int `json:"min_case_count,omitempty"`
 	// Deprecated: use MinSuccessRatio.
@@ -206,21 +212,25 @@ type EvolutionConfig struct {
 
 func (c EvolutionConfig) MarshalJSON() ([]byte, error) {
 	out := struct {
-		Enabled         bool     `json:"enabled,omitempty"`
-		Mode            string   `json:"mode,omitempty"`
-		StateDir        string   `json:"state_dir,omitempty"`
-		MinTaskCount    int      `json:"min_task_count,omitempty"`
-		MinSuccessRatio float64  `json:"min_success_ratio,omitempty"`
-		ColdPathTrigger string   `json:"cold_path_trigger,omitempty"`
-		ColdPathTimes   []string `json:"cold_path_times,omitempty"`
+		Enabled             bool     `json:"enabled,omitempty"`
+		Mode                string   `json:"mode,omitempty"`
+		StateDir            string   `json:"state_dir,omitempty"`
+		MinTaskCount        int      `json:"min_task_count,omitempty"`
+		MinSuccessRatio     float64  `json:"min_success_ratio,omitempty"`
+		ColdPathTrigger     string   `json:"cold_path_trigger,omitempty"`
+		ColdPathTimes       []string `json:"cold_path_times,omitempty"`
+		LLMEnabled          bool     `json:"llm_enabled,omitempty"`
+		LLMAllowedReceivers []string `json:"llm_allowed_receivers,omitempty"`
 	}{
-		Enabled:         c.Enabled,
-		Mode:            c.Mode,
-		StateDir:        c.StateDir,
-		MinTaskCount:    c.EffectiveMinTaskCount(),
-		MinSuccessRatio: c.EffectiveMinSuccessRatio(),
-		ColdPathTrigger: strings.TrimSpace(c.ColdPathTrigger),
-		ColdPathTimes:   c.EffectiveColdPathTimes(),
+		Enabled:             c.Enabled,
+		Mode:                c.Mode,
+		StateDir:            c.StateDir,
+		MinTaskCount:        c.EffectiveMinTaskCount(),
+		MinSuccessRatio:     c.EffectiveMinSuccessRatio(),
+		ColdPathTrigger:     strings.TrimSpace(c.ColdPathTrigger),
+		ColdPathTimes:       c.EffectiveColdPathTimes(),
+		LLMEnabled:          c.LLMEnabled,
+		LLMAllowedReceivers: []string(c.LLMAllowedReceivers),
 	}
 	if !out.Enabled {
 		out.Mode = ""

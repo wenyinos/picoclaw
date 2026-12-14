@@ -1,6 +1,7 @@
 package proactive
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/resourcelock"
 )
 
 const registryVersion = 1
@@ -30,8 +32,9 @@ var (
 )
 
 type registryFile struct {
-	Version int      `json:"version"`
-	Targets []Target `json:"targets"`
+	Version    int      `json:"version"`
+	Generation int64    `json:"generation,omitempty"`
+	Targets    []Target `json:"targets"`
 }
 
 // Registry is a concurrency-safe JSON-backed target registry. Writes go to a
@@ -42,8 +45,22 @@ type Registry struct {
 	path       string
 	maxTargets int
 
-	mu      sync.RWMutex
-	targets []Target
+	mu         sync.RWMutex
+	targets    []Target
+	generation int64
+}
+
+func (r *Registry) fileLockDir() string {
+	return filepath.Join(filepath.Dir(r.path), ".locks")
+}
+
+func (r *Registry) acquireWriteLock() (*resourcelock.Handle, error) {
+	handle, err := resourcelock.Acquire(context.Background(), r.fileLockDir(), 3*time.Second,
+		resourcelock.PathSpec(r.path, resourcelock.Exclusive))
+	if err != nil {
+		return nil, fmt.Errorf("proactive: lock targets file: %w", err)
+	}
+	return handle, nil
 }
 
 // NewRegistry loads path. A missing file yields an empty registry; an invalid
@@ -82,26 +99,50 @@ func (r *Registry) Reload() error {
 }
 
 func (r *Registry) reloadLocked() error {
-	loaded, err := loadRegistryFile(r.path)
+	loaded, generation, err := loadRegistryFile(r.path)
 	if err != nil {
 		return err
 	}
 	r.targets = loaded
+	r.generation = generation
 	return nil
+}
+
+// refreshLocked picks up externally committed updates (for example a target
+// revocation from the dashboard) before lookups. Corrupt files keep the last
+// known state instead of clearing it.
+func (r *Registry) refreshLocked() {
+	loaded, generation, err := loadRegistryFile(r.path)
+	if err != nil {
+		return
+	}
+	r.targets = loaded
+	r.generation = generation
+}
+
+// Generation returns the persisted monotonic generation observed by the
+// registry. Every successful mutation increments it.
+func (r *Registry) Generation() int64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.refreshLocked()
+	return r.generation
 }
 
 // List returns a copy of all targets in stable insertion order.
 func (r *Registry) List() []Target {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.refreshLocked()
 	return cloneTargets(r.targets)
 }
 
 // ListByBot returns a copy of the targets belonging to botID.
 func (r *Registry) ListByBot(botID string) []Target {
 	botID = normalizeBotID(botID)
-	r.mu.RLock()
-	defer r.mu.RUnlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.refreshLocked()
 	out := make([]Target, 0, len(r.targets))
 	for _, t := range r.targets {
 		if t.BotID == botID {
@@ -114,8 +155,9 @@ func (r *Registry) ListByBot(botID string) []Target {
 // HasBot reports whether at least one target belongs to botID.
 func (r *Registry) HasBot(botID string) bool {
 	botID = normalizeBotID(botID)
-	r.mu.RLock()
-	defer r.mu.RUnlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.refreshLocked()
 	for _, t := range r.targets {
 		if t.BotID == botID {
 			return true
@@ -128,8 +170,9 @@ func (r *Registry) HasBot(botID string) bool {
 func (r *Registry) Get(botID, targetID string) (Target, bool) {
 	botID = normalizeBotID(botID)
 	targetID = normalizeTargetID(targetID)
-	r.mu.RLock()
-	defer r.mu.RUnlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.refreshLocked()
 	idx := r.indexOfLocked(botID, targetID)
 	if idx < 0 {
 		return Target{}, false
@@ -138,8 +181,8 @@ func (r *Registry) Get(botID, targetID string) (Target, bool) {
 }
 
 // Create stores a new target. When TargetID is empty a fresh ID is generated.
-// CreatedAt is always assigned by the registry. The file is written before the
-// in-memory state changes, so a failed write leaves the registry unchanged.
+// CreatedAt is always assigned by the registry. The file is re-read under a
+// cross-process lock, modified and written before the in-memory state changes.
 func (r *Registry) Create(t Target) (Target, error) {
 	t = NormalizeTarget(t)
 	if t.TargetID == "" {
@@ -155,22 +198,31 @@ func (r *Registry) Create(t Target) (Target, error) {
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
-
-	if r.indexOfLocked(t.BotID, t.TargetID) >= 0 {
+	handle, err := r.acquireWriteLock()
+	if err != nil {
+		return Target{}, err
+	}
+	defer handle.Release()
+	loaded, generation, err := loadRegistryFile(r.path)
+	if err != nil {
+		return Target{}, err
+	}
+	if indexOfTargets(loaded, t.BotID, t.TargetID) >= 0 {
 		return Target{}, fmt.Errorf("%w: %s/%s", ErrTargetExists, t.BotID, t.TargetID)
 	}
-	if len(r.targets) >= r.maxTargets {
+	if len(loaded) >= r.maxTargets {
 		return Target{}, fmt.Errorf("%w: max %d", ErrTargetLimit, r.maxTargets)
 	}
-
 	t.CreatedAt = time.Now().UTC()
-	next := make([]Target, len(r.targets), len(r.targets)+1)
-	copy(next, r.targets)
+	next := make([]Target, len(loaded), len(loaded)+1)
+	copy(next, loaded)
 	next = append(next, t)
-	if err := r.saveLocked(next); err != nil {
+	generation++
+	if err := r.saveLocked(next, generation); err != nil {
 		return Target{}, err
 	}
 	r.targets = next
+	r.generation = generation
 	return t, nil
 }
 
@@ -184,24 +236,33 @@ func (r *Registry) Update(t Target) (Target, error) {
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
-
-	idx := r.indexOfLocked(t.BotID, t.TargetID)
+	handle, err := r.acquireWriteLock()
+	if err != nil {
+		return Target{}, err
+	}
+	defer handle.Release()
+	loaded, generation, err := loadRegistryFile(r.path)
+	if err != nil {
+		return Target{}, err
+	}
+	idx := indexOfTargets(loaded, t.BotID, t.TargetID)
 	if idx < 0 {
 		return Target{}, fmt.Errorf("%w: %s/%s", ErrTargetNotFound, t.BotID, t.TargetID)
 	}
 	if err := ValidateTarget(t); err != nil {
 		return Target{}, err
 	}
-	existing := r.targets[idx]
+	existing := loaded[idx]
 	t.CreatedAt = existing.CreatedAt
-
-	next := make([]Target, len(r.targets))
-	copy(next, r.targets)
+	next := make([]Target, len(loaded))
+	copy(next, loaded)
 	next[idx] = t
-	if err := r.saveLocked(next); err != nil {
+	generation++
+	if err := r.saveLocked(next, generation); err != nil {
 		return Target{}, err
 	}
 	r.targets = next
+	r.generation = generation
 	return t, nil
 }
 
@@ -212,18 +273,28 @@ func (r *Registry) Delete(botID, targetID string) error {
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
-
-	idx := r.indexOfLocked(botID, targetID)
+	handle, err := r.acquireWriteLock()
+	if err != nil {
+		return err
+	}
+	defer handle.Release()
+	loaded, generation, err := loadRegistryFile(r.path)
+	if err != nil {
+		return err
+	}
+	idx := indexOfTargets(loaded, botID, targetID)
 	if idx < 0 {
 		return fmt.Errorf("%w: %s/%s", ErrTargetNotFound, botID, targetID)
 	}
-	next := make([]Target, 0, len(r.targets)-1)
-	next = append(next, r.targets[:idx]...)
-	next = append(next, r.targets[idx+1:]...)
-	if err := r.saveLocked(next); err != nil {
+	next := make([]Target, 0, len(loaded)-1)
+	next = append(next, loaded[:idx]...)
+	next = append(next, loaded[idx+1:]...)
+	generation++
+	if err := r.saveLocked(next, generation); err != nil {
 		return err
 	}
 	r.targets = next
+	r.generation = generation
 	return nil
 }
 
@@ -233,7 +304,11 @@ func (r *Registry) Test(t Target) error {
 }
 
 func (r *Registry) indexOfLocked(botID, targetID string) int {
-	for i, t := range r.targets {
+	return indexOfTargets(r.targets, botID, targetID)
+}
+
+func indexOfTargets(targets []Target, botID, targetID string) int {
+	for i, t := range targets {
 		if t.BotID == botID && t.TargetID == targetID {
 			return i
 		}
@@ -241,8 +316,10 @@ func (r *Registry) indexOfLocked(botID, targetID string) int {
 	return -1
 }
 
-func (r *Registry) saveLocked(targets []Target) error {
-	data, err := json.MarshalIndent(registryFile{Version: registryVersion, Targets: targets}, "", "  ")
+func (r *Registry) saveLocked(targets []Target, generation int64) error {
+	data, err := json.MarshalIndent(registryFile{
+		Version: registryVersion, Generation: generation, Targets: targets,
+	}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("proactive: encode targets file: %w", err)
 	}
@@ -253,30 +330,33 @@ func (r *Registry) saveLocked(targets []Target) error {
 	return nil
 }
 
-func loadRegistryFile(path string) ([]Target, error) {
+func loadRegistryFile(path string) ([]Target, int64, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
+			return nil, 0, nil
 		}
-		return nil, fmt.Errorf("proactive: open targets file %q: %w", path, err)
+		return nil, 0, fmt.Errorf("proactive: open targets file %q: %w", path, err)
 	}
 	defer f.Close()
 
 	data, err := io.ReadAll(f)
 	if err != nil {
-		return nil, fmt.Errorf("proactive: read targets file %q: %w", path, err)
+		return nil, 0, fmt.Errorf("proactive: read targets file %q: %w", path, err)
 	}
 	if len(data) == 0 {
-		return nil, fmt.Errorf("proactive: targets file %q is empty", path)
+		return nil, 0, fmt.Errorf("proactive: targets file %q is empty", path)
 	}
 
 	var file registryFile
 	if err := json.Unmarshal(data, &file); err != nil {
-		return nil, fmt.Errorf("proactive: parse targets file %q: %w", path, err)
+		return nil, 0, fmt.Errorf("proactive: parse targets file %q: %w", path, err)
 	}
 	if file.Version > registryVersion {
-		return nil, fmt.Errorf("%w: got %d, supported %d", ErrUnsupportedRegistryVersion, file.Version, registryVersion)
+		return nil, 0, fmt.Errorf("%w: got %d, supported %d", ErrUnsupportedRegistryVersion, file.Version, registryVersion)
+	}
+	if file.Generation < 0 {
+		return nil, 0, fmt.Errorf("proactive: targets file %q has invalid generation", path)
 	}
 
 	out := make([]Target, 0, len(file.Targets))
@@ -284,16 +364,16 @@ func loadRegistryFile(path string) ([]Target, error) {
 	for _, t := range file.Targets {
 		t = NormalizeTarget(t)
 		if err := ValidateTarget(t); err != nil {
-			return nil, fmt.Errorf("proactive: targets file %q: %w", path, err)
+			return nil, 0, fmt.Errorf("proactive: targets file %q: %w", path, err)
 		}
 		key := t.BotID + "\x00" + t.TargetID
 		if _, exists := seen[key]; exists {
-			return nil, fmt.Errorf("proactive: targets file %q: duplicate target %s/%s", path, t.BotID, t.TargetID)
+			return nil, 0, fmt.Errorf("proactive: targets file %q: duplicate target %s/%s", path, t.BotID, t.TargetID)
 		}
 		seen[key] = struct{}{}
 		out = append(out, t)
 	}
-	return out, nil
+	return out, file.Generation, nil
 }
 
 // writeFileAtomic writes data through a temporary file in the same directory

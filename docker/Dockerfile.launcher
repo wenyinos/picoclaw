@@ -62,4 +62,4 @@ COPY --from=builder /src/build/picoclaw /usr/local/bin/picoclaw
 COPY --from=builder /src/build/picoclaw-launcher /usr/local/bin/picoclaw-launcher
 
 ENTRYPOINT ["picoclaw-launcher"]
-CMD ["-console", "-public", "-no-browser"]
+CMD ["-console", "-no-browser"]

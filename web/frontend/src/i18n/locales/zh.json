@@ -99,6 +99,8 @@
   "launcherSetup": {
     "title": "设置控制台密码",
     "description": "设置一个密码来保护控制台访问权限，登录时需要输入此密码。",
+    "tokenLabel": "初始化令牌",
+    "tokenPlaceholder": "粘贴 launcher-setup-token 文件中的一次性令牌",
     "passwordLabel": "密码",
     "passwordPlaceholder": "至少 8 个字符",
     "confirmLabel": "确认密码",

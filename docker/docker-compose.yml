@@ -54,11 +54,12 @@ services:
       - launcher
     environment:
       - PICOCLAW_GATEWAY_HOST=0.0.0.0
-      # Set a fixed dashboard token instead of a random one each restart.
-      # If not set, a random token is generated and printed to the console on startup.
-      #- PICOCLAW_LAUNCHER_TOKEN=your-secret-token-here
+      # Container-side launcher listener; host-side ports below stay loopback by default.
+      - PICOCLAW_LAUNCHER_HOST=0.0.0.0
+      # Optional fixed one-time setup token for first password setup:
+      #- PICOCLAW_LAUNCHER_SETUP_TOKEN=your-setup-token-here
     ports:
-      - "18800:18800"
-      - "18790:18790"
+      - "${PICOCLAW_LAUNCHER_BIND:-127.0.0.1}:18800:18800"
+      - "${PICOCLAW_LAUNCHER_BIND:-127.0.0.1}:18790:18790"
     volumes:
       - ./data:/root/.picoclaw

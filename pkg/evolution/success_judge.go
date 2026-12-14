@@ -67,7 +67,7 @@ func (j *LLMTaskSuccessJudge) JudgeTaskRecord(
 	ctx context.Context,
 	record LearningRecord,
 ) (TaskSuccessDecision, error) {
-	if j == nil || j.provider == nil {
+	if j == nil || j.provider == nil || !recordExternallyEvaluable(j.provider, record) {
 		return j.fallbackDecision(ctx, record)
 	}
 

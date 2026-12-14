@@ -167,6 +167,14 @@ func (sm *Manager) GetLastChatType() string {
 	return sm.state.LastChatType
 }
 
+// LastSnapshot returns the last inbound target and chat type from one atomic
+// snapshot so callers do not mix generations of state.
+func (sm *Manager) LastSnapshot() (lastChannel, lastChatID, lastChatType string) {
+	sm.mu.RLock()
+	defer sm.mu.RUnlock()
+	return sm.state.LastChannel, sm.state.LastChatID, sm.state.LastChatType
+}
+
 // saveAtomic performs an atomic save using temp file + rename.
 // This ensures that the state file is never corrupted:
 // 1. Write to a temp file

@@ -29,6 +29,8 @@
   "launcherSetup": {
     "title": "ড্যাশবোর্ড পাসওয়ার্ড সেট করুন",
     "description": "এই ড্যাশবোর্ডে অ্যাক্সেস সুরক্ষিত রাখতে একটি পাসওয়ার্ড বেছে নিন। প্রতিবার সাইন ইনের সময় এটি ব্যবহার করতে হবে।",
+    "tokenLabel": "সেটআপ টোকেন",
+    "tokenPlaceholder": "launcher-setup-token ফাইল থেকে এককালীন টোকেন পেস্ট করুন",
     "passwordLabel": "পাসওয়ার্ড",
     "passwordPlaceholder": "কমপক্ষে ৮ অক্ষর",
     "confirmLabel": "পাসওয়ার্ড নিশ্চিত করুন",

@@ -1,12 +1,14 @@
 package heartbeat
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/tools"
 )
 
@@ -246,5 +248,162 @@ func TestBuildPrompt_UserTasksAfterMarkerProducePrompt(t *testing.T) {
 	}
 	if !strings.Contains(prompt, "Check unread Feishu messages") {
 		t.Fatalf("prompt = %q, want user task content", prompt)
+	}
+}
+
+func TestExecuteHeartbeatSkipsNonPrivateOrUnknownDestination(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		channel  string
+		chatType string
+	}{
+		{"group", "telegram:group-1", "group"},
+		{"unknown-type", "telegram:42", ""},
+		{"channel", "telegram:channel-1", "channel"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tmpDir := t.TempDir()
+			hs := NewHeartbeatService(tmpDir, 30, true)
+			hs.stopChan = make(chan struct{})
+			if err := hs.state.SetLastChannel(tc.channel); err != nil {
+				t.Fatal(err)
+			}
+			if err := hs.state.SetLastChatType(tc.chatType); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(tmpDir, "HEARTBEAT.md"), []byte("Test task"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			called := false
+			hs.SetHandler(func(prompt, channel, chatID string) *tools.ToolResult {
+				called = true
+				return &tools.ToolResult{Silent: true}
+			})
+			hs.executeHeartbeat()
+			if called {
+				t.Fatalf("handler ran for %s destination", tc.name)
+			}
+		})
+	}
+}
+
+func TestExecuteHeartbeatUsesPrivateDestinationSnapshot(t *testing.T) {
+	tmpDir := t.TempDir()
+	hs := NewHeartbeatService(tmpDir, 30, true)
+	hs.stopChan = make(chan struct{})
+	msgBus := bus.NewMessageBus()
+	hs.SetBus(msgBus)
+	if err := hs.state.SetLastChannel("telegram:42"); err != nil {
+		t.Fatal(err)
+	}
+	if err := hs.state.SetLastChatType("direct"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "HEARTBEAT.md"), []byte("Test task"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var gotDest Destination
+	hs.SetMetaHandler(func(prompt string, dest Destination) *tools.ToolResult {
+		gotDest = dest
+		return &tools.ToolResult{ForUser: "hello"}
+	})
+	hs.executeHeartbeat()
+	if gotDest.Channel != "telegram" || gotDest.ChatID != "42" || gotDest.ChatType != "direct" {
+		t.Fatalf("destination = %+v", gotDest)
+	}
+	select {
+	case msg := <-msgBus.OutboundChan():
+		if msg.Context.Channel != "telegram" || msg.Context.ChatID != "42" || msg.Content != "hello" {
+			t.Fatalf("outbound = %+v", msg)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("heartbeat response was not published")
+	}
+}
+
+func TestExecuteHeartbeatResponseSenderOutcomes(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		send ProactiveOutcome
+		want ProactiveOutcome
+	}{
+		{"sent", ProactiveSent, ProactiveSent},
+		{"unknown", ProactiveUnknown, ProactiveUnknown},
+		{"failed", ProactiveFailed, ProactiveFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tmpDir := t.TempDir()
+			hs := NewHeartbeatService(tmpDir, 30, true)
+			hs.stopChan = make(chan struct{})
+			msgBus := bus.NewMessageBus()
+			hs.SetBus(msgBus)
+			if err := hs.state.SetLastChannel("telegram:42"); err != nil {
+				t.Fatal(err)
+			}
+			if err := hs.state.SetLastChatType("direct"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(tmpDir, "HEARTBEAT.md"), []byte("Test task"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			hs.SetResponseSender(func(ctx context.Context, dest Destination, content string) ProactiveOutcome {
+				calls++
+				return tc.send
+			})
+			hs.SetMetaHandler(func(prompt string, dest Destination) *tools.ToolResult {
+				return &tools.ToolResult{ForUser: "normal reply"}
+			})
+			var settled *ProactiveOutcome
+			hs.SetProactiveProvider(func(ctx context.Context) (string, func(ProactiveOutcome)) {
+				return "section", func(o ProactiveOutcome) { v := o; settled = &v }
+			})
+			hs.executeHeartbeat()
+			if calls != 1 {
+				t.Fatalf("response sender calls = %d, want 1", calls)
+			}
+			if settled == nil || *settled != tc.want {
+				t.Fatalf("settled = %v, want %v", settled, tc.want)
+			}
+			select {
+			case msg := <-msgBus.OutboundChan():
+				t.Fatalf("synchronous sender also published via bus: %+v", msg)
+			case <-time.After(20 * time.Millisecond):
+			}
+		})
+	}
+}
+
+func TestExecuteHeartbeatSilentDoesNotSend(t *testing.T) {
+	tmpDir := t.TempDir()
+	hs := NewHeartbeatService(tmpDir, 30, true)
+	hs.stopChan = make(chan struct{})
+	if err := hs.state.SetLastChannel("telegram:42"); err != nil {
+		t.Fatal(err)
+	}
+	if err := hs.state.SetLastChatType("direct"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "HEARTBEAT.md"), []byte("Test task"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	called := false
+	hs.SetResponseSender(func(ctx context.Context, dest Destination, content string) ProactiveOutcome {
+		called = true
+		return ProactiveSent
+	})
+	hs.SetMetaHandler(func(prompt string, dest Destination) *tools.ToolResult {
+		return &tools.ToolResult{Silent: true}
+	})
+	var settled *ProactiveOutcome
+	hs.SetProactiveProvider(func(ctx context.Context) (string, func(ProactiveOutcome)) {
+		return "section", func(o ProactiveOutcome) { v := o; settled = &v }
+	})
+	hs.executeHeartbeat()
+	if called {
+		t.Fatal("silent heartbeat must not call the response sender")
+	}
+	if settled == nil || *settled != ProactiveSilent {
+		t.Fatalf("settled = %v, want silent", settled)
 	}
 }

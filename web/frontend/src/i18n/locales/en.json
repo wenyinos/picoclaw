@@ -99,6 +99,8 @@
   "launcherSetup": {
     "title": "Set dashboard password",
     "description": "Choose a password to protect access to this dashboard. You will use it every time you sign in.",
+    "tokenLabel": "Setup token",
+    "tokenPlaceholder": "Paste the one-time token from the launcher-setup-token file",
     "passwordLabel": "Password",
     "passwordPlaceholder": "At least 8 characters",
     "confirmLabel": "Confirm password",

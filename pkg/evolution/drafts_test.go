@@ -209,6 +209,10 @@ func TestLLMDraftGenerator_BuildPromptIncludesLateAddedSkillHint(t *testing.T) {
 		MatchedSkillNames:    []string{"weather"},
 		LateAddedSkills:      []string{"weather"},
 		FinalSnapshotTrigger: "context_retry_rebuild",
+		AgentID:              "main",
+		Audience:             "shared",
+		SourceProvider:       "test-provider",
+		SourceModel:          "test-model",
 	}, []skills.SkillInfo{
 		{Name: "weather", Path: "/tmp/weather/SKILL.md", Source: "workspace", Description: "Find weather details."},
 	})

@@ -3,9 +3,16 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/sipeed/picoclaw/pkg/updater"
 )
+
+const updateTargetBinary = "picoclaw-launcher"
+
+// applyOfficialUpdate is a package-level hook so tests can observe the fixed
+// official channel and target without replacing the running executable.
+var applyOfficialUpdate = updater.UpdateSelfChannel
 
 // registerUpdateRoutes registers the self-update endpoint.
 func (h *Handler) registerUpdateRoutes(mux *http.ServeMux) {
@@ -13,8 +20,9 @@ func (h *Handler) registerUpdateRoutes(mux *http.ServeMux) {
 }
 
 type updateRequest struct {
-	URL    string `json:"url,omitempty"`
-	Binary string `json:"binary,omitempty"`
+	Channel string `json:"channel,omitempty"`
+	URL     string `json:"url,omitempty"`
+	Binary  string `json:"binary,omitempty"`
 }
 
 type updateResponse struct {
@@ -36,13 +44,27 @@ func (h *Handler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(updateResponse{Status: "error", Message: "invalid request body"})
 		return
 	}
-
-	binary := req.Binary
-	if binary == "" {
-		binary = "picoclaw-launcher"
+	if strings.TrimSpace(req.URL) != "" || strings.TrimSpace(req.Binary) != "" {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(updateResponse{
+			Status:  "error",
+			Message: "custom update url or binary is not allowed",
+		})
+		return
 	}
 
-	if err := updater.UpdateSelfFromRelease(req.URL, "", "", binary); err != nil {
+	channel := strings.ToLower(strings.TrimSpace(req.Channel))
+	switch channel {
+	case "":
+		channel = "stable"
+	case "stable", "nightly":
+	default:
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(updateResponse{Status: "error", Message: "unsupported update channel"})
+		return
+	}
+
+	if err := applyOfficialUpdate(channel, updateTargetBinary); err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		_ = json.NewEncoder(w).Encode(updateResponse{Status: "error", Message: err.Error()})
 		return

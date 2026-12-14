@@ -64,6 +64,9 @@ func TestExecuteHeartbeat_ProactiveSettledSent(t *testing.T) {
 	if err := hs.state.SetLastChannel("telegram:42"); err != nil {
 		t.Fatalf("set last channel: %v", err)
 	}
+	if err := hs.state.SetLastChatType("direct"); err != nil {
+		t.Fatalf("set last chat type: %v", err)
+	}
 
 	var settled *ProactiveOutcome
 	hs.SetProactiveProvider(func(ctx context.Context) (string, func(ProactiveOutcome)) {

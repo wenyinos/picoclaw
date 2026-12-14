@@ -17,20 +17,34 @@ import (
 // Implemented by dashboardauth.Store and launcherconfig.PasswordStore.
 type PasswordStore interface {
 	IsInitialized(ctx context.Context) (bool, error)
+	// InitializePassword atomically stores plain only when no password exists.
+	// It reports created=false when a password already exists and never
+	// overwrites an existing credential.
+	InitializePassword(ctx context.Context, plain string) (created bool, err error)
+	// SetPassword replaces an existing password (authenticated change flow).
 	SetPassword(ctx context.Context, plain string) error
 	VerifyPassword(ctx context.Context, plain string) (bool, error)
 }
 
 // LauncherAuthRouteOpts configures dashboard auth handlers.
 type LauncherAuthRouteOpts struct {
-	SessionCookie string
-	SecureCookie  func(*http.Request) bool
+	Sessions     *middleware.LauncherDashboardSessions
+	SecureCookie func(*http.Request) bool
 	// PasswordStore enables password login. It must be non-nil for auth to work.
 	PasswordStore PasswordStore
 	// StoreError holds the error returned when opening the password store. When
 	// non-nil and PasswordStore is nil, auth endpoints fail closed with a
 	// recovery message.
 	StoreError error
+	// SetupToken is the local one-time bootstrap credential required for the
+	// initial password setup while the store is uninitialized. An empty value
+	// fails closed (setup is rejected). It is ignored once a password exists.
+	SetupToken string
+	// OnSetupComplete is called after the initial password is created.
+	OnSetupComplete func()
+	// ClientIPResolver resolves client identity for login rate limiting using
+	// the same trusted-proxy rules as the access-control middleware.
+	ClientIPResolver *middleware.ClientIPResolver
 }
 
 type launcherAuthLoginBody struct {
@@ -38,8 +52,9 @@ type launcherAuthLoginBody struct {
 }
 
 type launcherAuthSetupBody struct {
-	Password string `json:"password"`
-	Confirm  string `json:"confirm"`
+	Password       string `json:"password"`
+	Confirm        string `json:"confirm"`
+	BootstrapToken string `json:"bootstrap_token"`
 }
 
 type launcherAuthStatusResponse struct {
@@ -53,12 +68,24 @@ func RegisterLauncherAuthRoutes(mux *http.ServeMux, opts LauncherAuthRouteOpts) 
 	if secure == nil {
 		secure = middleware.DefaultLauncherDashboardSecureCookie
 	}
+	sessions := opts.Sessions
+	if sessions == nil {
+		sessions = middleware.NewLauncherDashboardSessions()
+	}
+	clientIPResolver := opts.ClientIPResolver
+	if clientIPResolver == nil {
+		// NewClientIPResolver(nil) cannot fail.
+		clientIPResolver, _ = middleware.NewClientIPResolver(nil)
+	}
 	h := &launcherAuthHandlers{
-		sessionCookie: opts.SessionCookie,
-		secureCookie:  secure,
-		store:         opts.PasswordStore,
-		storeErr:      opts.StoreError,
-		loginLimit:    newLoginRateLimiter(),
+		sessions:         sessions,
+		secureCookie:     secure,
+		store:            opts.PasswordStore,
+		storeErr:         opts.StoreError,
+		setupToken:       strings.TrimSpace(opts.SetupToken),
+		onSetupComplete:  opts.OnSetupComplete,
+		clientIPResolver: clientIPResolver,
+		loginLimit:       newLoginRateLimiter(),
 	}
 	mux.HandleFunc("POST /api/auth/login", h.handleLogin)
 	mux.HandleFunc("POST /api/auth/logout", h.handleLogout)
@@ -67,11 +94,14 @@ func RegisterLauncherAuthRoutes(mux *http.ServeMux, opts LauncherAuthRouteOpts) 
 }
 
 type launcherAuthHandlers struct {
-	sessionCookie string
-	secureCookie  func(*http.Request) bool
-	store         PasswordStore
-	storeErr      error // set when the store failed to open; drives recovery messages
-	loginLimit    *loginRateLimiter
+	sessions         *middleware.LauncherDashboardSessions
+	secureCookie     func(*http.Request) bool
+	store            PasswordStore
+	storeErr         error // set when the store failed to open; drives recovery messages
+	setupToken       string
+	onSetupComplete  func()
+	clientIPResolver *middleware.ClientIPResolver
+	loginLimit       *loginRateLimiter
 }
 
 // isStoreInitialized safely queries the store.
@@ -88,6 +118,17 @@ func (h *launcherAuthHandlers) isStoreInitialized(ctx context.Context) (bool, er
 		return false, fmt.Errorf("password store not configured")
 	}
 	return h.store.IsInitialized(ctx)
+}
+
+func (h *launcherAuthHandlers) isAuthenticated(r *http.Request) bool {
+	if h.sessions == nil {
+		return false
+	}
+	c, err := r.Cookie(middleware.LauncherDashboardCookieName)
+	if err != nil {
+		return false
+	}
+	return h.sessions.Valid(c.Value)
 }
 
 func launcherSetupCrossSite(r *http.Request) bool {
@@ -152,7 +193,7 @@ func (h *launcherAuthHandlers) handleLogin(w http.ResponseWriter, r *http.Reques
 		_, _ = w.Write([]byte(`{"error":"invalid JSON"}`))
 		return
 	}
-	ip := clientIPForLimiter(r)
+	ip := clientIPForLimiter(r, h.clientIPResolver)
 	if !h.loginLimit.allow(ip) {
 		w.WriteHeader(http.StatusTooManyRequests)
 		_, _ = w.Write([]byte(`{"error":"too many login attempts"}`))
@@ -184,7 +225,13 @@ func (h *launcherAuthHandlers) handleLogin(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	middleware.SetLauncherDashboardSessionCookie(w, r, h.sessionCookie, h.secureCookie)
+	token, err := h.sessions.Create()
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		writeErrorf(w, "failed to create session: %v", err)
+		return
+	}
+	middleware.SetLauncherDashboardSessionCookie(w, r, token, h.secureCookie)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(`{"status":"ok"}`))
 }
@@ -214,6 +261,9 @@ func (h *launcherAuthHandlers) handleLogout(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	if c, err := r.Cookie(middleware.LauncherDashboardCookieName); err == nil {
+		h.sessions.Revoke(c.Value)
+	}
 	middleware.ClearLauncherDashboardSessionCookie(w, r, h.secureCookie)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(`{"status":"ok"}`))
@@ -221,10 +271,6 @@ func (h *launcherAuthHandlers) handleLogout(w http.ResponseWriter, r *http.Reque
 
 func (h *launcherAuthHandlers) handleStatus(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	authed := false
-	if c, err := r.Cookie(middleware.LauncherDashboardCookieName); err == nil {
-		authed = subtle.ConstantTimeCompare([]byte(c.Value), []byte(h.sessionCookie)) == 1
-	}
 	initialized, initErr := h.isStoreInitialized(r.Context())
 	if initErr != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
@@ -232,7 +278,7 @@ func (h *launcherAuthHandlers) handleStatus(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	resp := launcherAuthStatusResponse{
-		Authenticated: authed,
+		Authenticated: h.isAuthenticated(r),
 		Initialized:   initialized,
 	}
 	enc, err := json.Marshal(resp)
@@ -244,12 +290,30 @@ func (h *launcherAuthHandlers) handleStatus(w http.ResponseWriter, r *http.Reque
 	_, _ = w.Write(enc)
 }
 
+// setupTokenMatches validates the local one-time bootstrap credential.
+// configured=false means no bootstrap credential is available, so initial
+// setup must fail closed.
+func (h *launcherAuthHandlers) setupTokenMatches(r *http.Request, bodyToken string) (ok, configured bool) {
+	if h.setupToken == "" {
+		return false, false
+	}
+	provided := strings.TrimSpace(r.Header.Get("X-PicoClaw-Setup-Token"))
+	if provided == "" {
+		provided = strings.TrimSpace(bodyToken)
+	}
+	return subtle.ConstantTimeCompare([]byte(provided), []byte(h.setupToken)) == 1, true
+}
+
 // handleSetup sets or changes the dashboard password.
 //
 // Rules:
-//   - If the store has no password yet, anyone who can reach the setup endpoint
-//     may initialize the password.
-//   - If a password is already set, the caller must hold a valid session cookie.
+//   - If the store has no password yet, the caller must present the local
+//     one-time setup bootstrap token (header X-PicoClaw-Setup-Token or JSON
+//     field bootstrap_token). Storage initialization is atomic: if another
+//     request already set a password, this request returns 409.
+//   - If a password is already set, the caller must hold a valid session
+//     cookie (change-password flow). A successful change revokes all existing
+//     dashboard sessions, requiring fresh logins.
 func (h *launcherAuthHandlers) handleSetup(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
@@ -277,16 +341,10 @@ func (h *launcherAuthHandlers) handleSetup(w http.ResponseWriter, r *http.Reques
 	}
 
 	// If already initialized, require an active session (change-password flow).
-	if initialized {
-		authed := false
-		if c, err := r.Cookie(middleware.LauncherDashboardCookieName); err == nil {
-			authed = subtle.ConstantTimeCompare([]byte(c.Value), []byte(h.sessionCookie)) == 1
-		}
-		if !authed {
-			w.WriteHeader(http.StatusUnauthorized)
-			_, _ = w.Write([]byte(`{"error":"must be authenticated to change password"}`))
-			return
-		}
+	if initialized && !h.isAuthenticated(r) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":"must be authenticated to change password"}`))
+		return
 	}
 
 	var body launcherAuthSetupBody
@@ -294,6 +352,20 @@ func (h *launcherAuthHandlers) handleSetup(w http.ResponseWriter, r *http.Reques
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = w.Write([]byte(`{"error":"invalid JSON"}`))
 		return
+	}
+
+	if !initialized {
+		ok, configured := h.setupTokenMatches(r, body.BootstrapToken)
+		if !configured {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"error":"initial setup token is not configured"}`))
+			return
+		}
+		if !ok {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":"invalid setup token"}`))
+			return
+		}
 	}
 
 	pw := strings.TrimSpace(body.Password)
@@ -313,10 +385,29 @@ func (h *launcherAuthHandlers) handleSetup(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if err := h.store.SetPassword(r.Context(), pw); err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		writeErrorf(w, "failed to save password: %v", err)
-		return
+	if initialized {
+		if err := h.store.SetPassword(r.Context(), pw); err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			writeErrorf(w, "failed to save password: %v", err)
+			return
+		}
+		// Password change invalidates every old session, including the caller's.
+		h.sessions.RevokeAll()
+	} else {
+		created, err := h.store.InitializePassword(r.Context(), pw)
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			writeErrorf(w, "failed to save password: %v", err)
+			return
+		}
+		if !created {
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write([]byte(`{"error":"password has already been set"}`))
+			return
+		}
+		if h.onSetupComplete != nil {
+			h.onSetupComplete()
+		}
 	}
 
 	w.WriteHeader(http.StatusOK)

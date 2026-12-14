@@ -14,6 +14,38 @@ type IPAllowlistConfig struct {
 	TrustedProxyCIDRs    []string
 }
 
+// ClientIPResolver resolves the effective client IP for a request using the
+// same trusted-proxy rules as IPAllowlist. X-Forwarded-For is honored only
+// when the immediate peer is inside a trusted proxy CIDR.
+type ClientIPResolver struct {
+	trustedProxyNets []*net.IPNet
+}
+
+// NewClientIPResolver parses trusted proxy CIDRs for client IP resolution.
+func NewClientIPResolver(trustedProxyCIDRs []string) (*ClientIPResolver, error) {
+	nets, err := parseCIDRNets(trustedProxyCIDRs)
+	if err != nil {
+		return nil, err
+	}
+	return &ClientIPResolver{trustedProxyNets: nets}, nil
+}
+
+// ClientIP returns the effective client IP, or nil when RemoteAddr cannot be
+// parsed. Forwarded headers from untrusted peers are ignored.
+func (r *ClientIPResolver) ClientIP(req *http.Request) net.IP {
+	if req == nil {
+		return nil
+	}
+	peerIP := clientIPFromRemoteAddr(req.RemoteAddr)
+	if peerIP == nil {
+		return nil
+	}
+	if r != nil && containsIP(r.trustedProxyNets, peerIP) {
+		return clientIPFromXForwardedFor(req.Header.Get("X-Forwarded-For"), r.trustedProxyNets, peerIP)
+	}
+	return peerIP
+}
+
 // IPAllowlist restricts access to requests from configured CIDR ranges.
 // Loopback addresses can optionally bypass CIDR checks for local administration.
 // X-Forwarded-For is only trusted when the immediate peer is in a trusted CIDR.
@@ -23,7 +55,7 @@ func IPAllowlist(cfg IPAllowlistConfig, next http.Handler) (http.Handler, error)
 	if err != nil {
 		return nil, err
 	}
-	trustedProxyNets, err := parseCIDRNets(cfg.TrustedProxyCIDRs)
+	resolver, err := NewClientIPResolver(cfg.TrustedProxyCIDRs)
 	if err != nil {
 		return nil, err
 	}
@@ -33,15 +65,10 @@ func IPAllowlist(cfg IPAllowlistConfig, next http.Handler) (http.Handler, error)
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		peerIP := clientIPFromRemoteAddr(r.RemoteAddr)
-		if peerIP == nil {
+		ip := resolver.ClientIP(r)
+		if ip == nil {
 			rejectByPolicy(w, r)
 			return
-		}
-
-		ip := peerIP
-		if containsIP(trustedProxyNets, peerIP) {
-			ip = clientIPFromXForwardedFor(r.Header.Get("X-Forwarded-For"), trustedProxyNets, peerIP)
 		}
 
 		if cfg.AllowLocalhostBypass && ip.IsLoopback() {

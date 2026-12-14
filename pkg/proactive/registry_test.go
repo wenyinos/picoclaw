@@ -285,3 +285,72 @@ func TestResolveTargetsPath(t *testing.T) {
 		t.Fatalf("absolute path = %q", got)
 	}
 }
+
+func TestRegistryConcurrentInstancesPreserveUpdates(t *testing.T) {
+	path := filepath.Join(t.TempDir(), DefaultTargetsFilename)
+	regA, err := NewRegistry(path, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	regB, err := NewRegistry(path, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const workers = 8
+	errs := make(chan error, workers)
+	for i := 0; i < workers; i++ {
+		idx := i
+		go func() {
+			reg := regA
+			if idx%2 == 1 {
+				reg = regB
+			}
+			target := testTarget("bot-a")
+			target.ChatID = "chat-" + string(rune('a'+idx))
+			_, createErr := reg.Create(target)
+			errs <- createErr
+		}()
+	}
+	for i := 0; i < workers; i++ {
+		if err := <-errs; err != nil {
+			t.Fatalf("concurrent create: %v", err)
+		}
+	}
+	final, err := NewRegistry(path, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(final.List()); got != workers {
+		t.Fatalf("targets = %d, want %d", got, workers)
+	}
+	if final.Generation() < workers {
+		t.Fatalf("generation = %d, want >= %d", final.Generation(), workers)
+	}
+}
+
+func TestRegistryStaleInstanceDoesNotResurrectDeletedTarget(t *testing.T) {
+	path := filepath.Join(t.TempDir(), DefaultTargetsFilename)
+	stale, err := NewRegistry(path, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer, err := NewRegistry(path, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	created := mustCreate(t, stale, testTarget("bot-a"))
+	if err := writer.Delete("bot-a", created.TargetID); err != nil {
+		t.Fatal(err)
+	}
+	created.Label = "resurrected"
+	if _, err := stale.Update(created); !errors.Is(err, ErrTargetNotFound) {
+		t.Fatalf("stale Update error = %v, want ErrTargetNotFound", err)
+	}
+	final, err := NewRegistry(path, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := final.List(); len(got) != 0 {
+		t.Fatalf("deleted target was resurrected: %+v", got)
+	}
+}

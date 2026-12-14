@@ -34,6 +34,21 @@ const (
 // channel and chatID are derived from the last active user channel.
 type HeartbeatHandler func(prompt, channel, chatID string) *tools.ToolResult
 
+// Destination is the atomic private-chat snapshot a heartbeat may target.
+type Destination struct {
+	Channel  string
+	ChatID   string
+	ChatType string
+}
+
+// HeartbeatMetaHandler receives the explicit destination snapshot and chat
+// type instead of a synthetic "direct" chat identity.
+type HeartbeatMetaHandler func(prompt string, dest Destination) *tools.ToolResult
+
+// ResponseSender delivers a heartbeat response synchronously and reports the
+// confirmed delivery outcome.
+type ResponseSender func(ctx context.Context, dest Destination, content string) ProactiveOutcome
+
 // ProactiveOutcome describes how a proactive prompt section was resolved.
 type ProactiveOutcome int
 
@@ -56,15 +71,17 @@ type ProactiveProvider func(ctx context.Context) (section string, settle func(Pr
 
 // HeartbeatService manages periodic heartbeat checks
 type HeartbeatService struct {
-	workspace string
-	bus       *bus.MessageBus
-	state     *state.Manager
-	handler   HeartbeatHandler
-	proactive ProactiveProvider
-	interval  time.Duration
-	enabled   bool
-	mu        sync.RWMutex
-	stopChan  chan struct{}
+	workspace      string
+	bus            *bus.MessageBus
+	state          *state.Manager
+	handler        HeartbeatHandler
+	metaHandler    HeartbeatMetaHandler
+	responseSender ResponseSender
+	proactive      ProactiveProvider
+	interval       time.Duration
+	enabled        bool
+	mu             sync.RWMutex
+	stopChan       chan struct{}
 }
 
 // NewHeartbeatService creates a new heartbeat service
@@ -98,6 +115,22 @@ func (hs *HeartbeatService) SetHandler(handler HeartbeatHandler) {
 	hs.mu.Lock()
 	defer hs.mu.Unlock()
 	hs.handler = handler
+}
+
+// SetMetaHandler installs a handler that receives the destination's real chat
+// type and snapshot.
+func (hs *HeartbeatService) SetMetaHandler(handler HeartbeatMetaHandler) {
+	hs.mu.Lock()
+	defer hs.mu.Unlock()
+	hs.metaHandler = handler
+}
+
+// SetResponseSender installs a synchronous delivery adapter that reports the
+// confirmed delivery outcome instead of only a bus handoff.
+func (hs *HeartbeatService) SetResponseSender(sender ResponseSender) {
+	hs.mu.Lock()
+	defer hs.mu.Unlock()
+	hs.responseSender = sender
 }
 
 // SetProactiveProvider sets the optional proactive candidate provider.
@@ -178,6 +211,8 @@ func (hs *HeartbeatService) executeHeartbeat() {
 	hs.mu.RLock()
 	enabled := hs.enabled
 	handler := hs.handler
+	metaHandler := hs.metaHandler
+	responseSender := hs.responseSender
 	proactive := hs.proactive
 	if !hs.enabled || hs.stopChan == nil {
 		hs.mu.RUnlock()
@@ -190,6 +225,23 @@ func (hs *HeartbeatService) executeHeartbeat() {
 	}
 
 	logger.DebugC("heartbeat", "Executing heartbeat")
+
+	// Resolve the destination and chat type from one state snapshot. A real
+	// destination that is not explicitly private fails closed before any model
+	// turn or proactive candidate can be created.
+	lastChannel, _, chatType := hs.state.LastSnapshot()
+	var dest Destination
+	if lastChannel != "" {
+		platform, userID := hs.parseLastChannel(lastChannel)
+		if platform == "" || userID == "" || !bus.IsPrivateChatType(chatType) {
+			hs.logInfof("Skipping heartbeat for non-private or unknown destination (chat_type=%q)", chatType)
+			return
+		}
+		dest = Destination{
+			Channel: platform, ChatID: userID,
+			ChatType: strings.ToLower(strings.TrimSpace(chatType)),
+		}
+	}
 
 	// Proactive candidates are evaluated before the HEARTBEAT.md check: a
 	// proactive greeting must work even when the user has no heartbeat tasks.
@@ -210,7 +262,7 @@ func (hs *HeartbeatService) executeHeartbeat() {
 		prompt = combineHeartbeatPrompt(prompt, section)
 	}
 
-	if handler == nil {
+	if handler == nil && metaHandler == nil {
 		hs.logErrorf("Heartbeat handler not configured")
 		if settle != nil {
 			settle(ProactiveFailed)
@@ -218,14 +270,13 @@ func (hs *HeartbeatService) executeHeartbeat() {
 		return
 	}
 
-	// Get last channel info for context
-	lastChannel := hs.state.GetLastChannel()
-	channel, chatID := hs.parseLastChannel(lastChannel)
-
-	// Debug log for channel resolution
-	hs.logInfof("Resolved channel: %s, chatID: %s (from lastChannel: %s)", channel, chatID, lastChannel)
-
-	result := handler(prompt, channel, chatID)
+	hs.logInfof("Resolved channel: %s, chatID: %s, chatType: %s", dest.Channel, dest.ChatID, dest.ChatType)
+	var result *tools.ToolResult
+	if metaHandler != nil {
+		result = metaHandler(prompt, dest)
+	} else {
+		result = handler(prompt, dest.Channel, dest.ChatID)
+	}
 
 	if result == nil {
 		hs.logInfof("Heartbeat handler returned nil result")
@@ -265,19 +316,17 @@ func (hs *HeartbeatService) executeHeartbeat() {
 		return
 	}
 
-	// Send result to user
-	delivered := false
-	if result.ForUser != "" {
-		delivered = hs.sendResponse(result.ForUser)
-	} else if result.ForLLM != "" {
-		delivered = hs.sendResponse(result.ForLLM)
+	// Send result to user through the same private destination snapshot.
+	response := result.ForUser
+	if response == "" {
+		response = result.ForLLM
+	}
+	outcome := ProactiveFailed
+	if response != "" {
+		outcome = hs.sendResponse(dest, response, responseSender)
 	}
 	if settle != nil {
-		if delivered {
-			settle(ProactiveSent)
-		} else {
-			settle(ProactiveFailed)
-		}
+		settle(outcome)
 	}
 
 	hs.logInfof("Heartbeat completed: %s", result.ForLLM)
@@ -389,41 +438,48 @@ func heartbeatHasUserTasks(content string) bool {
 	return false
 }
 
-// sendResponse sends the heartbeat response to the last channel. It reports
-// whether the message was handed to the message bus.
-func (hs *HeartbeatService) sendResponse(response string) bool {
+// sendResponse delivers the heartbeat response to the validated private
+// destination snapshot and reports only a confirmed delivery as sent.
+func (hs *HeartbeatService) sendResponse(dest Destination, response string, sender ResponseSender) ProactiveOutcome {
+	if dest.Channel == "" || dest.ChatID == "" || !bus.IsPrivateChatType(dest.ChatType) {
+		hs.logInfof("No private destination validated, heartbeat result not sent")
+		return ProactiveFailed
+	}
+	if constants.IsInternalChannel(dest.Channel) {
+		return ProactiveFailed
+	}
+	if sender != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		outcome := sender(ctx, dest, response)
+		cancel()
+		switch outcome {
+		case ProactiveSent, ProactiveUnknown, ProactiveFailed:
+			return outcome
+		default:
+			return ProactiveFailed
+		}
+	}
+
 	hs.mu.RLock()
 	msgBus := hs.bus
 	hs.mu.RUnlock()
-
 	if msgBus == nil {
 		hs.logInfof("No message bus configured, heartbeat result not sent")
-		return false
-	}
-
-	// Get last channel from state
-	lastChannel := hs.state.GetLastChannel()
-	if lastChannel == "" {
-		hs.logInfof("No last channel recorded, heartbeat result not sent")
-		return false
-	}
-
-	platform, userID := hs.parseLastChannel(lastChannel)
-
-	// Skip internal channels that can't receive messages
-	if platform == "" || userID == "" {
-		return false
+		return ProactiveFailed
 	}
 
 	pubCtx, pubCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer pubCancel()
-	msgBus.PublishOutbound(pubCtx, bus.OutboundMessage{
-		Context: bus.NewOutboundContext(platform, userID, ""),
+	if err := msgBus.PublishOutbound(pubCtx, bus.OutboundMessage{
+		Context: bus.NewOutboundContext(dest.Channel, dest.ChatID, ""),
 		Content: response,
-	})
+	}); err != nil {
+		hs.logErrorf("Heartbeat publish failed: %v", err)
+		return ProactiveFailed
+	}
 
-	hs.logInfof("Heartbeat result sent to %s", platform)
-	return true
+	hs.logInfof("Heartbeat result sent to %s", dest.Channel)
+	return ProactiveSent
 }
 
 // parseLastChannel parses the last channel string into platform and userID.

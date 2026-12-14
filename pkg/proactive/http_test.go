@@ -315,3 +315,30 @@ func TestHTTPHandlerDoesNotReportNonConfirmedAsSent(t *testing.T) {
 		})
 	}
 }
+
+func TestHTTPHandlersDynamicDisable(t *testing.T) {
+	svc, reg, out := newTestService(t)
+	target := mustCreate(t, reg, testTarget("bot-a"))
+	h := NewHTTPHandler(svc, allowAll, true)
+	rec := postJSON(t, h, `{"bot_id":"bot-a","target_id":"`+target.TargetID+`","text":"hi"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("initial status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	h.SetEnabled(false)
+	rec = postJSON(t, h, `{"bot_id":"bot-a","target_id":"`+target.TargetID+`","text":"hi"}`)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("disabled status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if len(out.messages()) != 1 {
+		t.Fatalf("messages = %d, want 1", len(out.messages()))
+	}
+
+	th := NewTargetsHTTPHandler(reg, allowAll, true)
+	th.SetEnabled(false)
+	req := httptest.NewRequest(http.MethodGet, "/api/proactive/targets", nil)
+	trec := httptest.NewRecorder()
+	th.ServeHTTP(trec, req)
+	if trec.Code != http.StatusNotFound {
+		t.Fatalf("targets disabled status = %d", trec.Code)
+	}
+}
