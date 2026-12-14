@@ -64,14 +64,14 @@ jobs:
       - name: Golangci Lint
         uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.10.1
+          version: v2.16.0
           args: --build-tags=stdjson,goolm
 
       - name: Govulncheck
         env:
           GOFLAGS: -tags=stdjson,goolm
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           "$(go env GOPATH)/bin/govulncheck" -C . -format text ./...
 
       - name: Run full Go tests
