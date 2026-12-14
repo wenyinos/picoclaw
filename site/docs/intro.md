@@ -11,9 +11,9 @@ PicoClaw is a self-hosted personal AI assistant written in Go. It runs on a lapt
 home server or a small board, connects to the chat apps you already use, executes
 tools, and keeps a workspace you own.
 
-This documentation follows the **`wenyinos/picoclaw` fork** at release **1.1.3**. The
+This documentation follows the **`wenyinos/picoclaw` fork** at release **1.1.5**. The
 upstream project is [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw). The fork's
-0.7–1.1.3 version numbers are an independent release line and do not correspond to
+0.7–1.1.5 version numbers are an independent release line and do not correspond to
 upstream tags; upstream's latest release is v0.3.1.
 
 `dsh-im` refers to the IM channel plugin for DeepSeek Harness (DSH), an external
@@ -22,7 +22,7 @@ target; dsh-im is not a PicoClaw runtime dependency.
 
 ## Why this fork
 
-The 0.7–1.1.3 lines turn the memory V4 foundation into a governed, fail-closed memory
+The 0.7–1.1.5 lines turn the memory V4 foundation into a governed, fail-closed memory
 system and add the dsh-im IM capability surface:
 
 | Area | What you get |
@@ -35,6 +35,10 @@ system and add the dsh-im IM capability surface:
 | 🖥️ **Companion dashboard** | `/memory` provides overview, search, review, relationship/persona editing, settings, Database maintenance and the 0.7.26 upgrade wizard. |
 | 📦 **Portable workspace** | Relative paths, `memory.db` + `forget-ledger.db` as a pair, no machine-specific absolute paths. |
 | 💾 **Backup and migration** | Verified memory archives and full-installation archives with queued restores, rollback copies and post-restore health. |
+
+## What's new in 1.1.5
+
+1.1.5 is the security and reliability hardening release from the 2026-12 code review. It keeps schema v4 and config schema v3 unchanged and existing `config.json` files loadable. It tightens memory backup/restore proof and fail-closed recovery, channel authentication (WeComApp, MaixCam, MQTT, Email, LINE), Dashboard setup-token and server-side session handling, updater source/checksum enforcement (no publisher signature requirement), image/ASR/TTS safeguards, configuration atomic writes and reload, frontend race fixes, five-language coverage, and release/Docker/installer hardening.
 
 ## What's new in 1.1.3
 

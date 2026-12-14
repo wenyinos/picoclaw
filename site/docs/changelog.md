@@ -5,7 +5,11 @@ title: Changelog
 
 # Changelog
 
-## 1.1.3 — current stable
+## 1.1.5 — current stable
+
+1.1.5 is the security and reliability hardening release from the 2026-12 code review (66 P1/P2/P3 items). It adds strict memory backup pairing proof and ledger restore validation, cleanup lease fencing, channel authentication and delivery outcomes, Dashboard setup token/server sessions, official-source checksum-verified updater without publisher signatures, config atomic writes and candidate reload, frontend race fixes, five-language parity, and release/Docker/installer hardening. Main schema remains v4 and config schema v3; existing configs load.
+
+## 1.1.3 — previous stable
 
 1.1.3 adds verified memory backups and full-installation migration without
 changing schema v4 or config schema v3. Memory archives checkpoint the WAL,

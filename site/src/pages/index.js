@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '1.1.3',
+    value: '1.1.5',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -35,30 +35,30 @@ const releaseHighlights = [
   {
     number: '01',
     titleId: 'release.backup-verified.title',
-    title: 'Verified memory backups',
+    title: 'Strict backup and restore proof',
     bodyId: 'release.backup-verified.body',
-    body: 'One click checkpoints the WAL, snapshots memory.db and forget-ledger.db with VACUUM INTO, writes a manifest with SHA-256 checksums, reads the archive back, and rotates the configured number of copies.',
+    body: 'Backups snapshot the memory database and forget ledger at one logical point with pairing proof; restores validate ledger identity, obligations and health before replacing files and roll back on failure.',
   },
   {
     number: '02',
     titleId: 'release.full-migration.title',
-    title: 'Full installation migration',
+    title: 'Safer channels and delivery outcomes',
     bodyId: 'release.full-migration.body',
-    body: 'A full archive adds config.json, .security.yml, launcher auth, model catalogs, home state/skills and the workspace with sessions, personality files, cron and consistent SQLite snapshots. Logs, caches, media and nested backups are excluded.',
+    body: 'WeComApp requires encrypted callbacks, MaixCam uses per-device HMAC authentication, MQTT validates TLS by default, Email checks aligned authentication results, and delivery outcomes distinguish confirmed, partial, failed and unknown.',
   },
   {
     number: '03',
     titleId: 'release.restore-safety.title',
-    title: 'Restore without surprises',
+    title: 'Setup-token sessions and checksum updates',
     bodyId: 'release.restore-safety.body',
-    body: 'Restores are verified and queued, then applied before the store or config opens. Cancellation, rollback copies, stale-ledger refusal, cross-process locking and post-restore recovery health turn a risky operation into an auditable one.',
+    body: 'Dashboard first-time setup uses a one-time local token and server-side sessions; the updater tracks the official repository and stable/nightly channels with strict SHA-256 checks and no publisher-signature setup.',
   },
   {
     number: '04',
     titleId: 'release.backup-policy.title',
-    title: 'Backup policy and CLI',
+    title: 'Hardened media, config and frontend',
     bodyId: 'release.backup-policy.body',
-    body: 'memory.backup_retention, optional scheduled memory backups, owner-only dashboard restores, and CLI commands for backup, list, restore and cancel complete the owner workflow.',
+    body: 'Image pixel budgets, TTS audio destination guards and MP3 validation, atomic config writes with candidate reload, Cron timezone preservation, frontend race fixes and five-language coverage complete the hardening pass.',
   },
 ];
 
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 1.1.3: verified memory backups, full installation migration, safe queued restores with health reports, cross-process locking and optional scheduled memory backups."
+      description="PicoClaw 1.1.5: security and reliability hardening with strict memory restore proof, safer channels, setup-token sessions, checksum-verified updates, media safeguards and frontend fixes."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v1.1.3 · Current stable</Translate>
+            <Translate id="homepage.badge">v1.1.5 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,14 +251,15 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 1.1.3</Translate>
+                <Translate id="release.title">New in 1.1.5</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  1.1.3 adds verified memory backups and full-installation
-                  migration, with cancellable queued restores, rollback copies,
-                  post-restore health reports and an owner CLI. Schema v4 and
-                  config schema v3 are unchanged.
+                  1.1.5 is the security and reliability hardening release:
+                  strict memory backup/restore proof, safer channel
+                  authentication, setup-token sessions, checksum-verified
+                  updates, media/config safeguards and release hardening.
+                  Schema v4 and config schema v3 are unchanged.
                 </Translate>
               </p>
             </div>
@@ -365,7 +366,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 1.1.3 release. The upstream project is sipeed/picoclaw.
+                the 1.1.5 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

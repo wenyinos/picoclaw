@@ -1,8 +1,8 @@
 # 变更日志
 
-## 未发布
+## v1.1.5
 
-本次为代码审查整改汇总（66 项 P1/P2/P3）。主库 Schema 仍为 v4、配置 Schema 仍为 v3，未新增已发布配置字段的删除项，旧 `config.json` 保持兼容；本版本未创建 release note，也不代表版本号已变更。
+1.1.5 是基于 `d165d3e1` 代码审查的 66 项（P1/P2/P3）安全与可靠性整改版本。主库 Schema 保持 v4、配置 Schema 保持 v3，未新增已发布配置字段的删除项，旧 `config.json` 保持兼容；不需要数据库迁移。完整说明见 [1.1.5 发布说明](docs/releases/v1.1.5.md)。
 
 ### 记忆与备份
 
@@ -50,7 +50,7 @@
 
 - 发布工作流参数与环境变量分离并校验版本/提交来源；GoReleaser/Release 默认先创建草稿、校验制品后再按输入发布，避免预发行提前公开；TOS `latest` 只允许前进到更高稳定版，串行加锁并暂存/回滚切换。
 - Docker workflow 与 Compose 使用本仓库 Dockerfile 构建本地镜像并注入版本/提交/构建时间构建参数，Launcher 宿主端口默认回环，首次 setup token 可配置。
-- MaixCam 安装器固定默认版本 `v1.1.3` 与仓库，下载 `checksums.txt` 校验 SHA-256，暂存验证必需二进制（`picoclaw`、`picoclaw-launcher`；TUI 可选）后原子切换，失败恢复旧安装与链接；不再要求 TUI。
+- MaixCam 安装器固定默认版本 `v1.1.5` 与仓库，下载 `checksums.txt` 校验 SHA-256，暂存验证必需二进制（`picoclaw`、`picoclaw-launcher`；TUI 可选）后原子切换，失败恢复旧安装与链接；不再要求 TUI。
 - Docusaurus 断链改为 `throw`，站点 `engines.node` 提升到 `>=22.0`。
 - DOC-01 Echo 示例说明改为只接受 `Authorization: Bearer` 且配置使用嵌套 `type/settings`；DOC-02 修正 Cron 中文工具参考默认值。
 
@@ -67,6 +67,7 @@ pnpm --dir web/frontend run lint
 pnpm --dir web/frontend run build
 pnpm --dir web/frontend run check:i18n
 make lint-docs
+cd site && npm run build
 ```
 
 真实租户/平台、Docker 集成、真实发布与线上部署未包含在本地文档任务中，仍需在对应环境验收。
