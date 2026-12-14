@@ -4,9 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -73,6 +76,11 @@ func (c *MQTTChannel) Start(ctx context.Context) error {
 		keepAlive = 60
 	}
 
+	tlsCfg, err := tlsConfigForBroker(c.cfg)
+	if err != nil {
+		return err
+	}
+
 	opts := pahomqtt.NewClientOptions()
 	opts.AddBroker(c.cfg.Broker)
 	opts.SetClientID(c.clientID)
@@ -80,7 +88,9 @@ func (c *MQTTChannel) Start(ctx context.Context) error {
 	opts.SetAutoReconnect(true)
 	opts.SetConnectRetry(true)
 	opts.SetConnectRetryInterval(5 * time.Second)
-	opts.SetTLSConfig(&tls.Config{InsecureSkipVerify: true}) //nolint:gosec
+	if tlsCfg != nil {
+		opts.SetTLSConfig(tlsCfg)
+	}
 
 	if c.cfg.Username.String() != "" {
 		opts.SetUsername(c.cfg.Username.String())
@@ -124,6 +134,56 @@ func (c *MQTTChannel) Start(ctx context.Context) error {
 		"agent_id": c.cfg.AgentID,
 	})
 	return nil
+}
+
+// tlsConfigForBroker builds the TLS client configuration for TLS broker
+// schemes. Certificate chain and hostname verification are always enabled;
+// custom trust roots are only used when explicitly configured and errors are
+// never downgraded.
+func tlsConfigForBroker(cfg *config.MQTTSettings) (*tls.Config, error) {
+	rawBroker := strings.TrimSpace(cfg.Broker)
+	parsed, err := url.Parse(rawBroker)
+	if err != nil {
+		return nil, fmt.Errorf("mqtt: invalid broker URL %q: %w", rawBroker, err)
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	switch scheme {
+	case "ssl", "tls", "tcps", "mqtts", "wss":
+	default:
+		return nil, nil
+	}
+	host := parsed.Hostname()
+	if host == "" {
+		return nil, fmt.Errorf("mqtt: broker URL %q is missing a host", rawBroker)
+	}
+	tlsCfg := &tls.Config{
+		ServerName: host,
+		MinVersion: tls.VersionTLS12,
+	}
+	if caFile := strings.TrimSpace(cfg.TLSCAFile); caFile != "" {
+		pemBytes, readErr := os.ReadFile(caFile)
+		if readErr != nil {
+			return nil, fmt.Errorf("mqtt: read TLS CA file %q: %w", caFile, readErr)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pemBytes) {
+			return nil, fmt.Errorf("mqtt: TLS CA file %q contains no valid certificates", caFile)
+		}
+		tlsCfg.RootCAs = pool
+	}
+	certFile := strings.TrimSpace(cfg.TLSClientCertFile)
+	keyFile := strings.TrimSpace(cfg.TLSClientKeyFile)
+	if certFile != "" || keyFile != "" {
+		if certFile == "" || keyFile == "" {
+			return nil, fmt.Errorf("mqtt: both tls_client_cert_file and tls_client_key_file are required for client authentication")
+		}
+		cert, certErr := tls.LoadX509KeyPair(certFile, keyFile)
+		if certErr != nil {
+			return nil, fmt.Errorf("mqtt: load TLS client certificate: %w", certErr)
+		}
+		tlsCfg.Certificates = []tls.Certificate{cert}
+	}
+	return tlsCfg, nil
 }
 
 // topicPrefix returns the configured topic prefix, normalizing slashes.

@@ -90,6 +90,7 @@ type OutboundMessage struct {
 
 // MediaPart describes a single media attachment to send.
 type MediaPart struct {
+	PartID      string `json:"part_id,omitempty"`      // stable per-message part identifier
 	Type        string `json:"type"`                   // "image" | "audio" | "video" | "file"
 	Ref         string `json:"ref"`                    // media store ref, e.g. "media://abc123"
 	Caption     string `json:"caption,omitempty"`      // optional caption text

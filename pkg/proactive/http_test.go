@@ -291,3 +291,27 @@ func TestTargetsHTTPDeleteWithBody(t *testing.T) {
 		t.Fatal("target still exists")
 	}
 }
+
+func TestHTTPHandlerDoesNotReportNonConfirmedAsSent(t *testing.T) {
+	for _, outcome := range []string{OutcomePartial, OutcomeUnknown} {
+		t.Run(outcome, func(t *testing.T) {
+			svc, reg, _ := newTestService(t)
+			target := mustCreate(t, reg, testTarget("bot-a"))
+			svc.SetSendReceiptFunc(func(context.Context, bus.OutboundMessage) (DeliveryReceipt, error) {
+				return DeliveryReceipt{Outcome: outcome, MessageID: "m-1"}, nil
+			})
+			h := NewHTTPHandler(svc, allowAll, true)
+			rec := postJSON(t, h, `{"bot_id":"bot-a","target_id":"`+target.TargetID+`","text":"hi"}`)
+			if rec.Code != http.StatusBadGateway {
+				t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+			}
+			var got map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got["ok"] != false || got["outcome"] != outcome || got["outcome"] == OutcomeSent {
+				t.Fatalf("response = %+v", got)
+			}
+		})
+	}
+}

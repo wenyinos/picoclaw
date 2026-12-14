@@ -151,6 +151,8 @@ func TestHandleInboundHTMLOnlyUsesStrippedText(t *testing.T) {
 	ch, messageBus := newTestChannelWithBus(t, passwordSettings(""))
 
 	raw := []byte("From: alice@example.com\r\n" +
+		"Authentication-Results: mx.example.com; dmarc=pass header.from=example.com; " +
+		"dkim=pass header.d=example.com; spf=pass smtp.mailfrom=alice@example.com\r\n" +
 		"To: bot@example.com\r\n" +
 		"Subject: HTML only\r\n" +
 		"Message-ID: <html-1@example.com>\r\n" +
@@ -175,6 +177,8 @@ func TestHandleInboundFallsBackToSubject(t *testing.T) {
 	ch, messageBus := newTestChannelWithBus(t, passwordSettings(""))
 
 	raw := []byte("From: alice@example.com\r\n" +
+		"Authentication-Results: mx.example.com; dmarc=pass header.from=example.com; " +
+		"dkim=pass header.d=example.com; spf=pass smtp.mailfrom=alice@example.com\r\n" +
 		"To: bot@example.com\r\n" +
 		"Subject: Only a subject\r\n" +
 		"Message-ID: <subject-1@example.com>\r\n" +

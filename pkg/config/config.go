@@ -739,6 +739,18 @@ type DiscordSettings struct {
 type MaixCamSettings struct {
 	Host string `json:"host" yaml:"-" env:"PICOCLAW_CHANNELS_MAIXCAM_HOST"`
 	Port int    `json:"port" yaml:"-" env:"PICOCLAW_CHANNELS_MAIXCAM_PORT"`
+	// Devices lists optional per-device authentication entries. Each entry
+	// pairs a unique device ID with a pre-shared secret used for the HMAC
+	// challenge handshake. Connections from unknown or unauthenticated devices
+	// are closed before they can send messages or receive replies.
+	Devices []MaixCamDeviceSettings `json:"devices,omitempty" yaml:"-"`
+}
+
+// MaixCamDeviceSettings is one authenticated MaixCam device. Secret is the
+// pre-shared HMAC-SHA256 key for the connection challenge.
+type MaixCamDeviceSettings struct {
+	DeviceID string       `json:"device_id"      yaml:"-"`
+	Secret   SecureString `json:"secret,omitzero" yaml:"secret,omitempty"`
 }
 
 type QQSettings struct {
@@ -887,6 +899,13 @@ type EmailSettings struct {
 	PollIntervalSecs   int          `json:"poll_interval_secs,omitempty"  yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_POLL_INTERVAL_SECS"`
 	SubjectPrefix      string       `json:"subject_prefix,omitempty"      yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_SUBJECT_PREFIX"`
 	MaxAttachmentBytes int64        `json:"max_attachment_bytes,omitempty" yaml:"-"                 env:"PICOCLAW_CHANNELS_EMAIL_MAX_ATTACHMENT_BYTES"`
+	// AuthservID is the Authentication-Results authserv-id trusted as the
+	// local mail gateway. Inbound mail is only accepted when its
+	// Authentication-Results were added by this service.
+	AuthservID string `json:"authserv_id,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_EMAIL_AUTHSERV_ID"`
+	// AllowedAuthResults lists the authentication methods that must pass and
+	// align with the From domain. Empty defaults to dmarc, dkim, spf.
+	AllowedAuthResults FlexibleStringSlice `json:"allowed_auth_results,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_EMAIL_ALLOWED_AUTH_RESULTS"`
 }
 
 // IMessageSettings configures the Messages.app channel. The channel is built
@@ -1042,6 +1061,13 @@ type MQTTSettings struct {
 	ClientID    string       `json:"client_id,omitempty"    yaml:"-"                  env:"PICOCLAW_CHANNELS_MQTT_CLIENT_ID"`
 	KeepAlive   int          `json:"keep_alive,omitempty"   yaml:"-"                  env:"PICOCLAW_CHANNELS_MQTT_KEEP_ALIVE"`
 	QoS         int          `json:"qos,omitempty"          yaml:"-"                  env:"PICOCLAW_CHANNELS_MQTT_QOS"`
+	// TLSCAFile optionally overrides the trust roots for TLS brokers. When
+	// empty, the system roots are used. Certificate verification is always on.
+	TLSCAFile string `json:"tls_ca_file,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_MQTT_TLS_CA_FILE"`
+	// TLSClientCertFile and TLSClientKeyFile configure an optional client
+	// certificate for mutually authenticated TLS brokers.
+	TLSClientCertFile string `json:"tls_client_cert_file,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_MQTT_TLS_CLIENT_CERT_FILE"`
+	TLSClientKeyFile  string `json:"tls_client_key_file,omitempty"  yaml:"-" env:"PICOCLAW_CHANNELS_MQTT_TLS_CLIENT_KEY_FILE"`
 }
 
 // SlackWebhookSettings configures the output-only Slack webhook channel.
@@ -1062,8 +1088,11 @@ type HeartbeatConfig struct {
 }
 
 type DevicesConfig struct {
-	Enabled    bool `json:"enabled"     env:"PICOCLAW_DEVICES_ENABLED"`
-	MonitorUSB bool `json:"monitor_usb" env:"PICOCLAW_DEVICES_MONITOR_USB"`
+	Enabled       bool   `json:"enabled"        env:"PICOCLAW_DEVICES_ENABLED"`
+	MonitorUSB    bool   `json:"monitor_usb"    env:"PICOCLAW_DEVICES_MONITOR_USB"`
+	NotifyChannel string `json:"notify_channel" env:"PICOCLAW_DEVICES_NOTIFY_CHANNEL"`
+	NotifyChatID  string `json:"notify_chat_id" env:"PICOCLAW_DEVICES_NOTIFY_CHAT_ID"`
+	RevealSerial  bool   `json:"reveal_serial"  env:"PICOCLAW_DEVICES_REVEAL_SERIAL"`
 }
 
 type VoiceConfig struct {

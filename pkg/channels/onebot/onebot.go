@@ -1126,6 +1126,16 @@ func truncate(s string, n int) string {
 	return string(runes[:n]) + "..."
 }
 
+// Capabilities declares real media, file, image and voice delivery.
+func (c *OneBotChannel) Capabilities() channels.CapabilitySet {
+	return channels.CapabilitySet{
+		channels.CapabilityMedia: true,
+		channels.CapabilityFile:  true,
+		channels.CapabilityImage: true,
+		channels.CapabilityVoice: true,
+	}
+}
+
 // VoiceCapabilities returns the voice capabilities of the channel.
 func (c *OneBotChannel) VoiceCapabilities() channels.VoiceCapabilities {
 	return channels.VoiceCapabilities{ASR: true, TTS: true}

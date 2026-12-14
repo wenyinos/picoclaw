@@ -38,6 +38,8 @@ type replyTokenEntry struct {
 // LINEChannel implements the Channel interface for LINE Official Account
 // using the LINE Messaging API with HTTP webhook for receiving messages
 // and the official LINE Bot SDK for sending messages.
+var _ channels.CapabilityProvider = (*LINEChannel)(nil)
+
 type LINEChannel struct {
 	*channels.BaseChannel
 	config         *config.LINESettings
@@ -506,39 +508,17 @@ func (c *LINEChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]stri
 	return nil, classifySDKError(resp, err)
 }
 
-// SendMedia implements the channels.MediaSender interface.
-// LINE requires media to be accessible via public URL; since we only have local files,
-// we fall back to sending a text message with the filename/caption.
-// For full support, an external file hosting service would be needed.
+// SendMedia rejects media delivery explicitly. LINE Messaging API requires
+// publicly accessible URLs for real image/voice messages; this channel does
+// not provide file hosting and must not pretend a text placeholder was delivered.
 func (c *LINEChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMessage) ([]string, error) {
 	if !c.IsRunning() {
 		return nil, channels.ErrNotRunning
 	}
-
-	store := c.GetMediaStore()
-	if store == nil {
-		return nil, fmt.Errorf("no media store available: %w", channels.ErrSendFailed)
+	if len(msg.Parts) == 0 {
+		return nil, nil
 	}
-
-	// LINE Messaging API requires publicly accessible URLs for media messages.
-	// Since we only have local file paths, send caption text as fallback.
-	for _, part := range msg.Parts {
-		caption := part.Caption
-		if caption == "" {
-			caption = fmt.Sprintf("[%s: %s]", part.Type, part.Filename)
-		}
-
-		textMsg := messaging_api.TextMessage{Text: caption}
-		resp, _, err := c.client.WithContext(ctx).PushMessageWithHttpInfo(&messaging_api.PushMessageRequest{
-			To:       msg.ChatID,
-			Messages: []messaging_api.MessageInterface{&textMsg},
-		}, "")
-		if sdkErr := classifySDKError(resp, err); sdkErr != nil {
-			return nil, sdkErr
-		}
-	}
-
-	return nil, nil
+	return nil, fmt.Errorf("line: media delivery is not supported (text placeholder only): %w", channels.ErrSendFailed)
 }
 
 // StartTyping implements channels.TypingCapable using LINE's loading animation.
@@ -621,7 +601,14 @@ func (c *LINEChannel) downloadContent(messageID, filename string) string {
 	})
 }
 
-// VoiceCapabilities returns the voice capabilities of the channel.
+// Capabilities declares that LINE has no real outbound media delivery: media
+// parts are unsupported rather than sent as text placeholders.
+func (c *LINEChannel) Capabilities() channels.CapabilitySet {
+	return channels.CapabilitySet{}
+}
+
+// VoiceCapabilities returns the voice capabilities of the channel. Inbound
+// audio can be downloaded, but outbound TTS voice delivery is not supported.
 func (c *LINEChannel) VoiceCapabilities() channels.VoiceCapabilities {
-	return channels.VoiceCapabilities{ASR: true, TTS: true}
+	return channels.VoiceCapabilities{ASR: true, TTS: false}
 }

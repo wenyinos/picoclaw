@@ -3463,3 +3463,160 @@ func TestSplitMarkerStreamerForwardsTurnUsage(t *testing.T) {
 		t.Errorf("inner usage = (%d, %d), want (1234, 567)", inner.inputTokens, inner.outputTokens)
 	}
 }
+
+func TestSendMessageResultPartialAndFailure(t *testing.T) {
+	m := newTestManager()
+	var calls int
+	ch := &mockChannelWithLength{
+		mockChannel: mockChannel{
+			sendFn: func(_ context.Context, msg bus.OutboundMessage) error {
+				calls++
+				if calls == 2 {
+					return fmt.Errorf("second chunk: %w", ErrSendFailed)
+				}
+				return nil
+			},
+		},
+		maxLen: 5,
+	}
+	w := &channelWorker{ch: ch, limiter: rate.NewLimiter(rate.Inf, 1)}
+	m.channels["test"] = ch
+	m.workers["test"] = w
+	msg := testOutboundMessage(bus.OutboundMessage{
+		Channel: "test", ChatID: "1", Content: "hello world",
+	})
+	res := m.SendMessageResult(context.Background(), msg)
+	if res.State != DeliveryPartial || res.FailedPart != 1 {
+		t.Fatalf("partial result = %+v", res)
+	}
+	if len(ch.sentMessages) != 2 {
+		t.Fatalf("stub channel sent %d messages, want 2 attempts", len(ch.sentMessages))
+	}
+	calls = 0
+	if err := m.SendMessage(context.Background(), testOutboundMessage(bus.OutboundMessage{
+		Channel: "test", ChatID: "1", Content: "hello world",
+	})); err == nil {
+		t.Fatal("SendMessage must return an error for partial delivery")
+	}
+
+	// Single-part permanent failure.
+	failCh := &mockChannel{sendFn: func(context.Context, bus.OutboundMessage) error {
+		return fmt.Errorf("bad chat: %w", ErrSendFailed)
+	}}
+	failWorker := &channelWorker{ch: failCh, limiter: rate.NewLimiter(rate.Inf, 1)}
+	m.channels["fail"] = failCh
+	m.workers["fail"] = failWorker
+	res = m.SendMessageResult(context.Background(), testOutboundMessage(bus.OutboundMessage{
+		Channel: "fail", ChatID: "1", Content: "hello",
+	}))
+	if res.State != DeliveryFailed || res.Err == nil {
+		t.Fatalf("failure result = %+v", res)
+	}
+	if err := m.SendMessage(context.Background(), testOutboundMessage(bus.OutboundMessage{
+		Channel: "fail", ChatID: "1", Content: "hello",
+	})); err == nil {
+		t.Fatal("SendMessage must not swallow a permanent failure")
+	}
+
+	// Unknown outcome must be surfaced as unknown, never confirmed.
+	unknownCh := &mockChannel{sendFn: func(context.Context, bus.OutboundMessage) error {
+		return fmt.Errorf("timeout after submit: %w", ErrOutcomeUnknown)
+	}}
+	unknownWorker := &channelWorker{ch: unknownCh, limiter: rate.NewLimiter(rate.Inf, 1)}
+	m.channels["unknown"] = unknownCh
+	m.workers["unknown"] = unknownWorker
+	res = m.SendMessageResult(context.Background(), testOutboundMessage(bus.OutboundMessage{
+		Channel: "unknown", ChatID: "1", Content: "hello",
+	}))
+	if res.State != DeliveryUnknown {
+		t.Fatalf("unknown result = %+v", res)
+	}
+}
+
+func TestStopAllDrainsQueuedTextAndMedia(t *testing.T) {
+	m := newTestManager()
+	var mu sync.Mutex
+	var texts int
+	var media int
+	ch := &mockMediaChannel{
+		mockChannel: mockChannel{
+			sendFn: func(context.Context, bus.OutboundMessage) error {
+				mu.Lock()
+				texts++
+				mu.Unlock()
+				return nil
+			},
+			startFn: func(context.Context) error { return nil },
+			stopFn:  func(context.Context) error { return nil },
+		},
+		sendMediaFn: func(context.Context, bus.OutboundMediaMessage) ([]string, error) {
+			mu.Lock()
+			media++
+			mu.Unlock()
+			return []string{"m"}, nil
+		},
+	}
+	w := newChannelWorker("drain", ch, "drain")
+	ctx := context.Background()
+	go m.runWorker(w.ctx, "drain", w)
+	go m.runMediaWorker(w.ctx, "drain", w)
+	m.channels["drain"] = ch
+	m.workers["drain"] = w
+	w.queue <- testOutboundMessage(bus.OutboundMessage{Channel: "drain", ChatID: "1", Content: "one"})
+	w.queue <- testOutboundMessage(bus.OutboundMessage{Channel: "drain", ChatID: "1", Content: "two"})
+	w.mediaQueue <- testOutboundMediaMessage(bus.OutboundMediaMessage{
+		Context: bus.NewOutboundContext("drain", "1", ""),
+		Parts:   []bus.MediaPart{{Type: "image", Ref: "media://1"}},
+	})
+	if err := m.StopAll(ctx); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if texts != 2 || media != 1 {
+		t.Fatalf("drained texts=%d media=%d, want 2/1", texts, media)
+	}
+}
+
+func TestStopAllTimeoutAccountsForUndelivered(t *testing.T) {
+	oldTimeout := workerDrainTimeout
+	workerDrainTimeout = 40 * time.Millisecond
+	t.Cleanup(func() { workerDrainTimeout = oldTimeout })
+
+	m := newTestManager()
+	var failures atomic.Int32
+	m.SetOutboundFailureHandler(func(bus.OutboundMessage) { failures.Add(1) })
+	ch := &mockChannel{
+		sendFn: func(ctx context.Context, _ bus.OutboundMessage) error {
+			<-ctx.Done()
+			return ctx.Err()
+		},
+		startFn: func(context.Context) error { return nil },
+		stopFn:  func(context.Context) error { return nil },
+	}
+	w := newChannelWorker("blocked", ch, "blocked")
+	go m.runWorker(w.ctx, "blocked", w)
+	go m.runMediaWorker(w.ctx, "blocked", w)
+	m.channels["blocked"] = ch
+	m.workers["blocked"] = w
+	for i := 0; i < 2; i++ {
+		msg := testOutboundMessage(bus.OutboundMessage{
+			Channel: "blocked", ChatID: "1", Content: fmt.Sprintf("final-%d", i),
+		})
+		if msg.Context.Raw == nil {
+			msg.Context.Raw = map[string]string{}
+		}
+		msg.Context.Raw["outbound_kind"] = "final"
+		w.queue <- msg
+	}
+	start := time.Now()
+	if err := m.StopAll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("StopAll took %s", elapsed)
+	}
+	if failures.Load() != 2 {
+		t.Fatalf("undelivered final messages recorded = %d, want 2", failures.Load())
+	}
+}

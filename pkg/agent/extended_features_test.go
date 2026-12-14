@@ -68,10 +68,10 @@ func TestBatchInputCollectAndSubmit(t *testing.T) {
 func TestBusyQueuePersistsAcrossRestart(t *testing.T) {
 	path := t.TempDir() + "/pending-inbound.json"
 	first := newBusyQueue(path)
-	if !first.push("sk_v1_test", bus.InboundMessage{
+	if ok, err := first.push("sk_v1_test", bus.InboundMessage{
 		Channel: "telegram", ChatID: "42", Content: "queued text",
-	}) {
-		t.Fatal("push failed")
+	}); !ok || err != nil {
+		t.Fatalf("push failed: ok=%v err=%v", ok, err)
 	}
 
 	second := newBusyQueue(path)

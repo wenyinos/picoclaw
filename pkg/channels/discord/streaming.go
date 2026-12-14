@@ -32,6 +32,7 @@ func (c *DiscordChannel) Capabilities() channels.CapabilitySet {
 		channels.CapabilityMedia:        true,
 		channels.CapabilityFile:         true,
 		channels.CapabilityImage:        true,
+		channels.CapabilityVoice:        true,
 		channels.CapabilityThread:       true,
 		channels.CapabilityGroupHistory: true,
 	}

@@ -15,26 +15,35 @@ import (
 )
 
 type Service struct {
-	bus     *bus.MessageBus
-	state   *state.Manager
-	sources []events.EventSource
-	enabled bool
-	ctx     context.Context
-	cancel  context.CancelFunc
-	mu      sync.RWMutex
+	bus           *bus.MessageBus
+	state         *state.Manager
+	sources       []events.EventSource
+	enabled       bool
+	notifyChannel string
+	notifyChatID  string
+	revealSerial  bool
+	ctx           context.Context
+	cancel        context.CancelFunc
+	mu            sync.RWMutex
 }
 
 type Config struct {
-	Enabled    bool
-	MonitorUSB bool // When true, monitor USB hotplug (Linux only)
+	Enabled       bool
+	MonitorUSB    bool // When true, monitor USB hotplug (Linux only)
+	NotifyChannel string
+	NotifyChatID  string
+	RevealSerial  bool
 	// Future: MonitorBluetooth, MonitorPCI, etc.
 }
 
 func NewService(cfg Config, stateMgr *state.Manager) *Service {
 	s := &Service{
-		state:   stateMgr,
-		enabled: cfg.Enabled,
-		sources: make([]EventSource, 0),
+		state:         stateMgr,
+		enabled:       cfg.Enabled,
+		notifyChannel: strings.TrimSpace(cfg.NotifyChannel),
+		notifyChatID:  strings.TrimSpace(cfg.NotifyChatID),
+		revealSerial:  cfg.RevealSerial,
+		sources:       make([]EventSource, 0),
 	}
 
 	if cfg.Enabled && cfg.MonitorUSB {
@@ -108,32 +117,57 @@ func (s *Service) handleEvents(kind events.Kind, eventCh <-chan *events.DeviceEv
 func (s *Service) sendNotification(ev *events.DeviceEvent) {
 	s.mu.RLock()
 	msgBus := s.bus
+	platform := s.notifyChannel
+	chatID := s.notifyChatID
+	revealSerial := s.revealSerial
 	s.mu.RUnlock()
 
 	if msgBus == nil {
 		return
 	}
-
-	lastChannel := s.state.GetLastChannel()
-	if lastChannel == "" {
-		logger.DebugCF("devices", "No last channel, skipping notification", map[string]any{
-			"event": ev.FormatMessage(),
+	if platform == "" || chatID == "" {
+		logger.DebugCF("devices", "No approved notification target configured; skipping notification", map[string]any{
+			"kind":   ev.Kind,
+			"action": ev.Action,
 		})
 		return
 	}
-
-	platform, userID := parseLastChannel(lastChannel)
-	if platform == "" || userID == "" || constants.IsInternalChannel(platform) {
+	if constants.IsInternalChannel(platform) {
 		return
 	}
+	targetKey := platform + ":" + chatID
+	if s.state != nil {
+		if lastChannel := s.state.GetLastChannel(); lastChannel == targetKey {
+			lastType := strings.ToLower(strings.TrimSpace(s.state.GetLastChatType()))
+			if lastType != "" && lastType != "direct" && lastType != "private" {
+				logger.DebugCF("devices", "Configured notification target is not private; skipping", map[string]any{
+					"kind":   ev.Kind,
+					"action": ev.Action,
+					"to":     platform,
+				})
+				return
+			}
+		}
+	}
 
-	msg := ev.FormatMessage()
+	content := ev.FormatMessage()
+	if revealSerial {
+		content = ev.FormatMessageRaw()
+	}
 	pubCtx, pubCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer pubCancel()
-	msgBus.PublishOutbound(pubCtx, bus.OutboundMessage{
-		Context: bus.NewOutboundContext(platform, userID, ""),
-		Content: msg,
-	})
+	if err := msgBus.PublishOutbound(pubCtx, bus.OutboundMessage{
+		Context: bus.NewOutboundContext(platform, chatID, ""),
+		Content: content,
+	}); err != nil {
+		logger.WarnCF("devices", "Failed to publish device notification", map[string]any{
+			"kind":   ev.Kind,
+			"action": ev.Action,
+			"to":     platform,
+			"error":  err.Error(),
+		})
+		return
+	}
 
 	logger.InfoCF("devices", "Device notification sent", map[string]any{
 		"kind":   ev.Kind,

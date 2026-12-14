@@ -588,6 +588,30 @@ func setupAndStartServices(
 					return runningServices.ChannelManager.SendMedia(ctx, msg)
 				},
 			)
+			service.SetSendReceiptFunc(func(ctx context.Context, msg bus.OutboundMessage) (proactive.DeliveryReceipt, error) {
+				res := runningServices.ChannelManager.SendMessageResult(ctx, msg)
+				receipt := proactive.DeliveryReceipt{}
+				if len(res.MessageIDs) > 0 {
+					receipt.MessageID = res.MessageIDs[0]
+				}
+				switch res.State {
+				case channels.DeliveryConfirmed:
+					receipt.Outcome = proactive.OutcomeSent
+					return receipt, nil
+				case channels.DeliveryPartial:
+					receipt.Outcome = proactive.OutcomePartial
+					return receipt, nil
+				case channels.DeliveryUnknown:
+					receipt.Outcome = proactive.OutcomeUnknown
+					return receipt, nil
+				default:
+					receipt.Outcome = proactive.OutcomeFailed
+					if res.Err != nil {
+						return receipt, res.Err
+					}
+					return receipt, channels.ErrSendFailed
+				}
+			})
 			for _, name := range runningServices.ChannelManager.GetEnabledChannels() {
 				channelName := name
 				service.RegisterBot(
@@ -673,8 +697,11 @@ func setupAndStartServices(
 
 	stateManager := state.NewManager(cfg.WorkspacePath())
 	runningServices.DeviceService = devices.NewService(devices.Config{
-		Enabled:    cfg.Devices.Enabled,
-		MonitorUSB: cfg.Devices.MonitorUSB,
+		Enabled:       cfg.Devices.Enabled,
+		MonitorUSB:    cfg.Devices.MonitorUSB,
+		NotifyChannel: cfg.Devices.NotifyChannel,
+		NotifyChatID:  cfg.Devices.NotifyChatID,
+		RevealSerial:  cfg.Devices.RevealSerial,
 	}, stateManager)
 	runningServices.DeviceService.SetBus(msgBus)
 	if err = runningServices.DeviceService.Start(context.Background()); err != nil {
@@ -892,8 +919,11 @@ func restartServices(
 
 	stateManager := state.NewManager(cfg.WorkspacePath())
 	runningServices.DeviceService = devices.NewService(devices.Config{
-		Enabled:    cfg.Devices.Enabled,
-		MonitorUSB: cfg.Devices.MonitorUSB,
+		Enabled:       cfg.Devices.Enabled,
+		MonitorUSB:    cfg.Devices.MonitorUSB,
+		NotifyChannel: cfg.Devices.NotifyChannel,
+		NotifyChatID:  cfg.Devices.NotifyChatID,
+		RevealSerial:  cfg.Devices.RevealSerial,
 	}, stateManager)
 	runningServices.DeviceService.SetBus(msgBus)
 	if err := runningServices.DeviceService.Start(context.Background()); err != nil {

@@ -386,6 +386,7 @@ func (c *MatrixChannel) Capabilities() channels.CapabilitySet {
 		channels.CapabilityMedia:       true,
 		channels.CapabilityFile:        true,
 		channels.CapabilityImage:       true,
+		channels.CapabilityVoice:       true,
 		channels.CapabilityMessageEdit: true,
 		channels.CapabilityStreaming:   true,
 		channels.CapabilityTyping:      true,

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
@@ -33,6 +34,10 @@ type WeComAppChannel struct {
 
 	ctx    context.Context
 	cancel context.CancelFunc
+
+	replayMu   sync.Mutex
+	seenNonces map[string]int64
+	seenMsgIDs map[string]int64
 }
 
 var (

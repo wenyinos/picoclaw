@@ -573,8 +573,23 @@ func (c *QQChannel) StartTyping(ctx context.Context, chatID string) (func(), err
 // 1. Upload media to /files using a remote URL or base64-encoded local bytes.
 // 2. Send a msg_type=7 message using the returned file_info.
 func (c *QQChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMessage) ([]string, error) {
+	res := c.SendMediaResult(ctx, msg)
+	if res.State == channels.DeliveryConfirmed {
+		return res.MessageIDs, nil
+	}
+	if res.Err != nil {
+		return res.MessageIDs, res.Err
+	}
+	return res.MessageIDs, fmt.Errorf("qq send media: %w", channels.ErrTemporary)
+}
+
+// SendMediaResult reports per-part results so the manager can retry only the
+// attachments that were not confirmed.
+func (c *QQChannel) SendMediaResult(ctx context.Context, msg bus.OutboundMediaMessage) channels.MediaSendResult {
+	result := channels.MediaSendResult{State: channels.DeliveryFailed}
 	if !c.IsRunning() {
-		return nil, channels.ErrNotRunning
+		result.Err = channels.ErrNotRunning
+		return result
 	}
 
 	chatID, kindHint, err := normalizeOutboundChatID(msg.ChatID)
@@ -583,7 +598,8 @@ func (c *QQChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMessage)
 			"chat_id": msg.ChatID,
 			"error":   err.Error(),
 		})
-		return nil, fmt.Errorf("qq send media: %v: %w", err, channels.ErrSendFailed)
+		result.Err = fmt.Errorf("qq send media: %v: %w", err, channels.ErrSendFailed)
+		return result
 	}
 	if chatID != msg.ChatID {
 		logger.WarnCF("qq", "Normalized session-scoped chat id for QQ media send", map[string]any{
@@ -599,39 +615,91 @@ func (c *QQChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMessage)
 		c.chatType.Store(chatID, hint)
 	}
 	msg.ChatID = chatID
-
 	chatKind := c.getChatKind(chatID)
 
-	var messageIDs []string
-	for _, part := range msg.Parts {
-		fileInfo, err := c.uploadMedia(ctx, chatKind, chatID, part)
-		if err != nil {
+	messageIDs := make([]string, 0, len(msg.Parts))
+	for i, part := range msg.Parts {
+		partID := part.PartID
+		if partID == "" {
+			partID = fmt.Sprintf("part-%d", i)
+		}
+		fileInfo, uploadErr := c.uploadMedia(ctx, chatKind, chatID, part)
+		if uploadErr != nil {
 			logger.ErrorCF("qq", "Failed to upload media", map[string]any{
 				"type":    part.Type,
 				"chat_id": chatID,
-				"error":   err.Error(),
+				"error":   uploadErr.Error(),
 			})
-			if errors.Is(err, channels.ErrSendFailed) {
-				return nil, err
+			classified := classifyQQMediaError("upload", uploadErr)
+			result.Err = classified
+			result.FailedPart = i
+			if len(messageIDs) > 0 {
+				result.State = channels.DeliveryPartial
+			} else if errors.Is(classified, channels.ErrOutcomeUnknown) {
+				result.State = channels.DeliveryUnknown
+			} else {
+				result.State = channels.DeliveryFailed
 			}
-			return nil, fmt.Errorf("qq send media: %w", channels.ErrTemporary)
+			result.MessageIDs = messageIDs
+			result.Parts = append(result.Parts, channels.MediaPartResult{
+				PartID: partID, Index: i, State: result.State, Err: classified,
+			})
+			return result
 		}
-
-		sentMsg, err := c.sendUploadedMedia(ctx, chatKind, chatID, part, fileInfo)
-		if err != nil {
+		sentMsg, sendErr := c.sendUploadedMedia(ctx, chatKind, chatID, part, fileInfo)
+		if sendErr != nil {
 			logger.ErrorCF("qq", "Failed to send media", map[string]any{
 				"type":    part.Type,
 				"chat_id": chatID,
-				"error":   err.Error(),
+				"error":   sendErr.Error(),
 			})
-			return nil, fmt.Errorf("qq send media: %w", channels.ErrTemporary)
+			classified := classifyQQMediaError("send", sendErr)
+			result.Err = classified
+			result.FailedPart = i
+			if len(messageIDs) > 0 {
+				result.State = channels.DeliveryPartial
+			} else if errors.Is(classified, channels.ErrOutcomeUnknown) {
+				result.State = channels.DeliveryUnknown
+			} else {
+				result.State = channels.DeliveryFailed
+			}
+			result.MessageIDs = messageIDs
+			result.Parts = append(result.Parts, channels.MediaPartResult{
+				PartID: partID, Index: i, State: result.State, Err: classified,
+			})
+			return result
 		}
+		var partIDs []string
 		if sentMsg != nil && sentMsg.ID != "" {
+			partIDs = []string{sentMsg.ID}
 			messageIDs = append(messageIDs, sentMsg.ID)
 		}
+		result.Parts = append(result.Parts, channels.MediaPartResult{
+			PartID: partID, Index: i, State: channels.DeliveryConfirmed, MessageIDs: partIDs,
+		})
 	}
 
-	return messageIDs, nil
+	result.State = channels.DeliveryConfirmed
+	result.MessageIDs = messageIDs
+	return result
+}
+
+func classifyQQMediaError(stage string, err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, channels.ErrOutcomeUnknown),
+		errors.Is(err, context.Canceled),
+		errors.Is(err, context.DeadlineExceeded):
+		return fmt.Errorf("qq %s media: %v: %w", stage, err, channels.ErrOutcomeUnknown)
+	case errors.Is(err, channels.ErrSendFailed):
+		if stage == "upload" {
+			return err
+		}
+		return fmt.Errorf("qq send media: %w", err)
+	default:
+		return fmt.Errorf("qq send media: %v: %w", err, channels.ErrTemporary)
+	}
 }
 
 type qqMediaUpload struct {

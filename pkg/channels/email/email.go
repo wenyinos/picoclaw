@@ -216,7 +216,28 @@ func (c *EmailChannel) handleInbound(ctx context.Context, raw []byte) error {
 	}
 	from := strings.TrimSpace(parsed.From)
 	if from == "" {
-		return fmt.Errorf("email: inbound message has no sender")
+		return fmt.Errorf("email: inbound message has no valid sender")
+	}
+	if err := verifyEmailAuthentication(parsed.AuthResults, from, c.settings.AuthservID, c.settings.AllowedAuthResults); err != nil {
+		logger.WarnCF("email", "Ignoring inbound email that failed sender authentication", map[string]any{
+			"message_id": parsed.MessageID,
+			"error":      err.Error(),
+		})
+		return nil
+	}
+
+	sender := bus.SenderInfo{
+		Platform:    "email",
+		PlatformID:  from,
+		CanonicalID: identity.BuildCanonicalID("email", from),
+		Username:    from,
+		DisplayName: strings.TrimSpace(parsed.FromName),
+	}
+	if !c.IsAllowedSender(sender) {
+		logger.WarnCF("email", "Ignoring inbound email from unauthorized sender", map[string]any{
+			"message_id": parsed.MessageID,
+		})
+		return nil
 	}
 
 	content := strings.TrimSpace(parsed.Text)
@@ -232,13 +253,6 @@ func (c *EmailChannel) handleInbound(ctx context.Context, raw []byte) error {
 		return nil
 	}
 
-	sender := bus.SenderInfo{
-		Platform:    "email",
-		PlatformID:  from,
-		CanonicalID: identity.BuildCanonicalID("email", from),
-		Username:    from,
-		DisplayName: strings.TrimSpace(parsed.FromName),
-	}
 	inbound := bus.InboundContext{
 		Channel:          c.Name(),
 		ChatID:           from,
@@ -366,6 +380,7 @@ func (c *EmailChannel) Capabilities() channels.CapabilitySet {
 		channels.CapabilityMedia: true,
 		channels.CapabilityFile:  true,
 		channels.CapabilityImage: true,
+		channels.CapabilityVoice: true,
 	}
 }
 

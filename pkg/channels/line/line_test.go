@@ -2,11 +2,15 @@ package line
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/config"
 )
 
@@ -81,5 +85,58 @@ func TestWebhookRejectsInvalidSignature(t *testing.T) {
 
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("expected status %d, got %d", http.StatusForbidden, rec.Code)
+	}
+}
+
+func newLINEChannelForMediaTest(t *testing.T) *LINEChannel {
+	t.Helper()
+	settings := &config.LINESettings{}
+	settings.ChannelSecret.Set("secret")
+	settings.ChannelAccessToken.Set("token")
+	messageBus := bus.NewMessageBus()
+	t.Cleanup(messageBus.Close)
+	base := channels.NewBaseChannel("line", settings, messageBus, nil)
+	ch := &LINEChannel{BaseChannel: base, config: settings}
+	ch.SetRunning(true)
+	return ch
+}
+
+func TestLINECapabilitiesDoNotClaimMedia(t *testing.T) {
+	ch := newLINEChannelForMediaTest(t)
+	caps := channels.DetectCapabilities(ch)
+	for _, capability := range []channels.Capability{
+		channels.CapabilityMedia,
+		channels.CapabilityImage,
+		channels.CapabilityVoice,
+	} {
+		if caps[capability] {
+			t.Fatalf("LINE unexpectedly advertises %q", capability)
+		}
+	}
+	voice := ch.VoiceCapabilities()
+	if voice.TTS {
+		t.Fatal("LINE TTS capability must be false (text placeholder only)")
+	}
+}
+
+func TestLINESendMediaRejectsUnsupportedMedia(t *testing.T) {
+	ch := newLINEChannelForMediaTest(t)
+	ids, err := ch.SendMedia(context.Background(), bus.OutboundMediaMessage{
+		ChatID: "u1",
+		Parts: []bus.MediaPart{{
+			Type:        "image",
+			Ref:         "media://test",
+			Filename:    "photo.png",
+			ContentType: "image/png",
+		}},
+	})
+	if err == nil {
+		t.Fatal("SendMedia() returned nil error for unsupported media")
+	}
+	if !errors.Is(err, channels.ErrSendFailed) {
+		t.Fatalf("SendMedia() error = %v, want ErrSendFailed", err)
+	}
+	if len(ids) != 0 {
+		t.Fatalf("SendMedia() ids = %v, want none", ids)
 	}
 }

@@ -1,6 +1,9 @@
 package events
 
-import "context"
+import (
+	"context"
+	"strings"
+)
 
 type EventSource interface {
 	Kind() Kind
@@ -36,7 +39,18 @@ type DeviceEvent struct {
 	Raw          map[string]string // Raw properties for extensibility
 }
 
+// FormatMessage returns the default notification text with sensitive serial
+// numbers masked.
 func (e *DeviceEvent) FormatMessage() string {
+	return e.formatMessage(false)
+}
+
+// FormatMessageRaw is only for explicit owner opt-in via devices.reveal_serial.
+func (e *DeviceEvent) FormatMessageRaw() string {
+	return e.formatMessage(true)
+}
+
+func (e *DeviceEvent) formatMessage(revealSerial bool) string {
 	actionEmoji := "🔌"
 	actionText := "Connected"
 	if e.Action == ActionRemove {
@@ -51,7 +65,23 @@ func (e *DeviceEvent) FormatMessage() string {
 		msg += "Capabilities: " + e.Capabilities + "\n"
 	}
 	if e.Serial != "" {
-		msg += "Serial: " + e.Serial + "\n"
+		serial := e.Serial
+		if !revealSerial {
+			serial = maskSerial(serial)
+		}
+		msg += "Serial: " + serial + "\n"
 	}
 	return msg
+}
+
+func maskSerial(serial string) string {
+	serial = strings.TrimSpace(serial)
+	if serial == "" {
+		return ""
+	}
+	runes := []rune(serial)
+	if len(runes) <= 2 {
+		return strings.Repeat("*", len(runes))
+	}
+	return strings.Repeat("*", len(runes)-2) + string(runes[len(runes)-2:])
 }

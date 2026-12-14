@@ -771,6 +771,16 @@ func (s *picoStreamer) sendReasoningLocked(ctx context.Context, content string) 
 	return nil
 }
 
+// Capabilities declares real media, file, image and voice attachment delivery.
+func (c *PicoChannel) Capabilities() channels.CapabilitySet {
+	return channels.CapabilitySet{
+		channels.CapabilityMedia: true,
+		channels.CapabilityFile:  true,
+		channels.CapabilityImage: true,
+		channels.CapabilityVoice: true,
+	}
+}
+
 // SendMedia implements channels.MediaSender for the Pico web UI.
 // Media is delivered as a normal assistant message carrying structured
 // attachments plus an authenticated same-origin download URL.

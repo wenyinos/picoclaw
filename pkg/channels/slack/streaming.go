@@ -44,6 +44,7 @@ func (c *SlackChannel) Capabilities() channels.CapabilitySet {
 		channels.CapabilityMedia:        true,
 		channels.CapabilityFile:         true,
 		channels.CapabilityImage:        true,
+		channels.CapabilityVoice:        true,
 		channels.CapabilityGroupHistory: true,
 		channels.CapabilityCommands:     true,
 	}

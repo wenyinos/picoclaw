@@ -262,3 +262,24 @@ func TestMarkdownToPlain(t *testing.T) {
 		}
 	}
 }
+
+func TestServiceReceiptNonConfirmedOutcomesNotReportedSent(t *testing.T) {
+	reg, _ := newTestRegistry(t, 0)
+	target := mustCreate(t, reg, testTarget("bot-a"))
+	svc := NewService(reg, nil, nil)
+	for _, outcome := range []string{OutcomePartial, OutcomeUnknown} {
+		svc.SetSendReceiptFunc(func(context.Context, bus.OutboundMessage) (DeliveryReceipt, error) {
+			return DeliveryReceipt{Outcome: outcome, MessageID: "m-1"}, nil
+		})
+		receipt, err := svc.Send(context.Background(), "bot-a", target.TargetID, "hi", "")
+		if err != nil || receipt.Outcome != outcome {
+			t.Fatalf("outcome %q => %+v err=%v", outcome, receipt, err)
+		}
+	}
+	svc.SetSendReceiptFunc(func(context.Context, bus.OutboundMessage) (DeliveryReceipt, error) {
+		return DeliveryReceipt{Outcome: OutcomeFailed}, nil
+	})
+	if receipt, err := svc.Send(context.Background(), "bot-a", target.TargetID, "hi", ""); err == nil || receipt.Outcome != OutcomeFailed {
+		t.Fatalf("failed outcome = %+v err=%v", receipt, err)
+	}
+}

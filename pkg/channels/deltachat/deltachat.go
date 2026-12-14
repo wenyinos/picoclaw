@@ -919,6 +919,16 @@ func deltaChatViewtype(part bus.MediaPart, meta media.MediaMeta) string {
 	return ""
 }
 
+// Capabilities declares real media, file, image and voice delivery.
+func (c *DeltaChatChannel) Capabilities() channels.CapabilitySet {
+	return channels.CapabilitySet{
+		channels.CapabilityMedia: true,
+		channels.CapabilityFile:  true,
+		channels.CapabilityImage: true,
+		channels.CapabilityVoice: true,
+	}
+}
+
 // VoiceCapabilities implements channels.VoiceCapabilityProvider. Delta Chat can
 // receive voice notes (which the agent's ASR transcribes) and deliver
 // synthesized speech as voice messages, so it advertises both ASR and TTS. The

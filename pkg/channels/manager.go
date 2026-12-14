@@ -8,6 +8,8 @@ package channels
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
@@ -81,6 +83,19 @@ type channelWorker struct {
 	done       chan struct{}
 	mediaDone  chan struct{}
 	limiter    *rate.Limiter
+	ctx        context.Context
+	cancel     context.CancelFunc
+	closeOnce  sync.Once
+}
+
+func (w *channelWorker) closeQueues() {
+	if w == nil {
+		return
+	}
+	w.closeOnce.Do(func() {
+		close(w.queue)
+		close(w.mediaQueue)
+	})
 }
 
 type Manager struct {
@@ -987,57 +1002,60 @@ func (s *finalizeHookStreamer) ClearFinalizedStreamMarker() {
 	}
 }
 
+// buildChannelInstance creates a channel instance and injects shared
+// dependencies without modifying the manager maps.
+func (m *Manager) buildChannelInstance(typeName, channelName string) (Channel, error) {
+	f, ok := getFactory(typeName)
+	if !ok {
+		return nil, fmt.Errorf("channel factory %q is not registered", typeName)
+	}
+	ch, err := f(channelName, typeName, m.config, m.bus)
+	if err != nil {
+		return nil, err
+	}
+	if m.mediaStore != nil {
+		if setter, ok := ch.(mediaStoreSetter); ok {
+			setter.SetMediaStore(m.mediaStore)
+		}
+	}
+	if setter, ok := ch.(interface{ SetPlaceholderRecorder(r PlaceholderRecorder) }); ok {
+		setter.SetPlaceholderRecorder(m)
+	}
+	if setter, ok := ch.(interface{ SetOwner(ch Channel) }); ok {
+		setter.SetOwner(ch)
+	}
+	return ch, nil
+}
+
 // initChannel is a helper that looks up a factory by type name and creates the channel.
 // typeName is the channel type used for factory lookup (e.g., "telegram").
 // channelName is the config map key used as the channel's runtime name (e.g., "my_telegram").
 func (m *Manager) initChannel(typeName, channelName string) {
-	f, ok := getFactory(typeName)
-	if !ok {
-		logger.WarnCF("channels", "Factory not registered", map[string]any{
-			"channel": channelName,
-			"type":    typeName,
-		})
-		return
-	}
 	logger.DebugCF("channels", "Attempting to initialize channel", map[string]any{
 		"channel": channelName,
 		"type":    typeName,
 	})
-	ch, err := f(channelName, typeName, m.config, m.bus)
+	ch, err := m.buildChannelInstance(typeName, channelName)
 	if err != nil {
 		logger.ErrorCF("channels", "Failed to initialize channel", map[string]any{
 			"channel": channelName,
 			"type":    typeName,
 			"error":   err.Error(),
 		})
-	} else {
-		// Inject MediaStore if channel supports it
-		if m.mediaStore != nil {
-			if setter, ok := ch.(mediaStoreSetter); ok {
-				setter.SetMediaStore(m.mediaStore)
-			}
-		}
-		// Inject PlaceholderRecorder if channel supports it
-		if setter, ok := ch.(interface{ SetPlaceholderRecorder(r PlaceholderRecorder) }); ok {
-			setter.SetPlaceholderRecorder(m)
-		}
-		// Inject owner reference so BaseChannel.HandleMessage can auto-trigger typing/reaction
-		if setter, ok := ch.(interface{ SetOwner(ch Channel) }); ok {
-			setter.SetOwner(ch)
-		}
-		m.channels[channelName] = ch
-		m.publishChannelEvent(
-			runtimeevents.KindChannelLifecycleInitialized,
-			channelName,
-			runtimeevents.Scope{Channel: channelName},
-			runtimeevents.SeverityInfo,
-			ChannelLifecyclePayload{Type: typeName},
-		)
-		logger.InfoCF("channels", "Channel enabled successfully", map[string]any{
-			"channel": channelName,
-			"type":    typeName,
-		})
+		return
 	}
+	m.channels[channelName] = ch
+	m.publishChannelEvent(
+		runtimeevents.KindChannelLifecycleInitialized,
+		channelName,
+		runtimeevents.Scope{Channel: channelName},
+		runtimeevents.SeverityInfo,
+		ChannelLifecyclePayload{Type: typeName},
+	)
+	logger.InfoCF("channels", "Channel enabled successfully", map[string]any{
+		"channel": channelName,
+		"type":    typeName,
+	})
 }
 
 func (m *Manager) getChannelConfigAndEnabled(channelName string) (*config.Channel, bool) {
@@ -1301,8 +1319,8 @@ func (m *Manager) StartAll(ctx context.Context) error {
 		}
 		w := newChannelWorker(name, channel, channelType)
 		m.workers[name] = w
-		go m.runWorker(dispatchCtx, name, w)
-		go m.runMediaWorker(dispatchCtx, name, w)
+		go m.runWorker(w.ctx, name, w)
+		go m.runMediaWorker(w.ctx, name, w)
 		m.publishChannelEvent(
 			runtimeevents.KindChannelLifecycleStarted,
 			name,
@@ -1420,6 +1438,11 @@ func (m *Manager) StartAll(ctx context.Context) error {
 	return nil
 }
 
+var (
+	errShutdownDrainTimeout = errors.New("channel shutdown: outbound drain deadline exceeded")
+	workerDrainTimeout      = 10 * time.Second
+)
+
 func (m *Manager) StopAll(ctx context.Context) error {
 	m.stopMu.Lock()
 	defer m.stopMu.Unlock()
@@ -1449,37 +1472,76 @@ func (m *Manager) StopAll(ctx context.Context) error {
 		}
 	}
 
-	// Cancel dispatcher and wait for it to stop sending into worker queues.
+	// Stop accepting new outbound messages, then drain workers with an
+	// independent deadline that is not tied to the caller's canceled context.
 	m.dispatchers.Wait()
 
 	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	// Close all worker queues and wait for them to drain
-	for _, w := range m.workers {
-		if w != nil {
-			close(w.queue)
-		}
+	type namedWorker struct {
+		name string
+		w    *channelWorker
 	}
-	for _, w := range m.workers {
-		if w != nil {
-			<-w.done
+	workers := make([]namedWorker, 0, len(m.workers))
+	for name, w := range m.workers {
+		if w == nil {
+			continue
 		}
+		w.closeQueues()
+		workers = append(workers, namedWorker{name: name, w: w})
 	}
-	// Close all media worker queues and wait for them to drain
-	for _, w := range m.workers {
-		if w != nil {
-			close(w.mediaQueue)
-		}
-	}
-	for _, w := range m.workers {
-		if w != nil {
-			<-w.mediaDone
-		}
-	}
-
-	// Stop all channels
+	channels := make(map[string]Channel, len(m.channels))
 	for name, channel := range m.channels {
+		channels[name] = channel
+	}
+	m.mu.Unlock()
+
+	drainTimeout := workerDrainTimeout
+	if deadline, ok := ctx.Deadline(); ok {
+		if remaining := time.Until(deadline); remaining < drainTimeout {
+			drainTimeout = remaining
+		}
+	}
+	if drainTimeout < 0 {
+		drainTimeout = 0
+	}
+	done := make(chan struct{})
+	go func() {
+		for _, nw := range workers {
+			<-nw.w.done
+			<-nw.w.mediaDone
+		}
+		close(done)
+	}()
+	timedOut := false
+	select {
+	case <-done:
+	case <-time.After(drainTimeout):
+		timedOut = true
+		for _, nw := range workers {
+			if nw.w.cancel != nil {
+				nw.w.cancel()
+			}
+		}
+		<-done
+	}
+	for _, nw := range workers {
+		if nw.w.cancel != nil {
+			nw.w.cancel()
+		}
+	}
+	if timedOut {
+		for _, nw := range workers {
+			for msg := range nw.w.queue {
+				m.publishOutboundFailed(nw.name, msg, errShutdownDrainTimeout, false)
+			}
+			for msg := range nw.w.mediaQueue {
+				m.publishOutboundMediaFailed(nw.name, msg, errShutdownDrainTimeout)
+			}
+		}
+	}
+
+	// Stop all channels after workers have drained or been accounted for.
+	for name, channel := range channels {
 		logger.InfoCF("channels", "Stopping channel", map[string]any{
 			"channel": name,
 		})
@@ -1511,6 +1573,7 @@ func newChannelWorker(name string, ch Channel, channelType string) *channelWorke
 		rateVal = r
 	}
 	burst := int(math.Max(1, math.Ceil(rateVal/2)))
+	workerCtx, workerCancel := context.WithCancel(context.Background())
 
 	return &channelWorker{
 		ch:         ch,
@@ -1519,6 +1582,8 @@ func newChannelWorker(name string, ch Channel, channelType string) *channelWorke
 		done:       make(chan struct{}),
 		mediaDone:  make(chan struct{}),
 		limiter:    rate.NewLimiter(rate.Limit(rateVal), burst),
+		ctx:        workerCtx,
+		cancel:     workerCancel,
 	}
 }
 
@@ -1618,10 +1683,10 @@ func (m *Manager) sendWithRetry(
 	name string,
 	w *channelWorker,
 	msg bus.OutboundMessage,
-) ([]string, bool) {
+) DeliveryResult {
 	// Rate limit: wait for token
 	if err := w.limiter.Wait(ctx); err != nil {
-		// ctx canceled, shutting down
+		// ctx canceled before a send was attempted
 		m.publishChannelEvent(
 			runtimeevents.KindChannelRateLimited,
 			name,
@@ -1633,13 +1698,14 @@ func (m *Manager) sendWithRetry(
 				Error:            err.Error(),
 			},
 		)
-		return nil, false
+		m.publishOutboundFailed(name, msg, err, false)
+		return DeliveryResult{State: DeliveryFailed, Err: err}
 	}
 
 	// Pre-send: stop typing and try to edit placeholder
 	if msgIDs, handled := m.preSend(ctx, name, msg, w.ch); handled {
 		m.publishOutboundSent(name, msg, msgIDs)
-		return msgIDs, true
+		return DeliveryResult{State: DeliveryConfirmed, MessageIDs: msgIDs}
 	}
 
 	var lastErr error
@@ -1648,11 +1714,12 @@ func (m *Manager) sendWithRetry(
 		msgIDs, lastErr = w.ch.Send(ctx, msg)
 		if lastErr == nil {
 			m.publishOutboundSent(name, msg, msgIDs)
-			return msgIDs, true
+			return DeliveryResult{State: DeliveryConfirmed, MessageIDs: msgIDs}
 		}
 
 		// Permanent failures — don't retry
-		if errors.Is(lastErr, ErrNotRunning) || errors.Is(lastErr, ErrSendFailed) {
+		if errors.Is(lastErr, ErrNotRunning) || errors.Is(lastErr, ErrSendFailed) ||
+			errors.Is(lastErr, ErrOutcomeUnknown) {
 			break
 		}
 
@@ -1667,7 +1734,8 @@ func (m *Manager) sendWithRetry(
 			case <-time.After(rateLimitDelay):
 				continue
 			case <-ctx.Done():
-				return nil, false
+				m.publishOutboundFailed(name, msg, lastErr, false)
+				return DeliveryResult{State: DeliveryUnknown, Err: lastErr}
 			}
 		}
 
@@ -1676,7 +1744,8 @@ func (m *Manager) sendWithRetry(
 		select {
 		case <-time.After(backoff):
 		case <-ctx.Done():
-			return nil, false
+			m.publishOutboundFailed(name, msg, lastErr, false)
+			return DeliveryResult{State: DeliveryUnknown, Err: lastErr}
 		}
 	}
 
@@ -1688,8 +1757,8 @@ func (m *Manager) sendWithRetry(
 		"retries": maxRetries,
 	})
 	m.publishOutboundFailed(name, msg, lastErr, false)
-
-	return nil, false
+	state := classifyDeliveryFailure(lastErr)
+	return DeliveryResult{State: state, Err: lastErr}
 }
 
 func dispatchLoop[M any](
@@ -1800,15 +1869,51 @@ func (m *Manager) runMediaWorker(ctx context.Context, name string, w *channelWor
 	}
 }
 
-// sendMediaWithRetry sends a media message through the channel with rate limiting and
-// retry logic. It returns the message IDs and nil on success, or nil and the last error
-// after retries, including when the channel does not support MediaSender.
+func ensureMediaPartIDs(msg bus.OutboundMediaMessage) bus.OutboundMediaMessage {
+	if len(msg.Parts) == 0 {
+		return msg
+	}
+	parts := append([]bus.MediaPart(nil), msg.Parts...)
+	for i := range parts {
+		if strings.TrimSpace(parts[i].PartID) != "" {
+			continue
+		}
+		sum := sha256.Sum256([]byte(fmt.Sprintf("%d|%s|%s|%s|%s|%s",
+			i, parts[i].Type, parts[i].Ref, parts[i].Caption, parts[i].Filename, parts[i].ContentType)))
+		parts[i].PartID = fmt.Sprintf("part-%d-%s", i, hex.EncodeToString(sum[:8]))
+	}
+	msg.Parts = parts
+	return msg
+}
+
+// sendMediaWithRetry sends a media message through the channel with rate
+// limiting and retry logic. It returns the confirmed message IDs and nil only
+// when every part was confirmed.
 func (m *Manager) sendMediaWithRetry(
 	ctx context.Context,
 	name string,
 	w *channelWorker,
 	msg bus.OutboundMediaMessage,
 ) ([]string, error) {
+	res := m.sendMediaWithRetryResult(ctx, name, w, msg)
+	if res.State == DeliveryConfirmed {
+		return res.MessageIDs, nil
+	}
+	if res.Err != nil {
+		return res.MessageIDs, res.Err
+	}
+	if res.State == DeliveryPartial {
+		return res.MessageIDs, fmt.Errorf("channel %s media delivery partial at part %d", name, res.FailedPart)
+	}
+	return res.MessageIDs, fmt.Errorf("channel %s media delivery %s", name, res.State)
+}
+
+func (m *Manager) sendMediaWithRetryResult(
+	ctx context.Context,
+	name string,
+	w *channelWorker,
+	msg bus.OutboundMediaMessage,
+) MediaSendResult {
 	ms, ok := w.ch.(MediaSender)
 	if !ok {
 		err := fmt.Errorf("channel %q does not support media sending", name)
@@ -1816,8 +1921,9 @@ func (m *Manager) sendMediaWithRetry(
 			"channel": name,
 			"error":   err.Error(),
 		})
-		return nil, err
+		return MediaSendResult{State: DeliveryFailed, Err: err}
 	}
+	msg = ensureMediaPartIDs(msg)
 
 	// Rate limit: wait for token
 	if err := w.limiter.Wait(ctx); err != nil {
@@ -1831,11 +1937,22 @@ func (m *Manager) sendMediaWithRetry(
 				Error: err.Error(),
 			},
 		)
-		return nil, err
+		m.publishOutboundMediaFailed(name, msg, err)
+		return MediaSendResult{State: DeliveryFailed, Err: err}
 	}
 
 	// Pre-send: stop typing and clean up any placeholder before sending media.
 	m.preSendMedia(ctx, name, msg, w.ch)
+
+	if sender, ok := w.ch.(MediaResultSender); ok {
+		res := m.sendMediaResumableResult(ctx, w, sender, msg)
+		if res.State == DeliveryConfirmed {
+			m.publishOutboundMediaSent(name, msg, res.MessageIDs)
+		} else {
+			m.publishOutboundMediaFailed(name, msg, res.Err)
+		}
+		return res
+	}
 
 	var lastErr error
 	var msgIDs []string
@@ -1843,11 +1960,12 @@ func (m *Manager) sendMediaWithRetry(
 		msgIDs, lastErr = ms.SendMedia(ctx, msg)
 		if lastErr == nil {
 			m.publishOutboundMediaSent(name, msg, msgIDs)
-			return msgIDs, nil
+			return MediaSendResult{State: DeliveryConfirmed, MessageIDs: msgIDs}
 		}
 
 		// Permanent failures — don't retry
-		if errors.Is(lastErr, ErrNotRunning) || errors.Is(lastErr, ErrSendFailed) {
+		if errors.Is(lastErr, ErrNotRunning) || errors.Is(lastErr, ErrSendFailed) ||
+			errors.Is(lastErr, ErrOutcomeUnknown) {
 			break
 		}
 
@@ -1862,7 +1980,8 @@ func (m *Manager) sendMediaWithRetry(
 			case <-time.After(rateLimitDelay):
 				continue
 			case <-ctx.Done():
-				return nil, ctx.Err()
+				m.publishOutboundMediaFailed(name, msg, lastErr)
+				return MediaSendResult{State: DeliveryUnknown, Err: lastErr}
 			}
 		}
 
@@ -1871,11 +1990,11 @@ func (m *Manager) sendMediaWithRetry(
 		select {
 		case <-time.After(backoff):
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			m.publishOutboundMediaFailed(name, msg, lastErr)
+			return MediaSendResult{State: DeliveryUnknown, Err: lastErr}
 		}
 	}
 
-	// All retries exhausted or permanent failure
 	logger.ErrorCF("channels", "SendMedia failed", map[string]any{
 		"channel": name,
 		"chat_id": outboundMediaChatID(msg),
@@ -1883,7 +2002,166 @@ func (m *Manager) sendMediaWithRetry(
 		"retries": maxRetries,
 	})
 	m.publishOutboundMediaFailed(name, msg, lastErr)
-	return nil, lastErr
+	return MediaSendResult{State: classifyDeliveryFailure(lastErr), Err: lastErr}
+}
+
+func (m *Manager) sendMediaResumableResult(
+	ctx context.Context,
+	w *channelWorker,
+	sender MediaResultSender,
+	msg bus.OutboundMediaMessage,
+) MediaSendResult {
+	originalIndex := make(map[string]int, len(msg.Parts))
+	for i, part := range msg.Parts {
+		originalIndex[part.PartID] = i
+	}
+	pending := append([]bus.MediaPart(nil), msg.Parts...)
+	confirmedIDs := make([]string, 0, len(msg.Parts))
+	confirmedParts := 0
+	lastFailedPart := 0
+	var lastErr error
+
+	for attempt := 0; attempt <= maxRetries; attempt++ {
+		attemptMsg := msg
+		attemptMsg.Parts = pending
+		res := sender.SendMediaResult(ctx, attemptMsg)
+
+		if len(res.Parts) == 0 && (res.State == DeliveryConfirmed || (res.State == "" && res.Err == nil)) {
+			confirmedParts += len(pending)
+			confirmedIDs = append(confirmedIDs, res.MessageIDs...)
+			pending = nil
+			break
+		}
+
+		byID := make(map[string]MediaPartResult, len(res.Parts))
+		for _, pr := range res.Parts {
+			id := pr.PartID
+			if id == "" && pr.Index >= 0 && pr.Index < len(pending) {
+				id = pending[pr.Index].PartID
+			}
+			if id != "" {
+				byID[id] = pr
+			}
+		}
+		nextPending := make([]bus.MediaPart, 0, len(pending))
+		failedState := DeliveryFailed
+		failedErr := res.Err
+		failureIndex := -1
+		for _, part := range pending {
+			pr, has := byID[part.PartID]
+			if has && (pr.State == DeliveryConfirmed ||
+				(pr.State == "" && res.State == DeliveryConfirmed)) {
+				confirmedParts++
+				confirmedIDs = append(confirmedIDs, pr.MessageIDs...)
+				continue
+			}
+			if failureIndex == -1 {
+				failureIndex = originalIndex[part.PartID]
+				if has {
+					if pr.State != "" {
+						failedState = pr.State
+					}
+					if pr.Err != nil {
+						failedErr = pr.Err
+					}
+				}
+				if failedErr == nil {
+					failedErr = fmt.Errorf("media part %s was not confirmed", part.PartID)
+				}
+				switch {
+				case errors.Is(failedErr, ErrOutcomeUnknown),
+					errors.Is(failedErr, context.Canceled),
+					errors.Is(failedErr, context.DeadlineExceeded):
+					failedState = DeliveryUnknown
+				case errors.Is(failedErr, ErrSendFailed), errors.Is(failedErr, ErrNotRunning):
+					failedState = DeliveryFailed
+				case res.State == DeliveryUnknown:
+					failedState = DeliveryUnknown
+				}
+			}
+			nextPending = append(nextPending, part)
+		}
+		pending = nextPending
+		if len(pending) == 0 {
+			break
+		}
+		lastFailedPart = failureIndex
+		lastErr = failedErr
+
+		if failedState == DeliveryUnknown {
+			state := DeliveryUnknown
+			if confirmedParts > 0 {
+				state = DeliveryPartial
+			}
+			return MediaSendResult{State: state, MessageIDs: confirmedIDs, FailedPart: lastFailedPart, Err: failedErr}
+		}
+		if errors.Is(failedErr, ErrSendFailed) || errors.Is(failedErr, ErrNotRunning) {
+			state := DeliveryFailed
+			if confirmedParts > 0 {
+				state = DeliveryPartial
+			}
+			return MediaSendResult{State: state, MessageIDs: confirmedIDs, FailedPart: lastFailedPart, Err: failedErr}
+		}
+		if attempt == maxRetries {
+			break
+		}
+		if errors.Is(failedErr, ErrRateLimit) {
+			select {
+			case <-time.After(rateLimitDelay):
+				continue
+			case <-ctx.Done():
+				state := DeliveryUnknown
+				if confirmedParts > 0 {
+					state = DeliveryPartial
+				}
+				return MediaSendResult{State: state, MessageIDs: confirmedIDs, FailedPart: lastFailedPart, Err: failedErr}
+			}
+		}
+		backoff := min(time.Duration(float64(baseBackoff)*math.Pow(2, float64(attempt))), maxBackoff)
+		select {
+		case <-time.After(backoff):
+		case <-ctx.Done():
+			state := DeliveryUnknown
+			if confirmedParts > 0 {
+				state = DeliveryPartial
+			}
+			return MediaSendResult{State: state, MessageIDs: confirmedIDs, FailedPart: lastFailedPart, Err: failedErr}
+		}
+	}
+	if len(pending) == 0 {
+		return MediaSendResult{State: DeliveryConfirmed, MessageIDs: confirmedIDs}
+	}
+	logger.ErrorCF("channels", "SendMedia failed", map[string]any{
+		"channel": nameForMediaWorker(w),
+		"chat_id": outboundMediaChatID(msg),
+		"error":   lastErrText(lastErr),
+		"retries": maxRetries,
+	})
+	state := DeliveryFailed
+	if confirmedParts > 0 {
+		state = DeliveryPartial
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("media delivery failed")
+	}
+	return MediaSendResult{State: state, MessageIDs: confirmedIDs, FailedPart: lastFailedPart, Err: lastErr}
+}
+
+func nameForMediaWorker(w *channelWorker) string {
+	if w == nil || w.ch == nil {
+		return ""
+	}
+	if base, ok := w.ch.(interface{ Name() string }); ok {
+		return base.Name()
+	}
+	return ""
+}
+
+func lastErrText(err error) string {
+	if err == nil {
+		return "unknown error"
+	}
+	return err.Error()
 }
 
 // runTTLJanitor periodically scans the typingStops, placeholders, and stream
@@ -1968,112 +2246,150 @@ func (m *Manager) GetEnabledChannels() []string {
 	return names
 }
 
-// Reload updates the config reference without restarting channels.
-// This is used when channel config hasn't changed but other parts of the config have.
+// Reload applies channel configuration changes transactionally. Same-name
+// changes start a candidate instance, swap routes by worker generation and
+// retire only the old generation; candidate failures leave the old generation
+// running.
 func (m *Manager) Reload(ctx context.Context, cfg *config.Config) error {
+	m.stopMu.Lock()
+	defer m.stopMu.Unlock()
 	m.mu.Lock()
-	defer m.mu.Unlock()
 
-	// Save old config so we can revert on error.
 	oldConfig := m.config
-
-	// Update config early: initChannel uses m.config via factory(m.config, m.bus).
 	m.config = cfg
-
 	list := toChannelHashes(cfg)
-	added, removed := compareChannels(m.channelHashes, list)
+	added, removed, changed := compareChannels(m.channelHashes, list)
 
-	deferFuncs := make([]func(), 0, len(removed)+len(added))
-	for _, name := range removed {
-		// Stop all channels
-		channel := m.channels[name]
-		logger.InfoCF("channels", "Stopping channel", map[string]any{
-			"channel": name,
-		})
-		if err := channel.Stop(ctx); err != nil {
-			logger.ErrorCF("channels", "Error stopping channel", map[string]any{
-				"channel": name,
-				"error":   err.Error(),
-			})
+	rebuildNames := append(append([]string{}, added...), changed...)
+	candidates := make(map[string]Channel, len(rebuildNames))
+	typeNames := make(map[string]string, len(rebuildNames))
+	for _, name := range rebuildNames {
+		bc := cfg.Channels.Get(name)
+		if bc == nil || !bc.Enabled {
+			m.config = oldConfig
+			m.mu.Unlock()
+			return fmt.Errorf("channel %s: configuration missing or disabled", name)
 		}
-		deferFuncs = append(deferFuncs, func() {
-			m.UnregisterChannel(name)
-		})
-	}
-	dispatchCtx, cancel := context.WithCancel(ctx)
-	m.dispatchTask = &asyncTask{cancel: cancel}
-	cc, err := toChannelConfig(cfg, added)
-	if err != nil {
-		logger.ErrorC("channels", fmt.Sprintf("toChannelConfig error: %v", err))
-		m.config = oldConfig
-		cancel()
-		return err
-	}
-	err = m.initChannels(cc)
-	if err != nil {
-		logger.ErrorC("channels", fmt.Sprintf("initChannels error: %v", err))
-		m.config = oldConfig
-		cancel()
-		return err
-	}
-	for _, name := range added {
-		channel := m.channels[name]
-		logger.InfoCF("channels", "Starting channel", map[string]any{
-			"channel": name,
-		})
-		if err := channel.Start(ctx); err != nil {
-			logger.ErrorCF("channels", "Failed to start channel", map[string]any{
-				"channel": name,
-				"error":   err.Error(),
-			})
+		typeName := bc.Type
+		if typeName == "" {
+			typeName = name
+		}
+		ch, err := m.buildChannelInstance(typeName, name)
+		if err != nil {
+			m.config = oldConfig
 			m.publishChannelEvent(
 				runtimeevents.KindChannelLifecycleStartFailed,
 				name,
 				runtimeevents.Scope{Channel: name},
 				runtimeevents.SeverityError,
-				ChannelLifecyclePayload{Type: channelTypeForEvent(m, name), Error: err.Error()},
+				ChannelLifecyclePayload{Type: typeName, Error: err.Error()},
 			)
-			continue
+			m.mu.Unlock()
+			return fmt.Errorf("initialize channel %s: %w", name, err)
 		}
-		// Lazily create worker only after channel starts successfully
-		channelType := name
-		if m.config != nil {
-			if bc := m.config.Channels.Get(name); bc != nil && bc.Type != "" {
-				channelType = bc.Type
+		candidates[name] = ch
+		typeNames[name] = typeName
+	}
+	started := make([]Channel, 0, len(rebuildNames))
+	for _, name := range rebuildNames {
+		ch := candidates[name]
+		if err := ch.Start(ctx); err != nil {
+			for _, startedCh := range started {
+				_ = startedCh.Stop(ctx)
 			}
+			m.config = oldConfig
+			m.publishChannelEvent(
+				runtimeevents.KindChannelLifecycleStartFailed,
+				name,
+				runtimeevents.Scope{Channel: name},
+				runtimeevents.SeverityError,
+				ChannelLifecyclePayload{Type: typeNames[name], Error: err.Error()},
+			)
+			m.mu.Unlock()
+			return fmt.Errorf("start channel %s: %w", name, err)
 		}
-		w := newChannelWorker(name, channel, channelType)
+		started = append(started, ch)
+	}
+
+	type retired struct {
+		name string
+		ch   Channel
+		w    *channelWorker
+	}
+	retire := make([]retired, 0, len(removed)+len(changed))
+	removeOldLocked := func(name string) {
+		oldCh := m.channels[name]
+		oldW := m.workers[name]
+		if oldCh != nil && m.mux != nil {
+			m.unregisterChannelHTTPHandler(name, oldCh)
+		}
+		if oldCh != nil || oldW != nil {
+			retire = append(retire, retired{name: name, ch: oldCh, w: oldW})
+		}
+		delete(m.channels, name)
+		delete(m.workers, name)
+	}
+	for _, name := range removed {
+		removeOldLocked(name)
+	}
+	for _, name := range changed {
+		removeOldLocked(name)
+		newCh := candidates[name]
+		m.channels[name] = newCh
+		if m.mux != nil {
+			m.registerChannelHTTPHandler(name, newCh)
+		}
+		w := newChannelWorker(name, newCh, typeNames[name])
 		m.workers[name] = w
-		go m.runWorker(dispatchCtx, name, w)
-		go m.runMediaWorker(dispatchCtx, name, w)
+		go m.runWorker(w.ctx, name, w)
+		go m.runMediaWorker(w.ctx, name, w)
 		m.publishChannelEvent(
 			runtimeevents.KindChannelLifecycleStarted,
 			name,
 			runtimeevents.Scope{Channel: name},
 			runtimeevents.SeverityInfo,
-			ChannelLifecyclePayload{Type: channelType},
+			ChannelLifecyclePayload{Type: typeNames[name]},
 		)
-		deferFuncs = append(deferFuncs, func() {
-			m.RegisterChannel(name, channel)
-		})
 	}
-
-	// Commit hashes only on full success.
-	m.channelHashes = list
-	go func() {
-		defer func() {
-			if r := recover(); r != nil {
-				logger.ErrorCF("channels", "channel registration goroutine panic recovered",
-					map[string]any{
-						"panic": fmt.Sprintf("%v", r),
-						"stack": string(debug.Stack()),
-					})
-			}
-		}()
-		for _, f := range deferFuncs {
-			f()
+	for _, name := range added {
+		newCh := candidates[name]
+		m.channels[name] = newCh
+		if m.mux != nil {
+			m.registerChannelHTTPHandler(name, newCh)
 		}
-	}()
+		w := newChannelWorker(name, newCh, typeNames[name])
+		m.workers[name] = w
+		go m.runWorker(w.ctx, name, w)
+		go m.runMediaWorker(w.ctx, name, w)
+		m.publishChannelEvent(
+			runtimeevents.KindChannelLifecycleStarted,
+			name,
+			runtimeevents.Scope{Channel: name},
+			runtimeevents.SeverityInfo,
+			ChannelLifecyclePayload{Type: typeNames[name]},
+		)
+	}
+	m.channelHashes = list
+	m.mu.Unlock()
+
+	for _, r := range retire {
+		if r.w != nil {
+			r.w.closeQueues()
+			<-r.w.done
+			<-r.w.mediaDone
+			if r.w.cancel != nil {
+				r.w.cancel()
+			}
+		}
+		if r.ch != nil {
+			if err := r.ch.Stop(ctx); err != nil {
+				logger.ErrorCF("channels", "Error stopping retired channel", map[string]any{
+					"channel": r.name,
+					"error":   err.Error(),
+				})
+			}
+		}
+	}
 	return nil
 }
 
@@ -2093,20 +2409,31 @@ func (m *Manager) UnregisterChannel(name string) {
 		m.unregisterChannelHTTPHandler(name, ch)
 	}
 	if w, ok := m.workers[name]; ok && w != nil {
-		close(w.queue)
+		w.closeQueues()
 		<-w.done
-		close(w.mediaQueue)
 		<-w.mediaDone
+		if w.cancel != nil {
+			w.cancel()
+		}
 	}
 	delete(m.workers, name)
 	delete(m.channels, name)
 }
 
-// SendMessage sends an outbound message synchronously through the channel
-// worker's rate limiter and retry logic. It blocks until the message is
-// delivered (or all retries are exhausted), which preserves ordering when
-// a subsequent operation depends on the message having been sent.
+// SendMessage sends an outbound message synchronously and returns an error
+// unless the whole message was confirmed delivered.
 func (m *Manager) SendMessage(ctx context.Context, msg bus.OutboundMessage) error {
+	res := m.SendMessageResult(ctx, msg)
+	if res.State == DeliveryConfirmed {
+		return nil
+	}
+	return deliveryErrorFor(res.State, outboundMessageChannel(msg), res.Err, res.FailedPart)
+}
+
+// SendMessageResult sends an outbound message synchronously through the
+// channel worker's rate limiter and retry logic and reports the confirmed
+// terminal state, message IDs and partial failure position.
+func (m *Manager) SendMessageResult(ctx context.Context, msg bus.OutboundMessage) DeliveryResult {
 	msg = bus.NormalizeOutboundMessage(msg)
 	channelName := outboundMessageChannel(msg)
 
@@ -2116,36 +2443,61 @@ func (m *Manager) SendMessage(ctx context.Context, msg bus.OutboundMessage) erro
 	m.mu.RUnlock()
 
 	if !exists {
-		return fmt.Errorf("channel %s not found", channelName)
+		return DeliveryResult{State: DeliveryFailed, Err: fmt.Errorf("channel %s not found", channelName)}
 	}
 	if !wExists || w == nil {
-		return fmt.Errorf("channel %s has no active worker", channelName)
+		return DeliveryResult{State: DeliveryFailed, Err: fmt.Errorf("channel %s has no active worker", channelName)}
 	}
 
 	maxLen := 0
 	if mlp, ok := w.ch.(MessageLengthProvider); ok {
 		maxLen = mlp.MaxMessageLength()
 	}
-	if chunks := splitOutboundMessageContent(msg, maxLen); len(chunks) > 1 {
-		for _, chunk := range chunks {
+	chunks := splitOutboundMessageContent(msg, maxLen)
+	if len(chunks) > 1 {
+		confirmedIDs := make([]string, 0, len(chunks))
+		confirmedParts := 0
+		for i, chunk := range chunks {
 			chunkMsg := msg
 			chunkMsg.Content = chunk
-			m.sendWithRetry(ctx, channelName, w, chunkMsg)
+			result := m.sendWithRetry(ctx, channelName, w, chunkMsg)
+			if result.State == DeliveryConfirmed {
+				confirmedParts++
+				confirmedIDs = append(confirmedIDs, result.MessageIDs...)
+				continue
+			}
+			state := result.State
+			if confirmedParts > 0 {
+				state = DeliveryPartial
+			}
+			return DeliveryResult{
+				State: state, MessageIDs: confirmedIDs, FailedPart: i, Err: result.Err,
+			}
 		}
-	} else {
-		if len(chunks) == 1 {
-			msg.Content = chunks[0]
-		}
-		m.sendWithRetry(ctx, channelName, w, msg)
+		return DeliveryResult{State: DeliveryConfirmed, MessageIDs: confirmedIDs}
 	}
-	return nil
+	if len(chunks) == 1 {
+		msg.Content = chunks[0]
+	}
+	return m.sendWithRetry(ctx, channelName, w, msg)
 }
 
-// SendMedia sends outbound media synchronously through the channel worker's
-// rate limiter and retry logic. It blocks until the media is delivered (or all
-// retries are exhausted), which preserves ordering when later agent behavior
-// depends on actual media delivery.
+// SendMedia sends outbound media synchronously and returns an error unless
+// every part was confirmed delivered.
 func (m *Manager) SendMedia(ctx context.Context, msg bus.OutboundMediaMessage) error {
+	res := m.SendMediaResult(ctx, msg)
+	if res.State == DeliveryConfirmed {
+		return nil
+	}
+	if res.Err != nil {
+		return res.Err
+	}
+	return fmt.Errorf("channel %s media delivery incomplete (%s)", outboundMediaChannel(msg), res.State)
+}
+
+// SendMediaResult reports the confirmed terminal state of a synchronous media
+// send, including partial attachment progress.
+func (m *Manager) SendMediaResult(ctx context.Context, msg bus.OutboundMediaMessage) MediaSendResult {
 	msg = bus.NormalizeOutboundMediaMessage(msg)
 	channelName := outboundMediaChannel(msg)
 
@@ -2155,14 +2507,12 @@ func (m *Manager) SendMedia(ctx context.Context, msg bus.OutboundMediaMessage) e
 	m.mu.RUnlock()
 
 	if !exists {
-		return fmt.Errorf("channel %s not found", channelName)
+		return MediaSendResult{State: DeliveryFailed, Err: fmt.Errorf("channel %s not found", channelName)}
 	}
 	if !wExists || w == nil {
-		return fmt.Errorf("channel %s has no active worker", channelName)
+		return MediaSendResult{State: DeliveryFailed, Err: fmt.Errorf("channel %s has no active worker", channelName)}
 	}
-
-	_, err := m.sendMediaWithRetry(ctx, channelName, w, msg)
-	return err
+	return m.sendMediaWithRetryResult(ctx, channelName, w, msg)
 }
 
 func (m *Manager) SendToChannel(ctx context.Context, channelName, chatID, content string) error {

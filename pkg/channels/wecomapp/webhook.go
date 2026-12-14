@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
@@ -16,6 +18,13 @@ import (
 const (
 	defaultWebhookPath  = "/webhook/wecom-app"
 	wecomWebhookMaxBody = 1 << 20 // 1 MiB
+
+	// wecomCallbackMaxSkew bounds callback timestamp drift; replayed requests
+	// and delayed captures outside this window are rejected.
+	wecomCallbackMaxSkew = 5 * time.Minute
+	// wecomReplayTTL keeps nonces and MsgIds long enough to cover retries and
+	// the accepted timestamp window.
+	wecomReplayTTL = 2 * wecomCallbackMaxSkew
 )
 
 // wecomAppXMLMessage is the decrypted callback payload. WeCom sends the same
@@ -73,8 +82,8 @@ func (c *WeComAppChannel) handleVerification(w http.ResponseWriter, r *http.Requ
 	nonce := query.Get("nonce")
 	echostr := query.Get("echostr")
 
-	if echostr == "" {
-		http.Error(w, "Missing echostr", http.StatusBadRequest)
+	if signature == "" || timestamp == "" || nonce == "" || echostr == "" {
+		http.Error(w, "Missing parameters", http.StatusBadRequest)
 		return
 	}
 	if !c.validSignature(signature, timestamp, nonce, echostr) {
@@ -119,16 +128,11 @@ func (c *WeComAppChannel) handleCallback(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "Bad request", http.StatusBadRequest)
 		return
 	}
-
-	// Plaintext callback mode: no Encrypt node. Parse and acknowledge directly.
+	// Plaintext callbacks are never accepted: every callback must be signed and
+	// decrypted so the sender is authenticated before any side effect.
 	if strings.TrimSpace(envelope.Encrypt) == "" {
-		var msg wecomAppXMLMessage
-		if err := xml.Unmarshal(body, &msg); err != nil {
-			http.Error(w, "Bad request", http.StatusBadRequest)
-			return
-		}
-		c.acknowledge(w)
-		go c.handleInbound(msg)
+		logger.WarnC("wecom_app", "Rejected unencrypted callback")
+		http.Error(w, "Bad request", http.StatusBadRequest)
 		return
 	}
 
@@ -136,9 +140,28 @@ func (c *WeComAppChannel) handleCallback(w http.ResponseWriter, r *http.Request)
 	signature := query.Get("msg_signature")
 	timestamp := query.Get("timestamp")
 	nonce := query.Get("nonce")
+	if signature == "" || timestamp == "" || nonce == "" {
+		http.Error(w, "Missing parameters", http.StatusBadRequest)
+		return
+	}
+	if !validWeComTimestamp(timestamp, time.Now()) {
+		logger.WarnC("wecom_app", "Rejected callback with expired timestamp")
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
 	if !c.validSignature(signature, timestamp, nonce, envelope.Encrypt) {
 		logger.WarnC("wecom_app", "Rejected callback with invalid signature")
 		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	replayAt, err := strconv.ParseInt(strings.TrimSpace(timestamp), 10, 64)
+	if err != nil {
+		http.Error(w, "Bad request", http.StatusBadRequest)
+		return
+	}
+	if !c.consumeReplayEntry(&c.seenNonces, "nonce:"+nonce, replayAt) {
+		logger.WarnC("wecom_app", "Rejected replayed callback nonce")
+		http.Error(w, "Conflict", http.StatusConflict)
 		return
 	}
 
@@ -159,6 +182,20 @@ func (c *WeComAppChannel) handleCallback(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
+	if envelope.ToUserName != "" && strings.TrimSpace(envelope.ToUserName) != c.config.CorpID {
+		logger.WarnCF("wecom_app", "Rejected callback with mismatched envelope ToUserName", map[string]any{
+			"to_user_name": envelope.ToUserName,
+		})
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	if envelope.AgentID != "" && strings.TrimSpace(envelope.AgentID) != strings.TrimSpace(c.config.AgentID) {
+		logger.WarnCF("wecom_app", "Rejected callback with mismatched envelope AgentID", map[string]any{
+			"agent_id": envelope.AgentID,
+		})
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
 
 	var msg wecomAppXMLMessage
 	if err := xml.Unmarshal(plaintext, &msg); err != nil {
@@ -166,9 +203,69 @@ func (c *WeComAppChannel) handleCallback(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "Bad request", http.StatusBadRequest)
 		return
 	}
+	if msg.ToUserName != "" && strings.TrimSpace(msg.ToUserName) != c.config.CorpID {
+		logger.WarnCF("wecom_app", "Rejected callback with mismatched ToUserName", map[string]any{
+			"to_user_name": msg.ToUserName,
+		})
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	if msg.AgentID != "" && strings.TrimSpace(msg.AgentID) != strings.TrimSpace(c.config.AgentID) {
+		logger.WarnCF("wecom_app", "Rejected callback with mismatched AgentID", map[string]any{
+			"agent_id": msg.AgentID,
+		})
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	if msgID := strings.TrimSpace(msg.MsgID); msgID != "" {
+		if !c.consumeReplayEntry(&c.seenMsgIDs, msgID, replayAt) {
+			logger.WarnCF("wecom_app", "Rejected callback with duplicate MsgId", map[string]any{
+				"msg_id": msgID,
+			})
+			http.Error(w, "Conflict", http.StatusConflict)
+			return
+		}
+	}
 
 	c.acknowledge(w)
 	go c.handleInbound(msg)
+}
+
+func validWeComTimestamp(raw string, now time.Time) bool {
+	ts, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+	if err != nil || ts <= 0 {
+		return false
+	}
+	diff := now.Unix() - ts
+	if diff < 0 {
+		diff = -diff
+	}
+	return diff <= int64(wecomCallbackMaxSkew/time.Second)
+}
+
+// consumeReplayEntry records key once and returns false for duplicates that
+// are still inside the replay TTL. Expired entries are pruned opportunistically.
+func (c *WeComAppChannel) consumeReplayEntry(cache *map[string]int64, key string, eventTimestamp int64) bool {
+	now := time.Now().Unix()
+	expiry := eventTimestamp + int64(wecomReplayTTL/time.Second)
+	if expiry <= now {
+		expiry = now + int64(wecomReplayTTL/time.Second)
+	}
+	c.replayMu.Lock()
+	defer c.replayMu.Unlock()
+	if *cache == nil {
+		*cache = make(map[string]int64)
+	}
+	for k, exp := range *cache {
+		if exp <= now {
+			delete(*cache, k)
+		}
+	}
+	if _, exists := (*cache)[key]; exists {
+		return false
+	}
+	(*cache)[key] = expiry
+	return true
 }
 
 func (c *WeComAppChannel) acknowledge(w http.ResponseWriter) {
@@ -203,6 +300,13 @@ func (c *WeComAppChannel) handleInbound(msg wecomAppXMLMessage) {
 	messageID := strings.TrimSpace(msg.MsgID)
 	if messageID == "" {
 		messageID = fmt.Sprintf("%s-%d", senderID, msg.CreateTime)
+	}
+	sender := c.newSenderInfo(senderID)
+	if !c.IsAllowedSender(sender) {
+		logger.WarnCF("wecom_app", "Ignoring callback from unauthorized sender", map[string]any{
+			"chat_id": chatID,
+		})
+		return
 	}
 	scope := channels.BuildMediaScope(c.Name(), chatID, messageID)
 
@@ -285,7 +389,7 @@ func (c *WeComAppChannel) handleInbound(msg wecomAppXMLMessage) {
 		content,
 		mediaRefs,
 		inboundCtx,
-		c.newSenderInfo(senderID),
+		sender,
 	); err != nil {
 		logger.ErrorCF("wecom_app", "Failed to publish inbound message", map[string]any{
 			"chat_id": chatID,

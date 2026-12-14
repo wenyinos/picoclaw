@@ -40,7 +40,7 @@ func newTestChannelWithBus(t *testing.T, settings *config.EmailSettings) (*Email
 }
 
 func passwordSettings(password string) *config.EmailSettings {
-	settings := &config.EmailSettings{}
+	settings := &config.EmailSettings{AuthservID: "mx.example.com"}
 	settings.Password.Set(password)
 	return settings
 }
@@ -68,6 +68,8 @@ func noInbound(t *testing.T, messageBus *bus.MessageBus) {
 func rawPlainEmail(from, messageID, inReplyTo, subject, body string) []byte {
 	var b strings.Builder
 	b.WriteString("From: " + from + "\r\n")
+	b.WriteString("Authentication-Results: mx.example.com; dmarc=pass header.from=example.com; " +
+		"dkim=pass header.d=example.com; spf=pass smtp.mailfrom=alice@example.com\r\n")
 	b.WriteString("To: bot@example.com\r\n")
 	b.WriteString("Subject: " + subject + "\r\n")
 	b.WriteString("Message-ID: " + messageID + "\r\n")
@@ -87,6 +89,8 @@ func rawPlainEmail(from, messageID, inReplyTo, subject, body string) []byte {
 func rawMultipartEmail() []byte {
 	var b bytes.Buffer
 	b.WriteString("From: Alice Example <alice@example.com>\r\n")
+	b.WriteString("Authentication-Results: mx.example.com; dmarc=pass header.from=example.com; " +
+		"dkim=pass header.d=example.com; spf=pass smtp.mailfrom=alice@example.com\r\n")
 	b.WriteString("To: bot@example.com\r\n")
 	b.WriteString("Subject: =?utf-8?B?" + base64.StdEncoding.EncodeToString([]byte("你好")) + "?=\r\n")
 	b.WriteString("Message-ID: <inbound-1@example.com>\r\n")

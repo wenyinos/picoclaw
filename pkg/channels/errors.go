@@ -18,4 +18,8 @@ var (
 	// ErrSendFailed indicates a permanent failure (e.g. invalid chat ID, 4xx non-429).
 	// Manager will not retry.
 	ErrSendFailed = errors.New("send failed")
+
+	// ErrOutcomeUnknown indicates the platform may or may not have accepted the
+	// message. Manager stops retrying and callers must not treat it as success.
+	ErrOutcomeUnknown = errors.New("delivery outcome unknown")
 )

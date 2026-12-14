@@ -22,6 +22,7 @@ const (
 // Delivery outcomes carried by DeliveryReceipt.Outcome.
 const (
 	OutcomeSent    = "sent"
+	OutcomePartial = "partial"
 	OutcomeUnknown = "unknown"
 	OutcomeFailed  = "failed"
 )
@@ -193,10 +194,17 @@ func (s *Service) Send(ctx context.Context, botID, targetID, text, format string
 		}
 		got.BotID = botID
 		got.TargetID = targetID
-		if got.Outcome == "" {
+		switch got.Outcome {
+		case "":
 			got.Outcome = OutcomeSent
+			return got, nil
+		case OutcomeSent, OutcomePartial, OutcomeUnknown:
+			return got, nil
+		case OutcomeFailed:
+			return got, deliveryError(CodeDeliveryFailed, errors.New("delivery failed"))
+		default:
+			return got, deliveryError(CodeDeliveryFailed, fmt.Errorf("unexpected delivery outcome %q", got.Outcome))
 		}
-		return got, nil
 	}
 
 	if err := sender(ctx, msg); err != nil {

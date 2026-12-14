@@ -54,20 +54,33 @@ func DetectCapabilities(ch Channel) CapabilitySet {
 	if _, ok := ch.(ReactionCapable); ok {
 		set[CapabilityReaction] = true
 	}
-	if _, ok := ch.(MediaSender); ok {
-		set[CapabilityMedia] = true
-	}
-	if _, ok := ch.(CommandRegistrarCapable); ok {
-		set[CapabilityCommands] = true
-	}
-	if provider, ok := ch.(CapabilityProvider); ok {
-		for capability, enabled := range provider.Capabilities() {
+	provider, hasProvider := ch.(CapabilityProvider)
+	var providerCaps CapabilitySet
+	if hasProvider {
+		providerCaps = provider.Capabilities()
+		for capability, enabled := range providerCaps {
 			if enabled {
 				set[capability] = true
 			}
 		}
 	}
+	if _, ok := ch.(MediaSender); ok && (!hasProvider || providerCaps[CapabilityMedia]) {
+		set[CapabilityMedia] = true
+	}
+	if _, ok := ch.(CommandRegistrarCapable); ok {
+		set[CapabilityCommands] = true
+	}
 	return set
+}
+
+// SupportsCapability reports whether the channel advertises the capability at
+// runtime. CapabilityProvider declarations are authoritative for media kinds,
+// so placeholder MediaSender implementations cannot claim image/voice delivery.
+func SupportsCapability(ch Channel, capability Capability) bool {
+	if ch == nil {
+		return false
+	}
+	return DetectCapabilities(ch)[capability]
 }
 
 // CapabilitiesMap returns a JSON-friendly map for the dashboard.

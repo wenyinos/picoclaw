@@ -603,6 +603,9 @@ func (al *AgentLoop) voiceChannelGate(channelName string) error {
 	if _, ok := runtimeChannel.(channels.MediaSender); !ok {
 		return fmt.Errorf("channel %q does not support audio delivery", channelName)
 	}
+	if !channels.SupportsCapability(runtimeChannel, channels.CapabilityVoice) {
+		return fmt.Errorf("channel %q does not support voice delivery", channelName)
+	}
 	return nil
 }
 
@@ -628,6 +631,9 @@ func (al *AgentLoop) imageChannelGate(channelName string) error {
 		return fmt.Errorf("images are unavailable: channel %q is not running", channelName)
 	}
 	if _, ok := runtimeChannel.(channels.MediaSender); !ok {
+		return fmt.Errorf("channel %q does not support image delivery", channelName)
+	}
+	if !channels.SupportsCapability(runtimeChannel, channels.CapabilityImage) {
 		return fmt.Errorf("channel %q does not support image delivery", channelName)
 	}
 	return nil

@@ -2,9 +2,15 @@ package maixcam
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net"
+	"strings"
 	"sync"
 	"time"
 
@@ -15,14 +21,25 @@ import (
 	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
+const (
+	maixCamAuthTimeout   = 10 * time.Second
+	maixCamWriteTimeout  = 10 * time.Second
+	maixCamChallengeSize = 32
+	maixCamAuthType      = "auth"
+	maixCamAuthChallenge = "auth_challenge"
+	maixCamAuthOK        = "auth_ok"
+)
+
 type MaixCamChannel struct {
 	*channels.BaseChannel
 	config     *config.MaixCamSettings
 	listener   net.Listener
 	ctx        context.Context
 	cancel     context.CancelFunc
-	clients    map[net.Conn]bool
+	clients    map[net.Conn]string // authenticated conn -> device ID
 	clientsMux sync.RWMutex
+	sendMu     sync.Mutex
+	devices    map[string]string // device ID -> pre-shared secret
 }
 
 type MaixCamMessage struct {
@@ -30,6 +47,18 @@ type MaixCamMessage struct {
 	Tips      string         `json:"tips"`
 	Timestamp float64        `json:"timestamp"`
 	Data      map[string]any `json:"data"`
+	DeviceID  string         `json:"device_id,omitempty"`
+	MAC       string         `json:"mac,omitempty"`
+}
+
+type maixCamAuthChallengeMessage struct {
+	Type      string `json:"type"`
+	Challenge string `json:"challenge"`
+}
+
+type maixCamAuthOKMessage struct {
+	Type     string `json:"type"`
+	DeviceID string `json:"device_id"`
 }
 
 func NewMaixCamChannel(
@@ -37,6 +66,25 @@ func NewMaixCamChannel(
 	cfg *config.MaixCamSettings,
 	bus *bus.MessageBus,
 ) (*MaixCamChannel, error) {
+	if cfg == nil {
+		return nil, fmt.Errorf("maixcam settings are required")
+	}
+	devices := make(map[string]string, len(cfg.Devices))
+	for _, device := range cfg.Devices {
+		id := strings.TrimSpace(device.DeviceID)
+		if id == "" {
+			return nil, fmt.Errorf("maixcam device_id is required")
+		}
+		if _, exists := devices[id]; exists {
+			return nil, fmt.Errorf("duplicate maixcam device_id %q", id)
+		}
+		secret := device.Secret.String()
+		if secret == "" {
+			return nil, fmt.Errorf("maixcam device %q secret is required", id)
+		}
+		devices[id] = secret
+	}
+
 	base := channels.NewBaseChannel(
 		"maixcam",
 		cfg,
@@ -48,7 +96,8 @@ func NewMaixCamChannel(
 	return &MaixCamChannel{
 		BaseChannel: base,
 		config:      cfg,
-		clients:     make(map[net.Conn]bool),
+		clients:     make(map[net.Conn]string),
+		devices:     devices,
 	}, nil
 }
 
@@ -67,9 +116,14 @@ func (c *MaixCamChannel) Start(ctx context.Context) error {
 	c.listener = listener
 	c.SetRunning(true)
 
+	if len(c.devices) == 0 {
+		logger.WarnC("maixcam", "No MaixCam devices configured; all connections will be rejected")
+	}
+
 	logger.InfoCF("maixcam", "MaixCam server listening", map[string]any{
-		"host": c.config.Host,
-		"port": c.config.Port,
+		"host":    c.config.Host,
+		"port":    c.config.Port,
+		"devices": len(c.devices),
 	})
 
 	go c.acceptConnections()
@@ -100,10 +154,6 @@ func (c *MaixCamChannel) acceptConnections() {
 				"remote_addr": conn.RemoteAddr().String(),
 			})
 
-			c.clientsMux.Lock()
-			c.clients[conn] = true
-			c.clientsMux.Unlock()
-
 			go c.handleConnection(conn)
 		}
 	}
@@ -121,6 +171,34 @@ func (c *MaixCamChannel) handleConnection(conn net.Conn) {
 	}()
 
 	decoder := json.NewDecoder(conn)
+	deviceID, ok := c.authenticateConnection(conn, decoder)
+	if !ok {
+		return
+	}
+	if !c.registerClient(conn, deviceID) {
+		return
+	}
+	logger.InfoCF("maixcam", "MaixCam device authenticated", map[string]any{
+		"device_id":   deviceID,
+		"remote_addr": conn.RemoteAddr().String(),
+	})
+	c.sendMu.Lock()
+	_ = conn.SetWriteDeadline(time.Now().Add(maixCamWriteTimeout))
+	writeErr := json.NewEncoder(conn).Encode(maixCamAuthOKMessage{
+		Type:     maixCamAuthOK,
+		DeviceID: deviceID,
+	})
+	c.sendMu.Unlock()
+	if writeErr != nil {
+		logger.WarnCF("maixcam", "Failed to send auth acknowledgement", map[string]any{
+			"device_id": deviceID,
+			"error":     writeErr.Error(),
+		})
+		return
+	}
+
+	_ = conn.SetReadDeadline(time.Time{})
+	_ = conn.SetWriteDeadline(time.Time{})
 
 	for {
 		select {
@@ -131,25 +209,133 @@ func (c *MaixCamChannel) handleConnection(conn net.Conn) {
 			if err := decoder.Decode(&msg); err != nil {
 				if err.Error() != "EOF" {
 					logger.ErrorCF("maixcam", "Failed to decode message", map[string]any{
-						"error": err.Error(),
+						"device_id": deviceID,
+						"error":     err.Error(),
 					})
 				}
 				return
 			}
 
-			c.processMessage(msg, conn)
+			c.processMessage(msg, conn, deviceID)
 		}
 	}
 }
 
-func (c *MaixCamChannel) processMessage(msg MaixCamMessage, conn net.Conn) {
+// authenticateConnection performs the HMAC challenge handshake. The server
+// generates a fresh random challenge, then verifies the device's HMAC-SHA256
+// proof against its configured pre-shared secret. Any failure closes the
+// connection before it is registered in clients.
+func (c *MaixCamChannel) authenticateConnection(conn net.Conn, decoder *json.Decoder) (string, bool) {
+	challengeBytes := make([]byte, maixCamChallengeSize)
+	if _, err := rand.Read(challengeBytes); err != nil {
+		logger.ErrorCF("maixcam", "Failed to generate auth challenge", map[string]any{
+			"error": err.Error(),
+		})
+		return "", false
+	}
+	challenge := hex.EncodeToString(challengeBytes)
+	c.sendMu.Lock()
+	_ = conn.SetWriteDeadline(time.Now().Add(maixCamAuthTimeout))
+	writeErr := json.NewEncoder(conn).Encode(maixCamAuthChallengeMessage{
+		Type:      maixCamAuthChallenge,
+		Challenge: challenge,
+	})
+	c.sendMu.Unlock()
+	if writeErr != nil {
+		logger.WarnCF("maixcam", "Failed to send auth challenge", map[string]any{
+			"remote_addr": conn.RemoteAddr().String(),
+			"error":       writeErr.Error(),
+		})
+		return "", false
+	}
+
+	_ = conn.SetReadDeadline(time.Now().Add(maixCamAuthTimeout))
+	var msg MaixCamMessage
+	if err := decoder.Decode(&msg); err != nil {
+		logger.WarnCF("maixcam", "Failed to read auth response", map[string]any{
+			"remote_addr": conn.RemoteAddr().String(),
+			"error":       err.Error(),
+		})
+		return "", false
+	}
+	if msg.Type != maixCamAuthType {
+		logger.WarnCF("maixcam", "Rejected unauthenticated MaixCam connection", map[string]any{
+			"remote_addr": conn.RemoteAddr().String(),
+			"type":        msg.Type,
+		})
+		return "", false
+	}
+	deviceID := strings.TrimSpace(msg.DeviceID)
+	secret, exists := c.devices[deviceID]
+	if !exists || secret == "" {
+		logger.WarnCF("maixcam", "Rejected unknown MaixCam device", map[string]any{
+			"device_id": deviceID,
+		})
+		return "", false
+	}
+	provided, err := hex.DecodeString(strings.TrimSpace(msg.MAC))
+	if err != nil {
+		logger.WarnCF("maixcam", "Rejected malformed MaixCam auth proof", map[string]any{
+			"device_id": deviceID,
+		})
+		return "", false
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = mac.Write([]byte(challenge))
+	expected := mac.Sum(nil)
+	if subtle.ConstantTimeCompare(provided, expected) != 1 {
+		logger.WarnCF("maixcam", "Rejected MaixCam device with invalid auth proof", map[string]any{
+			"device_id": deviceID,
+		})
+		return "", false
+	}
+	if !c.IsAllowedSender(maixCamSenderInfo(deviceID)) {
+		logger.WarnCF("maixcam", "Rejected MaixCam device not in allow_from", map[string]any{
+			"device_id": deviceID,
+		})
+		return "", false
+	}
+
+	return deviceID, true
+}
+
+// registerClient atomically rejects duplicate connections for the same device
+// ID: the first authenticated connection stays active and the newcomer closes.
+func (c *MaixCamChannel) registerClient(conn net.Conn, deviceID string) bool {
+	c.clientsMux.Lock()
+	defer c.clientsMux.Unlock()
+	for _, existing := range c.clients {
+		if existing == deviceID {
+			logger.WarnCF("maixcam", "Rejected duplicate MaixCam device connection", map[string]any{
+				"device_id": deviceID,
+			})
+			return false
+		}
+	}
+	c.clients[conn] = deviceID
+	return true
+}
+
+func maixCamSenderInfo(deviceID string) bus.SenderInfo {
+	return bus.SenderInfo{
+		Platform:    "maixcam",
+		PlatformID:  deviceID,
+		CanonicalID: identity.BuildCanonicalID("maixcam", deviceID),
+	}
+}
+
+func (c *MaixCamChannel) processMessage(msg MaixCamMessage, conn net.Conn, deviceID string) {
 	switch msg.Type {
 	case "person_detected":
-		c.handlePersonDetection(msg)
+		c.handlePersonDetection(msg, deviceID)
 	case "heartbeat":
 		logger.DebugC("maixcam", "Received heartbeat")
 	case "status":
 		c.handleStatusUpdate(msg)
+	case maixCamAuthType:
+		logger.WarnCF("maixcam", "Ignoring repeated auth message on authenticated connection", map[string]any{
+			"device_id": deviceID,
+		})
 	default:
 		logger.WarnCF("maixcam", "Unknown message type", map[string]any{
 			"type": msg.Type,
@@ -157,14 +343,15 @@ func (c *MaixCamChannel) processMessage(msg MaixCamMessage, conn net.Conn) {
 	}
 }
 
-func (c *MaixCamChannel) handlePersonDetection(msg MaixCamMessage) {
+func (c *MaixCamChannel) handlePersonDetection(msg MaixCamMessage, deviceID string) {
 	logger.InfoCF("maixcam", "", map[string]any{
+		"device_id": deviceID,
 		"timestamp": msg.Timestamp,
 		"data":      msg.Data,
 	})
 
-	senderID := "maixcam"
-	chatID := "default"
+	senderID := deviceID
+	chatID := deviceID
 
 	classInfo, ok := msg.Data["class_name"].(string)
 	if !ok {
@@ -181,6 +368,7 @@ func (c *MaixCamChannel) handlePersonDetection(msg MaixCamMessage) {
 		classInfo, score*100, x, y, w, h)
 
 	metadata := map[string]string{
+		"device_id": deviceID,
 		"timestamp": fmt.Sprintf("%.0f", msg.Timestamp),
 		"class_id":  fmt.Sprintf("%.0f", msg.Data["class_id"]),
 		"score":     fmt.Sprintf("%.2f", score),
@@ -190,12 +378,7 @@ func (c *MaixCamChannel) handlePersonDetection(msg MaixCamMessage) {
 		"h":         fmt.Sprintf("%.0f", h),
 	}
 
-	sender := bus.SenderInfo{
-		Platform:    "maixcam",
-		PlatformID:  "maixcam",
-		CanonicalID: identity.BuildCanonicalID("maixcam", "maixcam"),
-	}
-
+	sender := maixCamSenderInfo(deviceID)
 	if !c.IsAllowedSender(sender) {
 		return
 	}
@@ -236,7 +419,7 @@ func (c *MaixCamChannel) Stop(ctx context.Context) error {
 	for conn := range c.clients {
 		conn.Close()
 	}
-	c.clients = make(map[net.Conn]bool)
+	c.clients = make(map[net.Conn]string)
 
 	logger.InfoC("maixcam", "MaixCam channel stopped")
 	return nil
@@ -254,12 +437,32 @@ func (c *MaixCamChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]s
 	default:
 	}
 
-	c.clientsMux.RLock()
-	defer c.clientsMux.RUnlock()
+	targetID := strings.TrimSpace(msg.ChatID)
+	if targetID == "" {
+		return nil, fmt.Errorf("maixcam send: empty target device id")
+	}
 
-	if len(c.clients) == 0 {
-		logger.WarnC("maixcam", "No MaixCam devices connected")
-		return nil, fmt.Errorf("no connected MaixCam devices")
+	c.clientsMux.RLock()
+	var target net.Conn
+	matches := 0
+	for conn, deviceID := range c.clients {
+		if deviceID == targetID {
+			target = conn
+			matches++
+		}
+	}
+	connected := len(c.clients)
+	c.clientsMux.RUnlock()
+
+	if matches == 0 {
+		if connected == 0 {
+			logger.WarnC("maixcam", "No MaixCam devices connected")
+			return nil, fmt.Errorf("no connected MaixCam devices")
+		}
+		return nil, fmt.Errorf("maixcam device %q is not connected", targetID)
+	}
+	if matches > 1 || target == nil {
+		return nil, fmt.Errorf("maixcam device %q has multiple active connections", targetID)
 	}
 
 	response := map[string]any{
@@ -267,6 +470,7 @@ func (c *MaixCamChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]s
 		"timestamp": float64(0),
 		"message":   msg.Content,
 		"chat_id":   msg.ChatID,
+		"device_id": targetID,
 	}
 
 	data, err := json.Marshal(response)
@@ -274,18 +478,18 @@ func (c *MaixCamChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]s
 		return nil, fmt.Errorf("failed to marshal response: %w", err)
 	}
 
-	var sendErr error
-	for conn := range c.clients {
-		_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
-		if _, err := conn.Write(data); err != nil {
-			logger.ErrorCF("maixcam", "Failed to send to client", map[string]any{
-				"client": conn.RemoteAddr().String(),
-				"error":  err.Error(),
-			})
-			sendErr = fmt.Errorf("maixcam send: %w", channels.ErrTemporary)
-		}
-		_ = conn.SetWriteDeadline(time.Time{})
+	c.sendMu.Lock()
+	defer c.sendMu.Unlock()
+	_ = target.SetWriteDeadline(time.Now().Add(maixCamWriteTimeout))
+	_, err = target.Write(data)
+	_ = target.SetWriteDeadline(time.Time{})
+	if err != nil {
+		logger.ErrorCF("maixcam", "Failed to send to client", map[string]any{
+			"device_id":   targetID,
+			"remote_addr": target.RemoteAddr().String(),
+			"error":       err.Error(),
+		})
+		return nil, fmt.Errorf("maixcam send to %q: %w: %v", targetID, channels.ErrTemporary, err)
 	}
-
-	return nil, sendErr
+	return nil, nil
 }

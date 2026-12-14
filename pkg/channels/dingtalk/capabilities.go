@@ -16,6 +16,7 @@ func (c *DingTalkChannel) Capabilities() channels.CapabilitySet {
 		channels.CapabilityMedia:        true,
 		channels.CapabilityFile:         true,
 		channels.CapabilityImage:        true,
+		channels.CapabilityVoice:        true,
 		channels.CapabilityGroupHistory: true,
 	}
 	if c.cardStreamingEnabled() {

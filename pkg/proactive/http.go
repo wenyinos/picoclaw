@@ -23,6 +23,7 @@ const (
 	HTTPCodeAlreadyExists    = "already-exists"
 	HTTPCodeLimitReached     = "limit-reached"
 	HTTPCodeInternal         = "internal-error"
+	HTTPCodeDeliveryFailed   = "delivery-failed"
 )
 
 // Authorize is injected by the host (dashboard authentication). A nil
@@ -105,6 +106,14 @@ func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if receipt.Outcome != OutcomeSent {
+		writeError(w, http.StatusBadGateway, errorResponse{
+			Code:    HTTPCodeDeliveryFailed,
+			Error:   "delivery not confirmed: " + receipt.Outcome,
+			Outcome: receipt.Outcome,
+		})
+		return
+	}
 	writeJSON(w, http.StatusOK, sendResponse{
 		OK:        true,
 		Outcome:   receipt.Outcome,

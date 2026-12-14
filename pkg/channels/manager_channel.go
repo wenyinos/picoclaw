@@ -1,10 +1,11 @@
 package channels
 
 import (
-	"crypto/md5"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"log"
+	"strings"
 
 	"github.com/sipeed/picoclaw/pkg/config"
 )
@@ -33,7 +34,7 @@ func toChannelHashes(cfg *config.Config) map[string]string {
 			log.Printf("[manager_channel] failed to marshal channel %s config: %v", key, err)
 			continue
 		}
-		hash := md5.Sum(valueBytes)
+		hash := sha256.Sum256(valueBytes)
 		result[key] = hex.EncodeToString(hash[:])
 	}
 
@@ -45,7 +46,11 @@ func hiddenValues(key string, value map[string]any, ch *config.Channel) {
 	if err != nil {
 		return
 	}
-	switch key {
+	declaredType := key
+	if ch != nil && strings.TrimSpace(ch.Type) != "" {
+		declaredType = strings.ToLower(strings.TrimSpace(ch.Type))
+	}
+	switch declaredType {
 	case "pico":
 		if settings, ok := v.(*config.PicoSettings); ok {
 			value["token"] = settings.Token.String()
@@ -153,12 +158,11 @@ func hiddenValues(key string, value map[string]any, ch *config.Channel) {
 	}
 }
 
-func compareChannels(old, news map[string]string) (added, removed []string) {
+func compareChannels(old, news map[string]string) (added, removed, changed []string) {
 	for key, newHash := range news {
 		if oldHash, ok := old[key]; ok {
 			if newHash != oldHash {
-				removed = append(removed, key)
-				added = append(added, key)
+				changed = append(changed, key)
 			}
 		} else {
 			added = append(added, key)
@@ -169,7 +173,7 @@ func compareChannels(old, news map[string]string) (added, removed []string) {
 			removed = append(removed, key)
 		}
 	}
-	return added, removed
+	return added, removed, changed
 }
 
 func toChannelConfig(cfg *config.Config, list []string) (*config.ChannelsConfig, error) {

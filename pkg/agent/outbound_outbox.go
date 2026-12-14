@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
@@ -29,6 +31,7 @@ type outboundOutboxEntry struct {
 	SessionKey string `json:"session_key,omitempty"`
 	Content    string `json:"content"`
 	Attempts   int    `json:"attempts"`
+	Outcome    string `json:"outcome,omitempty"`
 	CreatedAt  int64  `json:"created_at"`
 }
 
@@ -41,11 +44,36 @@ func newOutboundOutbox(path string) *outboundOutbox {
 	return &outboundOutbox{path: strings.TrimSpace(path)}
 }
 
+type deliveryResultSender interface {
+	SendMessageResult(ctx context.Context, msg bus.OutboundMessage) channels.DeliveryResult
+}
+
+var errOutboundPartialDelivery = errors.New("outbound partial delivery")
+
 func (al *AgentLoop) drainOutboundOutbox(ctx context.Context) int {
 	if al == nil || al.outboundOutbox == nil || al.channelManager == nil {
 		return 0
 	}
 	return al.outboundOutbox.Drain(ctx, func(ctx context.Context, msg bus.OutboundMessage) error {
+		if sender, ok := al.channelManager.(deliveryResultSender); ok {
+			res := sender.SendMessageResult(ctx, msg)
+			switch res.State {
+			case channels.DeliveryConfirmed:
+				return nil
+			case channels.DeliveryPartial:
+				return fmt.Errorf("%w: %v", errOutboundPartialDelivery, res.Err)
+			case channels.DeliveryUnknown:
+				if res.Err != nil {
+					return fmt.Errorf("%w: %v", channels.ErrOutcomeUnknown, res.Err)
+				}
+				return channels.ErrOutcomeUnknown
+			default:
+				if res.Err != nil {
+					return res.Err
+				}
+				return channels.ErrSendFailed
+			}
+		}
 		return al.channelManager.SendMessage(ctx, msg)
 	})
 }
@@ -95,7 +123,9 @@ func (o *outboundOutbox) Drain(ctx context.Context, send func(context.Context, b
 		if ctx.Err() != nil {
 			break
 		}
-		if entry.Attempts >= outboundOutboxMaxTries {
+		if entry.Attempts >= outboundOutboxMaxTries ||
+			entry.Outcome == string(channels.DeliveryUnknown) ||
+			entry.Outcome == string(channels.DeliveryPartial) {
 			continue
 		}
 		msg := bus.OutboundMessage{
@@ -111,7 +141,14 @@ func (o *outboundOutbox) Drain(ctx context.Context, send func(context.Context, b
 		}
 		msg.Context.Raw["outbox_replay"] = "1"
 		if err := send(ctx, msg); err != nil {
-			o.bump(entry.ID)
+			switch {
+			case errors.Is(err, channels.ErrOutcomeUnknown):
+				o.setOutcome(entry.ID, string(channels.DeliveryUnknown))
+			case errors.Is(err, errOutboundPartialDelivery):
+				o.setOutcome(entry.ID, string(channels.DeliveryPartial))
+			default:
+				o.bump(entry.ID)
+			}
 			continue
 		}
 		o.remove(entry.ID)
@@ -187,6 +224,18 @@ func (o *outboundOutbox) bump(id string) {
 	for i := range entries {
 		if entries[i].ID == id {
 			entries[i].Attempts++
+		}
+	}
+	_ = o.saveLocked(entries)
+}
+
+func (o *outboundOutbox) setOutcome(id, outcome string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	entries := o.loadLocked()
+	for i := range entries {
+		if entries[i].ID == id {
+			entries[i].Outcome = outcome
 		}
 	}
 	_ = o.saveLocked(entries)

@@ -27,9 +27,10 @@ func TestToChannelHashes(t *testing.T) {
 	results2 := toChannelHashes(cfg2)
 	assert.Equal(t, 1, len(results2))
 	logger.Debugf("results2: %v", results2)
-	added, removed := compareChannels(results, results2)
+	added, removed, changed := compareChannels(results, results2)
 	assert.EqualValues(t, []string{"dingtalk"}, added)
 	assert.EqualValues(t, []string(nil), removed)
+	assert.EqualValues(t, []string(nil), changed)
 
 	// Add telegram channel
 	cfg3 := config.DefaultConfig()
@@ -41,9 +42,10 @@ func TestToChannelHashes(t *testing.T) {
 	results3 := toChannelHashes(cfg3)
 	assert.Equal(t, 1, len(results3))
 	logger.Debugf("results3: %v", results3)
-	added, removed = compareChannels(results2, results3)
+	added, removed, changed = compareChannels(results2, results3)
 	assert.EqualValues(t, []string{"dingtalk"}, removed)
 	assert.EqualValues(t, []string{"telegram"}, added)
+	assert.EqualValues(t, []string(nil), changed)
 
 	// Modify telegram channel — hash should change
 	cfg3.Channels["telegram"] = &config.Channel{
@@ -54,12 +56,13 @@ func TestToChannelHashes(t *testing.T) {
 	results4 := toChannelHashes(cfg3)
 	assert.Equal(t, 1, len(results4))
 	logger.Debugf("results4: %v", results4)
-	added, removed = compareChannels(results3, results4)
-	assert.EqualValues(t, []string{"telegram"}, removed)
-	assert.EqualValues(t, []string{"telegram"}, added)
+	added, removed, changed = compareChannels(results3, results4)
+	assert.EqualValues(t, []string(nil), removed)
+	assert.EqualValues(t, []string(nil), added)
+	assert.EqualValues(t, []string{"telegram"}, changed)
 
 	// toChannelConfig with telegram
-	cc, err := toChannelConfig(cfg3, added)
+	cc, err := toChannelConfig(cfg3, []string{"telegram"})
 	assert.NoError(t, err)
 	bc := cc.Get("telegram")
 	assert.NotNil(t, bc)
@@ -69,7 +72,7 @@ func TestToChannelHashes(t *testing.T) {
 	assert.Equal(t, true, bc.Enabled)
 
 	// toChannelConfig with dingtalk (no telegram)
-	cc, err = toChannelConfig(cfg2, added)
+	cc, err = toChannelConfig(cfg2, []string{"telegram"})
 	assert.NoError(t, err)
 	bc = cc.Get("telegram")
 	assert.Nil(t, bc)
@@ -99,9 +102,10 @@ func TestCompareChannels_NoChanges(t *testing.T) {
 	cfg.Channels["b"] = &config.Channel{Enabled: true, Settings: config.RawNode(`{}`)}
 	h := toChannelHashes(cfg)
 
-	added, removed := compareChannels(h, h)
+	added, removed, changed := compareChannels(h, h)
 	assert.EqualValues(t, []string(nil), added)
 	assert.EqualValues(t, []string(nil), removed)
+	assert.EqualValues(t, []string(nil), changed)
 }
 
 func TestToChannelConfig_EmptyList(t *testing.T) {
