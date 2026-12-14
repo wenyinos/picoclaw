@@ -280,7 +280,9 @@ picoclaw memory migrate
 
 ### 记忆备份
 
-记忆备份先重试合并 WAL，再在 `memory/backups/` 生成 `memory-backup-<时间>.tar.gz`，内含 `memory.db`、`forget-ledger.db` 与 `manifest.json`（Schema、账本身份、SHA-256、大小）。两个数据库都用 `VACUUM INTO` 生成一致快照；checkpoint 持续 busy 时会在结果中警告。新归档写入后会回读并完整校验，通过后才列出。只保留配置的数量（`memory.backup_retention`，默认 2）。
+记忆备份先重试合并 WAL，再在 `memory/backups/` 生成 `memory-backup-<时间>.tar.gz`，内含 `memory.db`、`forget-ledger.db` 与 `manifest.json`。两个数据库在同一个逻辑时点快照：PicoClaw 在整个快照期间对主库和账本分别持有 SQLite `BEGIN IMMEDIATE` 写事务，再用 `VACUUM INTO` 导出。manifest 记录 `pairing_version`、Schema 与主库 revision、账本 UUID/key ID、最高 seq、pending/blocked/applied 数量、义务摘要、SHA-256 与大小。新归档写入后会回读并按 manifest 与配对证明校验，通过后才列出；checkpoint 持续 busy 时会在结果中警告。只保留配置的数量（`memory.backup_retention`，默认 2）。
+
+还原校验是严格的。活动账本缺失、损坏、不可读或查询失败时，常规还原会被拒绝，不会当作“没有账本”放行。同身份归档必须包含活动账本的全部义务，且 request/selector/manifest 身份一致、状态相同或更新；旧账本、key ID 不同，或水位相同但义务不齐的归档都会被拒绝。只有目标确实未初始化（没有条目、没有处理历史、没有账本义务，例如真正空白的 workspace）时才允许异身份迁入。校验在排队还原时和移动任何文件之前各执行一次。
 
 ### 整机迁移
 
@@ -294,13 +296,17 @@ picoclaw memory migrate
 picoclaw memory restore --full --archive full-backup-....tar.gz --yes --apply
 ```
 
-还原前会把当前配置、密钥和 workspace 移到 `backups/pre-full-restore-*`。配置加载、记忆校验或 v3 迁移失败时自动回滚。若记忆归档的遗忘账本比当前账本旧，会被拒绝，避免已遗忘内容复活。
+还原前会把当前配置、密钥和 workspace 移到 `backups/pre-full-restore-*`。配置加载、记忆校验、v3 迁移、账本比较或恢复后结构校验失败时自动回滚；如果回滚本身无法完成，错误会明确给出保全原件所在的回滚目录，不会虚报成功。替换前会记录回滚清单，按逆序把所有已移动路径恢复到原位置，因此自定义的绝对 workspace 或配置路径也会回到原位。路径重叠和跨文件系统移动会在移动任何文件前被拒绝。若记忆归档的遗忘账本比当前账本旧，会被拒绝，避免已遗忘内容复活。
+
+整机归档解压有累计预算：最多 50,000 个条目、展开总计 16 GiB、单条目路径 4,096 字节且深度不超过 64 级、`home/config.json` 最大 32 MiB、manifest 最大 2 MiB，gzip 尾部最多 1 MiB。manifest 与实际条目清单双向核对，并逐个校验文件摘要与大小。解压先在暂存目录进行；失败会清理暂存产物，不会触碰旧安装。
 
 ### 计划、取消与校验
 
 `memory.backup_auto_enabled`（默认关闭）与 `memory.backup_interval_hours`（默认 24）让 gateway 自动创建**记忆库**备份；`memory.backup_retention` 同时控制记忆与整机归档保留数（1-20，默认 2）。
 
-待还原会显示归档名、大小、SHA-256 与申请时间，并可在重启前取消。还原完成后，仪表盘显示最近还原报告与恢复后健康状态（Schema、账本、待处理 intent 与 cleanup backlog）。
+待还原会显示归档名、大小、SHA-256 与申请时间，并可在重启前取消。还原完成后，仪表盘显示最近还原报告与恢复后健康状态（Schema、账本、待处理 intent 与 cleanup backlog）。如果某个 `applied` 账本义务在恢复后的主库中找不到对应的删除/重放操作记录（`applied_unverified` / `applied_forget_unverified`），即使账本本身可读，恢复健康仍保持未就绪。
+
+常规还原命令和仪表盘不会替换无法比较的账本。显式灾备路径只允许 owner 执行，并且必须提交精确短语：记忆归档用 `REPLACE-UNVERIFIED-MEMORY-LEDGER`，整机归档用 `REPLACE-UNVERIFIED-FULL-INSTALL`；归档本身仍会校验，旧安装会被隔离进回滚目录。当前构建未把该灾备路径暴露为常规 CLI 参数或仪表盘按钮；标准 `memory restore`/`cancel-restore` 命令保持原有预览与 `--yes`/`--apply` 行为。
 
 CLI 等价命令：
 
@@ -313,7 +319,13 @@ picoclaw memory cancel-restore [--full]
 
 不带 `--yes` 时只做校验预览；`--apply` 可立即应用记忆或整机还原，但必须先停止所有 PicoClaw 进程（包括 gateway）。
 
-launcher 与 gateway 通过跨进程锁串行化归档创建、暂存与还原应用；SIGKILL/崩溃遗留的锁在五分钟无心跳后清理；存活操作每 30 秒刷新一次。不要手工删除正在使用的锁。
+`PICOCLAW_HOME/.locks` 下的跨进程锁使用操作系统建议锁，按规范化资源路径（home、workspace、数据库与备份目录）建立锁键。Gateway 启动、快照创建、暂存、取消以及记忆/整机还原共用同一组锁：共享锁允许备份与运行中的 gateway 并存，替换操作使用独占锁。锁文件在持锁期间不会被删除，不要手工删除 `.locks` 下的条目。
+
+### 清理租约与修复预览
+
+清理任务使用带 fencing 的租约：每次领取写入唯一 `lease_owner` 令牌，worker 在清理期间续租，最终回执、失败、阻塞和完成更新只有在令牌仍归属本次领取时才能成功。租约过期的 worker 不能续租、完成，也不能覆盖新一次尝试写入的回执。在删除前中断的 `running` 尝试不会被自动提升为 `verified_absent`：仅凭 `root_no_match` 不能证明副本已不存在，必须等每个 locator 都有 `removed` 或显式缺失证明后任务才能完成，否则保持 blocked。
+
+批量**修复**（按 realm / layer / audience 重新分类）是两步操作。`POST /api/memory/repair/preview` 返回 `count`、`filter_fingerprint` 与 `revision`；`POST /api/memory/repair/apply` 要求携带相同筛选条件同时提交 `filter_fingerprint`、`expected_count` 与 `expected_revision`。如果预览后条目发生变化，apply 返回 HTTP 409 且不写入任何内容。备份与还原仍是独立的 owner 确认操作。
 
 ## 后台页面
 
@@ -325,7 +337,7 @@ launcher 与 gateway 通过跨进程锁串行化归档创建、暂存与还原�
 - 审核：确认真实记忆 / 标记虚构 / 标记工作 / 忽略。
 - 关系与人格：称呼、阶段、纪念日、边界、人设版本；人设可设置 realm / audience / scope。
 - 设置：预算、自动抽取、私有渠道；旧 workspace 导入只提供 CLI 命令说明，不在页面读取宿主机路径。
-- 数据库维护 → 修复：按 realm / layer / status / audience / 关键词预览并批量迁移；执行前自动用 SQLite `VACUUM INTO` 备份。
+- 数据库维护 → 修复：按 realm / layer / status / audience / 关键词预览并批量迁移。预览返回筛选指纹、数量和 revision；apply 必须携带这三个值，预览过期时返回 409。执行前自动用 SQLite `VACUUM INTO` 备份。
 
 ## CLI
 

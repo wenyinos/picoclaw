@@ -165,6 +165,15 @@ job, including disabled ones.
 - create one-time (`at`), interval (`every`), and cron-expression jobs
 - choose the target `channel` and `chat_id`; `chat_type` preserves whether a
   scheduled agent turn runs as a group, direct, or channel conversation
+- editing only the name (or other non-schedule fields) does not resubmit the
+  schedule; the existing expression, timezone, delete-after-run flag and next
+  run time are preserved. The schedule is rebuilt only after a schedule field
+  is actually changed.
+
+Creating a job persists the complete object (name, schedule, payload, delivery
+target and enabled state) in one atomic store snapshot and only then publishes
+it to the scheduler. A validation or save failure leaves no executable partial
+job behind, including for an immediately due task.
 
 The running gateway reloads the file through its existing watcher, so dashboard
 changes take effect without restarting it.

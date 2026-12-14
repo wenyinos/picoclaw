@@ -110,6 +110,9 @@ channel_list:
 | `client_id` | `settings` | 否 | 自动生成 | 发送给 Broker 的 paho 客户端 ID。未配置时自动生成为 `picoclaw-mqtt-{agent_id}-{8位hex}`，进程生命周期内固定不变，断线重连时复用同一 ID |
 | `keep_alive` | `settings` | 否 | `60` | MQTT 心跳间隔（秒） |
 | `qos` | `settings` | 否 | `0` | 发布和订阅的 QoS 级别：`0`、`1` 或 `2` |
+| `tls_ca_file` | `settings` | 否 | — | TLS Broker 的自定义 CA 证书路径；留空使用系统根证书 |
+| `tls_client_cert_file` | `settings` | 否 | — | 双向 TLS 的客户端证书路径；必须与 `tls_client_key_file` 同时配置 |
+| `tls_client_key_file` | `settings` | 否 | — | 双向 TLS 的客户端私钥路径；必须与 `tls_client_cert_file` 同时配置 |
 
 ### 环境变量
 
@@ -125,6 +128,9 @@ channel_list:
 | `PICOCLAW_CHANNELS_MQTT_CLIENT_ID` | `client_id` |
 | `PICOCLAW_CHANNELS_MQTT_KEEP_ALIVE` | `keep_alive` |
 | `PICOCLAW_CHANNELS_MQTT_QOS` | `qos` |
+| `PICOCLAW_CHANNELS_MQTT_TLS_CA_FILE` | `tls_ca_file` |
+| `PICOCLAW_CHANNELS_MQTT_TLS_CLIENT_CERT_FILE` | `tls_client_cert_file` |
+| `PICOCLAW_CHANNELS_MQTT_TLS_CLIENT_KEY_FILE` | `tls_client_key_file` |
 
 ---
 
@@ -136,7 +142,7 @@ channel_list:
 
 ## ⚠️ 注意事项
 
-- **TLS**：支持 SSL/TLS（Broker 地址使用 `ssl://`），默认跳过证书验证。
+- **TLS**：TLS Broker 地址（`ssl://`、`tls://`、`mqtts://`、`tcps://`、`wss://`）始终校验证书链与 Broker 主机名（最低 TLS 1.2），不会关闭或降级验证。自建 CA 使用 `tls_ca_file`；双向 TLS（mTLS）配置客户端证书与私钥对。
 - **流式响应**：流式输出时会向 response topic 发送多条消息，客户端按顺序拼接即为完整回复。
 - **client_id 与会话 ID 的区别**：topic 路径中的 `client_id` 由客户端应用自行设置，用于区分会话；它与 PicoClaw paho 连接 Broker 时使用的客户端 ID 是两个独立的概念。
 - **多实例部署**：若多个 PicoClaw 实例使用相同 `agent_id` 连接同一 Broker，需为每个实例配置不同的 `client_id` 以避免 Broker 层面的冲突。

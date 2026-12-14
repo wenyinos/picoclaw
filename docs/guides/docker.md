@@ -13,7 +13,7 @@ cd picoclaw
 
 # 2. First run — auto-generates docker/data/config.json then exits
 #    (only triggers when both config.json and workspace/ are missing)
-docker compose -f docker/docker-compose.yml --profile gateway up
+docker compose -f docker/docker-compose.yml --profile gateway up --build
 # The container prints "First-run setup complete." and stops.
 
 # 3. Set your API keys
@@ -37,6 +37,8 @@ docker compose -f docker/docker-compose.yml logs -f picoclaw-gateway
 docker compose -f docker/docker-compose.yml --profile gateway down
 ```
 
+The Compose file builds local images from this repository (`picoclaw-local:agent`, `picoclaw-local:gateway`, `picoclaw-local:launcher`) instead of pulling a mutable upstream tag. Optionally pass build metadata with `PICOCLAW_VERSION`, `PICOCLAW_GIT_COMMIT` and `PICOCLAW_BUILD_TIME`; they are injected into the image labels and binary version output.
+
 ### Launcher Mode (Web Console)
 
 The `launcher` image includes both binaries (`picoclaw`, `picoclaw-launcher`) and starts the web console by default, which provides a browser-based UI for configuration and chat.
@@ -45,7 +47,7 @@ The `launcher` image includes both binaries (`picoclaw`, `picoclaw-launcher`) an
 docker compose -f docker/docker-compose.yml --profile launcher up -d
 ```
 
-Open http://localhost:18800 in your browser. The launcher manages the gateway process automatically.
+Open http://localhost:18800 in your browser. The launcher manages the gateway process automatically. Published ports bind to `127.0.0.1` by default; set `PICOCLAW_LAUNCHER_BIND` only when you intentionally expose the console. The first-run dashboard setup token is available via `PICOCLAW_LAUNCHER_SETUP_TOKEN` or the `launcher-setup-token` file under the mounted PicoClaw home.
 
 > [!WARNING]
 > The web console is protected by dashboard password login. **Do not** expose the launcher to untrusted networks or the public internet. See [Web launcher dashboard](configuration.md#web-launcher-dashboard) in the Configuration Guide.
@@ -63,7 +65,7 @@ docker compose -f docker/docker-compose.yml run --rm picoclaw-agent
 ### Update
 
 ```bash
-docker compose -f docker/docker-compose.yml pull
+docker compose -f docker/docker-compose.yml build
 docker compose -f docker/docker-compose.yml --profile gateway up -d
 ```
 

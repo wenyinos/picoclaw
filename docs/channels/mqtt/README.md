@@ -110,6 +110,9 @@ channel_list:
 | `client_id` | `settings` | No | auto-generated | Paho client ID sent to the broker. Auto-generated as `picoclaw-mqtt-{agent_id}-{8-char hex}` if not set; stays fixed for the process lifetime so reconnects reuse the same ID |
 | `keep_alive` | `settings` | No | `60` | MQTT keepalive interval in seconds |
 | `qos` | `settings` | No | `0` | QoS level for publish and subscribe: `0`, `1`, or `2` |
+| `tls_ca_file` | `settings` | No | — | Custom CA bundle path for TLS brokers; system roots are used when empty |
+| `tls_client_cert_file` | `settings` | No | — | Client certificate path for mutual TLS; must be paired with `tls_client_key_file` |
+| `tls_client_key_file` | `settings` | No | — | Client key path for mutual TLS; must be paired with `tls_client_cert_file` |
 
 ### Environment Variables
 
@@ -125,6 +128,9 @@ All fields can be set via environment variables:
 | `PICOCLAW_CHANNELS_MQTT_CLIENT_ID` | `client_id` |
 | `PICOCLAW_CHANNELS_MQTT_KEEP_ALIVE` | `keep_alive` |
 | `PICOCLAW_CHANNELS_MQTT_QOS` | `qos` |
+| `PICOCLAW_CHANNELS_MQTT_TLS_CA_FILE` | `tls_ca_file` |
+| `PICOCLAW_CHANNELS_MQTT_TLS_CLIENT_CERT_FILE` | `tls_client_cert_file` |
+| `PICOCLAW_CHANNELS_MQTT_TLS_CLIENT_KEY_FILE` | `tls_client_key_file` |
 
 ---
 
@@ -136,7 +142,7 @@ PicoClaw automatically reconnects to the broker if the connection is lost, with 
 
 ## ⚠️ Notes
 
-- **TLS**: SSL/TLS is supported (`ssl://` broker URL). Certificate verification is skipped by default.
+- **TLS**: TLS broker URLs (`ssl://`, `tls://`, `mqtts://`, `tcps://`, `wss://`) always verify the certificate chain and broker hostname (TLS 1.2 minimum); verification is never disabled or downgraded. Use `tls_ca_file` for a private CA and the client certificate/key pair for mutual TLS.
 - **Streaming**: Streaming responses send multiple messages to the response topic; concatenate them in order.
 - **client_id vs session ID**: The `client_id` in the topic path is set by your client application and identifies the conversation session. It is separate from the broker-level client ID used by PicoClaw's paho connection.
 - **Multiple instances**: If you run multiple PicoClaw instances against the same broker with the same `agent_id`, set distinct `client_id` values to avoid broker-level conflicts.

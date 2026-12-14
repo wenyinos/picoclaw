@@ -146,7 +146,9 @@ Voice Studio 支持 `preset` 和 `style`。请求固定使用 `format=mp3`、`sa
           "default_voice": "longanhuan_v3.1",
           "default_instruction": "",
           "instruction_mode": "custom",
-          "sample_rate": 24000
+          "sample_rate": 24000,
+          "private_host_whitelist": [],
+          "allow_private_hosts": false
         },
         "voice-studio": {
           "base_url": "https://convai-platform.aliyuncs.com",
@@ -155,7 +157,9 @@ Voice Studio 支持 `preset` 和 `style`。请求固定使用 `format=mp3`、`sa
           "default_voice": "",
           "default_instruction": "",
           "instruction_mode": "custom",
-          "sample_rate": 24000
+          "sample_rate": 24000,
+          "private_host_whitelist": [],
+          "allow_private_hosts": false
         }
       }
     }
@@ -177,16 +181,20 @@ API Key 不进入 `config.json`。后台通过现有安全机制写入权限受�
 
 没有保存 `voice.tts.active_provider` 时，旧的 `voice.tts_model_name` 与 `model_list` 路径继续可用；PicoClaw 不会自动迁移旧配置。
 
+Qwen-Audio-TTS 与 Voice Studio 返回的音频 URL 通过共享网络目的地守卫下载：初始 URL、重定向（最多 5 次）与实际拨号 IP 都会校验，私网、回环、链路本地与元数据地址默认被拒绝。自建音频服务必须显式配置 `voice.tts.providers.<id>.private_host_whitelist`（IP/CIDR）或 `allow_private_hosts: true`。这两个字段位于 `config.json`，当前语音页不提供输入控件。
+
 ## 输出与缓存
 
 - 三个 Provider 均使用非流式 MP3。
+- 每个合成 MP3 在入库或发送前都会做结构校验：检查 ID3v2/ID3v1 标签边界、MPEG Layer III 帧头、CBR/VBR 连续完整帧，以及 Xing/Info/VBRI 头不被截断。无效音频不会入库或投递。
+- Provider HTTP 失败只返回 Provider、状态码、分类（`auth`、`rate_limit`、`transient`、`request`）与可选请求 ID，不会在错误、日志或检测接口中回显上游响应正文与密钥。
 - Telegram 直接上传 MP3 并调用 `SendVoice`，不经过音频转码。
 - 企业微信只把 AMR 识别为语音；MP3 和其他格式降级为文件。
 - QQ 适配器解析 MP3 CBR/VBR 时长。
 - 不超过 60 秒的 QQ 音频发送为语音条；超长或无法解析时降级为文件。
 - 生成音频复用统一媒体清理策略；过期且未注册的 `tts-*.mp3` 也会被清理，不会删除其他媒体。
 - TTS 音频保存在 `<workspace>/media`，不再写入系统临时目录。
-- 语音页提供「清理音频缓存」按钮，手动删除超过 1 分钟的 `tts-*.mp3`；只删普通文件，不跟随符号链接。
+- 语音页提供「清理音频缓存」按钮，手动删除超过 1 分钟的普通 `tts-*.mp3` 文件。手动清理与后台孤儿清理都只匹配 `tts-*.mp3` 普通文件；目录、符号链接、其他扩展名和 `.silk` 文件均保留不动。
 
 ## 1.1.0 边界
 

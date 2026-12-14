@@ -278,7 +278,9 @@ The memory settings page has a **Backup and restore** card with two scopes.
 
 ### Memory backup
 
-A memory backup checkpoints the WAL and creates `memory/backups/memory-backup-<timestamp>.tar.gz` containing `memory.db`, `forget-ledger.db` and a `manifest.json` (schema, ledger identity, SHA-256 and sizes). Both databases are snapshotted with `VACUUM INTO`; the WAL checkpoint is retried and a persistent busy state is shown as a warning. New archives are read back and fully verified before they are listed. Only the configured number of archives is kept (`memory.backup_retention`, default 2).
+A memory backup checkpoints the WAL and creates `memory/backups/memory-backup-<timestamp>.tar.gz` containing `memory.db`, `forget-ledger.db` and a `manifest.json`. The two databases are snapshotted at one logical point: PicoClaw holds a SQLite `BEGIN IMMEDIATE` write transaction on both the main database and the ledger for the whole snapshot, then uses `VACUUM INTO`. The manifest records `pairing_version`, schema and memory revision, ledger UUID/key ID, max sequence, pending/blocked/applied counts, the obligation digest, SHA-256 and sizes. New archives are read back and verified against the manifest and pairing proof before they are listed. The WAL checkpoint is retried and a persistent busy state is shown as a warning. Only the configured number of archives is kept (`memory.backup_retention`, default 2).
+
+Restore validation is strict. If the active ledger is missing, corrupt, unreadable, or cannot be queried, a regular restore is refused instead of being treated as “no ledger”. A same-identity archive must contain every active obligation with the same request/selector/manifest identity and an equal or newer state; an archive with an older ledger, a different key ID, or a same-watermark but incomplete obligation set is rejected. A different ledger identity is accepted only when the target is provably uninitialized (no entries, no processing history and no ledger obligations, such as a genuinely empty workspace). Checks run both while queuing a restore and immediately before files are moved.
 
 ### Full installation migration
 
@@ -292,13 +294,17 @@ A full restore replaces the configuration, secrets, home state and workspace. It
 picoclaw memory restore --full --archive full-backup-....tar.gz --yes --apply
 ```
 
-The current configuration, secrets and workspace are moved to `backups/pre-full-restore-*` before installation. A failed config load, memory validation or v3 migration is rolled back. A memory archive whose forget ledger is older than the active ledger is refused because it could resurrect forgotten memories.
+The current configuration, secrets and workspace are moved to `backups/pre-full-restore-*` before installation. A failed config load, memory validation, v3 migration, ledger comparison, or post-restore structural check is rolled back; if rollback itself cannot complete, the error names the preserved rollback directory instead of reporting success. The replacement uses a recorded rollback manifest and restores every moved path in reverse order, so custom absolute workspace or config paths return to their original locations. Path overlap and cross-filesystem moves are rejected before any file is moved. A memory archive whose forget ledger is older than the active ledger is refused because it could resurrect forgotten memories.
+
+Full archives are extracted with cumulative budgets: at most 50,000 entries, 16 GiB of expanded data, 4,096 bytes per entry path and 64 path segments, a 32 MiB `home/config.json` and a 2 MiB manifest, plus a 1 MiB trailing-gzip limit. The manifest is checked against the actual entry list in both directions, and every file hash/size is verified. Extraction happens in a staged directory; failures remove the staging output before installation.
 
 ### Schedule, cancel and verify
 
 `memory.backup_auto_enabled` (default false) and `memory.backup_interval_hours` (default 24) let the gateway create memory-only backups automatically. `memory.backup_retention` controls both memory and full archive retention (1-20, default 2).
 
-Queued restores show the archive name, size, SHA-256 and request time, and can be cancelled before the restart. After a restore the dashboard shows the last restore report and the post-restore recovery health (schema, ledger, pending intents and cleanup backlog).
+Queued restores show the archive name, size, SHA-256 and request time, and can be cancelled before the restart. After a restore the dashboard shows the last restore report and the post-restore recovery health (schema, ledger, pending intents and cleanup backlog). The health is not ready when an `applied` ledger obligation has no matching delete/replay operation in the restored main database (`applied_unverified` / `applied_forget_unverified`), even if the ledger is otherwise readable.
+
+Regular restore commands and the dashboard never replace a ledger they cannot compare. The explicit disaster path is owner-only and requires the exact phrase `REPLACE-UNVERIFIED-MEMORY-LEDGER` for a memory archive or `REPLACE-UNVERIFIED-FULL-INSTALL` for a full installation; the archive itself is still verified, and the old installation is isolated in the rollback directory. This disaster path is not exposed as a regular CLI flag or dashboard button in the current build; the standard `memory restore`/`cancel-restore` commands keep their existing preview and `--yes`/`--apply` behavior.
 
 CLI equivalents:
 
@@ -311,7 +317,13 @@ picoclaw memory cancel-restore [--full]
 
 Without `--yes`, `restore` only verifies and prints the preview. `--apply` applies the queued memory or full restore immediately and requires all PicoClaw processes (including the gateway) to be stopped.
 
-A cross-process lock serializes archive creation, staging and restore application between the launcher and gateway. SIGKILL/crash leftovers are removed after five minutes; a live operation refreshes the lock every 30 seconds. Do not delete an active lock manually.
+Cross-process locks under `PICOCLAW_HOME/.locks` use OS advisory locks keyed by canonical resource paths (home, workspace, database and backup directories). Gateway startup, snapshot creation, staging, cancellation, and memory/full restore all take the same lock set; shared locks allow backup beside a running gateway, while replacement takes exclusive locks. Lock files are never deleted while held. Do not remove `.locks` entries manually.
+
+### Cleanup leases and repair previews
+
+Cleanup jobs use a fenced lease: each claim writes a unique `lease_owner` token, a worker renews it while cleaning, and final receipts, failure, block and completion updates only succeed while that exact token still owns the job. A worker whose lease expired cannot renew, complete, or overwrite receipts from a newer attempt. An interrupted `running` attempt is not promoted to `verified_absent`: `root_no_match` alone is not proof that a copy is gone, so the job stays blocked until every locator is either `removed` or backed by an explicit missing-proof.
+
+The bulk **repair** action (realm/layer/audience reclassification) is two-step. `POST /api/memory/repair/preview` returns `count`, `filter_fingerprint` and `revision`; `POST /api/memory/repair/apply` requires the same filter, `filter_fingerprint`, `expected_count` and `expected_revision`. If entries changed since the preview, the apply is refused with HTTP 409 and no write occurs. Backup and restore remain separate owner-confirmed actions.
 
 ## Dashboard
 
@@ -323,7 +335,7 @@ Open `/memory` in the launcher:
 - Review: confirm real, mark fictional, mark work, ignore.
 - Relationship and persona: names, stage, anniversaries, boundaries, persona versions; persona realm / audience / scope.
 - Settings: budget, auto-extraction, private channels; legacy workspace import is shown as a CLI command only and the page never reads host paths.
-- Database maintenance → Repair: preview and bulk-reclassify by realm / layer / status / audience / keyword; a SQLite `VACUUM INTO` backup is created before applying.
+- Database maintenance → Repair: preview and bulk-reclassify by realm / layer / status / audience / keyword. The preview returns the filter fingerprint, count and revision; apply requires all three and returns 409 when the preview is stale. A SQLite `VACUUM INTO` backup is created before applying.
 
 ## CLI
 

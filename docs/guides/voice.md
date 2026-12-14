@@ -148,7 +148,9 @@ A typical QQ configuration after manual opt-in:
           "default_voice": "longanhuan_v3.1",
           "default_instruction": "",
           "instruction_mode": "custom",
-          "sample_rate": 24000
+          "sample_rate": 24000,
+          "private_host_whitelist": [],
+          "allow_private_hosts": false
         },
         "voice-studio": {
           "base_url": "https://convai-platform.aliyuncs.com",
@@ -157,7 +159,9 @@ A typical QQ configuration after manual opt-in:
           "default_voice": "",
           "default_instruction": "",
           "instruction_mode": "custom",
-          "sample_rate": 24000
+          "sample_rate": 24000,
+          "private_host_whitelist": [],
+          "allow_private_hosts": false
         }
       }
     }
@@ -179,16 +183,20 @@ API keys never appear in `config.json`. The dashboard writes them to `.security.
 
 The legacy `voice.tts_model_name` and `model_list` path remains supported when no direct `voice.tts.active_provider` is saved. Existing configurations are not migrated automatically.
 
+For Qwen-Audio-TTS and Voice Studio, the provider-returned audio URL is downloaded through the shared network destination guard. Initial URL, redirects (at most 5) and the actual dialed IP are checked; private, loopback, link-local and metadata destinations are blocked by default. Self-hosted audio endpoints must be allowed explicitly with `voice.tts.providers.<id>.private_host_whitelist` (IP/CIDR entries) or `allow_private_hosts: true`. These are `config.json` fields; they are not shown on the current Voice page.
+
 ## Output and cleanup
 
 - All three providers use non-streaming MP3.
+- Every synthesized MP3 is structurally validated before caching or sending: ID3v2/ID3v1 tags are bounded, frame headers must be valid MPEG Layer III, frames must be contiguous and complete (CBR or VBR), and Xing/Info/VBRI headers must not be truncated. Invalid audio is not stored or delivered.
+- Provider HTTP failures are sanitized to provider, status, category (`auth`, `rate_limit`, `transient`, `request`) and an optional request ID; upstream response bodies and secrets are not echoed in errors, logs or the test endpoint.
 - Telegram uploads the MP3 directly through `SendVoice`; no audio transcoding is performed.
 - WeCom treats only AMR as voice; MP3 and other formats fall back to a file.
 - The QQ adapter parses MP3 duration for CBR and VBR files.
 - QQ sends audio up to 60 seconds as a voice message. Longer or unparseable audio falls back to a file attachment.
 - Generated audio uses the shared media cleanup policy. Expired, unregistered `tts-*.mp3` files are also removed without deleting other media.
 - TTS audio is stored under `<workspace>/media`, not the system temporary directory.
-- The Voice page exposes **Clean audio cache**, which removes `tts-*.mp3` files older than one minute. It only removes regular files and never follows symlinks.
+- The Voice page exposes **Clean audio cache**, which removes regular `tts-*.mp3` files older than one minute. Manual cleanup and background orphan cleanup match only `tts-*.mp3` regular files: directories, symlinks, other extensions and `.silk` files are kept untouched.
 
 ## Boundaries
 

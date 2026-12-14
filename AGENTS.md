@@ -10,6 +10,8 @@
 
 1.1.0 在 1.0.1 基础上完成 IM 补全：P0 出站可靠性（工具调用原文防护 + `<workspace>/state/outbound-failed.json` outbox）、`agents.defaults.bot_language` 五语言固定命令/菜单文案，以及 P1 渠道能力（Telegram 分域白名单、飞书话题/命令面板/助手中心卡、钉钉 `reply_format`/`card_menu`、WhatsApp LID 自聊、每 bot `agent_id`/`alias` 与连接测试）。主库 Schema 仍为 v4，配置 Schema 仍为 v3；默认构建标签为 `stdjson,goolm`。飞书/钉钉/WhatsApp 的 P1 行为由单元/协议测试覆盖，真实租户验收仍待部署环境完成；连接测试是凭证/连通性探测，不发送聊天消息。1.0.1 的 Matrix E2EE 支持加密的 text/notice 与媒体（AES-256-CTR，事件携带 `file` 对象），设备验证、密钥备份/SSSS、交叉签名 UI 仍未提供；Office Connector 不属于 IM 范围。
 
+**未发布整改摘要（基于 `d165d3e1` 审查，代码已落地但未发版）**：66 项整改仍以主库 Schema v4、配置 Schema v3 为边界，未恢复旧迁移链或新增 SILK。新增硬约束包括：记忆备份主库+账本同逻辑时点快照与 manifest 配对证明；活动账本缺失/损坏/不可读、义务不齐时常规还原 fail closed，灾备替换仅 owner 可用并要求 `REPLACE-UNVERIFIED-MEMORY-LEDGER` / `REPLACE-UNVERIFIED-FULL-INSTALL`，不是常规 CLI/仪表盘开关；清理租约 fencing，`running + root_no_match` 不得记为 `verified_absent`；恢复健康 `applied_unverified` 保持未就绪；整机归档解压有累计预算、回滚按清单逆序且拒绝路径重叠/跨文件系统。出站发送只有 `confirmed` 算成功，outbox 不自动重放 `unknown/partial`；心跳仅 private/direct，Evolution 外部 LLM 默认关闭并需 `evolution.llm_allowed_receivers`；Dashboard 首设需 `launcher-setup-token`/`PICOCLAW_LAUNCHER_SETUP_TOKEN`，会话由服务端吊销；更新器只接受官方仓库与固定目标，`officialReleasePublicKey` 默认空时 fail-closed，发布资产必须提供 `.minisig`。语音清理只匹配 `tts-*.mp3`，`.silk` 保留；文档同步时不得把上述整改写成已发布版本或真实租户已验收。
+
 ## 0. 开始工作前
 
 - 先核对当前分支、HEAD、上游和工作区 diff；保留用户已有的修改，不根据压缩对话、旧版本号或旧设计结论假定当前状态。发现基线变化先说明，不回退代码去迁就旧方案。

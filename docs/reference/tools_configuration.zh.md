@@ -171,6 +171,10 @@ web:
 
 ## 媒体工具
 
+### 入站图片限制
+
+入站图片在完整解码前会先读取头部尺寸，并执行单图 4000 万像素、每轮累计 8000 万像素的预算。任一超限都会直接拒绝，不会退回原图。未知或不在白名单的格式同样拒绝；原有的源文件字节、单条数量与模型副本预算继续生效。
+
 ### `send_image`
 
 `send_image` 处理明确的图片请求，例如“发个图片”“来张猫图”“发个表情包”。它在 auto 模式下搜索 Tavily 和/或 SerpAPI 图片结果，把第一张可用位图下载到 `<workspace>/media/`，登记到媒体存储，并作为当前会话的回复发送。两个 Provider 都配置时，每次请求随机决定先试哪个；先试的失败或没有可下载图片时，再回退到另一个。工具默认启用。
@@ -184,7 +188,7 @@ web:
 - 最多同时下载 5 张候选图片；单张超时 10 秒，整体调用上限仍为 60 秒。
 - 只接受 JPEG、PNG、GIF、WebP、BMP，拒绝 SVG；默认上限为 agent 的 `max_media_size`（20 MB）。
 - 下载文件使用 `send-image-*` 缓存前缀。现有的 `tools.media_cleanup` 定时任务会删除过期注册文件和残留的 `send-image-*` 孤儿文件；默认最大保留 30 分钟，每 5 分钟扫描一次。
-- 当前渠道必须实现媒体发送。例如 LINE 只发送文本占位，不能真正投递图片。
+- 当前渠道必须实现媒体发送。LINE 不声明真实出站媒体能力；工具会在下载图片前返回明确错误，而不是发送文本占位。
 
 ## 知乎内容、知识库与小工具
 
@@ -263,7 +267,7 @@ web:
 
 ### `download_file`
 
-`download_file` 把公开 http(s) URL 下载到 workspace。它启用 SSRF 防护、重定向限制和 agent `max_media_size` 上限；目标文件已存在时默认拒绝，只有 `overwrite=true` 才覆盖。
+`download_file` 把公开 http(s) URL 下载到 workspace。它启用 SSRF 防护、重定向限制和 agent `max_media_size` 上限；目标文件已存在时默认拒绝，只有 `overwrite=true` 才覆盖。`overwrite=false` 使用原子 no-replace 创建：并发写入只能有一个成功，权限或 I/O 错误不会被误报为“文件已存在”。
 
 | 配置项 | 类型 | 默认值 | 描述 |
 |--------|------|--------|------|
@@ -449,10 +453,14 @@ MCP 与 discovery 工具默认开启，但**仅私聊可用**（群聊/公开渠
 
 Cron 工具用于调度周期性任务。
 
-| 配置项                 | 类型 | 默认值 | 描述                                |
-|------------------------|------|--------|-------------------------------------|
-| `exec_timeout_minutes` | int  | 5      | 执行超时时间（分钟），0 表示无限制  |
-| `allow_command`        | bool | false  | 允许 cron 任务执行 shell 命令       |
+| 配置项                    | 类型     | 默认值 | 描述                                                         |
+|---------------------------|----------|--------|--------------------------------------------------------------|
+| `enabled`                 | bool     | true   | 注册面向 Agent 的 cron 工具                                  |
+| `allow_command`           | bool     | true   | 允许无需额外确认的 shell 命令任务（不是硬禁用开关）          |
+| `command_allowed_remotes` | string[] | []     | 允许创建命令任务的远程渠道或 `channel:chat_id`；`*` 允许所有渠道，除非全部可信否则危险 |
+| `exec_timeout_minutes`    | int      | 5      | 执行超时时间（分钟），0 表示无限制                           |
+
+`allow_command: false` 不是硬禁用：调用方显式传递 `command_confirm: true` 时仍可创建命令任务；命令任务还需要内部渠道或命中 `command_allowed_remotes` 的远程渠道，且受 `tools.exec.enabled` 与命令渠道门禁约束。
 
 <a id="mcp-tool"></a>
 ## MCP 工具
@@ -506,6 +514,8 @@ LLM 不会加载所有工具，而是获得一个轻量级搜索工具（使用 
     - 设置了 `command` → `stdio`
 - `http` 和 `sse` 都使用 `url` + 可选的 `headers`。
 - `env` 和 `env_file` 仅应用于 `stdio` 服务器。
+- 自定义 `headers` 绑定到配置的 origin。跳转到其他 scheme/host/port 会被拒绝；跳转或 transport 层请求到其他 origin 时不会收到配置的 headers。
+- 关闭时 manager 先标记 closed，再等待在途工具调用。新调用返回 `manager is closed`；在途调用有短暂的限时排空（默认 2 秒），随后关闭服务器连接。超过截止时间返回 `mcp manager close timed out`，不会无限挂起。
 
 ### 配置示例
 
@@ -614,6 +624,8 @@ LLM 不会加载所有工具，而是获得一个轻量级搜索工具（使用 
 ## Skills 工具
 
 Skills 工具配置通过 ClawHub 等注册表进行技能发现和安装。
+
+归档安装先暂存并执行资源限制。ClawHub ZIP 解压到临时暂存目录，默认限制为 1,024 个条目、展开总计 64 MiB、单条目 5 MiB、路径 512 字节、深度 32 级；符号链接、不安全路径和不支持的条目类型会被拒绝。取消或失败会删除暂存目录并保持旧安装不变，校验通过的暂存目录再原子发布。
 
 ### 注册表
 

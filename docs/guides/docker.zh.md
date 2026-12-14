@@ -13,7 +13,7 @@ cd picoclaw
 
 # 2. 首次运行 — 自动生成 docker/data/config.json 后退出
 #    （仅在 config.json 和 workspace/ 都不存在时触发）
-docker compose -f docker/docker-compose.yml --profile gateway up
+docker compose -f docker/docker-compose.yml --profile gateway up --build
 # 容器打印 "First-run setup complete." 后自动停止
 
 # 3. 填写 API Key 等配置
@@ -34,6 +34,8 @@ docker compose -f docker/docker-compose.yml logs -f picoclaw-gateway
 docker compose -f docker/docker-compose.yml --profile gateway down
 ```
 
+Compose 使用本仓库源码构建本地镜像（`picoclaw-local:agent`、`picoclaw-local:gateway`、`picoclaw-local:launcher`），不再拉取可变的上游标签。可选通过 `PICOCLAW_VERSION`、`PICOCLAW_GIT_COMMIT`、`PICOCLAW_BUILD_TIME` 传入构建标识，用于镜像标签与二进制版本输出。
+
 ### Launcher 模式 (Web 控制台)
 
 `launcher` 镜像包含两个二进制文件（`picoclaw`、`picoclaw-launcher`），默认启动 Web 控制台，提供基于浏览器的配置和聊天界面。
@@ -42,7 +44,7 @@ docker compose -f docker/docker-compose.yml --profile gateway down
 docker compose -f docker/docker-compose.yml --profile launcher up -d
 ```
 
-在浏览器中打开 <http://localhost:18800>。Launcher 会自动管理 Gateway 进程。
+在浏览器中打开 <http://localhost:18800>。Launcher 会自动管理 Gateway 进程。映射到宿主机的端口默认绑定 `127.0.0.1`；只有明确要暴露控制台时才修改 `PICOCLAW_LAUNCHER_BIND`。首次设置 dashboard 密码的一次性令牌可通过 `PICOCLAW_LAUNCHER_SETUP_TOKEN` 提供，或读取挂载的 PicoClaw home 目录下的 `launcher-setup-token` 文件。
 
 > [!WARNING]
 > Web 控制台通过 dashboard 登录密码保护。**不要**将启动器暴露到不可信网络或公网。完整说明见 [配置指南](configuration.md) 中的「Web 启动器控制台」一节。
@@ -60,7 +62,7 @@ docker compose -f docker/docker-compose.yml run --rm picoclaw-agent
 ### 更新镜像
 
 ```bash
-docker compose -f docker/docker-compose.yml pull
+docker compose -f docker/docker-compose.yml build
 docker compose -f docker/docker-compose.yml --profile gateway up -d
 ```
 

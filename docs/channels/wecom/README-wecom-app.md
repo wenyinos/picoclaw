@@ -39,9 +39,14 @@ Callback URL: `https://<your-host>/webhook/wecom-app`.
 
 ## Behavior
 
-- GET verification validates `msg_signature`, decrypts `echostr` and echoes it.
-- POST messages are decrypted with AES-256-CBC, verified against `corp_id`, and
-  acknowledged with `success` before the agent processes them.
+- GET verification validates `msg_signature`, decrypts `echostr`, checks the
+  decrypted `corp_id` and echoes the plaintext.
+- POST callbacks must be encrypted. A plaintext `<Encrypt>`-less body is
+  rejected before any dispatch; the server verifies `msg_signature`, rejects
+  timestamps outside a 5-minute window, caches nonces/MsgIds to reject replays,
+  decrypts with AES-256-CBC, and checks `corp_id`, envelope `ToUserName` and
+  `AgentID` against configuration. Only then is the message acknowledged and
+  processed; failures return 400/403/409 without side effects.
 - Inbound media is downloaded with the app `access_token` and stored in the
   shared media store.
 - Long replies are split at 2048 characters. Markdown is attempted first and

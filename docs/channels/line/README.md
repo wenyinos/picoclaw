@@ -39,3 +39,13 @@ PicoClaw supports LINE through the LINE Messaging API with webhook callbacks.
    - Set the Webhook URL to `https://your-domain.com/webhook/line`, then reverse-proxy your external domain to the local Gateway (default port 18790)
    - Enable the webhook and verify the URL
 4. Fill in the Channel Secret and Channel Access Token in the configuration file
+
+## Media behavior
+
+- Inbound images, audio and video are downloaded into the shared media store.
+- LINE outbound media delivery is **not supported**: the adapter does not have a
+  real `SendMedia` implementation. `send_image`, `send_tts` and other tools
+  reject LINE before downloading or synthesizing media and return an explicit
+  error. LINE also declares no outbound image/voice media capability, so the
+  dashboard keeps those switches disabled.
+- Text replies and the typing/loading animation remain supported.

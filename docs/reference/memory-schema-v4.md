@@ -56,6 +56,17 @@ The main Schema remains v4; no table or version is added. `/memory` → “Datab
 
 `legacy_closed` does not mean “verified deletion”; it explicitly retires a historical obligation so it no longer blocks memory. Future blocked/pending cleanup is not bypassed, and the report retains `residual_risk` and the backup path. The wizard returns `restart_required=true`; restart the gateway/launcher and recheck `recovery-status` afterward.
 
+## Unreleased code-review hardening (main schema stays v4)
+
+The code-review remediation does not change the main schema or `schema_version`. It tightens backup/restore, cleanup and repair semantics:
+
+- Memory backup manifests carry a `pairing_version=1` proof. The main database and ledger are snapshotted while both hold `BEGIN IMMEDIATE` write transactions, and the manifest records the schema, memory revision, ledger UUID/key ID, max sequence, pending/blocked/applied counts and obligation digest. Read-back verification checks the proof, not just checksums.
+- Regular restores compare the archive ledger with the active ledger by UUID, key ID, watermark and every obligation (request/selector/manifest identity and status). Missing, corrupt or unreadable active ledger state fails closed. A different identity is accepted only for a provably uninitialized installation. An explicit owner-only disaster path requires `REPLACE-UNVERIFIED-MEMORY-LEDGER` (memory archive) or `REPLACE-UNVERIFIED-FULL-INSTALL` (full installation); it is not a normal CLI/dashboard restore option.
+- Cleanup jobs use a fenced lease (`lease_owner` includes a unique token, renewed during work). Final receipts and job transitions are rejected after a lease is lost or re-claimed. An interrupted `running` attempt with only `root_no_match` stays unavailable/blocked instead of becoming `verified_absent`.
+- Recovery health adds `applied_unverified` (issue `applied_forget_unverified`): an `applied` ledger obligation without a matching delete/replay operation in the main database keeps long-term memory not ready.
+- Bulk repair apply must match the preview's `filter_fingerprint`, `expected_count` and `expected_revision`; a stale preview returns HTTP 409.
+- Full-archive extraction enforces cumulative limits (50,000 entries, 16 GiB expanded, path length/depth, config/manifest/trailing-gzip caps), checks the manifest in both directions, and restores rollback moves in reverse order from a recorded manifest.
+
 ## Preconditions
 
 1. The database reports `schema_version = 3` (`sqlite3 memory.db "SELECT value FROM meta WHERE key='schema_version'"`).
@@ -150,7 +161,7 @@ picoclaw memory ledger-verify --backup memory/backups/forget-ledger.db.bak-<time
 | Pending/blocked intent or unresolved cleanup | Long-term memory fails closed (`ErrMemoryNotReady`); ordinary chat can run without memory. Check with `picoclaw memory recovery-status` |
 | Missing cleanup receipt or `outcome_unknown` | `memory cleanup` exits non-zero and cannot claim completion; create a successor with `requeue-job` |
 | Main DB restored from backup | `POST /api/memory/ledger/replay` or `picoclaw memory replay-forget --yes`; inspect the dry run first |
-| Dashboard archive restore | Verified and queued, then applied before the Store opens; archives with an older forget ledger are refused. Check `recovery-status` after startup |
+| Dashboard archive restore | Verified and queued, then applied before the Store opens; the active ledger must be readable and every obligation comparable, otherwise the restore is refused. `applied_unverified` keeps memory not ready. Check `recovery-status` after startup |
 
 ## What is not migrated
 

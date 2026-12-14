@@ -47,6 +47,12 @@ PICOCLAW_HOME=/srv/picoclaw PICOCLAW_CONFIG=/srv/picoclaw/main.json picoclaw gat
 
 也可通过环境变量覆盖：`PICOCLAW_LOG_LEVEL=info`
 
+### 配置写入与热重载
+
+- 所有配置写入口（后台保存/补丁、工具/渠道/网页搜索更新、重置、CLI 写入）都在跨进程写锁内执行。写入会在同一目录暂存 `config.json` 与 `.security.yml`，再用 rename 发布；第二个文件发布失败时恢复第一个文件的原有字节，两个文件权限均为 `0600`。其他写入者无法插入到元数据与密钥的不同代际之间。
+- 保存无关设置不会重写自定义 `session.dimensions`：`dm_scope` 为空且存在自定义维度时，界面显示为“自定义”，只有用户主动切换预设才提交 `dm_scope`。停用的 MCP 服务器在保存时仍会保留 headers/env 草稿。清空温度输入会提交 `null` 并恢复默认值；显式 `0` 会保留。
+- 热重载把主配置与 `.security.yml` 作为一个复合内容哈希轮询（默认每 2 秒），因此仅轮换凭据也会被发现。watcher 采用 latest-wins：只有成功应用才记录当前代际，失败后会针对更新的内容重试。候选 Provider/服务与渠道先准备再切换；渠道路由按 worker 代际交换，候选失败时旧代继续服务。重载失败会明确报错，不会留下半套新服务。
+
 ### 工作区布局 (Workspace Layout)
 
 PicoClaw 将数据存储在您配置的工作区中（默认：`~/.picoclaw/workspace`）：
@@ -68,6 +74,8 @@ PicoClaw 将数据存储在您配置的工作区中（默认：`~/.picoclaw/work
 > **提示：** 对 `AGENT.md`、`SOUL.md`、`USER.md` 的修改会通过文件修改时间（mtime）在运行时自动检测。长期记忆保存在 `memory/memory.db`（SQLite）；`MEMORY.md` 是生成视图，可执行 `picoclaw memory render` 重建。详见 [长期记忆](memory.zh.md)。
 >
 > `agents.defaults.workspace` 可以写成相对路径（例如 `"workspace"`），运行时按 `PICOCLAW_HOME` 解析，便于跨机器、跨用户迁移。
+>
+> `picoclaw onboard` 默认只补写缺失的工作区模板文件：已有模板与用户 skills 不会被覆盖，旧的 `AGENTS.md` 继续生效，不会被新生成的 `AGENT.md` 遮蔽。只有显式执行 `picoclaw onboard --reset-workspace` 时，才会先把现有文件备份到 `.onboard-backup-*`，再覆盖模板。
 
 ### Agent 自进化
 
@@ -82,7 +90,9 @@ PicoClaw 将数据存储在您配置的工作区中（默认：`~/.picoclaw/work
     "min_task_count": 2,
     "min_success_ratio": 0.7,
     "cold_path_trigger": "after_turn",
-    "cold_path_times": []
+    "cold_path_times": [],
+    "llm_enabled": false,
+    "llm_allowed_receivers": []
   }
 }
 ```
@@ -96,6 +106,10 @@ PicoClaw 将数据存储在您配置的工作区中（默认：`~/.picoclaw/work
 | `min_success_ratio` | `0.7` | 任务聚类所需的最小成功率，取值需大于 `0`，且不超过 `1`。 |
 | `cold_path_trigger` | `after_turn` | 草稿生成可在 `after_turn` 后运行、按 `scheduled` 定时运行；设置为 `manual` 时会关闭自动冷路径运行。目前还没有用户可用的手动触发入口。仅在 `draft` 和 `apply` 模式下生效。 |
 | `cold_path_times` | `[]` | 当 `cold_path_trigger` 为 `scheduled` 时使用的运行时间，格式为 `HH:MM` 字符串。 |
+| `llm_enabled` | `false` | 是否允许把自进化证据发送给模型。关闭时所有自进化工作都在本地完成。 |
+| `llm_allowed_receivers` | `[]` | 允许的外部接收方，格式为 `provider` 或 `provider/model`；`*` 允许任意目标。为空时即使 `llm_enabled=true` 也不会发出外部模型请求。 |
+
+启用 LLM 后，每次调用都会校验目标 provider/model，同时按记录来源的 provider/model 做授权检查。缺少外部来源标记、或来源不在允许列表中的记录会改为本地评估或跳过；未授权的接收方不会收到任何请求。该授权独立于记忆外发许可。
 
 如果你只想先检查学习记录，建议从 `observe` 开始。需要生成可审查改进时使用 `draft`。只有在你接受让已通过的草稿更新工作区技能时，才使用 `apply`。
 
@@ -148,13 +162,27 @@ PicoClaw 将数据存储在您配置的工作区中（默认：`~/.picoclaw/work
 用 **picoclaw-launcher** 打开浏览器控制台前需要先使用密码登录。首次启动时打开 `/launcher-setup` 创建 dashboard 登录密码；后续手动登录使用 `/launcher-login`。
 
 - **配置文件**：与 `config.json` 同一目录（若设置了 `PICOCLAW_CONFIG`，则与它所指的文件同目录）。启动器专用文件名为 `launcher-config.json`。
+- **默认监听**：除非传入 `-public` 或显式指定非回环 `-host`，launcher 默认只监听回环。Docker Compose 默认把 launcher 端口发布到 `127.0.0.1`；只有明确要暴露时才修改 `PICOCLAW_LAUNCHER_BIND`。
+- **首次设置令牌**：首次创建密码需要一次性令牌。launcher 默认写入 `$PICOCLAW_HOME/launcher-setup-token`（权限 `0600`），也支持 `PICOCLAW_LAUNCHER_SETUP_TOKEN` 环境变量。调用 `POST /api/auth/setup` 时通过 `X-PicoClaw-Setup-Token` 请求头或 JSON 的 `bootstrap_token` 字段提交。密码已存在后该令牌被忽略，设置成功后令牌文件会被删除。跨站 setup 请求会被拒绝。
+- **原子初始化**：密码存储只在空状态下初始化。并发第二次 setup 返回 HTTP 409，不会覆盖已有密码；修改已有密码需要已登录会话。
 - **密码存储**：支持的平台会把 bcrypt 后的密码哈希存入 `launcher-auth.db`。如果当前平台不支持 SQLite 密码存储，则把 bcrypt 哈希存入 `launcher-config.json`。
 - **旧配置迁移**：旧版 `launcher_token` 会一次性迁移为密码登录，并从保存后的 launcher 配置中移除。
 - **本地自动登录**：launcher 启动后自动打开本地浏览器时，会使用仅允许 loopback 访问的一次性引导入口自动设置会话 Cookie。
+- **服务端会话**：每次登录生成独立随机令牌，服务端内存只保存其 SHA-256 哈希与 TTL。登出只吊销当前会话；修改密码会吊销全部会话；重启 launcher 后所有旧会话失效。HttpOnly Cookie 本身不构成授权状态。
 - **不再支持的鉴权方式**：不再支持 URL token 登录（`?token=...`）、`PICOCLAW_LAUNCHER_TOKEN` 和 `Authorization: Bearer` dashboard 鉴权。
 - **退出登录**：应使用 **`POST /api/auth/logout`**，且请求头为 **`Content-Type: application/json`**（请求体可为 `{}`），勿使用可被第三方页面触发的 GET 链接登出。
-- **暴力尝试**：`POST /api/auth/login` 对同一远程地址有 **每分钟尝试次数上限**（超限返回 HTTP 429）。
-- **会话时长**：登录后的 HttpOnly 会话 Cookie 默认约 **31 天**有效，但 launcher 进程重启后已有会话会失效。
+- **暴力尝试**：`POST /api/auth/login` 按客户端身份限制每分钟尝试次数（超限返回 HTTP 429），使用与访问控制相同的可信代理 `ClientIPResolver` 解析身份，并把限流桶数量限制在 4096 个以内，淘汰过期桶。
+- **会话时长**：登录后的 HttpOnly 会话 Cookie 默认约 **31 天**有效；服务端会话按自己的 TTL 过期，launcher 进程重启后已有会话失效。
+- **聊天历史窗口**：聊天界面默认加载最近 80 条消息，滚动到顶部时通过会话历史 API 的 `limit`/`before` 游标加载更早消息。上一次会话的晚到响应不会覆盖当前选中的会话。
+
+### 自更新
+
+PicoClaw 更新器只接受官方仓库（`wenyinos/picoclaw`）和官方 `stable`/`nightly` 渠道。后台更新接口（`POST /api/update`）只接受 `channel`（`stable` 或 `nightly`，默认 `stable`），并固定更新 `picoclaw-launcher`；请求携带 `url` 或 `binary` 会被拒绝。CLI `picoclaw update` 的 `--url` 默认只能指向官方仓库，只有显式传入 `--allow-custom-source` 才允许自定义来源，另支持 `--platform` 与 `--arch`。
+
+- URL 必须使用 HTTPS、匹配官方主机/路径白名单（release 资产必须来自官方仓库下载前缀或 API），重定向限制在允许的 HTTPS 主机内；跨源携带凭据的重定向、URL 用户信息和非法端口会被拒绝。
+- release 元数据必须提供严格 SHA-256 摘要、与目标平台/架构匹配的资产以及匹配的目标二进制名。归档必须通过下载摘要校验，并在解压前验证发布者的 minisign 签名（`<asset>.minisig`）。
+- `officialReleasePublicKey` 默认为空，因此未在构建时通过 ldflags 注入官方 minisign 公钥之前，自更新按 fail-closed 拒绝（`no trusted release signing key configured`）。Release 资产必须同时提供对应的 `.minisig` 文件。即使 CLI 显式允许自定义来源，仍必须提供有效发布者签名与摘要。
+- 来源、签名、摘要、平台、架构或目标二进制任一不符时，不会替换现有程序。
 
 ### 全局系统提示词
 
@@ -165,6 +193,7 @@ Launcher 的「系统提示词」页面可以把一段操作者指令追加到�
 - **预设**：最多 10 套，单条指令上限 8000 字符。启用时必须指定一套为当前生效项。
 - **渲染位置**：合并进 `instruction.workspace` 同一个 PromptPart，排在 `AGENT.md` / `SOUL.md` / `USER.md` 之后；两者冲突时以自定义指令为准。
 - **降级行为**：文件损坏或 JSON 非法时不会中断对话，只记录一条 warn 日志并跳过注入。
+- **乐观并发**：`GET /api/instructions` 返回 `revision` 字段与 `ETag`；`PUT /api/instructions` 要求携带 `If-Match`（缺失返回 HTTP 428，过期返回 HTTP 412），成功后返回新 revision。后台页面在首次读取失败时会禁止编辑与保存并提供重试，避免读取失败后覆盖已有预设。
 
 文件格式：
 
@@ -441,6 +470,24 @@ export PICOCLAW_AGENTS_DEFAULTS_RESTRICT_TO_WORKSPACE=false
 
 所有路径共享相同的工作区限制——无法通过子 Agent 或定时任务绕过安全边界。
 
+### USB 设备通知
+
+可选的 USB 监听（`devices.enabled`、`devices.monitor_usb`）可以发送设备连接/断开通知，但只能发往显式批准的私有目标：
+
+```json
+{
+  "devices": {
+    "enabled": true,
+    "monitor_usb": true,
+    "notify_channel": "telegram",
+    "notify_chat_id": "123456789",
+    "reveal_serial": false
+  }
+}
+```
+
+`notify_channel` 与 `notify_chat_id` 必须同时配置；任一为空时不发送通知。内部渠道以及已知为群聊/频道的目标会被跳过。序列号默认脱敏（只保留末尾两位字符）；只有明确接受显示完整序列号时才设置 `reveal_serial: true`。对应环境变量：`PICOCLAW_DEVICES_NOTIFY_CHANNEL`、`PICOCLAW_DEVICES_NOTIFY_CHAT_ID`、`PICOCLAW_DEVICES_REVEAL_SERIAL`。
+
 ### 心跳 / 周期性任务 (Heartbeat)
 
 PicoClaw 可以自动执行周期性任务。在工作区创建 `HEARTBEAT.md` 文件：
@@ -668,7 +715,7 @@ Provider 流式输出采用双开关，默认关闭。只有当前 channel 的 `
 
 Telegram 旧环境变量仍兼容：`PICOCLAW_CHANNELS_TELEGRAM_STREAMING_ENABLED`、`PICOCLAW_CHANNELS_TELEGRAM_STREAMING_THROTTLE_SECONDS`、`PICOCLAW_CHANNELS_TELEGRAM_STREAMING_MIN_GROWTH_CHARS`。这些环境变量只作用于 Telegram settings，不会开启或修改 Pico 的 `settings.streaming`。
 
-失败处理保持保守：如果还没有任何可见 chunk 就失败，PicoClaw 会回退到普通 `Chat()` 路径重试一次；如果已经有 chunk 展示给用户，则不会再发送一条非流式最终答案，避免界面重复输出。
+失败处理保持保守：如果还没有任何可见 chunk 就失败，PicoClaw 会回退到普通 `Chat()` 路径重试一次；如果已经有 chunk 展示给用户，则不会再发送一条非流式最终答案，避免界面重复输出。流在缺失协议完成信号时（OpenAI 兼容的 `[DONE]`/`finish_reason`、Gemini 的 `finishReason`/显式完成标记、Anthropic 的 `message_stop`、Bedrock 的 `MessageStop`）返回类型化截断错误，不再补写 `stop`；截断文本不会作为最终答复，截断流中累计的工具调用也不会执行。
 
 #### 各厂商配置示例
 

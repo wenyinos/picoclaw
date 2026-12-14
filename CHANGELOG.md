@@ -1,5 +1,75 @@
 # 变更日志
 
+## 未发布
+
+本次为代码审查整改汇总（66 项 P1/P2/P3）。主库 Schema 仍为 v4、配置 Schema 仍为 v3，未新增已发布配置字段的删除项，旧 `config.json` 保持兼容；本版本未创建 release note，也不代表版本号已变更。
+
+### 记忆与备份
+
+- 清理任务增加租约 fencing：`lease_owner` 含唯一领取令牌，清理期间续租，租约丢失后旧回执/终态写入被拒绝；删除前中断的 `running` 任务不再因 `root_no_match` 自动提升为 `verified_absent`，未获独立缺失证明时保持阻塞。
+- 记忆备份主库与账本在双方 `BEGIN IMMEDIATE` 写事务下取同一逻辑时点快照；manifest 新增 `pairing_version`、主库 revision、账本最高 seq/pending/blocked/applied 数量与义务摘要，写入后按配对证明回读校验。
+- 还原账本比较改为严格模式：核对 UUID、key ID、水位和逐项义务（request/selector/manifest 身份与状态）；活动账本缺失、损坏或不可读 fail closed，不再静默放行；仅真正未初始化的工作区允许异身份迁入。
+- 新增 owner-only 灾备还原路径，要求精确确认短语 `REPLACE-UNVERIFIED-MEMORY-LEDGER`（记忆归档）或 `REPLACE-UNVERIFIED-FULL-INSTALL`（整机归档）；常规 CLI/仪表盘命令不暴露该开关，标准还原命令参数保持不变。
+- 恢复健康新增 `applied_unverified`（`applied_forget_unverified`）：`applied` 账本义务在主库中找不到对应删除/重放操作时长期记忆保持未就绪。
+- 整机归档解压增加累计预算（最多 50,000 条目、展开 16 GiB、单路径 4,096 字节/64 级、config 32 MiB、manifest 2 MiB、gzip 尾部 1 MiB），并做 manifest 双向校验；回滚按记录的清单逆序恢复原路径，拒绝路径重叠与跨文件系统移动。资源锁统一迁移到 `PICOCLAW_HOME/.locks` 的 OS 建议锁。
+- 记忆批量修复 apply 需要提交预览的 `filter_fingerprint`、`expected_count`、`expected_revision`，过期返回 HTTP 409。
+
+### 渠道与消息终态
+
+- 出站发送统一返回 `confirmed/partial/failed/unknown` 终态；outbox 只在 `confirmed` 时删除记录，`unknown`/`partial` 不自动重放；媒体按稳定 `PartID` 只重试未确认分片。
+- 排队入站消息改为原子落盘（fsync + rename）、逐条 claim/ack，恢复过程不清空新消息；停机先停止接单再限时排空 worker，未发出项走失败回调。
+- 主动投递回执区分 `sent/partial/unknown/failed`，HTTP 仅 `sent` 返回 200，非 `sent` 返回 502。
+- 企业微信应用强制加密回调，拒绝明文消息，校验签名、5 分钟时间窗与 nonce/MsgId 重放，并核对 `corp_id`/`AgentID`。
+- MaixCam 增加逐设备 HMAC-SHA256 挑战认证；未配置设备或认证失败直接断开，回复按 `device_id` 定向发送，不再广播；同一设备重复连接被拒绝。
+- MQTT TLS 默认校验证书链与主机名，支持 `tls_ca_file` 与客户端证书；Email 要求配置可信 `authserv_id` 并校验 DMARC/DKIM/SPF 对齐（SPF 按 `smtp.mailfrom`）；LINE 不再声明出站媒体能力，工具在下载/合成前返回明确错误；渠道别名热更新按声明的 `type` 与凭据值生成指纹。
+- USB 设备通知默认脱敏序列号，必须显式配置私有 `devices.notify_channel`/`notify_chat_id`；`devices.reveal_serial` 控制是否显示完整序列号。
+
+### 主动投递、心跳与 Evolution
+
+- 主动目标注册表带持久单调 generation 与跨进程锁，每次读取刷新，撤销/删除即时生效。
+- 心跳仅允许明确的 private/direct 目标，未知与群聊 fail closed，不再写回最近入站；失败/未知主动候选最多重试 3 次（10 分钟退避）；仅精确 `HEARTBEAT_OK` 视为静默；主动投递 Service/HTTP 与 SessionSync 支持原子启停。
+- Evolution 外部 LLM 调用新增 `evolution.llm_enabled`（默认 false）与 `evolution.llm_allowed_receivers`（默认空）；逐次校验目标 provider/model 与记录来源 provider/model，私有或缺失来源标记的记录本地降级。
+
+### Dashboard、认证与更新器
+
+- Launcher 默认只监听回环；首次设置密码需要一次性 setup token（`$PICOCLAW_HOME/launcher-setup-token` 0600 或 `PICOCLAW_LAUNCHER_SETUP_TOKEN`，请求头 `X-PicoClaw-Setup-Token` 或 JSON `bootstrap_token`），密码存储原子仅空初始化，并发 setup 返回 409。
+- Dashboard 会话改为服务端独立随机令牌哈希 + TTL；登出只吊销当前会话，改密吊销全部会话，重启失效；登录限流与访问控制共用可信代理 `ClientIPResolver`，桶上限 4096。
+- 更新器只接受官方仓库 `wenyinos/picoclaw` 的 `stable`/`nightly` 渠道与固定目标二进制；Dashboard 拒绝自定义 `url`/`binary`；增加 HTTPS 主机白名单、跨源重定向限制、严格摘要、平台/架构与二进制名校验、minisign `.minisig` 校验；`officialReleasePublicKey` 默认空 fail-closed，需发布构建通过 ldflags 注入公钥；CLI 自定义源需 `--allow-custom-source`。
+- 配置保存统一写锁与 `config.json`/`.security.yml` 两文件原子配对（失败回滚、0600）；保存无关设置不覆盖自定义 `session.dimensions`；停用 MCP 保留 headers/env 草稿；清空温度提交 `null` 恢复默认。配置热重载使用主配置+`.security.yml` 复合内容哈希，latest-wins，候选服务/渠道先启动再切换，失败保留旧代；Cron 创建/更新单次原子持久化。
+- 前端修复记忆修复预览竞态 guard；Instructions GET 返回 revision/ETag、PUT 要求 If-Match（缺失 428/过期 412），读取失败禁编辑并可重试；聊天切换用代次防止晚到历史覆盖；Cron 仅改名不提交 schedule；会话历史 API 支持 `limit`/`before` 分页，前端默认最近 80 条并上滑加载。
+- 五语言补齐缺失键并新增 `pnpm run check:i18n` 脚本校验键集合、占位符与复数形状。
+
+### 模型、媒体、配置与工具
+
+- 模型流缺失协议完成信号时返回类型化截断错误，不补 `stop`、不执行截断流中的工具调用；跨源重定向拒绝携带敏感自定义头；父 ctx 超时不写入模型冷却；MCP Close 有界等待与超时错误；Codex CLI 提升行缓冲并区分完整成功、带部分文本失败与截断。
+- 图片在完整解码前执行单图 40MP、每轮累计 80MP 预算并拒绝未知格式；ASR 分段限 2 MiB/60 秒、固定 worker/有界队列/超时，日志不记录转录正文。
+- TTS 输出校验真实 MP3 帧结构（含 CBR/VBR 与 Xing/Info/VBRI 头）；Qwen/Voice Studio 二次下载复用 `http_guard`，新增 `voice.tts.providers.<id>.private_host_whitelist`/`allow_private_hosts`；Provider 错误脱敏并映射 API 状态码；语音清理只匹配 `tts-*.mp3` 普通文件。
+- ClawHub 解压增加全包累计预算与 staging 原子发布；文件写入 `overwrite=false` 使用原子 no-replace；`onboard` 默认只补缺不覆盖用户模板/skills，旧 `AGENTS.md` 继续生效，`--reset-workspace` 显式重置并备份。
+
+### 安全与发布
+
+- 发布工作流参数与环境变量分离并校验版本/提交来源；GoReleaser/Release 默认先创建草稿、校验制品后再按输入发布，避免预发行提前公开；TOS `latest` 只允许前进到更高稳定版，串行加锁并暂存/回滚切换。
+- Docker workflow 与 Compose 使用本仓库 Dockerfile 构建本地镜像并注入版本/提交/构建时间构建参数，Launcher 宿主端口默认回环，首次 setup token 可配置。
+- MaixCam 安装器固定默认版本 `v1.1.3` 与仓库，下载 `checksums.txt` 校验 SHA-256，暂存验证必需二进制（`picoclaw`、`picoclaw-launcher`；TUI 可选）后原子切换，失败恢复旧安装与链接；不再要求 TUI。
+- Docusaurus 断链改为 `throw`，站点 `engines.node` 提升到 `>=22.0`。
+- DOC-01 Echo 示例说明改为只接受 `Authorization: Bearer` 且配置使用嵌套 `type/settings`；DOC-02 修正 Cron 中文工具参考默认值。
+
+### 更正
+
+- v1.1.2 曾记录“历史 `tts-*.silk` 缓存仍会被清理”。当前合同已更正：手动清理与后台孤儿清理只匹配 `tts-*.mp3` 普通文件，`.silk` 文件保留不动。
+
+### 验证入口
+
+```text
+go test -tags 'stdjson,goolm' ./pkg/memstore ./pkg/statebackup ./pkg/channels ./pkg/agent ./pkg/heartbeat ./pkg/proactive ./pkg/evolution ./pkg/media ./pkg/audio/... ./pkg/providers/... ./pkg/updater ./pkg/config ./pkg/tools/... ./pkg/gateway ./web/backend/api ./cmd/picoclaw/internal/memory -count=1
+pnpm --dir web/frontend run lint
+pnpm --dir web/frontend run build
+pnpm --dir web/frontend run check:i18n
+make lint-docs
+```
+
+真实租户/平台、Docker 集成、真实发布与线上部署未包含在本地文档任务中，仍需在对应环境验收。
+
 ## v1.1.3
 
 1.1.3 增加数据库备份/还原与整机迁移，主库 Schema 保持 v4、配置 Schema 保持 v3，旧 `config.json` 可直接加载，不需要数据库迁移。

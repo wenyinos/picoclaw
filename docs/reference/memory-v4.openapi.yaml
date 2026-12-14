@@ -445,12 +445,27 @@ paths:
     post:
       summary: Preview data repair
       responses:
-        "200": {description: Repair preview}
+        "200":
+          description: Repair preview including filter_fingerprint, count and revision
   /memory/repair/apply:
     post:
       summary: Apply explicit data repair with backup
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [filter_fingerprint, expected_count, expected_revision]
+              properties:
+                filter: {type: object}
+                target: {type: object}
+                filter_fingerprint: {type: string}
+                expected_count: {type: integer}
+                expected_revision: {type: integer}
       responses:
         "200": {description: Repair report}
+        "409": {$ref: "#/components/responses/Conflict"}
   /memory/upgrade/preview:
     get:
       summary: Preview the one-time 0.7.26 recovery/upgrade wizard
@@ -644,6 +659,7 @@ components:
         requested_at: {type: string}
         target_workspace: {type: string}
         migrate: {type: boolean}
+        unverified_ledger: {type: boolean}
         restart_required: {type: boolean}
     RestoreStatus:
       type: object
@@ -654,6 +670,7 @@ components:
         sha256: {type: string}
         schema_version: {type: integer}
         migrate: {type: boolean}
+        unverified_ledger: {type: boolean}
         requested_at: {type: string}
         restart_required: {type: boolean}
     Error:
@@ -737,6 +754,7 @@ components:
         domain_registry_ok: {type: boolean}
         pending_intents: {type: integer}
         blocked_intents: {type: integer}
+        applied_unverified: {type: integer}
         blocked_cleanup: {type: integer}
         inert_cleanup: {type: integer}
         pending_cleanup: {type: integer}

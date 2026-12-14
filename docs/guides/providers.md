@@ -208,6 +208,8 @@ If `voice.model_name` is not configured, PicoClaw will continue to fall back to 
 }
 ```
 
+Voice-agent recording is bounded: each segment is capped at 2 MiB and 60 seconds, at most 32 voice sessions are active, and transcription uses a fixed pool of 2 workers with a bounded queue of 16 and a 60-second timeout. When the queue is full, the utterance is dropped with a warning instead of spawning unbounded work. Completion logs record file name, byte/duration counts and content hash, not the transcript text; set `voice.echo_transcription` only when the user explicitly wants transcription echoed.
+
 #### Voice Synthesis
 
 For the current MiMo, Qwen-Audio-TTS and Voice Studio setup, use the dashboard **Voice** page and the
@@ -446,6 +448,12 @@ Configure multiple endpoints for the same model name—PicoClaw will automatical
 PicoClaw already supports automatic failover when you configure `primary` + `fallbacks` in the agent model settings.
 The runtime fallback chain retries the next candidate for retriable failures such as HTTP `429`, quota/rate-limit errors, and timeout errors.
 It also applies cooldown tracking per candidate to avoid immediately retrying a recently failed target.
+
+A caller-side cancellation or deadline is checked before and after each provider call. When the parent context is done, the chain stops immediately and returns the parent error without marking the model as failed or putting it into cooldown; an upstream timeout while the parent context is still healthy can still count as a retriable provider failure. The Anthropic Messages and Gemini clients, and MCP HTTP transports with configured headers, bind credentials to the initial scheme/host/port: cross-origin redirects and HTTPS→HTTP downgrades are refused, so credentials are not forwarded to a second origin.
+
+#### CLI provider terminal states
+
+The Codex CLI provider buffers stdout and parses it after the process exits. It accepts lines up to 10 MiB and checks the scanner error after the loop. A complete success requires a `turn.completed` event; a `turn.failed`/`error` event, a non-zero exit, truncated/malformed JSONL, or a parent context cancellation returns an error and, when usable text exists, marks the response as `Partial` with `truncated`/`error` rather than `stop`. Callers must not treat a partial result as a complete final answer.
 
 ```json
 {

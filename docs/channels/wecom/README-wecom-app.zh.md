@@ -38,8 +38,8 @@
 
 ## 行为说明
 
-- GET 校验会验证 `msg_signature`、解密 `echostr` 并原样返回。
-- POST 消息使用 AES-256-CBC 解密、校验 `corp_id`，先返回 `success` 再异步处理。
+- GET 校验会验证 `msg_signature`、解密 `echostr`、检查解密出的 `corp_id`，并原样返回明文。
+- POST 回调必须是加密报文。没有 `<Encrypt>` 的明文报文会在任何分发前被拒绝；服务端校验 `msg_signature`，拒绝时间戳偏差超过 5 分钟的请求，缓存 nonce/MsgId 以拒绝重放，使用 AES-256-CBC 解密，并核对配置中的 `corp_id`、外层 `ToUserName` 与 `AgentID`。全部通过后才确认并处理消息；失败返回 400/403/409，不产生副作用。
 - 入站媒体使用应用 `access_token` 下载并写入统一媒体库。
 - 长回复按 2048 字符分段；优先 Markdown，失败回退纯文本。
 - `send_thinking_message` 会发送一次“正在思考中”；企微应用接口不支持消息编辑，

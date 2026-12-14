@@ -192,6 +192,10 @@ If `range` is omitted, PicoClaw performs an unrestricted search. Tavily maps it 
 
 ## Media Tools
 
+### Inbound image limits
+
+Before an inbound image is fully decoded, PicoClaw reads its header dimensions and enforces a 40-megapixel per-image ceiling and an 80-megapixel cumulative budget per turn. An image that exceeds either limit is rejected instead of falling back to the original file. Unknown or non-whitelisted formats are rejected, and the existing source-byte, per-message count and model-copy budgets still apply.
+
 ### `send_image`
 
 `send_image` handles explicit requests such as "发个图片", "来张猫图", or
@@ -221,8 +225,7 @@ that provider fails or returns no downloadable image. The tool is enabled by def
   `tools.media_cleanup` schedule removes expired registered files and stale
   `send-image-*` orphans; defaults are 30 minutes maximum age and a 5-minute
   scan interval.
-- The active channel must implement media delivery. LINE, for example, only
-  sends a text placeholder for media and cannot deliver the image itself.
+- The active channel must implement media delivery. LINE does not declare real outbound media capability; the tool rejects it with an explicit error before downloading an image, rather than sending a text placeholder.
 
 ## Zhihu content, knowledge base and small tools
 
@@ -301,7 +304,7 @@ Runs Zhihu small-tool async jobs: PDF parsing and PPT generation. **Enabled by d
 
 ### `download_file`
 
-`download_file` downloads a public http(s) URL into the workspace. It enforces SSRF protection, redirect limits, the agent `max_media_size` limit, and refuses to overwrite an existing file unless `overwrite=true`.
+`download_file` downloads a public http(s) URL into the workspace. It enforces SSRF protection, redirect limits, the agent `max_media_size` limit, and refuses to overwrite an existing file unless `overwrite=true`. The `overwrite=false` path is an atomic no-replace create: concurrent writers cannot both succeed, and a permission or I/O error is not reported as “file already exists”.
 
 | Config | Type | Default | Description |
 |--------|------|---------|-------------|
@@ -565,6 +568,8 @@ and injected into the context for a configured number of turns (`ttl`).
     - `command` is set → `stdio`
 - `http` and `sse` both use `url` + optional `headers`.
 - `env` and `env_file` are only applied to `stdio` servers.
+- Custom `headers` are bound to the configured origin. Redirects to another scheme/host/port are refused, and a redirect (or transport-level request) to a different origin never receives the configured headers.
+- On shutdown, the manager marks itself closed before waiting for in-flight tool calls. New calls fail with `manager is closed`; in-flight calls get a short bounded drain (2 seconds by default) and then the server connections are closed. A drain that exceeds the deadline returns `mcp manager close timed out` instead of hanging indefinitely.
 
 ### Configuration Examples
 
@@ -717,6 +722,8 @@ default (deferred). `aws` explicitly opts in to deferred mode even though it is 
 ## Skills Tool
 
 The skills tool configures skill discovery and installation via registries like ClawHub and GitHub.
+
+Archive installation is staged and bounded. ClawHub ZIPs are extracted into a temporary staging directory with default limits of 1,024 entries, 64 MiB total expanded bytes, 5 MiB per entry, 512-byte paths and 32 path levels; symlinks, unsafe paths and unsupported entry types are rejected. A cancelled or failed extraction removes the staging directory and leaves the previous installation unchanged, and the verified staging tree is published atomically.
 
 ### Registries
 

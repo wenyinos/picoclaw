@@ -39,3 +39,11 @@ PicoClaw 通过 LINE Messaging API 配合 Webhook 回调功能实现对 LINE 的
    - 将 Webhook URL 设置为 `https://your-domain.com/webhook/line`，然后将外部域名反向代理到本机的 Gateway（默认端口 18790）
    - 启用 Webhook 并验证 URL
 4. 将 Channel Secret 和 Channel Access Token 填入配置文件中
+
+## 媒体能力
+
+- 入站图片、音频与视频会下载到统一媒体库。
+- LINE 不支持出站媒体：适配器没有真正的 `SendMedia` 实现。`send_image`、`send_tts`
+  等工具会在下载或合成媒体之前拒绝 LINE，并返回明确错误。LINE 也不声明出站图片/语音
+  媒体能力，因此控制台会保持这些开关不可用。
+- 文本回复与输入中/加载动画仍然支持。

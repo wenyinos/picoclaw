@@ -176,6 +176,8 @@ PicoClaw 按下面的规则解析 `provider` 和最终发给上游的模型 ID�
 }
 ```
 
+语音 Agent 的录音与转录有边界：单段最多 2 MiB、60 秒，最多 32 个活跃语音会话；转录使用固定 2 个 worker、16 个有界队列和 60 秒超时。队列满时该段语音会记录警告后丢弃，不会无限创建 worker。完成日志只记录文件名、字节/时长统计和内容哈希，不记录转录正文；只有用户明确要求回显转录时才设置 `voice.echo_transcription`。
+
 #### 各厂商配置示例
 
 **OpenAI**
@@ -324,6 +326,12 @@ PicoClaw 按下面的规则解析 `provider` 和最终发给上游的模型 ID�
 当你在 Agent 的模型设置里配置 `primary` + `fallbacks` 时，PicoClaw 已经支持自动失败切换。
 运行时 fallback 链会在可重试错误时切到下一个候选（例如 HTTP `429`、配额/限流错误、超时错误）。
 同时会对每个候选应用 cooldown，避免对刚失败的目标立即重试。
+
+每次调用 Provider 前后都会检查调用方 ctx。父上下文已取消或超时时，fallback 链立即停止并返回父错误，不会把模型标记为失败或写入 cooldown；父上下文仍有效时，上游自身超时仍可按可重试失败处理。Anthropic Messages 与 Gemini 客户端，以及配置了自定义 headers 的 MCP HTTP transport，会把凭据绑定到初始 scheme/host/port：跨源重定向和 HTTPS→HTTP 降级会被拒绝，凭据不会转发到第二个来源。
+
+#### CLI Provider 终态
+
+Codex CLI Provider 会先完整缓冲 stdout，再在进程结束后解析。单行上限提升到 10 MiB，并在循环后检查 scanner 错误。完整成功需要 `turn.completed` 事件；出现 `turn.failed`/`error`、非零退出、JSONL 截断/格式错误或父上下文取消时返回错误，并在已有可用文本时把响应标记为 `Partial`，原因记为 `truncated`/`error`，而不是 `stop`。调用方不得把部分结果当作完整最终答复。
 
 ```json
 {

@@ -59,7 +59,23 @@ Group history is never read automatically unless `inject_into_context` is enable
 | DingTalk reply format and card menu | `settings.reply_format`, `card_menu` | `card` / off | `text` sends plain text only; with a card template and robot code, `/menu` renders as an AI Card and falls back to text |
 | WhatsApp LID self-chat | No new configuration | Automatic | Detects `@lid` self-chat, disables message edits and sends the complete answer as a new message |
 | Raw tool-call guard | No configuration | On | Final replies, streaming updates and the message tool strip `<run_code>`, `<function_calls>`, `antml:` and similar protocol markup |
-| Outbound failure outbox | No configuration | On | Final-send failures are written to `<workspace>/state/outbound-failed.json` (0600); up to 4 entries per chat, at most 3 retries, and `delivery_unknown` is never retried |
+| Outbound failure outbox | No configuration | On | Final-send failures are written to `<workspace>/state/outbound-failed.json` (0600); up to 4 entries per chat, at most 3 retries. Only a confirmed delivery removes an entry; `unknown` and `partial` results stay recorded and are not replayed automatically |
+
+## Delivery outcomes and channel safety
+
+Outbound sends now report a terminal `DeliveryResult` state: `confirmed`, `partial`, `failed` or `unknown` (with confirmed message IDs and the failed part where available). Only `confirmed` counts as success. The outbound outbox deletes an entry only on `confirmed`; `unknown`/`partial` entries remain for inspection and are not replayed automatically, and definite failures consume bounded retries. Media retries reuse a stable `PartID` per attachment and resend only parts that were not confirmed, so a partially successful multi-attachment send does not duplicate confirmed attachments.
+
+Queued inbound messages (`message_mode=queue`) are persisted with fsync + rename before acceptance. Recovery and release claim items by stable ID, publish, then acknowledge each ID individually; a publish failure keeps the item queued, and concurrently enqueued messages are never cleared by an older snapshot. Shutdown stops accepting work, gives workers a bounded drain with an independent context, and reports messages left in timed-out queues through the failure path instead of silently dropping them.
+
+Channel hot reload uses a fingerprint of the declared `type` plus credential values (including aliases and multiple instances of the same type), so rotating only a token still triggers the right update. Candidate channel instances are started before routes are swapped by worker generation; only the old generation is retired, and a failed candidate leaves the old generation serving. Reload of a channel does not unregister the new worker by name.
+
+Channel-specific security notes:
+
+- **WeCom App**: only signed, encrypted callbacks are accepted; timestamps are limited to a 5-minute window and nonces/MsgIds are cached to reject replays.
+- **MaixCam**: every connection completes a per-device HMAC-SHA256 challenge before messages or replies; unknown devices and duplicate connections are rejected, and sends are directed to one device (no broadcast).
+- **MQTT**: TLS always verifies the chain and hostname; custom CA and client certificates are supported.
+- **Email**: a trusted `authserv_id` and aligned DMARC/DKIM/SPF `Authentication-Results` are required before a sender becomes trusted.
+- **LINE**: outbound media is not supported and tools fail with an explicit error before downloading or synthesizing media.
 
 ## Multiple bot instances
 

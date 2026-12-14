@@ -167,7 +167,7 @@ picoclaw-launcher
 
 ### 从源码构建
 
-需要 Go 1.27+、Node.js 20+、pnpm、make。
+需要 Go 1.27+、pnpm、make；Web 前端使用 Node.js `^20.19.0 || ^22.13.0 || >=24`，文档站构建使用 Node.js 22+。
 
 ```bash
 git clone https://github.com/wenyinos/picoclaw.git
@@ -178,6 +178,16 @@ make build-launcher     # 内嵌 Web UI 的桌面 Launcher
 ```
 
 产物输出到 `build/`。
+
+Dashboard 前端或语言文案改动提交前，在 `web/frontend` 运行：
+
+```bash
+pnpm run lint
+pnpm run build
+pnpm run check:i18n   # 校验 en/zh/pt-BR/bn-IN/cs 五语言键集合、占位符与复数形状
+```
+
+新增用户可见文案必须同时写入五个 locale 文件；`check:i18n` 不通过表示存在缺键或插值不一致。
 
 本 fork 不支持 `go install github.com/wenyinos/picoclaw/cmd/picoclaw@<版本>`：
 `go.mod` 有意保留上游 module 路径（`github.com/sipeed/picoclaw`）和上游 `replace`

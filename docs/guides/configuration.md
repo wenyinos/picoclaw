@@ -49,6 +49,12 @@ When omitted, the default is `warn`. Supported values: `debug`, `info`, `warn`, 
 
 You can also override this with the environment variable `PICOCLAW_LOG_LEVEL`.
 
+### Configuration writes and hot reload
+
+- Every config mutation (dashboard save/patch, tool/channel/web-search updates, reset, CLI writes) runs under a cross-process write lock. Writes stage `config.json` and `.security.yml` in the same directory and publish them with renames; if the second publish fails, the first file is restored to its previous bytes, and both files are mode `0600`. Other writers cannot interleave a metadata/secret generation.
+- Saving unrelated settings does not rewrite custom `session.dimensions`: an empty `dm_scope` with custom dimensions is shown as "custom", and the preset is submitted only when the operator switches it. Disabled MCP servers keep header/env drafts on save. Clearing the temperature field submits `null` and returns to the default; an explicit `0` is preserved.
+- Hot reload polls the main config and `.security.yml` as one content hash (every 2 seconds by default), so credential-only rotations are observed. The watcher is latest-wins: only a successful apply records the generation, and a failed attempt is retried for the newer content. Candidate providers/services and channels are prepared before the switch; channel routes are swapped by worker generation, and a failed candidate keeps the old generation serving. Reload failures are reported instead of leaving a half-installed service set.
+
 ### Workspace Layout
 
 PicoClaw stores data in your configured workspace (default: `~/.picoclaw/workspace`):
@@ -70,6 +76,8 @@ PicoClaw stores data in your configured workspace (default: `~/.picoclaw/workspa
 > **Note:** Changes to `AGENT.md`, `SOUL.md`, and `USER.md` are detected at runtime via file modification time (mtime) tracking. Long-term memory is stored in `memory/memory.db` (SQLite); `MEMORY.md` is a generated view rebuilt with `picoclaw memory render`. See [Long-term memory](memory.md).
 >
 > `agents.defaults.workspace` may be relative (for example `"workspace"`); it is resolved against `PICOCLAW_HOME`. This keeps the workspace portable between machines and users.
+>
+> `picoclaw onboard` fills only missing workspace template files: existing templates and user skills are left untouched, and a legacy `AGENTS.md` remains the active definition instead of being shadowed by a new `AGENT.md`. `picoclaw onboard --reset-workspace` explicitly backs up existing files to `.onboard-backup-*` and then overwrites the templates.
 
 ### Agent Self-Evolution
 
@@ -84,7 +92,9 @@ The `evolution` block controls PicoClaw's self-evolution runtime. When enabled, 
     "min_task_count": 2,
     "min_success_ratio": 0.7,
     "cold_path_trigger": "after_turn",
-    "cold_path_times": []
+    "cold_path_times": [],
+    "llm_enabled": false,
+    "llm_allowed_receivers": []
   }
 }
 ```
@@ -98,6 +108,10 @@ The `evolution` block controls PicoClaw's self-evolution runtime. When enabled, 
 | `min_success_ratio` | `0.7` | Minimum success ratio for a task cluster. Use a value greater than `0` and up to `1`. |
 | `cold_path_trigger` | `after_turn` | Runs draft generation `after_turn`, on a `scheduled` cadence, or disables automatic cold-path runs when set to `manual`. There is no user-facing manual trigger yet. Applies only in `draft` and `apply` modes. |
 | `cold_path_times` | `[]` | Scheduled run times used when `cold_path_trigger` is `scheduled`, written as `HH:MM` strings. |
+| `llm_enabled` | `false` | Separate opt-in for sending evolution evidence to a model. When false, all evolution work stays local. |
+| `llm_allowed_receivers` | `[]` | Authorized external receivers in `provider` or `provider/model` form; `*` allows any target. Empty means no external model calls even when `llm_enabled` is true. |
+
+When LLM use is enabled, PicoClaw checks the requested provider/model on every call and also checks each record's source provider/model. A record without external-source markers, or one whose source is not on the allowlist, is evaluated locally or skipped; unauthorized receivers receive zero requests. This authorization is independent of memory egress permissions.
 
 Use `observe` first if you want to inspect learning records without generating skill changes. Use `draft` when you want PicoClaw to prepare reviewable improvements. Use `apply` only when you are comfortable letting accepted drafts update workspace skills.
 
@@ -150,13 +164,27 @@ Example clean web policy:
 **picoclaw-launcher** serves a browser UI that requires password sign-in first. On first run, open `/launcher-setup` to create the dashboard password. Later manual sign-ins use `/launcher-login`.
 
 - **Config file**: Same directory as `config.json` (or the file pointed to by `PICOCLAW_CONFIG`). The launcher-specific file is `launcher-config.json`.
+- **Default listener**: The launcher listens on loopback unless `-public` or an explicit non-loopback `-host` is set. Docker Compose publishes launcher ports on `127.0.0.1` by default; set `PICOCLAW_LAUNCHER_BIND` only when you intentionally expose it.
+- **First-time setup token**: Initial password setup requires a one-time token. The launcher writes it to `$PICOCLAW_HOME/launcher-setup-token` (mode `0600`), or uses `PICOCLAW_LAUNCHER_SETUP_TOKEN` when set. Submit it as `X-PicoClaw-Setup-Token` or the JSON `bootstrap_token` field to `POST /api/auth/setup`. The token is ignored once a password exists and the file is removed after a successful setup. Cross-site setup requests are rejected.
+- **Atomic initialization**: Password storage is initialized only when empty. A concurrent second setup returns HTTP 409 instead of overwriting the first password; changing an existing password requires an authenticated session.
 - **Password storage**: On supported platforms, the password is stored as a bcrypt hash in `launcher-auth.db`. On platforms where the SQLite password store is unavailable, the bcrypt hash is stored in `launcher-config.json`.
 - **Legacy migration**: Older `launcher_token` values are migrated once into password login and removed from saved launcher config.
 - **Local auto-login**: When the launcher auto-opens a local browser after startup, it uses a one-shot loopback-only bootstrap endpoint to set the session cookie automatically.
+- **Server-side sessions**: Each login creates an independent random token; only its SHA-256 hash is kept in server memory with a TTL. Logout revokes only the presented session, a password change revokes every session, and restarting the launcher invalidates all sessions. The HttpOnly cookie is not the authorization state by itself.
 - **Unsupported auth paths**: URL token login (`?token=...`), `PICOCLAW_LAUNCHER_TOKEN`, and `Authorization: Bearer` dashboard auth are no longer supported.
 - **Sign-out**: Use **`POST /api/auth/logout`** with **`Content-Type: application/json`** (body may be `{}`). Do not rely on a GET URL for logout (CSRF-safe pattern).
-- **Brute-force**: **`POST /api/auth/login`** is **rate-limited per client IP per minute** (HTTP 429 when exceeded).
-- **Session lifetime**: The HttpOnly session cookie lasts about **31 days** by default, but sessions are invalidated when the launcher process restarts.
+- **Brute-force**: **`POST /api/auth/login`** is rate-limited per client identity per minute (HTTP 429 when exceeded). It resolves the client through the same trusted-proxy `ClientIPResolver` as access control and bounds limiter state to 4096 buckets, evicting stale identities.
+- **Session lifetime**: The HttpOnly session cookie lasts about **31 days** by default, but the server-side session expires by its own TTL and is invalidated when the launcher process restarts.
+- **Chat history window**: The chat UI loads the most recent 80 messages and uses the session history API's `limit`/`before` cursor to load older messages when scrolled to the top. A late response from a previous session cannot overwrite the currently selected session.
+
+### Self-update
+
+PicoClaw's updater accepts only the official repository (`wenyinos/picoclaw`) and official `stable`/`nightly` channels. The dashboard update endpoint (`POST /api/update`) accepts only `channel` (`stable` or `nightly`, default `stable`) and always targets the fixed `picoclaw-launcher` binary; requests containing `url` or `binary` are rejected. The CLI `picoclaw update` accepts `--url` only for the official repository unless `--allow-custom-source` is explicitly passed, plus optional `--platform` and `--arch`.
+
+- URLs must use HTTPS, match the official host/path allowlist (release assets must come from the official repository download prefix or API), and redirects are restricted to allowed HTTPS hosts; cross-origin credential-bearing redirects are refused and user info/ports are rejected.
+- Release metadata must provide a strict SHA-256 checksum, an asset matching the target platform/architecture, and a matching target binary name. The archive is verified against the downloaded checksum, and a publisher minisign signature (`<asset>.minisig`) is required before extraction.
+- `officialReleasePublicKey` is empty by default, so self-update fails closed (`no trusted release signing key configured`) until a release build injects the official minisign public key via ldflags. Release assets must include the matching `.minisig` file. Custom sources allowed by the CLI still require a valid publisher signature and checksum.
+- Any source, signature, checksum, platform, architecture or target mismatch leaves the existing executable untouched.
 
 ### Global System Prompt
 
@@ -167,6 +195,7 @@ The launcher's **System prompt** page appends operator instructions to the end o
 - **Presets**: up to 10, each capped at 8000 characters. One preset must be active while the feature is enabled.
 - **Rendering**: merged into the same `instruction.workspace` PromptPart, placed after `AGENT.md` / `SOUL.md` / `USER.md`. When the two conflict, the custom instructions win.
 - **Degradation**: a corrupt file never breaks a conversation — it logs one warning and skips injection.
+- **Optimistic concurrency**: `GET /api/instructions` returns a `revision` field and `ETag`; `PUT /api/instructions` requires `If-Match` (HTTP 428 when missing, HTTP 412 when stale) and returns the new revision. The dashboard disables editing and saving when the initial read fails and offers a retry, so a failed read cannot overwrite existing presets.
 
 File format:
 
@@ -579,6 +608,24 @@ The `restrict_to_workspace` setting applies consistently across all execution pa
 
 All paths share the same workspace restriction — there's no way to bypass the security boundary through subagents or scheduled tasks.
 
+### USB device notifications
+
+The optional USB monitor (`devices.enabled`, `devices.monitor_usb`) can publish connect/disconnect notices, but only to an explicitly approved private destination:
+
+```json
+{
+  "devices": {
+    "enabled": true,
+    "monitor_usb": true,
+    "notify_channel": "telegram",
+    "notify_chat_id": "123456789",
+    "reveal_serial": false
+  }
+}
+```
+
+`notify_channel` and `notify_chat_id` are required; when either is empty no notification is sent. Internal channels and destinations known to be group/channel (not direct/private) are skipped. Serial numbers are masked by default (only the last two characters remain); set `reveal_serial: true` only if showing the full serial is acceptable. Environment overrides: `PICOCLAW_DEVICES_NOTIFY_CHANNEL`, `PICOCLAW_DEVICES_NOTIFY_CHAT_ID`, `PICOCLAW_DEVICES_REVEAL_SERIAL`.
+
 ### Heartbeat (Periodic Tasks)
 
 PicoClaw can perform periodic tasks automatically. Create a `HEARTBEAT.md` file in your workspace:
@@ -879,7 +926,7 @@ Opt-in example:
 
 Legacy Telegram environment variables remain compatible: `PICOCLAW_CHANNELS_TELEGRAM_STREAMING_ENABLED`, `PICOCLAW_CHANNELS_TELEGRAM_STREAMING_THROTTLE_SECONDS`, and `PICOCLAW_CHANNELS_TELEGRAM_STREAMING_MIN_GROWTH_CHARS`. They only apply to Telegram settings and do not enable or modify Pico `settings.streaming`.
 
-Failure behavior is intentionally conservative: if streaming fails before any visible chunk is sent, PicoClaw retries once through the normal `Chat()` path. If a chunk has already been shown to the user, PicoClaw does not send a second non-streaming answer, because that would duplicate visible output.
+Failure behavior is intentionally conservative: if streaming fails before any visible chunk is sent, PicoClaw retries once through the normal `Chat()` path. If a chunk has already been shown to the user, PicoClaw does not send a second non-streaming answer, because that would duplicate visible output. A stream that ends without its protocol completion signal (`[DONE]`/`finish_reason` for OpenAI-compatible, `finishReason`/explicit completion for Gemini, `message_stop` for Anthropic, `MessageStop` for Bedrock) returns a typed truncation error instead of inventing `stop`; the partial text is not treated as a final answer and accumulated tool calls from the truncated stream are not executed.
 
 For model-specific TTS request fields such as custom speech `voice` names or
 `response_format: "mp3"`, use `model_list[].extra_body`.

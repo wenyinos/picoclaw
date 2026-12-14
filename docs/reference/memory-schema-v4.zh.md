@@ -54,6 +54,17 @@ v1/v2 数据库必须先用 0.6.x 打开一次升级到 v3，才能被当前版�
 
 `legacy_closed` 不是“删除已验证”，只是历史义务的显式结案，不会让未来的 blocked/pending cleanup 透传；报告保留 `residual_risk` 与备份路径。向导返回 `restart_required=true`；完成后需重启 gateway/launcher，再以 `recovery-status` 确认运行进程已恢复。
 
+## 未发布代码审查整改（主库仍为 v4）
+
+本次代码审查整改不改变主库 Schema 与 `schema_version`，只收紧备份/还原、清理与修复语义：
+
+- 记忆备份 manifest 带 `pairing_version=1` 配对证明。主库与账本在各自持有 `BEGIN IMMEDIATE` 写事务期间快照，manifest 记录 Schema、主库 revision、账本 UUID/key ID、最高 seq、pending/blocked/applied 数量与义务摘要；写入后回读校验配对证明，而不只校验摘要。
+- 常规还原按 UUID、key ID、水位和逐项义务（request/selector/manifest 身份与状态）比较归档账本与活动账本。活动账本缺失、损坏或不可读一律 fail closed；只有可证明未初始化的安装才允许异身份迁入。显式灾备路径仅 owner 可用，并要求精确短语 `REPLACE-UNVERIFIED-MEMORY-LEDGER`（记忆归档）或 `REPLACE-UNVERIFIED-FULL-INSTALL`（整机归档）；它不是常规 CLI/仪表盘还原选项。
+- 清理任务使用带 fencing 的租约（`lease_owner` 内含唯一令牌，清理期间续租）。租约丢失或被重新领取后，旧回执和任务终态写入会被拒绝。删除前中断的 `running` 尝试如果只有 `root_no_match`，保持 unavailable/blocked，不会提升为 `verified_absent`。
+- 恢复健康新增 `applied_unverified`（问题码 `applied_forget_unverified`）：`applied` 账本义务在主库中找不到对应删除/重放操作时，长期记忆保持未就绪。
+- 批量修复 apply 必须匹配预览的 `filter_fingerprint`、`expected_count` 与 `expected_revision`；预览过期返回 HTTP 409。
+- 整机归档解压执行累计限制（50,000 条目、展开 16 GiB、路径长度/深度、config/manifest/gzip 尾部上限），manifest 双向核对，并按记录的回滚清单逆序恢复。
+
 ## 迁移前置
 
 1. 数据库 `schema_version = 3`：
@@ -134,7 +145,7 @@ picoclaw memory ledger-verify --backup memory/backups/forget-ledger.db.bak-<时�
 | 存在 pending/blocked intent 或未决 cleanup | 长期记忆 fail closed（`ErrMemoryNotReady`），普通聊天可无记忆运行；用 `picoclaw memory recovery-status` 检查 |
 | cleanup 回执缺失或 `outcome_unknown` | `memory cleanup` 返回非零，不能判定完成；用 `requeue-job` 创建 successor |
 | 主库恢复自旧备份 | `POST /api/memory/ledger/replay` 或 `picoclaw memory replay-forget --yes`；先 dry-run 检查 |
-| 仪表盘归档还原 | 校验后排队，在打开 Store 前应用；账本比当前旧的归档会被拒绝。启动后用 `recovery-status` 核对 |
+| 仪表盘归档还原 | 校验后排队，在打开 Store 前应用；活动账本必须可读且全部义务可比较，否则拒绝还原。`applied_unverified` 会让记忆保持未就绪。启动后用 `recovery-status` 核对 |
 
 ## 不迁移的内容
 
