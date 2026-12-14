@@ -2,6 +2,7 @@ package memstore
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -296,10 +297,18 @@ func TestJobLeaseAndRetry(t *testing.T) {
 	if leased.State != JobRunning || leased.Attempts != 1 {
 		t.Fatalf("leased job = %+v", leased)
 	}
-	if err := s.FailJob(ctx, leased.JobID, "transient", 10*time.Millisecond, 3); err != nil {
+	if err := s.FailJob(ctx, leased.JobID, leased.LeaseToken, "transient", 10*time.Millisecond, 3); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.FailJob(ctx, leased.JobID, "again", 10*time.Millisecond, 1); err != nil {
+	time.Sleep(15 * time.Millisecond)
+	leased, err = s.LeaseJob(ctx, "worker-1", time.Minute)
+	if err != nil || leased == nil {
+		t.Fatalf("re-lease failed: %v", err)
+	}
+	if leased.Attempts != 2 {
+		t.Fatalf("leased attempts = %d, want 2", leased.Attempts)
+	}
+	if err := s.FailJob(ctx, leased.JobID, leased.LeaseToken, "again", 10*time.Millisecond, 1); err != nil {
 		t.Fatal(err)
 	}
 	jobs, err = s.ListJobs(ctx, JobBlocked, 10)
@@ -308,6 +317,114 @@ func TestJobLeaseAndRetry(t *testing.T) {
 	}
 	if len(jobs) != 1 {
 		t.Fatalf("blocked jobs = %d, want 1", len(jobs))
+	}
+}
+
+func TestJobLeaseFencingRejectsStaleWorker(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	now := int64(1_800_000_000_000)
+	s.SetClock(func() int64 { return now })
+	if err := s.EnqueueJob(ctx, Job{JobID: "fence-job", Kind: "forget_cleanup"}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.LeaseJob(ctx, "worker-a", time.Minute)
+	if err != nil || first == nil || first.LeaseToken == "" {
+		t.Fatalf("first lease = %+v, err=%v", first, err)
+	}
+	now += 61_000
+	second, err := s.LeaseJob(ctx, "worker-b", time.Minute)
+	if err != nil || second == nil || second.Attempts != 2 {
+		t.Fatalf("second lease = %+v, err=%v", second, err)
+	}
+	if first.LeaseToken == second.LeaseToken {
+		t.Fatal("re-leased job must carry a new token")
+	}
+	if err := s.CompleteJob(ctx, first.JobID, first.LeaseToken); !errors.Is(err, ErrJobLeaseLost) {
+		t.Fatalf("stale complete error = %v", err)
+	}
+	if err := s.FailJob(ctx, first.JobID, first.LeaseToken, "stale", time.Second, 3); !errors.Is(err, ErrJobLeaseLost) {
+		t.Fatalf("stale fail error = %v", err)
+	}
+	if err := s.BlockJob(ctx, first.JobID, first.LeaseToken, "stale"); !errors.Is(err, ErrJobLeaseLost) {
+		t.Fatalf("stale block error = %v", err)
+	}
+	if err := s.RenewJobLease(ctx, first.JobID, first.LeaseToken, time.Minute); !errors.Is(err, ErrJobLeaseLost) {
+		t.Fatalf("stale renew error = %v", err)
+	}
+	still, err := s.ListJobs(ctx, JobRunning, 10)
+	if err != nil || len(still) != 1 || still[0].LeaseOwner != "worker-b" || still[0].Attempts != 2 {
+		t.Fatalf("job after stale writes = %+v, err=%v", still, err)
+	}
+	if err := s.CompleteJob(ctx, second.JobID, second.LeaseToken); err != nil {
+		t.Fatalf("current complete: %v", err)
+	}
+	done, err := s.ListJobs(ctx, JobDone, 10)
+	if err != nil || len(done) != 1 {
+		t.Fatalf("done jobs = %+v, err=%v", done, err)
+	}
+}
+
+func TestJobLeaseRenewalPreventsReclaim(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	now := int64(1_800_000_000_000)
+	s.SetClock(func() int64 { return now })
+	if err := s.EnqueueJob(ctx, Job{JobID: "renew-job", Kind: "forget_cleanup"}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.LeaseJob(ctx, "worker-a", time.Minute)
+	if err != nil || first == nil {
+		t.Fatalf("lease = %+v err=%v", first, err)
+	}
+	now += 30_000
+	if err := s.RenewJobLease(ctx, first.JobID, first.LeaseToken, 2*time.Minute); err != nil {
+		t.Fatalf("renew: %v", err)
+	}
+	now += 45_000 // past the original 60s deadline, inside the renewed window
+	if other, err := s.LeaseJob(ctx, "worker-b", time.Minute); err != nil || other != nil {
+		t.Fatalf("renewed lease was reclaimed: %+v err=%v", other, err)
+	}
+	now += 90_000 // now past the renewed deadline
+	second, err := s.LeaseJob(ctx, "worker-b", time.Minute)
+	if err != nil || second == nil || second.Attempts != 2 {
+		t.Fatalf("lease after expiry = %+v err=%v", second, err)
+	}
+	if err := s.RenewJobLease(ctx, first.JobID, first.LeaseToken, time.Minute); !errors.Is(err, ErrJobLeaseLost) {
+		t.Fatalf("stale renew after reclaim = %v", err)
+	}
+}
+
+func TestSaveReceiptsRejectsStaleAttempt(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	added, err := s.Add(ctx, AddInput{
+		Text: "stale receipt target", Layer: LayerProfile, SessionKey: "stale-receipt-session",
+		SourceType: SourceExplicit, EvidenceText: "stale receipt target",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Forget(ctx, added.Entry.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	intents, err := s.ledger.AllIntents(ctx)
+	if err != nil || len(intents) != 1 {
+		t.Fatalf("intents = %+v err=%v", intents, err)
+	}
+	intent := intents[0]
+	locKey := LocatorReceiptKey(SourceLocator{SessionKey: "stale-receipt-session"})
+	newer := []LocatorReceipt{{Backend: "jsonl", LocatorKey: locKey, State: ReceiptBlocked, ReasonCode: "newer"}}
+	if err := s.ledger.SaveReceipts(ctx, intent, newer, 2); err != nil {
+		t.Fatal(err)
+	}
+	older := []LocatorReceipt{{Backend: "jsonl", LocatorKey: locKey, State: ReceiptRemoved, ReasonCode: "stale"}}
+	if err := s.ledger.SaveReceipts(ctx, intent, older, 1); err == nil {
+		t.Fatal("stale receipt attempt must be rejected")
+	}
+	receipts, err := s.ledger.ReceiptsForIntent(ctx, intent.Seq)
+	if err != nil || len(receipts) != 1 || receipts[0].State != ReceiptBlocked || receipts[0].Attempts != 2 {
+		t.Fatalf("receipts after stale write = %+v err=%v", receipts, err)
 	}
 }
 

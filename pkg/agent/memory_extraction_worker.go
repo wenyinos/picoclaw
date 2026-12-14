@@ -44,13 +44,13 @@ func (al *AgentLoop) runExtractionJobs(parent context.Context) {
 		var payload memstore.ExtractionJobPayload
 		if err := json.Unmarshal([]byte(job.Payload), &payload); err != nil || payload.Version != 1 ||
 			payload.SessionKey == "" || payload.OriginEventID == "" {
-			_ = store.BlockJob(ctx, job.JobID, "invalid extraction payload")
+			_ = store.BlockJob(ctx, job.JobID, job.LeaseToken, "invalid extraction payload")
 			_ = store.RecordExtractionReceipt(ctx, job.JobID, "blocked", 0, "extraction_payload_invalid")
 			continue
 		}
 		agent := al.agentForSession(payload.SessionKey)
 		if agent == nil || agent.Sessions == nil {
-			_ = store.FailJob(ctx, job.JobID, "extraction session owner unavailable", 30*time.Second, 5)
+			_ = store.FailJob(ctx, job.JobID, job.LeaseToken, "extraction session owner unavailable", 30*time.Second, 5)
 			continue
 		}
 		history := agent.Sessions.GetHistory(payload.SessionKey)
@@ -66,7 +66,7 @@ func (al *AgentLoop) runExtractionJobs(parent context.Context) {
 			}
 		}
 		if sourceText == "" {
-			_ = store.FailJob(ctx, job.JobID, "extraction source message unavailable", 30*time.Second, 5)
+			_ = store.FailJob(ctx, job.JobID, job.LeaseToken, "extraction source message unavailable", 30*time.Second, 5)
 			continue
 		}
 		eventAt := payload.EventAt
@@ -142,9 +142,9 @@ func (al *AgentLoop) runExtractionJobs(parent context.Context) {
 		}
 		if err != nil {
 			if errors.Is(err, memstore.ErrMemoryNotReady) {
-				_ = store.FailJob(ctx, job.JobID, "waiting for memory recovery", 2*time.Minute, 0)
+				_ = store.FailJob(ctx, job.JobID, job.LeaseToken, "waiting for memory recovery", 2*time.Minute, 0)
 			} else {
-				_ = store.FailJob(ctx, job.JobID, err.Error(), 30*time.Second, 5)
+				_ = store.FailJob(ctx, job.JobID, job.LeaseToken, err.Error(), 30*time.Second, 5)
 			}
 			continue
 		}
@@ -157,10 +157,10 @@ func (al *AgentLoop) runExtractionJobs(parent context.Context) {
 		}
 		if err := store.RecordExtractionReceipt(ctx, job.JobID, "completed", len(results),
 			receiptReason); err != nil {
-			_ = store.FailJob(ctx, job.JobID, "extraction receipt failed", 30*time.Second, 5)
+			_ = store.FailJob(ctx, job.JobID, job.LeaseToken, "extraction receipt failed", 30*time.Second, 5)
 			continue
 		}
-		if err := store.CompleteJob(ctx, job.JobID); err != nil {
+		if err := store.CompleteJob(ctx, job.JobID, job.LeaseToken); err != nil {
 			logger.WarnCF("memory", "extraction job completion failed", map[string]any{
 				"job_id": job.JobID, "error": err.Error(),
 			})

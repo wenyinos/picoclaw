@@ -15,20 +15,21 @@ var ErrMemoryNotReady = errors.New("memstore: long-term memory is waiting for re
 // RecoveryStatus is the startup/readiness account for long-term memory. It
 // contains counts and reason codes only.
 type RecoveryStatus struct {
-	Ready            bool     `json:"ready"`
-	SchemaReady      bool     `json:"schema_ready"`
-	LedgerReady      bool     `json:"ledger_ready"`
-	DomainRegistryOK bool     `json:"domain_registry_ok"`
-	PendingIntents   int      `json:"pending_intents"`
-	BlockedIntents   int      `json:"blocked_intents"`
-	BlockedCleanup   int      `json:"blocked_cleanup"`
-	InertCleanup     int      `json:"inert_cleanup"`
-	PendingCleanup   int      `json:"pending_cleanup"`
-	RunningCleanup   int      `json:"running_cleanup"`
-	LegacyClosed     int      `json:"legacy_closed_cleanup"`
-	OrphanEntries    int      `json:"orphan_entries"`
-	Issues           []string `json:"issues,omitempty"`
-	CheckedAt        int64    `json:"checked_at"`
+	Ready             bool     `json:"ready"`
+	SchemaReady       bool     `json:"schema_ready"`
+	LedgerReady       bool     `json:"ledger_ready"`
+	DomainRegistryOK  bool     `json:"domain_registry_ok"`
+	PendingIntents    int      `json:"pending_intents"`
+	BlockedIntents    int      `json:"blocked_intents"`
+	AppliedUnverified int      `json:"applied_unverified,omitempty"`
+	BlockedCleanup    int      `json:"blocked_cleanup"`
+	InertCleanup      int      `json:"inert_cleanup"`
+	PendingCleanup    int      `json:"pending_cleanup"`
+	RunningCleanup    int      `json:"running_cleanup"`
+	LegacyClosed      int      `json:"legacy_closed_cleanup"`
+	OrphanEntries     int      `json:"orphan_entries"`
+	Issues            []string `json:"issues,omitempty"`
+	CheckedAt         int64    `json:"checked_at"`
 }
 
 // RecoveryPreflight runs the safe recovery phase before an agent starts
@@ -115,6 +116,18 @@ func (s *Store) RecoveryStatus(ctx context.Context) (RecoveryStatus, error) {
 		if status.BlockedIntents > 0 {
 			status.Issues = append(status.Issues, "blocked_forget_intents")
 		}
+		ledgerSnap, snapErr := s.ledger.Snapshot(ctx)
+		if snapErr != nil {
+			return status, fmt.Errorf("memstore: read forget ledger snapshot: %w", snapErr)
+		}
+		missing, proofErr := CountAppliedObligationsMissingProof(ctx, s.db, ledgerSnap)
+		if proofErr != nil {
+			return status, fmt.Errorf("memstore: verify applied obligations: %w", proofErr)
+		}
+		status.AppliedUnverified = len(missing)
+		if status.AppliedUnverified > 0 {
+			status.Issues = append(status.Issues, "applied_forget_unverified")
+		}
 	}
 
 	if status.SchemaReady {
@@ -165,6 +178,7 @@ func (s *Store) RecoveryStatus(ctx context.Context) (RecoveryStatus, error) {
 
 	status.Ready = status.SchemaReady && status.LedgerReady && status.DomainRegistryOK &&
 		status.PendingIntents == 0 && status.BlockedIntents == 0 &&
+		status.AppliedUnverified == 0 &&
 		status.PendingCleanup == 0 && status.RunningCleanup == 0 &&
 		status.BlockedCleanup == 0 && status.InertCleanup == 0
 	return status, nil

@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/sipeed/picoclaw/pkg/resourcelock"
 )
 
 // Memory backups are portable archives of the two files that make up the
@@ -34,15 +36,13 @@ const (
 	restorePendingName    = "restore-pending.json"
 	stagedRestorePrefix   = "restore-staged-"
 	preRestorePrefix      = "pre-restore-"
-	backupLockName        = ".backup.lock"
 	maxBackupEntrySize    = int64(2 << 30) // 2 GiB per database
 	maxBackupManifestSize = int64(1 << 20) // 1 MiB
 )
 
 var (
-	backupMu            sync.Mutex
-	backupLockTimeout   = 5 * time.Second
-	backupLockStaleTime = 5 * time.Minute
+	backupMu          sync.Mutex
+	backupLockTimeout = 5 * time.Second
 )
 
 func normalizeBackupRetention(retention int) int {
@@ -52,82 +52,51 @@ func normalizeBackupRetention(retention int) int {
 	return retention
 }
 
-type backupFileLock struct {
-	path string
-	stop chan struct{}
-	done chan struct{}
-	once sync.Once
-}
-
-// acquireBackupLock serializes archive writes across the launcher and gateway
-// processes. The lock file is deliberately simple (O_EXCL) so it works on
-// Windows too; a lock older than backupLockStaleTime is treated as a crash
-// leftover and removed.
-func acquireBackupLock(path string, timeout time.Duration) (*backupFileLock, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, fmt.Errorf("memstore: create backup lock dir: %w", err)
+// acquireBackupGuard takes the unified resource locks for backup/restore
+// coordination. Snapshot/queue operations share the data resources (so they can
+// run beside a live gateway) and serialize on the backup key; replacement
+// operations require exclusive access to the installation resources.
+func acquireBackupGuard(ctx context.Context, dbPath string, timeout time.Duration, exclusive bool) (*resourcelock.Handle, error) {
+	home := resourcelock.DefaultHome()
+	dataMode := resourcelock.Shared
+	if exclusive {
+		dataMode = resourcelock.Exclusive
 	}
-	deadline := time.Now().Add(timeout)
-	for {
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		if err == nil {
-			_, _ = fmt.Fprintf(f, "pid=%d started=%s\n", os.Getpid(), time.Now().UTC().Format(time.RFC3339))
-			_ = f.Sync()
-			_ = f.Close()
-			lock := &backupFileLock{path: path, stop: make(chan struct{}), done: make(chan struct{})}
-			go func() {
-				defer close(lock.done)
-				ticker := time.NewTicker(30 * time.Second)
-				defer ticker.Stop()
-				for {
-					select {
-					case <-lock.stop:
-						return
-					case now := <-ticker.C:
-						_ = os.Chtimes(lock.path, now, now)
-					}
-				}
-			}()
-			return lock, nil
-		}
-		if !errors.Is(err, os.ErrExist) {
-			return nil, fmt.Errorf("memstore: acquire backup lock: %w", err)
-		}
-		if stat, statErr := os.Stat(path); statErr == nil && time.Since(stat.ModTime()) > backupLockStaleTime {
-			_ = os.Remove(path)
-			continue
-		}
-		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("memstore: another memory backup or restore is running")
-		}
-		time.Sleep(100 * time.Millisecond)
+	specs := []resourcelock.Spec{
+		resourcelock.PathSpec(filepath.Join(home, "backups"), resourcelock.Exclusive),
+		resourcelock.PathSpec(home, dataMode),
+		resourcelock.PathSpec(dbPath, dataMode),
 	}
-}
-
-func (l *backupFileLock) Release() {
-	if l == nil {
-		return
+	if exclusive {
+		specs = append(specs, resourcelock.PathSpec(filepath.Dir(dbPath), resourcelock.Exclusive))
 	}
-	l.once.Do(func() {
-		close(l.stop)
-		<-l.done
-		_ = os.Remove(l.path)
-	})
+	handle, err := resourcelock.Acquire(ctx, resourcelock.LockDir(home), timeout, specs...)
+	if err != nil {
+		return nil, fmt.Errorf("memstore: another memory backup or restore is running: %w", err)
+	}
+	return handle, nil
 }
 
 // BackupManifest is stored inside every archive. It records provenance and
 // checksums, never memory content or host paths.
 type BackupManifest struct {
-	FormatVersion int    `json:"format_version"`
-	CreatedAt     string `json:"created_at"`
-	SchemaVersion int    `json:"schema_version"`
-	LedgerUUID    string `json:"ledger_uuid"`
-	LedgerKeyID   string `json:"ledger_key_id"`
-	MemorySHA256  string `json:"memory_sha256"`
-	LedgerSHA256  string `json:"ledger_sha256"`
-	MemorySize    int64  `json:"memory_size"`
-	LedgerSize    int64  `json:"ledger_size"`
-	WALBusy       bool   `json:"wal_checkpoint_busy,omitempty"`
+	FormatVersion          int    `json:"format_version"`
+	PairingVersion         int    `json:"pairing_version,omitempty"`
+	CreatedAt              string `json:"created_at"`
+	SchemaVersion          int    `json:"schema_version"`
+	MemoryRevision         int64  `json:"memory_revision,omitempty"`
+	LedgerUUID             string `json:"ledger_uuid"`
+	LedgerKeyID            string `json:"ledger_key_id"`
+	LedgerMaxSeq           int64  `json:"ledger_max_seq,omitempty"`
+	LedgerPending          int64  `json:"ledger_pending,omitempty"`
+	LedgerBlocked          int64  `json:"ledger_blocked,omitempty"`
+	LedgerApplied          int64  `json:"ledger_applied,omitempty"`
+	LedgerObligationDigest string `json:"ledger_obligation_digest,omitempty"`
+	MemorySHA256           string `json:"memory_sha256"`
+	LedgerSHA256           string `json:"ledger_sha256"`
+	MemorySize             int64  `json:"memory_size"`
+	LedgerSize             int64  `json:"ledger_size"`
+	WALBusy                bool   `json:"wal_checkpoint_busy,omitempty"`
 }
 
 // BackupInfo is the dashboard/tool view of an archive.
@@ -143,50 +112,55 @@ type BackupInfo struct {
 // RestoreStatus describes a queued restore. Restores are never applied while
 // the process holds an open store; the next startup applies them.
 type RestoreStatus struct {
-	Pending         bool   `json:"pending"`
-	ArchiveName     string `json:"archive_name,omitempty"`
-	ArchiveSize     int64  `json:"archive_size,omitempty"`
-	SHA256          string `json:"sha256,omitempty"`
-	SchemaVersion   int    `json:"schema_version,omitempty"`
-	Migrate         bool   `json:"migrate"`
-	RequestedAt     string `json:"requested_at,omitempty"`
-	RestartRequired bool   `json:"restart_required"`
+	Pending          bool   `json:"pending"`
+	ArchiveName      string `json:"archive_name,omitempty"`
+	ArchiveSize      int64  `json:"archive_size,omitempty"`
+	SHA256           string `json:"sha256,omitempty"`
+	SchemaVersion    int    `json:"schema_version,omitempty"`
+	Migrate          bool   `json:"migrate"`
+	UnverifiedLedger bool   `json:"unverified_ledger,omitempty"`
+	RequestedAt      string `json:"requested_at,omitempty"`
+	RestartRequired  bool   `json:"restart_required"`
 }
 
 // RestoreHealth is a post-restore readiness snapshot. It contains counts and
 // reason codes only, never memory text.
 type RestoreHealth struct {
-	Ready          bool     `json:"ready"`
-	SchemaReady    bool     `json:"schema_ready"`
-	LedgerReady    bool     `json:"ledger_ready"`
-	PendingIntents int      `json:"pending_intents"`
-	BlockedIntents int      `json:"blocked_intents"`
-	PendingCleanup int      `json:"pending_cleanup"`
-	BlockedCleanup int      `json:"blocked_cleanup"`
-	Issues         []string `json:"issues,omitempty"`
+	Ready             bool     `json:"ready"`
+	SchemaReady       bool     `json:"schema_ready"`
+	LedgerReady       bool     `json:"ledger_ready"`
+	DomainRegistryOK  bool     `json:"domain_registry_ok"`
+	AppliedUnverified int      `json:"applied_unverified,omitempty"`
+	PendingIntents    int      `json:"pending_intents"`
+	BlockedIntents    int      `json:"blocked_intents"`
+	PendingCleanup    int      `json:"pending_cleanup"`
+	BlockedCleanup    int      `json:"blocked_cleanup"`
+	Issues            []string `json:"issues,omitempty"`
 }
 
 // RestoreReport is returned after a queued restore is applied at startup.
 type RestoreReport struct {
-	Applied        bool           `json:"applied"`
-	ArchiveName    string         `json:"archive_name,omitempty"`
-	SchemaVersion  int            `json:"schema_version,omitempty"`
-	Migrated       bool           `json:"migrated,omitempty"`
-	LedgerReplaced bool           `json:"ledger_replaced,omitempty"`
-	RollbackDir    string         `json:"rollback_dir,omitempty"`
-	RestoredAt     string         `json:"restored_at,omitempty"`
-	Health         *RestoreHealth `json:"health,omitempty"`
+	Applied                     bool           `json:"applied"`
+	ArchiveName                 string         `json:"archive_name,omitempty"`
+	SchemaVersion               int            `json:"schema_version,omitempty"`
+	Migrated                    bool           `json:"migrated,omitempty"`
+	LedgerReplaced              bool           `json:"ledger_replaced,omitempty"`
+	UnverifiedLedgerReplacement bool           `json:"unverified_ledger_replacement,omitempty"`
+	RollbackDir                 string         `json:"rollback_dir,omitempty"`
+	RestoredAt                  string         `json:"restored_at,omitempty"`
+	Health                      *RestoreHealth `json:"health,omitempty"`
 }
 
 type pendingRestore struct {
-	Version       int    `json:"version"`
-	Archive       string `json:"archive"`
-	OriginalName  string `json:"original_name"`
-	SHA256        string `json:"sha256"`
-	ArchiveSize   int64  `json:"archive_size,omitempty"`
-	SchemaVersion int    `json:"schema_version"`
-	Migrate       bool   `json:"migrate"`
-	RequestedAt   string `json:"requested_at"`
+	Version               int    `json:"version"`
+	Archive               string `json:"archive"`
+	OriginalName          string `json:"original_name"`
+	SHA256                string `json:"sha256"`
+	ArchiveSize           int64  `json:"archive_size,omitempty"`
+	SchemaVersion         int    `json:"schema_version"`
+	Migrate               bool   `json:"migrate"`
+	AllowUnverifiedLedger bool   `json:"allow_unverified_ledger,omitempty"`
+	RequestedAt           string `json:"requested_at"`
 }
 
 // ResolveDBPath resolves a configured memory.db_path against the workspace.
@@ -224,7 +198,7 @@ func (s *Store) CreateBackup(ctx context.Context) (BackupInfo, error) {
 
 	backupMu.Lock()
 	defer backupMu.Unlock()
-	lock, err := acquireBackupLock(filepath.Join(backupDir, backupLockName), backupLockTimeout)
+	lock, err := acquireBackupGuard(ctx, s.path, backupLockTimeout, false)
 	if err != nil {
 		return BackupInfo{}, err
 	}
@@ -257,14 +231,9 @@ func (s *Store) CreateBackup(ctx context.Context) (BackupInfo, error) {
 
 	memorySnap := filepath.Join(tmpDir, backupMemoryName)
 	ledgerSnap := filepath.Join(tmpDir, backupLedgerName)
-	if _, err := s.db.ExecContext(ctx, `VACUUM INTO ?`, memorySnap); err != nil {
-		return BackupInfo{}, fmt.Errorf("memstore: snapshot memory db: %w", err)
-	}
-	if err := os.Chmod(memorySnap, 0o600); err != nil {
-		return BackupInfo{}, fmt.Errorf("memstore: chmod memory snapshot: %w", err)
-	}
-	if err := s.ledger.BackupTo(ctx, ledgerSnap); err != nil {
-		return BackupInfo{}, fmt.Errorf("memstore: snapshot forget ledger: %w", err)
+	pair, err := SnapshotMemoryPair(ctx, s.path, memorySnap, ledgerSnap)
+	if err != nil {
+		return BackupInfo{}, err
 	}
 
 	memorySHA, memorySize, err := fileSHA256(memorySnap)
@@ -275,21 +244,24 @@ func (s *Store) CreateBackup(ctx context.Context) (BackupInfo, error) {
 	if err != nil {
 		return BackupInfo{}, err
 	}
-	schemaVersion, err := inspectSQLiteSchema(memorySnap)
-	if err != nil {
-		return BackupInfo{}, fmt.Errorf("memstore: verify memory snapshot: %w", err)
-	}
 	manifest := BackupManifest{
-		FormatVersion: backupFormatVersion,
-		CreatedAt:     time.Now().UTC().Format(time.RFC3339),
-		SchemaVersion: schemaVersion,
-		LedgerUUID:    s.ledger.UUID(),
-		LedgerKeyID:   s.ledger.KeyID(),
-		MemorySHA256:  memorySHA,
-		LedgerSHA256:  ledgerSHA,
-		MemorySize:    memorySize,
-		LedgerSize:    ledgerSize,
-		WALBusy:       walBusy,
+		FormatVersion:          backupFormatVersion,
+		PairingVersion:         1,
+		CreatedAt:              time.Now().UTC().Format(time.RFC3339),
+		SchemaVersion:          pair.SchemaVersion,
+		MemoryRevision:         pair.MemoryRevision,
+		LedgerUUID:             pair.Ledger.UUID,
+		LedgerKeyID:            pair.Ledger.KeyID,
+		LedgerMaxSeq:           pair.Ledger.MaxSeq,
+		LedgerPending:          pair.Ledger.Pending,
+		LedgerBlocked:          pair.Ledger.Blocked,
+		LedgerApplied:          pair.Ledger.Applied,
+		LedgerObligationDigest: pair.Ledger.ObligationDigest,
+		MemorySHA256:           memorySHA,
+		LedgerSHA256:           ledgerSHA,
+		MemorySize:             memorySize,
+		LedgerSize:             ledgerSize,
+		WALBusy:                walBusy,
 	}
 	manifestJSON, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
@@ -373,10 +345,30 @@ func listBackupsIn(dir string) ([]BackupInfo, error) {
 	return out, nil
 }
 
+// DisasterRestoreConfirmation is the explicit owner phrase required to replace
+// a live memory database/ledger pair that cannot be verified against the
+// archive. Regular restores never accept this path.
+const DisasterRestoreConfirmation = "REPLACE-UNVERIFIED-MEMORY-LEDGER"
+
 // RequestRestore validates an archive, stages it next to the memory database
 // and writes restore-pending.json. The live store is not touched: the next
 // process startup (or gateway restart) applies the archive before opening it.
 func (s *Store) RequestRestore(ctx context.Context, archiveName string, migrate bool) (RestoreStatus, error) {
+	return s.requestRestore(ctx, archiveName, migrate, false)
+}
+
+// RequestDisasterRestore is the explicit owner-only disaster path. It requires
+// the exact confirmation phrase and records that the live ledger could not be
+// compared; the old files are moved to an isolated pre-restore rollback
+// directory before installation.
+func (s *Store) RequestDisasterRestore(ctx context.Context, archiveName string, migrate bool, confirm string) (RestoreStatus, error) {
+	if strings.TrimSpace(confirm) != DisasterRestoreConfirmation {
+		return RestoreStatus{}, fmt.Errorf("memstore: disaster restore requires the exact confirmation phrase")
+	}
+	return s.requestRestore(ctx, archiveName, migrate, true)
+}
+
+func (s *Store) requestRestore(ctx context.Context, archiveName string, migrate, allowUnverified bool) (RestoreStatus, error) {
 	if s == nil || s.path == "" {
 		return RestoreStatus{}, fmt.Errorf("memstore: memory store unavailable")
 	}
@@ -392,7 +384,7 @@ func (s *Store) RequestRestore(ctx context.Context, archiveName string, migrate 
 	if _, err := os.Stat(archivePath); err != nil {
 		return RestoreStatus{}, fmt.Errorf("memstore: backup archive not found: %w", err)
 	}
-	lock, err := acquireBackupLock(filepath.Join(backupDir, backupLockName), backupLockTimeout)
+	lock, err := acquireBackupGuard(ctx, s.path, backupLockTimeout, false)
 	if err != nil {
 		return RestoreStatus{}, err
 	}
@@ -403,7 +395,7 @@ func (s *Store) RequestRestore(ctx context.Context, archiveName string, migrate 
 		return RestoreStatus{}, fmt.Errorf("memstore: restore temp dir: %w", err)
 	}
 	extracted, err := extractBackupArchive(archivePath, verifyDir)
-	var proof ledgerProof
+	var proof LedgerSnapshotProof
 	if err == nil {
 		proof, err = verifyBackupContents(verifyDir, extracted, migrate)
 	}
@@ -411,8 +403,10 @@ func (s *Store) RequestRestore(ctx context.Context, archiveName string, migrate 
 	if err != nil {
 		return RestoreStatus{}, err
 	}
-	if err := s.checkRestoreLedgerFreshness(ctx, proof); err != nil {
-		return RestoreStatus{}, err
+	if !allowUnverified {
+		if err := s.checkRestoreLedgerFreshness(ctx, proof); err != nil {
+			return RestoreStatus{}, err
+		}
 	}
 	manifest := extracted.Manifest
 
@@ -428,27 +422,29 @@ func (s *Store) RequestRestore(ctx context.Context, archiveName string, migrate 
 	pruneStagedRestores(backupDir, stagedName)
 
 	pending := pendingRestore{
-		Version:       backupFormatVersion,
-		Archive:       stagedName,
-		OriginalName:  name,
-		SHA256:        sha,
-		ArchiveSize:   size,
-		SchemaVersion: manifest.SchemaVersion,
-		Migrate:       migrate,
-		RequestedAt:   time.Now().UTC().Format(time.RFC3339),
+		Version:               backupFormatVersion,
+		Archive:               stagedName,
+		OriginalName:          name,
+		SHA256:                sha,
+		ArchiveSize:           size,
+		SchemaVersion:         manifest.SchemaVersion,
+		Migrate:               migrate,
+		AllowUnverifiedLedger: allowUnverified,
+		RequestedAt:           time.Now().UTC().Format(time.RFC3339),
 	}
 	if err := writePendingRestore(filepath.Dir(s.path), pending); err != nil {
 		return RestoreStatus{}, err
 	}
 	return RestoreStatus{
-		Pending:         true,
-		ArchiveName:     name,
-		ArchiveSize:     size,
-		SHA256:          sha,
-		SchemaVersion:   manifest.SchemaVersion,
-		Migrate:         migrate,
-		RequestedAt:     pending.RequestedAt,
-		RestartRequired: true,
+		Pending:          true,
+		ArchiveName:      name,
+		ArchiveSize:      size,
+		SHA256:           sha,
+		SchemaVersion:    manifest.SchemaVersion,
+		Migrate:          migrate,
+		UnverifiedLedger: allowUnverified,
+		RequestedAt:      pending.RequestedAt,
+		RestartRequired:  true,
 	}, nil
 }
 
@@ -469,14 +465,15 @@ func PendingRestoreFor(workspace, dbPath string) (RestoreStatus, error) {
 		}
 	}
 	return RestoreStatus{
-		Pending:         true,
-		ArchiveName:     pending.OriginalName,
-		ArchiveSize:     size,
-		SHA256:          pending.SHA256,
-		SchemaVersion:   pending.SchemaVersion,
-		Migrate:         pending.Migrate,
-		RequestedAt:     pending.RequestedAt,
-		RestartRequired: true,
+		Pending:          true,
+		ArchiveName:      pending.OriginalName,
+		ArchiveSize:      size,
+		SHA256:           pending.SHA256,
+		SchemaVersion:    pending.SchemaVersion,
+		Migrate:          pending.Migrate,
+		UnverifiedLedger: pending.AllowUnverifiedLedger,
+		RequestedAt:      pending.RequestedAt,
+		RestartRequired:  true,
 	}, nil
 }
 
@@ -501,7 +498,7 @@ func ApplyPendingRestore(ctx context.Context, workspace, dbPath string) (Restore
 		return RestoreReport{}, nil
 	}
 	backupDir := BackupDirFor(dbPath)
-	lock, lockErr := acquireBackupLock(filepath.Join(backupDir, backupLockName), 30*time.Second)
+	lock, lockErr := acquireBackupGuard(ctx, dbPath, 30*time.Second, true)
 	if lockErr != nil {
 		return RestoreReport{}, lockErr
 	}
@@ -540,9 +537,16 @@ func ApplyPendingRestore(ctx context.Context, workspace, dbPath string) (Restore
 	if err != nil {
 		return RestoreReport{}, err
 	}
-	ledgerReplaced, err := checkRestoreLedgerAgainstDisk(dbPath, proof)
-	if err != nil {
-		return RestoreReport{}, err
+	ledgerReplaced := false
+	unverifiedReplacement := false
+	if pending.AllowUnverifiedLedger {
+		ledgerReplaced = true
+		unverifiedReplacement = true
+	} else {
+		ledgerReplaced, err = checkRestoreLedgerAgainstDisk(dbPath, proof)
+		if err != nil {
+			return RestoreReport{}, err
+		}
 	}
 
 	stamp := time.Now().UTC().Format("20060102-150405")
@@ -567,7 +571,6 @@ func ApplyPendingRestore(ctx context.Context, workspace, dbPath string) (Restore
 	}
 
 	migrated := false
-	var health *RestoreHealth
 	if pending.Migrate && extracted.Manifest.SchemaVersion == 3 {
 		st, openErr := Open(dbPath)
 		if openErr != nil {
@@ -577,9 +580,6 @@ func ApplyPendingRestore(ctx context.Context, workspace, dbPath string) (Restore
 			return RestoreReport{}, fmt.Errorf("memstore: open restored v3 database: %w", openErr)
 		}
 		_, migrateErr := st.ApplyMigration(ctx)
-		if migrateErr == nil {
-			health = readRestoreHealth(ctx, st)
-		}
 		closeErr := st.Close()
 		if migrateErr != nil || closeErr != nil {
 			rbErr := rollbackInstall(dbPath, rollbackDir)
@@ -595,21 +595,13 @@ func ApplyPendingRestore(ctx context.Context, workspace, dbPath string) (Restore
 			return RestoreReport{}, fmt.Errorf("memstore: close restored database: %w", closeErr)
 		}
 		migrated = true
-	} else {
-		st, openErr := Open(dbPath)
-		if openErr != nil {
-			if rbErr := rollbackInstall(dbPath, rollbackDir); rbErr != nil {
-				return RestoreReport{}, fmt.Errorf("memstore: open restored database: %w; rollback failed: %v", openErr, rbErr)
-			}
-			return RestoreReport{}, fmt.Errorf("memstore: open restored database: %w", openErr)
+	}
+	health, healthErr := InspectRestoredMemory(ctx, dbPath)
+	if healthErr != nil {
+		if rbErr := rollbackInstall(dbPath, rollbackDir); rbErr != nil {
+			return RestoreReport{}, fmt.Errorf("%w; rollback failed: %v", healthErr, rbErr)
 		}
-		health = readRestoreHealth(ctx, st)
-		if closeErr := st.Close(); closeErr != nil {
-			if rbErr := rollbackInstall(dbPath, rollbackDir); rbErr != nil {
-				return RestoreReport{}, fmt.Errorf("memstore: close restored database: %w; rollback failed: %v", closeErr, rbErr)
-			}
-			return RestoreReport{}, fmt.Errorf("memstore: close restored database: %w", closeErr)
-		}
+		return RestoreReport{}, healthErr
 	}
 
 	restoredSchema := extracted.Manifest.SchemaVersion
@@ -622,36 +614,20 @@ func ApplyPendingRestore(ctx context.Context, workspace, dbPath string) (Restore
 	_ = os.Remove(stagedPath)
 	prunePreRestoreDirs(backupDir, filepath.Base(rollbackDir))
 	report := RestoreReport{
-		Applied:        true,
-		ArchiveName:    pending.OriginalName,
-		SchemaVersion:  restoredSchema,
-		Migrated:       migrated,
-		LedgerReplaced: ledgerReplaced,
-		RollbackDir:    filepath.Base(rollbackDir),
-		RestoredAt:     time.Now().UTC().Format(time.RFC3339),
-		Health:         health,
+		Applied:                     true,
+		ArchiveName:                 pending.OriginalName,
+		SchemaVersion:               restoredSchema,
+		Migrated:                    migrated,
+		LedgerReplaced:              ledgerReplaced,
+		UnverifiedLedgerReplacement: unverifiedReplacement,
+		RollbackDir:                 filepath.Base(rollbackDir),
+		RestoredAt:                  time.Now().UTC().Format(time.RFC3339),
+		Health:                      health,
 	}
 	// The report is informational; a failed report write must not fail an
 	// otherwise successful restore.
 	_ = writeLastRestoreReport(memoryDir, report)
 	return report, nil
-}
-
-func readRestoreHealth(ctx context.Context, st *Store) *RestoreHealth {
-	status, err := st.RecoveryStatus(ctx)
-	if err != nil {
-		return &RestoreHealth{Issues: []string{err.Error()}}
-	}
-	return &RestoreHealth{
-		Ready:          status.Ready,
-		SchemaReady:    status.SchemaReady,
-		LedgerReady:    status.LedgerReady,
-		PendingIntents: status.PendingIntents,
-		BlockedIntents: status.BlockedIntents,
-		PendingCleanup: status.PendingCleanup,
-		BlockedCleanup: status.BlockedCleanup,
-		Issues:         append([]string(nil), status.Issues...),
-	}
 }
 
 func writeLastRestoreReport(memoryDir string, report RestoreReport) error {
@@ -697,7 +673,7 @@ func CancelPendingRestore(workspace, dbPath string) (RestoreStatus, error) {
 	defer backupMu.Unlock()
 	memoryDir := filepath.Dir(dbPath)
 	backupDir := BackupDirFor(dbPath)
-	lock, err := acquireBackupLock(filepath.Join(backupDir, backupLockName), backupLockTimeout)
+	lock, err := acquireBackupGuard(context.Background(), dbPath, backupLockTimeout, false)
 	if err != nil {
 		return RestoreStatus{}, err
 	}
@@ -751,81 +727,17 @@ type extractedBackup struct {
 	Manifest BackupManifest
 }
 
-type ledgerProof struct {
-	UUID    string
-	KeyID   string
-	MaxSeq  int64
-	Pending int64
-}
-
 // checkRestoreLedgerFreshness refuses an archive whose forget ledger is older
 // than the live one: restoring it would resurrect memories forgotten after the
-// backup. A different ledger identity is only allowed into an empty workspace,
-// which is the supported "restore into a new install" path.
-func (s *Store) checkRestoreLedgerFreshness(ctx context.Context, proof ledgerProof) error {
-	if err := s.ensureLedger(); err != nil {
-		// A missing or damaged active ledger cannot be compared. The archive
-		// carries a verified ledger pair, and an explicit owner restore is the
-		// documented recovery path for exactly this case.
-		return nil
-	}
-	activeSeq, _, activePending, err := s.ledger.watermark(ctx)
-	if err != nil {
-		return fmt.Errorf("memstore: read active forget ledger: %w", err)
-	}
-	var entries int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM entries`).Scan(&entries); err != nil {
-		return fmt.Errorf("memstore: count active memory entries: %w", err)
-	}
-	_, err = compareRestoreLedger(proof, s.ledger.UUID(), activeSeq, activePending, entries)
+// backup. A different ledger identity is only allowed into a truly
+// uninitialized workspace.
+func (s *Store) checkRestoreLedgerFreshness(ctx context.Context, proof LedgerSnapshotProof) error {
+	_, err := ValidateRestoreLedgerAgainstActive(ctx, s.path, proof)
 	return err
 }
 
-func checkRestoreLedgerAgainstDisk(dbPath string, proof ledgerProof) (bool, error) {
-	ledgerPath := LedgerPathFor(dbPath)
-	if _, err := os.Stat(ledgerPath); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return true, nil
-		}
-		return false, fmt.Errorf("memstore: inspect active forget ledger: %w", err)
-	}
-	active, err := OpenExistingForgetLedger(ledgerPath)
-	if err != nil {
-		// A damaged active ledger cannot be compared. The archive contains a
-		// verified pair, so an explicit restore is allowed to replace it; the
-		// report marks this as a ledger replacement.
-		return true, nil
-	}
-	activeSeq, _, activePending, watermarkErr := active.watermark(context.Background())
-	uuid := active.UUID()
-	if closeErr := active.Close(); watermarkErr != nil {
-		return false, fmt.Errorf("memstore: read active forget ledger: %w", watermarkErr)
-	} else if closeErr != nil {
-		return false, fmt.Errorf("memstore: close active forget ledger: %w", closeErr)
-	}
-	entries, err := countSQLiteEntries(dbPath)
-	if err != nil {
-		return false, fmt.Errorf("memstore: count active memory entries: %w", err)
-	}
-	return compareRestoreLedger(proof, uuid, activeSeq, activePending, entries)
-}
-
-func compareRestoreLedger(
-	proof ledgerProof, activeUUID string, activeSeq, activePending int64, activeEntries int,
-) (bool, error) {
-	if proof.UUID == activeUUID {
-		if proof.MaxSeq < activeSeq || proof.Pending < activePending {
-			return false, fmt.Errorf(
-				"memstore: backup is older than the active forget ledger (backup seq %d, active seq %d); restoring it could resurrect forgotten memories",
-				proof.MaxSeq, activeSeq)
-		}
-		return false, nil
-	}
-	if activeEntries > 0 {
-		return false, fmt.Errorf(
-			"memstore: backup forget ledger identity differs from the active ledger; restore into an empty workspace instead")
-	}
-	return true, nil
+func checkRestoreLedgerAgainstDisk(dbPath string, proof LedgerSnapshotProof) (bool, error) {
+	return ValidateRestoreLedgerAgainstActive(context.Background(), dbPath, proof)
 }
 
 func countSQLiteEntries(path string) (int, error) {
@@ -948,62 +860,73 @@ func extractBackupArchive(archivePath, dstDir string) (extractedBackup, error) {
 	return extractedBackup{Manifest: manifest}, nil
 }
 
-func verifyBackupContents(dir string, extracted extractedBackup, migrate bool) (ledgerProof, error) {
+func verifyBackupContents(dir string, extracted extractedBackup, migrate bool) (LedgerSnapshotProof, error) {
 	manifest := extracted.Manifest
-	schemaVersion, err := inspectSQLiteSchema(filepath.Join(dir, backupMemoryName))
+	memoryPath := filepath.Join(dir, backupMemoryName)
+	schemaVersion, err := inspectSQLiteSchema(memoryPath)
 	if err != nil {
-		return ledgerProof{}, fmt.Errorf("memstore: backup memory db: %w", err)
+		return LedgerSnapshotProof{}, fmt.Errorf("memstore: backup memory db: %w", err)
 	}
 	if schemaVersion != manifest.SchemaVersion {
-		return ledgerProof{}, fmt.Errorf("memstore: backup schema %d does not match manifest %d", schemaVersion, manifest.SchemaVersion)
+		return LedgerSnapshotProof{}, fmt.Errorf("memstore: backup schema %d does not match manifest %d", schemaVersion, manifest.SchemaVersion)
 	}
 	if schemaVersion != 3 && schemaVersion != CurrentSchemaVersion {
-		return ledgerProof{}, fmt.Errorf("memstore: unsupported backup schema version %d", schemaVersion)
+		return LedgerSnapshotProof{}, fmt.Errorf("memstore: unsupported backup schema version %d", schemaVersion)
 	}
 	if schemaVersion == 3 && !migrate {
-		return ledgerProof{}, fmt.Errorf("memstore: backup uses schema v3; retry with migrate enabled to upgrade it during restore")
+		return LedgerSnapshotProof{}, fmt.Errorf("memstore: backup uses schema v3; retry with migrate enabled to upgrade it during restore")
 	}
-	if err := checkSQLiteIntegrity(filepath.Join(dir, backupMemoryName)); err != nil {
-		return ledgerProof{}, fmt.Errorf("memstore: backup memory db integrity: %w", err)
+	if err := checkSQLiteIntegrity(memoryPath); err != nil {
+		return LedgerSnapshotProof{}, fmt.Errorf("memstore: backup memory db integrity: %w", err)
 	}
 	ledgerPath := filepath.Join(dir, backupLedgerName)
 	if err := checkSQLiteIntegrity(ledgerPath); err != nil {
-		return ledgerProof{}, fmt.Errorf("memstore: backup ledger integrity: %w", err)
+		return LedgerSnapshotProof{}, fmt.Errorf("memstore: backup ledger integrity: %w", err)
 	}
-	ledger, err := OpenExistingForgetLedger(ledgerPath)
+	ledgerSnap, err := ReadLedgerSnapshotFile(context.Background(), ledgerPath)
 	if err != nil {
-		return ledgerProof{}, fmt.Errorf("memstore: backup ledger: %w", err)
+		return LedgerSnapshotProof{}, fmt.Errorf("memstore: backup ledger: %w", err)
 	}
-	maxSeq, _, pending, watermarkErr := ledger.watermark(context.Background())
-	uuid, keyID := ledger.UUID(), ledger.KeyID()
-	if closeErr := ledger.Close(); watermarkErr != nil {
-		return ledgerProof{}, fmt.Errorf("memstore: read backup ledger: %w", watermarkErr)
-	} else if closeErr != nil {
-		return ledgerProof{}, fmt.Errorf("memstore: close backup ledger: %w", closeErr)
+	if ledgerSnap.UUID != manifest.LedgerUUID || ledgerSnap.KeyID != manifest.LedgerKeyID {
+		return LedgerSnapshotProof{}, fmt.Errorf("memstore: backup ledger identity does not match its manifest")
 	}
-	if uuid != manifest.LedgerUUID || keyID != manifest.LedgerKeyID {
-		return ledgerProof{}, fmt.Errorf("memstore: backup ledger identity does not match its manifest")
+	if manifest.PairingVersion > 0 {
+		revision, err := readMemoryRevision(memoryPath)
+		if err != nil {
+			return LedgerSnapshotProof{}, fmt.Errorf("memstore: read backup memory revision: %w", err)
+		}
+		if revision != manifest.MemoryRevision {
+			return LedgerSnapshotProof{}, fmt.Errorf("memstore: backup memory revision %d does not match manifest %d", revision, manifest.MemoryRevision)
+		}
+		if manifest.LedgerMaxSeq != ledgerSnap.MaxSeq || manifest.LedgerPending != ledgerSnap.Pending ||
+			manifest.LedgerBlocked != ledgerSnap.Blocked || manifest.LedgerApplied != ledgerSnap.Applied ||
+			manifest.LedgerObligationDigest != ledgerSnap.ObligationDigest {
+			return LedgerSnapshotProof{}, fmt.Errorf("memstore: backup ledger does not match its pairing proof")
+		}
 	}
-	return ledgerProof{
-		UUID: uuid, KeyID: keyID, MaxSeq: maxSeq, Pending: pending,
-	}, nil
+	if schemaVersion == CurrentSchemaVersion {
+		if err := ValidateMemorySnapshot(context.Background(), memoryPath); err != nil {
+			return LedgerSnapshotProof{}, err
+		}
+	}
+	return ledgerSnap, nil
 }
 
 // verifyMemoryBackup reads a just-written archive back and verifies every
 // checksum and database page before the file is reported as a usable backup.
-func (s *Store) verifyMemoryBackup(archivePath string, migrate bool) (BackupManifest, ledgerProof, error) {
+func (s *Store) verifyMemoryBackup(archivePath string, migrate bool) (BackupManifest, LedgerSnapshotProof, error) {
 	dir, err := os.MkdirTemp(BackupDirFor(s.path), ".verify-")
 	if err != nil {
-		return BackupManifest{}, ledgerProof{}, err
+		return BackupManifest{}, LedgerSnapshotProof{}, err
 	}
 	defer os.RemoveAll(dir)
 	extracted, err := extractBackupArchive(archivePath, dir)
 	if err != nil {
-		return BackupManifest{}, ledgerProof{}, err
+		return BackupManifest{}, LedgerSnapshotProof{}, err
 	}
 	proof, err := verifyBackupContents(dir, extracted, migrate)
 	if err != nil {
-		return BackupManifest{}, ledgerProof{}, err
+		return BackupManifest{}, LedgerSnapshotProof{}, err
 	}
 	return extracted.Manifest, proof, nil
 }
@@ -1015,7 +938,7 @@ func (s *Store) VerifyBackup(ctx context.Context, archiveName string, migrate bo
 		return BackupInfo{}, fmt.Errorf("memstore: memory store unavailable")
 	}
 	backupDir := BackupDirFor(s.path)
-	lock, err := acquireBackupLock(filepath.Join(backupDir, backupLockName), backupLockTimeout)
+	lock, err := acquireBackupGuard(ctx, s.path, backupLockTimeout, false)
 	if err != nil {
 		return BackupInfo{}, err
 	}

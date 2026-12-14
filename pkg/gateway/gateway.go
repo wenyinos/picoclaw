@@ -60,6 +60,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/pid"
 	"github.com/sipeed/picoclaw/pkg/proactive"
 	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/resourcelock"
 	"github.com/sipeed/picoclaw/pkg/state"
 	"github.com/sipeed/picoclaw/pkg/statebackup"
 	"github.com/sipeed/picoclaw/pkg/tools"
@@ -161,6 +162,14 @@ func Run(debug bool, homePath, configPath string, allowEmptyStartup bool) (runEr
 		}
 	}()
 
+	lockDir := resourcelock.LockDir(homePath)
+	runtimeLock, lockErr := resourcelock.Acquire(context.Background(), lockDir, 5*time.Second,
+		resourcelock.PathSpec(filepath.Join(homePath, ".gateway-runtime"), resourcelock.Exclusive))
+	if lockErr != nil {
+		return fmt.Errorf("gateway singleton lock: %w", lockErr)
+	}
+	defer runtimeLock.Release()
+
 	if status, statusErr := statebackup.FullRestoreStatusFor(homePath); statusErr == nil && status.Pending {
 		logger.WarnC("statebackup", "A full-installation restore is pending; restart the PicoClaw launcher or run `picoclaw memory restore --full --archive <name> --yes --apply`")
 	}
@@ -222,6 +231,16 @@ func Run(debug bool, homePath, configPath string, allowEmptyStartup bool) (runEr
 			"rollback_dir":    restoreReport.RollbackDir,
 		})
 	}
+
+	resourceLock, lockErr := resourcelock.Acquire(context.Background(), lockDir, 5*time.Second,
+		resourcelock.PathSpec(homePath, resourcelock.Shared),
+		resourcelock.PathSpec(configPath, resourcelock.Shared),
+		resourcelock.PathSpec(cfg.Agents.Defaults.Workspace, resourcelock.Shared),
+		resourcelock.PathSpec(memstore.ResolveDBPath(cfg.Agents.Defaults.Workspace, cfg.Memory.DBPath), resourcelock.Shared))
+	if lockErr != nil {
+		return fmt.Errorf("gateway resource lock: %w", lockErr)
+	}
+	defer resourceLock.Release()
 
 	provider, modelID, err := createStartupProvider(cfg, allowEmptyStartup)
 	if err != nil {

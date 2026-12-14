@@ -610,13 +610,24 @@ func (l *ForgetLedger) SaveReceipts(ctx context.Context, intent ForgetIntent, re
 			strings.TrimSpace(receipt.State) == "" {
 			return fmt.Errorf("memstore: cleanup receipt needs backend, locator and state")
 		}
+		var storedAttempts int
+		err := tx.QueryRowContext(ctx,
+			`SELECT attempts FROM forget_receipts WHERE intent_seq=? AND backend=? AND locator_key=?`,
+			intent.Seq, receipt.Backend, receipt.LocatorKey).Scan(&storedAttempts)
+		if err == nil && storedAttempts > attempt {
+			return fmt.Errorf("memstore: stale cleanup receipt attempt %d (current %d)", attempt, storedAttempts)
+		}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO forget_receipts
 			 (ledger_uuid,intent_seq,request_id,backend,locator_key,state,reason_code,attempts,updated_at)
 			 VALUES(?,?,?,?,?,?,?,?,?)
 			 ON CONFLICT(intent_seq,backend,locator_key) DO UPDATE SET
 			   state=excluded.state, reason_code=excluded.reason_code,
-			   attempts=MAX(forget_receipts.attempts,excluded.attempts), updated_at=excluded.updated_at`,
+			   attempts=excluded.attempts, updated_at=excluded.updated_at
+			 WHERE excluded.attempts >= forget_receipts.attempts`,
 			l.uuid, intent.Seq, intent.RequestID, receipt.Backend, receipt.LocatorKey,
 			receipt.State, truncateRunes(receipt.ReasonCode, 80), attempt, now); err != nil {
 			return err

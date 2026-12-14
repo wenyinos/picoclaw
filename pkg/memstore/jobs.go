@@ -24,6 +24,12 @@ const (
 	JobLegacyClosed = "legacy_closed"
 )
 
+// ErrJobLeaseLost is returned when a worker tries to renew or finalize a job
+// after another worker has reclaimed the expired lease.
+var ErrJobLeaseLost = errors.New("memstore: job lease lost")
+
+const leaseTokenSeparator = "\x1f"
+
 // Job is one durable background unit: extraction, summary rebuild, cleanup or
 // proactive-recall preparation. The payload stores references, never memory
 // text.
@@ -35,6 +41,7 @@ type Job struct {
 	Generation       int64  `json:"generation,omitempty"`
 	PolicyRevision   int64  `json:"policy_revision,omitempty"`
 	LeaseOwner       string `json:"lease_owner,omitempty"`
+	LeaseToken       string `json:"-"`
 	LeaseUntil       *int64 `json:"lease_until,omitempty"`
 	State            string `json:"state"`
 	Attempts         int    `json:"attempts"`
@@ -44,6 +51,22 @@ type Job struct {
 	Payload          string `json:"payload,omitempty"`
 	CreatedAt        int64  `json:"created_at"`
 	UpdatedAt        int64  `json:"updated_at"`
+}
+
+func encodeLeaseOwner(owner, token string) string {
+	cleanOwner := strings.ReplaceAll(owner, leaseTokenSeparator, "")
+	return cleanOwner + leaseTokenSeparator + token
+}
+
+func splitLeaseOwner(raw string) (owner, token string) {
+	if i := strings.LastIndex(raw, leaseTokenSeparator); i >= 0 {
+		return raw[:i], raw[i+len(leaseTokenSeparator):]
+	}
+	return raw, ""
+}
+
+func leaseFenceNeedle(token string) string {
+	return leaseTokenSeparator + token
 }
 
 var jobPriorities = map[string]int{
@@ -138,48 +161,115 @@ func (s *Store) leaseJob(ctx context.Context, owner, kind string, leaseFor time.
 	if err != nil {
 		return nil, err
 	}
+	token := randomUUID()
+	encodedOwner := encodeLeaseOwner(owner, token)
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE memory_jobs SET state='running', lease_owner=?, lease_until=?, attempts=attempts+1,
-		 updated_at=? WHERE id=?`, owner, until, now, j.ID); err != nil {
+		 updated_at=? WHERE id=?`, encodedOwner, until, now, j.ID); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	j.State, j.LeaseOwner, j.LeaseUntil = JobRunning, owner, &until
+	j.State, j.LeaseOwner, j.LeaseToken, j.LeaseUntil = JobRunning, owner, token, &until
 	j.Attempts++
 	return j, nil
 }
 
-// CompleteJob marks a leased job done.
-func (s *Store) CompleteJob(ctx context.Context, jobID string) error {
+// RenewJobLease extends an active lease without allowing an expired or
+// reclaimed attempt to resurrect itself.
+func (s *Store) RenewJobLease(ctx context.Context, jobID, leaseToken string, leaseFor time.Duration) error {
+	if strings.TrimSpace(jobID) == "" || strings.TrimSpace(leaseToken) == "" {
+		return ErrJobLeaseLost
+	}
+	if leaseFor <= 0 {
+		leaseFor = 2 * time.Minute
+	}
+	now := s.now()
+	until := now + leaseFor.Milliseconds()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE memory_jobs SET lease_until=?, updated_at=?
+		 WHERE job_id=? AND state='running' AND instr(lease_owner, ?) > 0 AND lease_until > ?`,
+		until, now, jobID, leaseFenceNeedle(leaseToken), now)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrJobLeaseLost
+	}
+	return nil
+}
+
+// CompleteJob marks a leased job done only while the caller still holds the
+// lease token that produced the attempt.
+func (s *Store) CompleteJob(ctx context.Context, jobID, leaseToken string) error {
+	if strings.TrimSpace(leaseToken) == "" {
+		return ErrJobLeaseLost
+	}
 	now := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE memory_jobs SET state='done', lease_owner='', lease_until=NULL, updated_at=?
-		 WHERE job_id=?`, now, jobID)
+		 WHERE job_id=? AND state='running' AND instr(lease_owner, ?) > 0`,
+		now, jobID, leaseFenceNeedle(leaseToken))
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return fmt.Errorf("memstore: job %q not found", jobID)
+		return s.jobLeaseWriteErrorLocked(ctx, jobID)
 	}
 	return s.bumpRevisionLocked(ctx)
 }
 
-// FailJob schedules a retry with backoff. Exhausted attempts keep the job in
-// blocked state instead of deleting an accepted obligation (FR-34).
-func (s *Store) FailJob(ctx context.Context, jobID, errMsg string, backoff time.Duration, maxAttempts int) error {
+func (s *Store) jobLeaseWriteErrorLocked(ctx context.Context, jobID string) error {
+	var one int
+	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM memory_jobs WHERE job_id=?`, jobID).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("memstore: job %q not found", jobID)
+	}
+	if err != nil {
+		return err
+	}
+	return ErrJobLeaseLost
+}
+
+// FailJob schedules a retry with backoff for the current lease holder.
+// Exhausted attempts keep the job in blocked state instead of deleting an
+// accepted obligation (FR-34).
+func (s *Store) FailJob(ctx context.Context, jobID, leaseToken, errMsg string, backoff time.Duration, maxAttempts int) error {
+	if strings.TrimSpace(leaseToken) == "" {
+		return ErrJobLeaseLost
+	}
 	now := s.now()
 	if backoff <= 0 {
 		backoff = 30 * time.Second
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
 	var attempts int
-	if err := s.db.QueryRowContext(ctx,
-		`SELECT attempts FROM memory_jobs WHERE job_id=?`, jobID).Scan(&attempts); err != nil {
+	if err := tx.QueryRowContext(ctx,
+		`SELECT attempts FROM memory_jobs
+		 WHERE job_id=? AND state='running' AND instr(lease_owner, ?) > 0`,
+		jobID, leaseFenceNeedle(leaseToken)).Scan(&attempts); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			var one int
+			existsErr := tx.QueryRowContext(ctx, `SELECT 1 FROM memory_jobs WHERE job_id=?`, jobID).Scan(&one)
+			if errors.Is(existsErr, sql.ErrNoRows) {
+				return fmt.Errorf("memstore: job %q not found", jobID)
+			}
+			if existsErr != nil {
+				return existsErr
+			}
+			return ErrJobLeaseLost
+		}
 		return fmt.Errorf("memstore: job %q: %w", jobID, err)
 	}
 	state := JobPending
@@ -190,24 +280,43 @@ func (s *Store) FailJob(ctx context.Context, jobID, errMsg string, backoff time.
 		v := now + backoff.Milliseconds()
 		next = &v
 	}
-	_, err := s.db.ExecContext(ctx,
+	res, err := tx.ExecContext(ctx,
 		`UPDATE memory_jobs SET state=?, lease_owner='', lease_until=NULL, last_error=?,
-		 next_run_at=?, updated_at=? WHERE job_id=?`,
-		state, truncateRunes(strings.TrimSpace(errMsg), 200), next, now, jobID)
+		 next_run_at=?, updated_at=?
+		 WHERE job_id=? AND state='running' AND instr(lease_owner, ?) > 0`,
+		state, truncateRunes(strings.TrimSpace(errMsg), 200), next, now,
+		jobID, leaseFenceNeedle(leaseToken))
 	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrJobLeaseLost
+	}
+	if err := tx.Commit(); err != nil {
 		return err
 	}
 	return s.bumpRevisionLocked(ctx)
 }
 
-// BlockJob parks a job for human attention; the obligation stays visible.
-func (s *Store) BlockJob(ctx context.Context, jobID, reason string) error {
+// BlockJob parks a leased job for human attention; the obligation stays
+// visible.
+func (s *Store) BlockJob(ctx context.Context, jobID, leaseToken, reason string) error {
+	if strings.TrimSpace(leaseToken) == "" {
+		return ErrJobLeaseLost
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.ExecContext(ctx,
+	res, err := s.db.ExecContext(ctx,
 		`UPDATE memory_jobs SET state='blocked', last_error=?, lease_owner='', lease_until=NULL, updated_at=?
-		 WHERE job_id=?`, truncateRunes(reason, 200), s.now(), jobID)
-	return err
+		 WHERE job_id=? AND state='running' AND instr(lease_owner, ?) > 0`,
+		truncateRunes(reason, 200), s.now(), jobID, leaseFenceNeedle(leaseToken))
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return s.jobLeaseWriteErrorLocked(ctx, jobID)
+	}
+	return nil
 }
 
 // RequeueJob creates a successor projection for a blocked, cancelled or failed
@@ -338,13 +447,15 @@ func (s *Store) JobStats(ctx context.Context) (map[string]int, error) {
 
 func scanJob(row scanner) (*Job, error) {
 	var j Job
+	var rawLeaseOwner string
 	var leaseUntil, nextRun sql.NullInt64
 	err := row.Scan(&j.ID, &j.JobID, &j.Kind, &j.InputFingerprint, &j.Generation,
-		&j.PolicyRevision, &j.LeaseOwner, &leaseUntil, &j.State, &j.Attempts,
+		&j.PolicyRevision, &rawLeaseOwner, &leaseUntil, &j.State, &j.Attempts,
 		&nextRun, &j.Priority, &j.LastError, &j.Payload, &j.CreatedAt, &j.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
+	j.LeaseOwner, j.LeaseToken = splitLeaseOwner(rawLeaseOwner)
 	if leaseUntil.Valid {
 		v := leaseUntil.Int64
 		j.LeaseUntil = &v

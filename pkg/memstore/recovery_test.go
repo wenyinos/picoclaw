@@ -256,7 +256,7 @@ func TestCleanupOutcomeUnknownStaysBlocked(t *testing.T) {
 	}
 }
 
-func TestCleanupRecoversPriorRunningReceiptAsVerifiedAbsent(t *testing.T) {
+func TestCleanupDoesNotPromotePriorRunningRootNoMatch(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
 	added, err := s.Add(ctx, AddInput{
@@ -296,7 +296,71 @@ func TestCleanupRecoversPriorRunningReceiptAsVerifiedAbsent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if outcome.Unavailable != 0 || outcome.AlreadyAbsent != 1 {
+	if outcome.Unavailable != 1 || outcome.AlreadyAbsent != 0 {
+		t.Fatalf("outcome = %+v", outcome)
+	}
+	blocked, err := s.ListJobs(ctx, JobBlocked, 10)
+	if err != nil || len(blocked) != 1 {
+		t.Fatalf("blocked jobs = %+v, err=%v", blocked, err)
+	}
+	status, err := s.RecoveryStatus(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Ready {
+		t.Fatalf("recovery must stay not ready: %+v", status)
+	}
+	receipts, err := s.ledger.ReceiptsForIntent(ctx, intent.Seq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(receipts) != 1 || receipts[0].State != ReceiptUnavailable ||
+		receipts[0].ReasonCode != "root_no_match" {
+		t.Fatalf("receipts = %+v", receipts)
+	}
+}
+
+func TestCleanupAfterPriorRunningStillCompletesWhenBackendRemoves(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	added, err := s.Add(ctx, AddInput{
+		Text: "previous run removed target", Layer: LayerProfile,
+		SessionKey: "prior-removed-session", SourceType: SourceExplicit,
+		EvidenceText: "previous run removed target",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Forget(ctx, added.Entry.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	jobs, err := s.ListJobs(ctx, JobPending, 10)
+	if err != nil || len(jobs) != 1 {
+		t.Fatalf("jobs = %+v, err=%v", jobs, err)
+	}
+	manifest, err := ParseManifest(jobs[0].Payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	intent, err := s.ledger.IntentByRequestID(ctx, jobs[0].InputFingerprint)
+	if err != nil || intent == nil {
+		t.Fatalf("intent lookup: %+v %v", intent, err)
+	}
+	running := make([]LocatorReceipt, 0, len(manifest.Locators))
+	for _, loc := range manifest.Locators {
+		running = append(running, LocatorReceipt{
+			Backend: cleanupBackendForLocator(loc), LocatorKey: LocatorReceiptKey(loc),
+			State: ReceiptRunning, ReasonCode: "cleanup_started",
+		})
+	}
+	if err := s.ledger.SaveReceipts(ctx, *intent, running, 1); err != nil {
+		t.Fatal(err)
+	}
+	outcome, err := s.RunCleanupJobs(ctx, &fakeCleaner{}, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outcome.Removed == 0 || outcome.Unavailable != 0 {
 		t.Fatalf("outcome = %+v", outcome)
 	}
 	done, err := s.ListJobs(ctx, JobDone, 10)
@@ -307,7 +371,7 @@ func TestCleanupRecoversPriorRunningReceiptAsVerifiedAbsent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(receipts) != 1 || receipts[0].State != ReceiptVerifiedAbsent {
+	if len(receipts) != 1 || receipts[0].State != ReceiptRemoved {
 		t.Fatalf("receipts = %+v", receipts)
 	}
 }

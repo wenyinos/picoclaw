@@ -28,19 +28,6 @@ type sourceFile struct {
 	mode int64
 }
 
-// acquireWorkspaceMemoryLock serializes a full operation with memory archive
-// operations when the workspace has a memory directory.
-func acquireWorkspaceMemoryLock(workspace, memoryDBPath string) (*fullLock, error) {
-	memoryDir := filepath.Dir(memstore.ResolveDBPath(workspace, memoryDBPath))
-	if info, err := os.Stat(memoryDir); err != nil || !info.IsDir() {
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, err
-		}
-		return nil, nil
-	}
-	return acquireLock(filepath.Join(memoryDir, ".backup.lock"), restoreLockWait)
-}
-
 // CreateFullBackup writes a portable installation archive and keeps the
 // configured number of full archives.
 func CreateFullBackup(ctx context.Context, opts BackupOptions) (BackupInfo, error) {
@@ -52,18 +39,11 @@ func CreateFullBackup(ctx context.Context, opts BackupOptions) (BackupInfo, erro
 		return BackupInfo{}, fmt.Errorf("statebackup: create backup dir: %w", err)
 	}
 	_ = os.Chmod(backupDir, 0o700)
-	lock, err := acquireLock(filepath.Join(backupDir, lockName), restoreLockWait)
+	lock, err := acquireFullOperationLock(ctx, opts.Home, opts.ConfigPath, opts.Workspace, opts.MemoryDBPath, restoreLockWait, false)
 	if err != nil {
 		return BackupInfo{}, err
 	}
 	defer lock.Release()
-	memoryLock, err := acquireWorkspaceMemoryLock(opts.Workspace, opts.MemoryDBPath)
-	if err != nil {
-		return BackupInfo{}, err
-	}
-	if memoryLock != nil {
-		defer memoryLock.Release()
-	}
 
 	pruneFullTempDirs(backupDir)
 	tmpRoot, err := os.MkdirTemp(backupDir, ".full-tmp-")
@@ -72,7 +52,7 @@ func CreateFullBackup(ctx context.Context, opts BackupOptions) (BackupInfo, erro
 	}
 	defer os.RemoveAll(tmpRoot)
 
-	files, excluded, err := collectSources(opts, tmpRoot)
+	files, excluded, memoryProof, err := collectSources(ctx, opts, tmpRoot)
 	if err != nil {
 		return BackupInfo{}, err
 	}
@@ -86,6 +66,7 @@ func CreateFullBackup(ctx context.Context, opts BackupOptions) (BackupInfo, erro
 		AppVersion:    config.Version,
 		Files:         files,
 		Excluded:      excluded,
+		MemoryProof:   memoryProof,
 	}
 	manifestJSON, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
@@ -151,28 +132,28 @@ func pruneFullTempDirs(dir string) {
 	}
 }
 
-func collectSources(opts BackupOptions, tmpRoot string) ([]ArchiveFile, []string, error) {
+func collectSources(ctx context.Context, opts BackupOptions, tmpRoot string) ([]ArchiveFile, []string, *memstore.MemoryPairProof, error) {
 	home := filepath.Clean(opts.Home)
 	workspace := filepath.Clean(opts.Workspace)
 	if home == workspace {
-		return nil, nil, fmt.Errorf("statebackup: workspace must not equal PICOCLAW_HOME")
+		return nil, nil, nil, fmt.Errorf("statebackup: workspace must not equal PICOCLAW_HOME")
 	}
 	backupDir := backupDirFor(home)
 	if workspace == backupDir || strings.HasPrefix(workspace, backupDir+string(os.PathSeparator)) {
-		return nil, nil, fmt.Errorf("statebackup: workspace must not be inside the backup directory")
+		return nil, nil, nil, fmt.Errorf("statebackup: workspace must not be inside the backup directory")
 	}
 	if info, err := os.Stat(workspace); err != nil || !info.IsDir() {
-		return nil, nil, fmt.Errorf("statebackup: workspace is not a directory: %s", workspace)
+		return nil, nil, nil, fmt.Errorf("statebackup: workspace is not a directory: %s", workspace)
 	}
 	if info, err := os.Lstat(workspace); err == nil && info.Mode()&os.ModeSymlink != 0 {
-		return nil, nil, fmt.Errorf("statebackup: workspace symlinks are not supported for full migration: %s", workspace)
+		return nil, nil, nil, fmt.Errorf("statebackup: workspace symlinks are not supported for full migration: %s", workspace)
 	}
 	memoryDB := memstore.ResolveDBPath(workspace, opts.MemoryDBPath)
 	if rel, relErr := filepath.Rel(workspace, memoryDB); relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
-		return nil, nil, fmt.Errorf("statebackup: memory.db_path must be inside the workspace for full migration")
+		return nil, nil, nil, fmt.Errorf("statebackup: memory.db_path must be inside the workspace for full migration")
 	}
 	if info, err := os.Stat(opts.ConfigPath); err != nil || info.IsDir() {
-		return nil, nil, fmt.Errorf("statebackup: config file is missing: %s", opts.ConfigPath)
+		return nil, nil, nil, fmt.Errorf("statebackup: config file is missing: %s", opts.ConfigPath)
 	}
 	var sources []sourceFile
 	excluded := []string{
@@ -206,11 +187,11 @@ func collectSources(opts BackupOptions, tmpRoot string) ([]ArchiveFile, []string
 	for _, name := range []string{"skills", "state"} {
 		root := filepath.Join(home, name)
 		if err := walkSource(root, "home/"+name, add, &excluded, nil); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
 	extra := []string{}
-	memoryDir := filepath.Dir(memstore.ResolveDBPath(workspace, opts.MemoryDBPath))
+	memoryDir := filepath.Dir(memoryDB)
 	if rel, relErr := filepath.Rel(workspace, memoryDir); relErr == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
 		prefix := filepath.ToSlash(filepath.Join("workspace", rel))
 		extra = append(extra,
@@ -222,36 +203,84 @@ func collectSources(opts BackupOptions, tmpRoot string) ([]ArchiveFile, []string
 			prefix+"/*.backup-*",
 		)
 	}
-	if err := walkSource(workspace, "workspace", add, &excluded, extra); err != nil {
-		return nil, nil, err
+	// The ledger is snapshotted together with memory.db under one write barrier;
+	// exclude the raw file from the normal walk so it cannot be copied on its own.
+	walkExtra := append([]string{}, extra...)
+	ledgerPath := memstore.LedgerPathFor(memoryDB)
+	if _, err := os.Stat(memoryDB); err == nil {
+		if _, ledgerErr := os.Stat(ledgerPath); ledgerErr != nil {
+			return nil, nil, nil, fmt.Errorf("statebackup: memory database has no forget ledger: %w", ledgerErr)
+		}
+	}
+	if _, err := os.Stat(ledgerPath); err == nil {
+		if _, dbErr := os.Stat(memoryDB); dbErr != nil {
+			return nil, nil, nil, fmt.Errorf("statebackup: forget ledger has no memory database: %w", dbErr)
+		}
+	}
+	if err := walkSource(workspace, "workspace", add, &excluded, walkExtra); err != nil {
+		return nil, nil, nil, err
 	}
 	if len(sources) == 0 {
-		return nil, excluded, fmt.Errorf("statebackup: no source files found")
+		return nil, excluded, nil, fmt.Errorf("statebackup: no source files found")
 	}
 	sort.Strings(excluded)
+	var memoryRel, ledgerRel string
+	for _, src := range sources {
+		cleanPath := filepath.Clean(src.path)
+		if cleanPath == filepath.Clean(memoryDB) {
+			memoryRel = src.rel
+		}
+		if cleanPath == filepath.Clean(ledgerPath) {
+			ledgerRel = src.rel
+		}
+	}
+	if (memoryRel == "") != (ledgerRel == "") {
+		return nil, nil, nil, fmt.Errorf("statebackup: memory database and forget ledger must be archived together")
+	}
+	snapshotted := map[string]bool{}
+	var pairProof *memstore.MemoryPairProof
+	if memoryRel != "" {
+		dstMemory := filepath.Join(tmpRoot, filepath.FromSlash(memoryRel))
+		dstLedger := filepath.Join(tmpRoot, filepath.FromSlash(ledgerRel))
+		if err := os.MkdirAll(filepath.Dir(dstMemory), 0o700); err != nil {
+			return nil, nil, nil, err
+		}
+		if err := os.MkdirAll(filepath.Dir(dstLedger), 0o700); err != nil {
+			return nil, nil, nil, err
+		}
+		proof, err := memstore.SnapshotMemoryPair(ctx, memoryDB, dstMemory, dstLedger)
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("statebackup: snapshot memory pair: %w", err)
+		}
+		pairProof = &proof
+		snapshotted[memoryRel] = true
+		snapshotted[ledgerRel] = true
+	}
 	files := make([]ArchiveFile, 0, len(sources))
 	for _, src := range sources {
 		dst := filepath.Join(tmpRoot, filepath.FromSlash(src.rel))
 		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
-		if isSQLiteName(src.rel) && isSQLiteFile(src.path) {
-			if err := snapshotSQLite(src.path, dst); err != nil {
-				return nil, nil, fmt.Errorf("statebackup: snapshot %s: %w", src.rel, err)
+		if !snapshotted[src.rel] {
+			if isSQLiteName(src.rel) && isSQLiteFile(src.path) {
+				if err := snapshotSQLite(src.path, dst); err != nil {
+					return nil, nil, nil, fmt.Errorf("statebackup: snapshot %s: %w", src.rel, err)
+				}
+			} else if err := copyFile(src.path, dst, 0o600); err != nil {
+				return nil, nil, nil, fmt.Errorf("statebackup: copy %s: %w", src.rel, err)
 			}
-		} else if err := copyFile(src.path, dst, 0o600); err != nil {
-			return nil, nil, fmt.Errorf("statebackup: copy %s: %w", src.rel, err)
 		}
 		hash, size, err := fileHash(dst)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		files = append(files, ArchiveFile{
 			Path: src.rel, Size: size, Mode: src.mode, SHA256: hash,
 		})
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
-	return files, excluded, nil
+	return files, excluded, pairProof, nil
 }
 
 func walkSource(root, relRoot string, add func(string, string), excluded *[]string, extra []string) error {
@@ -379,13 +408,17 @@ func VerifyArchive(path string) (Manifest, error) {
 		return Manifest{}, err
 	}
 	defer os.RemoveAll(tmp)
-	manifest, err := extractArchive(path, tmp)
+	return extractAndVerify(context.Background(), path, tmp)
+}
+
+func extractAndVerify(ctx context.Context, path, dst string) (Manifest, error) {
+	manifest, err := extractArchive(ctx, path, dst)
 	if err != nil {
 		return Manifest{}, err
 	}
 	for _, file := range manifest.Files {
-		if isSQLiteName(file.Path) && file.Size > 0 && isSQLiteFile(filepath.Join(tmp, filepath.FromSlash(file.Path))) {
-			if err := checkSQLite(filepath.Join(tmp, filepath.FromSlash(file.Path))); err != nil {
+		if isSQLiteName(file.Path) && file.Size > 0 && isSQLiteFile(filepath.Join(dst, filepath.FromSlash(file.Path))) {
+			if err := checkSQLite(filepath.Join(dst, filepath.FromSlash(file.Path))); err != nil {
 				return Manifest{}, fmt.Errorf("statebackup: %s: %w", file.Path, err)
 			}
 		}
@@ -421,7 +454,7 @@ func checkSQLite(path string) error {
 	return nil
 }
 
-func extractArchive(path, dstDir string) (Manifest, error) {
+func extractArchive(ctx context.Context, path, dstDir string) (Manifest, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return Manifest{}, err
@@ -437,6 +470,8 @@ func extractArchive(path, dstDir string) (Manifest, error) {
 	seen := map[string]bool{}
 	hashes := map[string]string{}
 	sizes := map[string]int64{}
+	entries := 0
+	var totalExpanded int64
 	for {
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
@@ -445,9 +480,19 @@ func extractArchive(path, dstDir string) (Manifest, error) {
 		if err != nil {
 			return Manifest{}, err
 		}
+		entries++
+		if entries > maxArchiveEntries {
+			return Manifest{}, fmt.Errorf("statebackup: archive has too many entries")
+		}
+		if hdr.Typeflag != tar.TypeReg && hdr.Typeflag != tar.TypeRegA {
+			return Manifest{}, fmt.Errorf("statebackup: unsupported archive entry type for %q", hdr.Name)
+		}
 		name := filepath.ToSlash(filepath.Clean(hdr.Name))
-		if name == "." || !safeRelative(name) {
+		if name == "." || !safeArchivePath(name) {
 			return Manifest{}, fmt.Errorf("statebackup: unsafe archive entry %q", hdr.Name)
+		}
+		if len(name) > maxArchivePathBytes || strings.Count(name, "/") > maxArchivePathDepth {
+			return Manifest{}, fmt.Errorf("statebackup: archive entry path is too deep or long")
 		}
 		if seen[name] {
 			return Manifest{}, fmt.Errorf("statebackup: duplicate archive entry %q", name)
@@ -456,21 +501,34 @@ func extractArchive(path, dstDir string) (Manifest, error) {
 		if hdr.Size < 0 || hdr.Size > maxEntrySize {
 			return Manifest{}, fmt.Errorf("statebackup: entry %q is too large", name)
 		}
+		if hdr.Size > maxArchiveTotalBytes-totalExpanded {
+			return Manifest{}, fmt.Errorf("statebackup: archive expanded size exceeds the limit")
+		}
+		limit := int64(maxEntrySize)
 		if name == manifestName {
-			data, err := io.ReadAll(io.LimitReader(tr, maxManifestSize+1))
+			limit = maxManifestSize
+		} else if name == "home/config.json" {
+			limit = maxArchiveConfigBytes
+		}
+		if hdr.Size > limit {
+			return Manifest{}, fmt.Errorf("statebackup: entry %q is too large", name)
+		}
+		if name == manifestName {
+			data, err := io.ReadAll(io.LimitReader(tr, limit+1))
 			if err != nil {
 				return Manifest{}, err
 			}
-			if int64(len(data)) > maxManifestSize {
+			if int64(len(data)) > limit {
 				return Manifest{}, fmt.Errorf("statebackup: manifest is too large")
+			}
+			totalExpanded += int64(len(data))
+			if totalExpanded > maxArchiveTotalBytes {
+				return Manifest{}, fmt.Errorf("statebackup: archive expanded size exceeds the limit")
 			}
 			if err := json.Unmarshal(data, &manifest); err != nil {
 				return Manifest{}, err
 			}
 			continue
-		}
-		if !safeRelative(name) {
-			return Manifest{}, fmt.Errorf("statebackup: unsafe archive entry %q", name)
 		}
 		outPath := filepath.Join(dstDir, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(outPath), 0o700); err != nil {
@@ -481,7 +539,7 @@ func extractArchive(path, dstDir string) (Manifest, error) {
 			return Manifest{}, err
 		}
 		hash := sha256.New()
-		written, copyErr := io.Copy(io.MultiWriter(out, hash), io.LimitReader(tr, maxEntrySize+1))
+		written, copyErr := io.Copy(io.MultiWriter(out, hash), io.LimitReader(tr, limit+1))
 		closeErr := out.Close()
 		if copyErr != nil {
 			return Manifest{}, copyErr
@@ -489,14 +547,22 @@ func extractArchive(path, dstDir string) (Manifest, error) {
 		if closeErr != nil {
 			return Manifest{}, closeErr
 		}
-		if written > maxEntrySize {
+		if written > limit {
 			return Manifest{}, fmt.Errorf("statebackup: entry %q is too large", name)
+		}
+		totalExpanded += written
+		if totalExpanded > maxArchiveTotalBytes {
+			return Manifest{}, fmt.Errorf("statebackup: archive expanded size exceeds the limit")
 		}
 		hashes[name] = hex.EncodeToString(hash.Sum(nil))
 		sizes[name] = written
 	}
-	if _, err := io.Copy(io.Discard, gz); err != nil {
+	trailing, err := io.Copy(io.Discard, io.LimitReader(gz, maxArchiveTrailingBytes+1))
+	if err != nil {
 		return Manifest{}, err
+	}
+	if trailing > maxArchiveTrailingBytes {
+		return Manifest{}, fmt.Errorf("statebackup: archive has too much trailing data")
 	}
 	if err := gz.Close(); err != nil {
 		return Manifest{}, err
@@ -507,6 +573,33 @@ func extractArchive(path, dstDir string) (Manifest, error) {
 	if len(manifest.Files) == 0 {
 		return Manifest{}, fmt.Errorf("statebackup: empty manifest")
 	}
+	if len(manifest.Files) > maxArchiveEntries {
+		return Manifest{}, fmt.Errorf("statebackup: manifest lists too many files")
+	}
+	listed := make(map[string]ArchiveFile, len(manifest.Files))
+	var declared int64
+	for _, file := range manifest.Files {
+		if !safeArchivePath(file.Path) || file.Path == manifestName ||
+			len(file.Path) > maxArchivePathBytes || strings.Count(file.Path, "/") > maxArchivePathDepth {
+			return Manifest{}, fmt.Errorf("statebackup: unsafe manifest path %q", file.Path)
+		}
+		if _, dup := listed[file.Path]; dup {
+			return Manifest{}, fmt.Errorf("statebackup: duplicate manifest entry %q", file.Path)
+		}
+		if file.Size < 0 || file.Size > maxEntrySize {
+			return Manifest{}, fmt.Errorf("statebackup: manifest entry %q is too large", file.Path)
+		}
+		if file.Size > maxArchiveTotalBytes-declared {
+			return Manifest{}, fmt.Errorf("statebackup: manifest expanded size exceeds the limit")
+		}
+		declared += file.Size
+		listed[file.Path] = file
+	}
+	for name := range hashes {
+		if _, ok := listed[name]; !ok {
+			return Manifest{}, fmt.Errorf("statebackup: archive contains unlisted entry %s", name)
+		}
+	}
 	for _, file := range manifest.Files {
 		if hashes[file.Path] != file.SHA256 || sizes[file.Path] != file.Size {
 			return Manifest{}, fmt.Errorf("statebackup: checksum mismatch for %s", file.Path)
@@ -515,11 +608,85 @@ func extractArchive(path, dstDir string) (Manifest, error) {
 	if !seen["home/config.json"] {
 		return Manifest{}, fmt.Errorf("statebackup: archive is missing home/config.json")
 	}
+	configData, err := os.ReadFile(filepath.Join(dstDir, "home", "config.json"))
+	if err != nil {
+		return Manifest{}, fmt.Errorf("statebackup: read config.json: %w", err)
+	}
 	var cfg map[string]any
-	if err := json.Unmarshal(mustReadFile(filepath.Join(dstDir, "home", "config.json")), &cfg); err != nil {
+	if err := json.Unmarshal(configData, &cfg); err != nil {
 		return Manifest{}, fmt.Errorf("statebackup: invalid config.json: %w", err)
 	}
+	dbPath, ledgerPath, hasMemory, err := archiveMemoryPaths(dstDir)
+	if err != nil {
+		return Manifest{}, err
+	}
+	dbExists := fileExists(dbPath)
+	ledgerExists := fileExists(ledgerPath)
+	if dbExists != ledgerExists {
+		return Manifest{}, fmt.Errorf("statebackup: archive memory database and forget ledger must be paired")
+	}
+	if hasMemory && dbExists {
+		if manifest.MemoryProof != nil {
+			if err := memstore.VerifyMemoryPairProof(ctx, dbPath, *manifest.MemoryProof); err != nil {
+				return Manifest{}, fmt.Errorf("statebackup: archive memory pair: %w", err)
+			}
+		}
+		if err := memstore.ValidateMemorySnapshot(ctx, dbPath); err != nil {
+			return Manifest{}, fmt.Errorf("statebackup: archive memory snapshot: %w", err)
+		}
+	}
 	return manifest, nil
+}
+
+type archiveConfigShape struct {
+	Agents struct {
+		Defaults struct {
+			Workspace string `json:"workspace"`
+		} `json:"defaults"`
+	} `json:"agents"`
+	Memory struct {
+		DBPath string `json:"db_path"`
+	} `json:"memory"`
+}
+
+func archiveMemoryPaths(extractDir string) (dbPath, ledgerPath string, hasMemory bool, err error) {
+	data, err := os.ReadFile(filepath.Join(extractDir, "home", "config.json"))
+	if err != nil {
+		return "", "", false, fmt.Errorf("statebackup: read archive config: %w", err)
+	}
+	var cfg archiveConfigShape
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return "", "", false, fmt.Errorf("statebackup: decode archive config: %w", err)
+	}
+	dbRel := strings.TrimSpace(cfg.Memory.DBPath)
+	if dbRel == "" {
+		dbRel = "memory/memory.db"
+	}
+	if filepath.IsAbs(dbRel) {
+		oldWorkspace := strings.TrimSpace(cfg.Agents.Defaults.Workspace)
+		if oldWorkspace == "" {
+			return "", "", false, fmt.Errorf("statebackup: archive memory.db_path is absolute without an archive workspace")
+		}
+		rel, relErr := filepath.Rel(oldWorkspace, dbRel)
+		if relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+			return "", "", false, fmt.Errorf("statebackup: archive memory.db_path is outside the archived workspace")
+		}
+		dbRel = rel
+	}
+	workspaceRoot := filepath.Join(extractDir, "workspace")
+	dbPath = filepath.Join(workspaceRoot, filepath.FromSlash(dbRel))
+	rel, relErr := filepath.Rel(workspaceRoot, dbPath)
+	if relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return "", "", false, fmt.Errorf("statebackup: archive memory.db_path escapes the archived workspace")
+	}
+	ledgerPath = filepath.Join(filepath.Dir(dbPath), "forget-ledger.db")
+	hasMemory = fileExists(dbPath) || fileExists(ledgerPath)
+	return dbPath, ledgerPath, hasMemory, nil
+}
+
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
 }
 
 func safeRelative(name string) bool {
@@ -530,9 +697,14 @@ func safeRelative(name string) bool {
 	return !strings.Contains(name, `\..\`) && !strings.HasPrefix(name, `..\`)
 }
 
-func mustReadFile(path string) []byte {
-	data, _ := os.ReadFile(path)
-	return data
+func safeArchivePath(name string) bool {
+	if name == manifestName {
+		return true
+	}
+	if !safeRelative(name) {
+		return false
+	}
+	return strings.HasPrefix(name, "home/") || strings.HasPrefix(name, "workspace/")
 }
 
 func InspectArchive(path string) (BackupInfo, error) {
@@ -582,6 +754,9 @@ func readManifest(path string) (Manifest, error) {
 	}
 	if manifest.FormatVersion != formatVersion || manifest.Scope != "full" {
 		return Manifest{}, fmt.Errorf("statebackup: unsupported manifest")
+	}
+	if len(manifest.Files) > maxArchiveEntries {
+		return Manifest{}, fmt.Errorf("statebackup: manifest lists too many files")
 	}
 	return manifest, nil
 }

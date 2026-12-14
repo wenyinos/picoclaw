@@ -7,11 +7,14 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sipeed/picoclaw/pkg/resourcelock"
 )
 
 func openBackupTestStore(t *testing.T) (*Store, string, string) {
 	t.Helper()
 	workspace := t.TempDir()
+	t.Setenv("PICOCLAW_HOME", workspace)
 	dbPath := "memory/memory.db"
 	store, err := Open(ResolveDBPath(workspace, dbPath))
 	if err != nil {
@@ -242,14 +245,12 @@ func TestCreateBackupUsesConfiguredRetention(t *testing.T) {
 
 func TestCreateBackupHonorsCrossProcessLock(t *testing.T) {
 	store, _, _ := openBackupTestStore(t)
-	dir := BackupDirFor(store.Path())
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
 	oldTimeout := backupLockTimeout
 	backupLockTimeout = 50 * time.Millisecond
 	t.Cleanup(func() { backupLockTimeout = oldTimeout })
-	lock, err := acquireBackupLock(filepath.Join(dir, backupLockName), time.Second)
+	home := resourcelock.DefaultHome()
+	lock, err := resourcelock.Acquire(context.Background(), resourcelock.LockDir(home), time.Second,
+		resourcelock.PathSpec(filepath.Join(home, "backups"), resourcelock.Exclusive))
 	if err != nil {
 		t.Fatal(err)
 	}

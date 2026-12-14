@@ -2,7 +2,6 @@ package statebackup
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,11 +15,30 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/memstore"
+	"github.com/sipeed/picoclaw/pkg/resourcelock"
 )
+
+// DisasterRestoreConfirmation is the explicit owner phrase required to replace
+// an installation whose active ledger cannot be compared with the archive.
+const DisasterRestoreConfirmation = "REPLACE-UNVERIFIED-FULL-INSTALL"
 
 // RequestFullRestore validates an archive, stages a private copy and records a
 // pending full restore. Nothing in the live installation is replaced here.
 func RequestFullRestore(ctx context.Context, opts BackupOptions, archiveName string, migrate bool) (RestoreStatus, error) {
+	return requestFullRestore(ctx, opts, archiveName, migrate, false)
+}
+
+// RequestDisasterFullRestore is the explicit owner-only disaster path. It
+// requires the exact confirmation phrase, still verifies the archive itself,
+// and isolates the old installation in the pre-restore rollback directory.
+func RequestDisasterFullRestore(ctx context.Context, opts BackupOptions, archiveName string, migrate bool, confirm string) (RestoreStatus, error) {
+	if strings.TrimSpace(confirm) != DisasterRestoreConfirmation {
+		return RestoreStatus{}, fmt.Errorf("statebackup: disaster restore requires the exact confirmation phrase")
+	}
+	return requestFullRestore(ctx, opts, archiveName, migrate, true)
+}
+
+func requestFullRestore(ctx context.Context, opts BackupOptions, archiveName string, migrate, allowUnverified bool) (RestoreStatus, error) {
 	if strings.TrimSpace(opts.Home) == "" || strings.TrimSpace(opts.ConfigPath) == "" || strings.TrimSpace(opts.Workspace) == "" {
 		return RestoreStatus{}, fmt.Errorf("statebackup: home, config path and workspace are required")
 	}
@@ -30,7 +48,7 @@ func RequestFullRestore(ctx context.Context, opts BackupOptions, archiveName str
 		return RestoreStatus{}, fmt.Errorf("statebackup: invalid archive name")
 	}
 	backupDir := backupDirFor(home)
-	lock, err := acquireLock(filepath.Join(backupDir, lockName), restoreLockWait)
+	lock, err := acquireFullOperationLock(ctx, home, opts.ConfigPath, opts.Workspace, opts.MemoryDBPath, restoreLockWait, false)
 	if err != nil {
 		return RestoreStatus{}, err
 	}
@@ -44,8 +62,18 @@ func RequestFullRestore(ctx context.Context, opts BackupOptions, archiveName str
 	} else if pending {
 		return RestoreStatus{}, fmt.Errorf("statebackup: cancel the pending memory restore before queuing a full restore")
 	}
-	if _, err := VerifyArchive(archivePath); err != nil {
+	verifyDir, err := os.MkdirTemp(backupDir, ".full-verify-")
+	if err != nil {
 		return RestoreStatus{}, err
+	}
+	defer os.RemoveAll(verifyDir)
+	if _, err := extractAndVerify(ctx, archivePath, verifyDir); err != nil {
+		return RestoreStatus{}, err
+	}
+	if !allowUnverified {
+		if err := checkFullLedgerFreshness(ctx, verifyDir, opts.Workspace, opts.MemoryDBPath); err != nil {
+			return RestoreStatus{}, err
+		}
 	}
 	sha, size, err := fileHash(archivePath)
 	if err != nil {
@@ -56,29 +84,31 @@ func RequestFullRestore(ctx context.Context, opts BackupOptions, archiveName str
 		return RestoreStatus{}, err
 	}
 	pending := pendingRestore{
-		Version:         formatVersion,
-		Archive:         stagedName,
-		OriginalName:    name,
-		SHA256:          sha,
-		ArchiveSize:     size,
-		ConfigPath:      opts.ConfigPath,
-		TargetWorkspace: opts.Workspace,
-		MemoryDBPath:    portableMemoryDBPath(opts.Workspace, opts.MemoryDBPath),
-		Migrate:         migrate,
-		RequestedAt:     time.Now().UTC().Format(time.RFC3339),
+		Version:               formatVersion,
+		Archive:               stagedName,
+		OriginalName:          name,
+		SHA256:                sha,
+		ArchiveSize:           size,
+		ConfigPath:            opts.ConfigPath,
+		TargetWorkspace:       opts.Workspace,
+		MemoryDBPath:          portableMemoryDBPath(opts.Workspace, opts.MemoryDBPath),
+		Migrate:               migrate,
+		AllowUnverifiedLedger: allowUnverified,
+		RequestedAt:           time.Now().UTC().Format(time.RFC3339),
 	}
 	if err := writePending(home, pending); err != nil {
 		return RestoreStatus{}, err
 	}
 	return RestoreStatus{
-		Pending:         true,
-		ArchiveName:     name,
-		ArchiveSize:     size,
-		SHA256:          sha,
-		RequestedAt:     pending.RequestedAt,
-		TargetWorkspace: opts.Workspace,
-		Migrate:         migrate,
-		RestartRequired: true,
+		Pending:          true,
+		ArchiveName:      name,
+		ArchiveSize:      size,
+		SHA256:           sha,
+		RequestedAt:      pending.RequestedAt,
+		TargetWorkspace:  opts.Workspace,
+		Migrate:          migrate,
+		UnverifiedLedger: allowUnverified,
+		RestartRequired:  true,
 	}, nil
 }
 
@@ -96,22 +126,25 @@ func FullRestoreStatusFor(home string) (RestoreStatus, error) {
 		}
 	}
 	return RestoreStatus{
-		Pending:         true,
-		ArchiveName:     pending.OriginalName,
-		ArchiveSize:     size,
-		SHA256:          pending.SHA256,
-		RequestedAt:     pending.RequestedAt,
-		TargetWorkspace: pending.TargetWorkspace,
-		Migrate:         pending.Migrate,
-		RestartRequired: true,
+		Pending:          true,
+		ArchiveName:      pending.OriginalName,
+		ArchiveSize:      size,
+		SHA256:           pending.SHA256,
+		RequestedAt:      pending.RequestedAt,
+		TargetWorkspace:  pending.TargetWorkspace,
+		Migrate:          pending.Migrate,
+		UnverifiedLedger: pending.AllowUnverifiedLedger,
+		RestartRequired:  true,
 	}, nil
 }
 
 // CancelFullRestore removes a queued full restore and its staged archive.
 func CancelFullRestore(home string) error {
-	lock, err := acquireLock(filepath.Join(backupDirFor(home), lockName), 5*time.Second)
+	lock, err := resourcelock.Acquire(context.Background(), fullLockDir(home), 5*time.Second,
+		resourcelock.PathSpec(filepath.Join(home, backupDirName), resourcelock.Exclusive),
+		resourcelock.PathSpec(home, resourcelock.Shared))
 	if err != nil {
-		return err
+		return fmt.Errorf("statebackup: another full backup or restore is running: %w", err)
 	}
 	defer lock.Release()
 	if err := os.Remove(filepath.Join(home, pendingName)); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -128,11 +161,6 @@ func ApplyPendingFullRestore(ctx context.Context, home, configPath string) (Rest
 	if strings.TrimSpace(configPath) == "" {
 		configPath = filepath.Join(home, "config.json")
 	}
-	lock, err := acquireLock(filepath.Join(backupDirFor(home), lockName), restoreLockWait)
-	if err != nil {
-		return RestoreReport{}, err
-	}
-	defer lock.Release()
 	pending, err := readPending(home)
 	if err != nil {
 		return RestoreReport{}, err
@@ -140,6 +168,31 @@ func ApplyPendingFullRestore(ctx context.Context, home, configPath string) (Rest
 	if pending == nil {
 		return RestoreReport{}, nil
 	}
+	baseLock, err := acquireFullRestoreBaseLock(ctx, home, restoreLockWait)
+	if err != nil {
+		return RestoreReport{}, err
+	}
+	defer baseLock.Release()
+	// Re-read under the lock: another process may have consumed the request.
+	pending, err = readPending(home)
+	if err != nil {
+		return RestoreReport{}, err
+	}
+	if pending == nil {
+		return RestoreReport{}, nil
+	}
+	targetWorkspace := resolveTargetWorkspace(home, pending.TargetWorkspace)
+	restoreDBPath := memstore.ResolveDBPath(targetWorkspace, pending.MemoryDBPath)
+	restoreDataLock, err := resourcelock.Acquire(ctx, fullLockDir(home), restoreLockWait,
+		resourcelock.PathSpec(configPath, resourcelock.Exclusive),
+		resourcelock.PathSpec(targetWorkspace, resourcelock.Exclusive),
+		resourcelock.PathSpec(filepath.Dir(restoreDBPath), resourcelock.Exclusive),
+		resourcelock.PathSpec(restoreDBPath, resourcelock.Exclusive),
+	)
+	if err != nil {
+		return RestoreReport{}, fmt.Errorf("statebackup: another full backup or restore is running: %w", err)
+	}
+	defer restoreDataLock.Release()
 	removeApplyTempDirs(home)
 	staged := filepath.Join(home, filepath.Base(pending.Archive))
 	if filepath.Base(pending.Archive) != pending.Archive || pending.Archive != stagedName {
@@ -157,20 +210,15 @@ func ApplyPendingFullRestore(ctx context.Context, home, configPath string) (Rest
 		return RestoreReport{}, err
 	}
 	defer os.RemoveAll(tmpDir)
-	manifest, err := extractArchive(staged, tmpDir)
+	manifest, err := extractAndVerify(ctx, staged, tmpDir)
 	if err != nil {
 		return RestoreReport{}, err
 	}
-	targetWorkspace := resolveTargetWorkspace(home, pending.TargetWorkspace)
-	memoryLock, err := acquireWorkspaceMemoryLock(targetWorkspace, pending.MemoryDBPath)
-	if err != nil {
-		return RestoreReport{}, err
-	}
-	if memoryLock != nil {
-		defer memoryLock.Release()
-	}
-	if err := checkFullLedgerFreshness(tmpDir, targetWorkspace, pending.MemoryDBPath); err != nil {
-		return RestoreReport{}, err
+	unverifiedReplacement := pending.AllowUnverifiedLedger
+	if !unverifiedReplacement {
+		if err := checkFullLedgerFreshness(ctx, tmpDir, targetWorkspace, pending.MemoryDBPath); err != nil {
+			return RestoreReport{}, err
+		}
 	}
 	if err := validateExtractedConfig(tmpDir, manifest); err != nil {
 		return RestoreReport{}, err
@@ -232,14 +280,15 @@ func ApplyPendingFullRestore(ctx context.Context, home, configPath string) (Rest
 	removeApplyTempDirs(home)
 	pruneRollbacks(backupDirFor(home), filepath.Base(rollbackDir))
 	report := RestoreReport{
-		Applied:     true,
-		ArchiveName: pending.OriginalName,
-		RestoredAt:  time.Now().UTC().Format(time.RFC3339),
-		RollbackDir: filepath.Base(rollbackDir),
-		ConfigPath:  configPath,
-		Workspace:   targetWorkspace,
-		Migrated:    migrated,
-		Health:      health,
+		Applied:                     true,
+		ArchiveName:                 pending.OriginalName,
+		RestoredAt:                  time.Now().UTC().Format(time.RFC3339),
+		RollbackDir:                 filepath.Base(rollbackDir),
+		ConfigPath:                  configPath,
+		Workspace:                   targetWorkspace,
+		Migrated:                    migrated,
+		UnverifiedLedgerReplacement: unverifiedReplacement,
+		Health:                      health,
 	}
 	_ = writeLastReport(home, report)
 	return report, nil
@@ -287,92 +336,30 @@ func resolveTargetWorkspace(home, requested string) string {
 	return filepath.Join(home, "workspace")
 }
 
-// checkFullLedgerFreshness refuses a full archive whose forget ledger is
-// older than the live one. Full restores replace the entire installation, so
-// without this check an old archive could resurrect forgotten content.
-func checkFullLedgerFreshness(tmpDir, targetWorkspace, memoryDBPath string) error {
-	memoryDir := filepath.Dir(memstore.ResolveDBPath(targetWorkspace, memoryDBPath))
-	relMemoryDir, relErr := filepath.Rel(targetWorkspace, memoryDir)
-	if relErr != nil || relMemoryDir == ".." || strings.HasPrefix(relMemoryDir, ".."+string(os.PathSeparator)) {
+// checkFullLedgerFreshness resolves the ledger from the archive's own config
+// and compares it with the active installation. A full restore replaces the
+// entire installation, so an older or unprovable ledger must be rejected before
+// any file is moved.
+func checkFullLedgerFreshness(ctx context.Context, tmpDir, targetWorkspace, memoryDBPath string) error {
+	dbPath, ledgerPath, hasMemory, err := archiveMemoryPaths(tmpDir)
+	if err != nil {
+		return err
+	}
+	if !hasMemory {
 		return nil
 	}
-	archiveLedger := filepath.Join(tmpDir, "workspace", relMemoryDir, "forget-ledger.db")
-	if _, err := os.Stat(archiveLedger); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		return err
+	if !fileExists(dbPath) || !fileExists(ledgerPath) {
+		return fmt.Errorf("statebackup: archive memory database and forget ledger must be paired")
 	}
-	activeLedger := filepath.Join(memoryDir, "forget-ledger.db")
-	if _, err := os.Stat(activeLedger); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		return err
-	}
-	backupUUID, backupSeq, backupPending, err := ledgerWatermark(archiveLedger)
+	archiveSnap, err := memstore.ReadLedgerSnapshotFile(ctx, ledgerPath)
 	if err != nil {
 		return fmt.Errorf("statebackup: archive forget ledger: %w", err)
 	}
-	activeUUID, activeSeq, activePending, err := ledgerWatermark(activeLedger)
-	if err != nil {
-		// A damaged active ledger cannot be compared; the verified archive is
-		// the explicit recovery source.
-		return nil
-	}
-	if backupUUID == activeUUID {
-		if backupSeq < activeSeq || backupPending < activePending {
-			return fmt.Errorf("statebackup: archive forget ledger is older than the active ledger; restoring it could resurrect forgotten memories")
-		}
-		return nil
-	}
-	entries, err := countFullMemoryEntries(targetWorkspace, memoryDBPath)
-	if err != nil {
-		return nil
-	}
-	if entries > 0 {
-		return fmt.Errorf("statebackup: archive forget ledger identity differs from the active installation")
+	targetDB := memstore.ResolveDBPath(targetWorkspace, memoryDBPath)
+	if _, err := memstore.ValidateRestoreLedgerAgainstActive(ctx, targetDB, archiveSnap); err != nil {
+		return fmt.Errorf("statebackup: %w", err)
 	}
 	return nil
-}
-
-func ledgerWatermark(path string) (string, int64, int64, error) {
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		return "", 0, 0, err
-	}
-	defer db.Close()
-	db.SetMaxOpenConns(1)
-	var uuid string
-	if err := db.QueryRow(`SELECT value FROM ledger_meta WHERE key='ledger_uuid'`).Scan(&uuid); err != nil {
-		return "", 0, 0, err
-	}
-	var seq, pending int64
-	if err := db.QueryRow(`SELECT COALESCE(MAX(seq),0), COALESCE(SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END),0) FROM forget_journal`).Scan(&seq, &pending); err != nil {
-		return "", 0, 0, err
-	}
-	return uuid, seq, pending, nil
-}
-
-func countFullMemoryEntries(workspace, memoryDBPath string) (int, error) {
-	path := memstore.ResolveDBPath(workspace, memoryDBPath)
-	if _, err := os.Stat(path); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return 0, nil
-		}
-		return 0, err
-	}
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		return 0, err
-	}
-	defer db.Close()
-	db.SetMaxOpenConns(1)
-	var count int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM entries`).Scan(&count); err != nil {
-		return 0, err
-	}
-	return count, nil
 }
 
 func validateExtractedConfig(tmpDir string, _ Manifest) error {
@@ -381,6 +368,60 @@ func validateExtractedConfig(tmpDir string, _ Manifest) error {
 		return fmt.Errorf("statebackup: archive is missing home/config.json")
 	}
 	return nil
+}
+
+const rollbackManifestName = "rollback-manifest.json"
+
+type rollbackMove struct {
+	OriginalPath string `json:"original_path"`
+	RollbackPath string `json:"rollback_path"`
+	Kind         string `json:"kind"`
+}
+
+type rollbackManifest struct {
+	Version int            `json:"version"`
+	Moves   []rollbackMove `json:"moves"`
+}
+
+func writeRollbackManifest(dir string, manifest rollbackManifest) error {
+	data, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(dir, rollbackManifestName)
+	tmp := path + ".tmp-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	_ = os.Remove(path)
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+func readRollbackManifest(dir string) (rollbackManifest, error) {
+	data, err := os.ReadFile(filepath.Join(dir, rollbackManifestName))
+	if err != nil {
+		return rollbackManifest{}, err
+	}
+	var manifest rollbackManifest
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		return rollbackManifest{}, err
+	}
+	if manifest.Version != 1 {
+		return rollbackManifest{}, fmt.Errorf("statebackup: unsupported rollback manifest version %d", manifest.Version)
+	}
+	return manifest, nil
+}
+
+func pathWithin(parent, child string) bool {
+	rel, err := filepath.Rel(parent, child)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)))
 }
 
 func moveCurrentInstall(home, configPath, workspace, rollbackDir string) error {
@@ -393,32 +434,74 @@ func moveCurrentInstall(home, configPath, workspace, rollbackDir string) error {
 		filepath.Join(home, "state"),
 		workspace,
 	}
-	type moved struct{ src, dst string }
-	movedList := make([]moved, 0, len(paths))
-	undo := func() error {
-		var firstErr error
-		for i := len(movedList) - 1; i >= 0; i-- {
-			if err := os.Rename(movedList[i].dst, movedList[i].src); err != nil && firstErr == nil {
-				firstErr = err
-			}
-		}
-		return firstErr
-	}
+	existing := make([]string, 0, len(paths))
 	for _, path := range paths {
+		path = filepath.Clean(path)
 		if _, err := os.Lstat(path); err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				continue
 			}
+			return err
+		}
+		existing = append(existing, path)
+	}
+	for i := 0; i < len(existing); i++ {
+		for j := i + 1; j < len(existing); j++ {
+			if existing[i] == existing[j] || pathWithin(existing[i], existing[j]) || pathWithin(existing[j], existing[i]) {
+				return fmt.Errorf("statebackup: restore paths overlap: %s and %s", existing[i], existing[j])
+			}
+		}
+		if pathWithin(existing[i], rollbackDir) || pathWithin(rollbackDir, existing[i]) {
+			return fmt.Errorf("statebackup: rollback directory overlaps restore target %s", existing[i])
+		}
+		same, err := sameFilesystem(existing[i], rollbackDir)
+		if err != nil {
+			return err
+		}
+		if !same {
+			return fmt.Errorf("statebackup: cannot move %s to rollback across filesystems", existing[i])
+		}
+	}
+	manifest := rollbackManifest{Version: 1}
+	if err := writeRollbackManifest(rollbackDir, manifest); err != nil {
+		return fmt.Errorf("statebackup: write rollback manifest: %w", err)
+	}
+	undo := func() error {
+		manifest, readErr := readRollbackManifest(rollbackDir)
+		if readErr != nil {
+			return readErr
+		}
+		var firstErr error
+		for i := len(manifest.Moves) - 1; i >= 0; i-- {
+			move := manifest.Moves[i]
+			if err := os.MkdirAll(filepath.Dir(move.OriginalPath), 0o700); err != nil && firstErr == nil {
+				firstErr = err
+				continue
+			}
+			if err := os.Rename(move.RollbackPath, move.OriginalPath); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+		if firstErr == nil {
+			_ = os.Remove(filepath.Join(rollbackDir, rollbackManifestName))
+		}
+		return firstErr
+	}
+	for i, path := range existing {
+		info, err := os.Lstat(path)
+		if err != nil {
 			if rbErr := undo(); rbErr != nil {
 				return fmt.Errorf("%w; rollback failed: %v", err, rbErr)
 			}
 			return err
 		}
 		rel, err := filepath.Rel(home, path)
-		if err != nil || strings.HasPrefix(rel, "..") {
-			rel = filepath.Base(path)
+		var dst string
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+			dst = filepath.Join(rollbackDir, rel)
+		} else {
+			dst = filepath.Join(rollbackDir, "external", fmt.Sprintf("%d-%s", i, filepath.Base(path)))
 		}
-		dst := filepath.Join(rollbackDir, rel)
 		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 			if rbErr := undo(); rbErr != nil {
 				return fmt.Errorf("%w; rollback failed: %v", err, rbErr)
@@ -427,11 +510,21 @@ func moveCurrentInstall(home, configPath, workspace, rollbackDir string) error {
 		}
 		if err := os.Rename(path, dst); err != nil {
 			if rbErr := undo(); rbErr != nil {
-				return fmt.Errorf("%w; rollback failed: %v", err, rbErr)
+				return fmt.Errorf("statebackup: move %s to rollback: %w; rollback failed: %v", path, err, rbErr)
 			}
 			return fmt.Errorf("statebackup: move %s to rollback: %w", path, err)
 		}
-		movedList = append(movedList, moved{src: path, dst: dst})
+		kind := "file"
+		if info.IsDir() {
+			kind = "dir"
+		}
+		manifest.Moves = append(manifest.Moves, rollbackMove{OriginalPath: path, RollbackPath: dst, Kind: kind})
+		if err := writeRollbackManifest(rollbackDir, manifest); err != nil {
+			if rbErr := undo(); rbErr != nil {
+				return fmt.Errorf("statebackup: record rollback move: %w; rollback failed: %v", err, rbErr)
+			}
+			return fmt.Errorf("statebackup: record rollback move: %w", err)
+		}
 	}
 	return nil
 }
@@ -521,35 +614,38 @@ func validateRestoredMemory(ctx context.Context, cfg *config.Config, targetWorks
 		}
 		return nil, false, err
 	}
-	store, err := memstore.Open(dbPath)
+	schema, err := memstore.SchemaVersionAt(dbPath)
 	if err != nil {
-		return nil, false, fmt.Errorf("statebackup: restored memory database is invalid: %w", err)
+		return nil, false, fmt.Errorf("statebackup: inspect restored memory schema: %w", err)
 	}
-	defer store.Close()
 	migrated := false
-	if store.PendingMigration() {
+	if schema == 3 {
 		if !migrate {
 			return nil, false, fmt.Errorf("statebackup: restored memory uses schema v3; retry with migrate enabled")
 		}
-		if _, err := store.ApplyMigration(ctx); err != nil {
-			return nil, false, fmt.Errorf("statebackup: migrate restored memory: %w", err)
+		store, err := memstore.Open(dbPath)
+		if err != nil {
+			return nil, false, fmt.Errorf("statebackup: open restored memory database: %w", err)
+		}
+		_, migrateErr := store.ApplyMigration(ctx)
+		closeErr := store.Close()
+		if migrateErr != nil {
+			return nil, false, fmt.Errorf("statebackup: migrate restored memory: %w", migrateErr)
+		}
+		if closeErr != nil {
+			return nil, false, fmt.Errorf("statebackup: close restored memory: %w", closeErr)
 		}
 		migrated = true
 	}
-	status, err := store.RecoveryStatus(ctx)
+	health, err := memstore.InspectRestoredMemory(ctx, dbPath)
 	if err != nil {
-		return nil, migrated, err
-	}
-	health := &memstore.RestoreHealth{
-		Ready: status.Ready, SchemaReady: status.SchemaReady, LedgerReady: status.LedgerReady,
-		PendingIntents: status.PendingIntents, BlockedIntents: status.BlockedIntents,
-		PendingCleanup: status.PendingCleanup, BlockedCleanup: status.BlockedCleanup,
-		Issues: append([]string(nil), status.Issues...),
+		return health, migrated, err
 	}
 	return health, migrated, nil
 }
 
 func rollbackFull(home, configPath, workspace, rollbackDir string, installed []string) error {
+	manifest, manifestErr := readRollbackManifest(rollbackDir)
 	var firstErr error
 	for i := len(installed) - 1; i >= 0; i-- {
 		if err := os.Remove(installed[i]); err != nil && !errors.Is(err, os.ErrNotExist) && firstErr == nil {
@@ -570,42 +666,31 @@ func rollbackFull(home, configPath, workspace, rollbackDir string, installed []s
 			firstErr = err
 		}
 	}
-	if err := restoreRollback(home, rollbackDir, configPath, workspace); err != nil && firstErr == nil {
-		firstErr = err
+	if manifestErr != nil {
+		return fmt.Errorf("statebackup: rollback incomplete (originals preserved in %s): %w", rollbackDir, manifestErr)
 	}
-	return firstErr
-}
-
-func restoreRollback(home, rollbackDir, configPath, workspace string) error {
-	entries, err := os.ReadDir(rollbackDir)
-	if err != nil {
-		return err
-	}
-	var firstErr error
-	for _, entry := range entries {
-		src := filepath.Join(rollbackDir, entry.Name())
-		var dst string
-		switch entry.Name() {
-		case "config.json":
-			dst = configPath
-		case ".security.yml":
-			dst = filepath.Join(filepath.Dir(configPath), ".security.yml")
-		case "workspace":
-			dst = workspace
-		default:
-			dst = filepath.Join(home, entry.Name())
-		}
-		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+	for i := len(manifest.Moves) - 1; i >= 0; i-- {
+		move := manifest.Moves[i]
+		if err := os.MkdirAll(filepath.Dir(move.OriginalPath), 0o700); err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}
 			continue
 		}
-		if err := os.Rename(src, dst); err != nil && firstErr == nil {
+		if err := os.Rename(move.RollbackPath, move.OriginalPath); err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		if _, err := os.Lstat(move.OriginalPath); err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}
-	return firstErr
+	if firstErr != nil {
+		return fmt.Errorf("statebackup: rollback incomplete (originals preserved in %s): %w", rollbackDir, firstErr)
+	}
+	return nil
 }
 
 func pruneRollbacks(dir, keep string) {
