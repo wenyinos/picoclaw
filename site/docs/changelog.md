@@ -5,7 +5,28 @@ title: Changelog
 
 # Changelog
 
-## 1.1.2 — current stable
+## 1.1.3 — current stable
+
+1.1.3 adds verified memory backups and full-installation migration without
+changing schema v4 or config schema v3. Memory archives checkpoint the WAL,
+snapshot `memory.db` and `forget-ledger.db` with `VACUUM INTO`, verify the
+archive by reading it back and rotate `memory.backup_retention` copies (default
+2). Full archives add config, `.security.yml`, launcher auth, model catalogs,
+home state/skills and the workspace; logs, caches, media and nested backups are
+excluded.
+
+Restores are queued and applied before the store or configuration opens.
+Pending restores show size/SHA-256 and can be cancelled; current files move to
+`pre-*-restore-*` and failed installs/migrations roll back. A cross-process lock
+serializes launcher, gateway and CLI operations, and the dashboard shows the
+last restore health (schema, ledger, intents and cleanup). CLI commands cover
+backup, list, restore and cancel; automatic memory-only backups are opt-in.
+
+The full archive contains plaintext secrets and is not encrypted. Full migration
+requires `memory.db_path` inside the workspace; automatic backups cover only the
+memory database.
+
+## 1.1.2 — previous stable
 
 1.1.2 removes SILK outbound and restores MP3 delivery without changing schema v4 or
 config schema v3. QQ uploads the original `send_tts` MP3 as a `file_type=3` voice

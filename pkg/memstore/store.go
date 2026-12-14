@@ -42,6 +42,7 @@ type Store struct {
 	companionMoodEnabled     atomic.Bool
 	relationshipStageEnabled atomic.Bool
 	narrativeEnabled         atomic.Bool
+	backupRetention          atomic.Int64
 }
 
 // ErrMigrationRequired is returned by memory reads and writes while the

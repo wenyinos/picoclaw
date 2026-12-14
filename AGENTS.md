@@ -2,7 +2,9 @@
 
 本文件是 PicoClaw 仓库的工程规范，供人和 AI 代理共同遵守。与全局 `~/.zcode/AGENTS.md` 同时生效；冲突时以更具体、更严格的本文件为准。
 
-**本次核查基线：1.1.2，代码以本地 1.1.2 提交为准，主分支 `main`；主库 Schema v4，0.7.26 引入的「数据库修复」一次性升级向导仍保留且不改变主库版本。0.9.15 增加四项可选记忆能力（LLM 抽取、主动联系、语义检索、多域路由），全部默认关闭；0.9.16 补齐 memory 工具的语义检索与 persona 按域隔离；0.9.20 将 QQ 传输层替换为 GoQQBot v0.3.0（botgo 仅保留 dto/options 纯类型）；0.9.21 新增后台 Agent 全局温度设置（`agents.defaults.temperature`）与 `memory` search 的 `limit` 支持；0.9.30 新增默认关闭的伴侣状态（助手情绪、关系阶段、关系里程碑）、知乎站内搜索/热榜/直答/知识库/小工具（复用 `tools.web.zhihu_search.access_secret`），并把工具页改为私聊/群聊双开关（硬件默认关闭，skills/MCP 强制私聊）；0.9.31 新增 Voice Studio（阿里云伶鹊）语音渠道（平台原点映射 `/v1/tts/synthesize`、平台音色 ID（系统音色或克隆音色）、preset/style 模式，音色克隆在平台控制台完成，PicoClaw 不上传参考音频）；0.9.32 新增后台「最大并行会话数」（`agents.defaults.max_parallel_turns`，1–8）与记忆页「创建索引」手动语义索引回填（`entry_embeddings` 表缺失时拒绝执行），并修复 `memory.embedding_model` 别名解析为真实模型 ID；0.9.33 重构长期记忆检索：可选分块表 `entry_embedding_chunks`、查询类型分流与 BM25、`semantic_min_similarity`/`retrieval_min_score` 下限、MMR 与 realm/profile 配额，以及规则版查询理解；0.9.35 在上线反馈后加固证据门槛与分数下限（`semantic_min_similarity` 默认 0.50、短关键词 0.15）、时间数量查询、块片段返回、整条向量兜底降权和 profile/realm 排序，并把记忆页迁移/修复合并为「数据库维护」、增加保存后重启按钮。** 该基线用于说明实现状态，不是后续任务可以跳过源码核对的依据。
+**本次核查基线：1.1.3，代码以本地 1.1.3 提交为准，主分支 `main`；主库 Schema v4，0.7.26 引入的「数据库修复」一次性升级向导仍保留且不改变主库版本。0.9.15 增加四项可选记忆能力（LLM 抽取、主动联系、语义检索、多域路由），全部默认关闭；0.9.16 补齐 memory 工具的语义检索与 persona 按域隔离；0.9.20 将 QQ 传输层替换为 GoQQBot v0.3.0（botgo 仅保留 dto/options 纯类型）；0.9.21 新增后台 Agent 全局温度设置（`agents.defaults.temperature`）与 `memory` search 的 `limit` 支持；0.9.30 新增默认关闭的伴侣状态（助手情绪、关系阶段、关系里程碑）、知乎站内搜索/热榜/直答/知识库/小工具（复用 `tools.web.zhihu_search.access_secret`），并把工具页改为私聊/群聊双开关（硬件默认关闭，skills/MCP 强制私聊）；0.9.31 新增 Voice Studio（阿里云伶鹊）语音渠道（平台原点映射 `/v1/tts/synthesize`、平台音色 ID（系统音色或克隆音色）、preset/style 模式，音色克隆在平台控制台完成，PicoClaw 不上传参考音频）；0.9.32 新增后台「最大并行会话数」（`agents.defaults.max_parallel_turns`，1–8）与记忆页「创建索引」手动语义索引回填（`entry_embeddings` 表缺失时拒绝执行），并修复 `memory.embedding_model` 别名解析为真实模型 ID；0.9.33 重构长期记忆检索：可选分块表 `entry_embedding_chunks`、查询类型分流与 BM25、`semantic_min_similarity`/`retrieval_min_score` 下限、MMR 与 realm/profile 配额，以及规则版查询理解；0.9.35 在上线反馈后加固证据门槛与分数下限（`semantic_min_similarity` 默认 0.50、短关键词 0.15）、时间数量查询、块片段返回、整条向量兜底降权和 profile/realm 排序，并把记忆页迁移/修复合并为「数据库维护」、增加保存后重启按钮。** 该基线用于说明实现状态，不是后续任务可以跳过源码核对的依据。
+
+1.1.3 **增加记忆备份/还原与整机迁移**。记忆备份位于 `<memory>/backups/memory-backup-*.tar.gz`，先合并 WAL，再用 `VACUUM INTO` 生成 `memory.db` + `forget-ledger.db` 快照，写入后回读校验，按 `memory.backup_retention`（默认 2）轮转；可选 `memory.backup_auto_enabled` / `backup_interval_hours` 由 gateway 定时创建记忆库备份。还原采用排队 + 启动前应用：记忆还原在打开 Store 前应用，整机还原在读取配置前由 launcher 应用；当前文件移动到 `pre-*-restore-*`，失败自动回滚；支持取消、最近还原报告与恢复健康状态。整机归档位于 `PICOCLAW_HOME/backups/full-backup-*.tar.gz`，含配置、`.security.yml`、launcher 登录库、模型目录、home state/skills 与 workspace；排除 logs/cache/media/runtime-user-env/嵌套备份，要求 `memory.db_path` 位于 workspace 内。launcher/gateway/CLI 通过跨进程锁串行化操作。CLI 为 `memory backup [--full]`、`list-backups [--full]`、`restore ... [--apply]`、`cancel-restore [--full]`；模型工具只能创建/列出记忆备份并预览还原。主库 Schema v4、配置 Schema v3 不变。
 
 1.1.2 **彻底删除 SILK 出站功能并恢复 MP3 发送**。1.1.0/1.1.1 曾加入 `pkg/audio/silk`、`voice_silk_enabled` 与 `voice_max_seconds`，但实测不可用：go-silk 输出的码流虽可被 SILK 解码器解码，QQ 客户端仍无法播放；同一 PCM 下与 dsh-im 使用的 silk-wasm 参考实现相比，文件更小、电平低约 4.6 dB、码率约 18 kbps vs 27 kbps。微信 iLink 的 bot 方向 `voice_item` 会被平台静默丢弃（API 返回 0，客户端无气泡），官方插件也从不发送 VOICE。因此 1.1.2 删除整个 SILK 包、QQ/微信转换代码、前端开关与示例字段；QQ 恢复发送原始 MP3（`file_type=3`，平台文档支持），微信恢复把 TTS MP3 作为完整文件附件发送。已发布的 `voice_silk_enabled`/`voice_max_seconds` JSON 字段保留为 Deprecated 并忽略，以保证旧 `config.json` 仍可加载。主库与配置 Schema 不变。**禁止重新引入 SILK 出站，除非改用 silk-wasm 等价编码器并在真实 QQ/微信客户端完成播放验收；不得仅凭“SILK 文件可解码”宣称可用。**
 
@@ -38,6 +40,7 @@ PicoClaw 是一个自托管的个人 AI 助手/虚拟伴侣运行时：Go 核心
 ```text
 cmd/picoclaw/                  CLI 入口（internal/memory 为记忆子命令）
 pkg/memstore/                  长期记忆核心：schema、迁移、治理、检索、账本、任务
+pkg/statebackup/               整机迁移归档：配置/密钥/workspace、SQLite 快照与启动前还原
 pkg/agent/                     Agent 主循环、prompt 装配、pipeline、记忆运行时
 pkg/tools/                     模型工具（memory 工具在 memory.go）
 pkg/tools/shared/              工具请求上下文（channel/chat/session/scope）
@@ -268,6 +271,18 @@ pnpm run format
 - 该保护是命令级防护，不是内核沙箱；脚本内部自行调用删除 API 仍可能绕过，真正的边界依赖 private-only、workspace 路径校验和 bwrap strict profile。
 
 ---
+
+### 4.11 备份与整机迁移
+
+- 记忆备份位于 `<memory 目录>/backups/memory-backup-*.tar.gz`，只含 `memory.db`、`forget-ledger.db` 与 `manifest.json`；整机归档位于 `PICOCLAW_HOME/backups/full-backup-*.tar.gz`，含配置、`.security.yml`、launcher 登录库、模型目录、home state/skills 与 workspace 业务数据。
+- 整机归档排除 `logs`、`cache`、`runtime-user-env`、`workspace/media`、`workspace/memory/backups`、`.git`、`node_modules` 与嵌套备份；所有 `.db` 必须用 `VACUUM INTO` 生成快照，不能复制运行中的 WAL 文件。
+- 归档目录 0700、文件 0600；整机归档含明文密钥，不提供加密，不得写入日志、提交仓库或发到外部。
+- 备份保留数由 `memory.backup_retention` 控制（1–20，默认 2）；自动备份由 `backup_auto_enabled`/`backup_interval_hours` 控制，默认关闭且只备份记忆库。
+- 跨进程锁必须覆盖创建、暂存和启动前应用；锁文件不得被手工删除（存活操作每 30 秒刷新心跳，五分钟无心跳的崩溃遗留可清理）。创建后必须回读归档并校验 SHA-256/SQLite 完整性；WAL checkpoint 持续 busy 必须在结果中警告。
+- 还原采用排队 + 启动前应用。记忆还原在打开 Store 前应用；整机还原必须在读取配置前由 launcher 应用，或停止所有进程后由 CLI `restore --full --yes --apply` 应用；记忆还原可用 CLI `restore --yes --apply`；只重启 gateway 不够。任何进程仍打开数据库时禁止替换文件。
+- 当前文件先移动到 `pre-restore-*`/`pre-full-restore-*`，安装、配置加载、v3 迁移或账本校验失败必须回滚。比当前遗忘账本旧的记忆归档必须拒绝；账本身份不同只允许空 workspace 迁移。
+- 模型工具只可创建/列出记忆备份并预览还原，不能创建整机归档、不能确认还原；整机与还原的 owner 入口只允许仪表盘或带 `--yes` 的 CLI。
+- 应用还原后必须写最近还原报告与恢复健康状态（Schema、账本、intent、cleanup）；没有这些证据不得声称“恢复完成且可长期记忆”。
 
 ## 5. 前端规范
 

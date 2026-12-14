@@ -281,6 +281,19 @@ Entries and personas are isolated by `domain_id`; relationship state currently s
 - Every owner write records the host actor, request ID, reason code and policy
   revision. Model-supplied `force` or `confirmed` flags do not grant approval.
 
+## Backup and restore
+
+The memory settings page supports two archive scopes:
+
+- **Memory backup**: `memory/backups/memory-backup-<timestamp>.tar.gz` contains `memory.db`, `forget-ledger.db` and a manifest. The WAL is checkpointed, both databases are snapshotted with `VACUUM INTO`, archives are verified by reading them back, and only `memory.backup_retention` files are kept (default 2).
+- **Full migration**: `PICOCLAW_HOME/backups/full-backup-<timestamp>.tar.gz` contains `config.json`, `.security.yml`, launcher auth, model catalogs, home state/skills and the workspace (sessions, personality files, cron and consistent SQLite snapshots). Logs, caches, media, `runtime-user-env`, `.git`, `node_modules` and nested memory backups are excluded. The archive contains plaintext secrets and is not encrypted. Full migration requires `memory.db_path` to resolve inside the workspace; move an external database under the workspace or use a memory-only backup.
+
+Restore is queued and applied at startup. A memory restore can be applied by the launcher or gateway before opening the store; a full restore is applied by the launcher before loading configuration and requires a complete PicoClaw restart. Full restores can also be applied from the CLI after stopping all processes. Current files move to `backups/pre-*-restore-*` and failed installs/migrations roll back. A memory archive whose forget ledger is older than the active one is refused.
+
+`memory.backup_auto_enabled` and `memory.backup_interval_hours` enable automatic memory-only backups (off by default). Pending restores can be cancelled, and the dashboard shows the last restore plus post-restore health (schema, ledger, pending intents and cleanup). A cross-process lock serializes backup and restore operations.
+
+CLI: `picoclaw memory backup [--full]`, `list-backups [--full]`, `restore --archive NAME [--full] [--migrate] [--yes] [--apply]`, and `cancel-restore [--full]`.
+
 ## Dashboard
 
 Open `/memory` in the launcher:

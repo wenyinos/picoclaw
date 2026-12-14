@@ -5,11 +5,26 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 1.1.2 from what is explicitly not wired. A
+This page separates what is shipped in 1.1.3 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
 capability added since 0.9.15 is opt-in and off by default. `dsh-im` is the IM channel
 plugin for DeepSeek Harness (DSH), an external project; its 5.13.0 channel surface is
 the parity target, not a runtime dependency.
+
+## Shipped in 1.1.3
+
+- **Verified memory backups**: WAL checkpoint, `VACUUM INTO` snapshots of
+  `memory.db` and `forget-ledger.db`, read-back verification, manifest checksums
+  and configurable retention.
+- **Full installation migration**: config, secrets, launcher auth, model
+  catalogs, home state/skills and workspace, with SQLite snapshots; logs, caches,
+  media and nested backups are excluded.
+- **Safe restore lifecycle**: queued restores applied before store/config open,
+  cancellation, SHA-256/details, rollback copies, stale-ledger refusal,
+  cross-process locking and post-restore recovery health.
+- **Backup policy**: optional scheduled memory-only backups, retention, CLI
+  backup/list/restore/cancel and owner-only dashboard restore.
+- Main schema remains v4 and config schema v3; no migration is required.
 
 ## Shipped in 1.1.2
 

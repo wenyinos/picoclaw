@@ -16,7 +16,7 @@ workspace/
 ├── memory/
 │   ├── memory.db          # SQLite database (WAL)
 │   ├── forget-ledger.db   # independent forget ledger (HMAC identity)
-│   ├── backups/           # VACUUM INTO snapshots: database + ledger
+│   ├── backups/           # VACUUM INTO snapshots and memory-backup-*.tar.gz archives
 │   ├── MEMORY.md          # optional export (never read at runtime)
 │   └── import-report.md   # one-shot import report
 └── sessions/              # raw session history, unchanged
@@ -47,6 +47,9 @@ workspace/
   "companion_mood_half_life_hours": 12,
   "relationship_stage_enabled": false,
   "narrative_enabled": false,
+  "backup_retention": 2,
+  "backup_auto_enabled": false,
+  "backup_interval_hours": 24,
   "domain_routes": [
     { "channel": "telegram", "chat_id": "42", "domain_id": "dom_lover" },
     { "channel": "qq", "domain_id": "dom_friends" }
@@ -72,6 +75,7 @@ workspace/
 - Long entries are indexed as chunks in the optional `entry_embedding_chunks` table. Each chunk is roughly 400–800 runes (max 600, short sections merged, up to 32 chunks per entry) and carries the first-line title. Retrieval uses the best matching chunk per entry; entries without chunks keep using their whole-entry vector until backfill catches up. A matched chunk is returned as a snippet (with its entry ID) by the `memory` tool; prompt injection labels it `layer/realm/chunk`, so a long entry is not dumped in full.
 - Keyword queries (≤6 runes) are lexical-first: FTS/BM25 and anchors dominate, and the semantic channel gets a small weight. Long/question queries are semantic-first. A short query with no lexical hit may use semantic fallback only above a high floor, which preserves metaphor queries without flooding results with short generic profile facts. Quantity/duration queries such as `几天`, `多少天`, `多久`, or `多长时间` use a temporal profile: explicit durations (for example `7天`) count as direct evidence, so an entry that states the duration outranks one that only mentions the general topic.
 - After ranking, MMR (λ=0.75) reduces near-duplicate variants; `memory` tool searches (`AllLayers`) keep at most two profile rows, and `inject_fictional=true` interleaves real/work with fictional results instead of mixing them in one unsorted pool.
+- `backup_retention` / `backup_auto_enabled` / `backup_interval_hours`: archive retention (1-20, default 2), automatic memory-only backups (off by default), and the interval (1-720 hours, default 24). Automatic backups never create full-installation archives.
 - Companion state (0.9.30, all off by default): `companion_mood_enabled` assistant mood, `companion_mood_half_life_hours` half-life (1–72, default 12), `relationship_stage_enabled` stage and gates, `narrative_enabled` relationship milestones. When disabled there is no derived write and no fixed-block injection; see “Companion state” below.
 
 ## Memory model
@@ -268,6 +272,47 @@ picoclaw memory migrate
 
 Full procedure: [Memory schema v4](../reference/memory-schema-v4.md).
 
+## Memory backup and restore
+
+The memory settings page has a **Backup and restore** card with two scopes.
+
+### Memory backup
+
+A memory backup checkpoints the WAL and creates `memory/backups/memory-backup-<timestamp>.tar.gz` containing `memory.db`, `forget-ledger.db` and a `manifest.json` (schema, ledger identity, SHA-256 and sizes). Both databases are snapshotted with `VACUUM INTO`; the WAL checkpoint is retried and a persistent busy state is shown as a warning. New archives are read back and fully verified before they are listed. Only the configured number of archives is kept (`memory.backup_retention`, default 2).
+
+### Full installation migration
+
+A full archive is `PICOCLAW_HOME/backups/full-backup-<timestamp>.tar.gz`. It contains `config.json`, `.security.yml`, `launcher-auth.db`, `model_catalogs.json`, the home `skills/` and `state/` trees, and the workspace with session history, personality files, cron state and consistent SQLite snapshots. `workspace/memory/backups`, `workspace/media`, logs, caches, `runtime-user-env`, `.git`, `node_modules` and nested backup archives are excluded. Every file is checksummed and every embedded SQLite database is integrity-checked.
+
+The archive contains plaintext secrets from `.security.yml`; it is written 0600 in a 0700 directory, and encryption is intentionally not provided. Treat it as sensitive data. Full migration requires `memory.db_path` to resolve inside the workspace; move an external database under the workspace or use a memory-only backup instead.
+
+A full restore replaces the configuration, secrets, home state and workspace. It is applied by the launcher **before the configuration is loaded**, so it requires a complete PicoClaw restart; restarting only the gateway is not enough. CLI users can apply it after stopping the gateway:
+
+```sh
+picoclaw memory restore --full --archive full-backup-....tar.gz --yes --apply
+```
+
+The current configuration, secrets and workspace are moved to `backups/pre-full-restore-*` before installation. A failed config load, memory validation or v3 migration is rolled back. A memory archive whose forget ledger is older than the active ledger is refused because it could resurrect forgotten memories.
+
+### Schedule, cancel and verify
+
+`memory.backup_auto_enabled` (default false) and `memory.backup_interval_hours` (default 24) let the gateway create memory-only backups automatically. `memory.backup_retention` controls both memory and full archive retention (1-20, default 2).
+
+Queued restores show the archive name, size, SHA-256 and request time, and can be cancelled before the restart. After a restore the dashboard shows the last restore report and the post-restore recovery health (schema, ledger, pending intents and cleanup backlog).
+
+CLI equivalents:
+
+```text
+picoclaw memory backup [--full]
+picoclaw memory list-backups [--full]
+picoclaw memory restore --archive NAME [--full] [--migrate] [--yes] [--apply]
+picoclaw memory cancel-restore [--full]
+```
+
+Without `--yes`, `restore` only verifies and prints the preview. `--apply` applies the queued memory or full restore immediately and requires all PicoClaw processes (including the gateway) to be stopped.
+
+A cross-process lock serializes archive creation, staging and restore application between the launcher and gateway. SIGKILL/crash leftovers are removed after five minutes; a live operation refreshes the lock every 30 seconds. Do not delete an active lock manually.
+
 ## Dashboard
 
 Open `/memory` in the launcher:
@@ -367,6 +412,10 @@ GET    /api/memory/persona
 PUT    /api/memory/persona
 GET    /api/memory/settings
 PUT    /api/memory/settings
+GET    /api/memory/backups
+POST   /api/memory/backups
+POST   /api/memory/backups/restore
+DELETE /api/memory/backups/restore
 POST   /api/memory/compact
 POST   /api/memory/repair/preview
 POST   /api/memory/repair/apply

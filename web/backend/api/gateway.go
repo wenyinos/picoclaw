@@ -3,6 +3,7 @@ package api
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +24,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/health"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/memstore"
 	"github.com/sipeed/picoclaw/pkg/netbind"
 	ppid "github.com/sipeed/picoclaw/pkg/pid"
 	"github.com/sipeed/picoclaw/pkg/providers"
@@ -1062,6 +1064,40 @@ func stopGatewayLocked() (int, error) {
 	return pid, nil
 }
 
+// applyPendingMemoryRestore runs after the managed gateway has stopped and
+// before the replacement starts. Closing the launcher's cached store is what
+// makes replacing the database files safe in this process.
+func (h *Handler) applyPendingMemoryRestore() error {
+	cfg, err := config.LoadConfig(h.configPath)
+	if err != nil {
+		return err
+	}
+	status, err := memstore.PendingRestoreFor(cfg.Agents.Defaults.Workspace, cfg.Memory.DBPath)
+	if err != nil {
+		return err
+	}
+	if !status.Pending {
+		return nil
+	}
+	if stillRunning := ppid.ReadPidFileWithCheck(globalConfigDir()); stillRunning != nil {
+		return fmt.Errorf("gateway PID %d is still running; stop it before applying the restore", stillRunning.PID)
+	}
+	memstore.CloseCachedStore(memstore.ResolveDBPath(cfg.Agents.Defaults.Workspace, cfg.Memory.DBPath))
+	report, err := memstore.ApplyPendingRestore(
+		context.Background(), cfg.Agents.Defaults.Workspace, cfg.Memory.DBPath,
+	)
+	if err != nil {
+		return err
+	}
+	if report.Applied {
+		logger.WarnC("memory", fmt.Sprintf(
+			"Applied queued memory restore %s (schema %d, migration=%t, ledger_replaced=%t, rollback %s)",
+			report.ArchiveName, report.SchemaVersion, report.Migrated, report.LedgerReplaced, report.RollbackDir,
+		))
+	}
+	return nil
+}
+
 func stopGatewayProcessForRestart(cmd *exec.Cmd) error {
 	if cmd == nil || cmd.Process == nil || !isCmdProcessAliveLocked(cmd) {
 		return nil
@@ -1419,6 +1455,17 @@ func (h *Handler) RestartGateway() (int, error) {
 		}
 		gateway.mu.Unlock()
 		return 0, fmt.Errorf("failed to stop gateway: %w", err)
+	}
+
+	if err = h.applyPendingMemoryRestore(); err != nil {
+		gateway.mu.Lock()
+		if gateway.cmd == previousCmd {
+			gateway.cmd = nil
+			gateway.bootDefaultModel = ""
+		}
+		setGatewayRuntimeStatusLocked("error")
+		gateway.mu.Unlock()
+		return 0, fmt.Errorf("apply pending memory restore: %w", err)
 	}
 
 	gateway.mu.Lock()

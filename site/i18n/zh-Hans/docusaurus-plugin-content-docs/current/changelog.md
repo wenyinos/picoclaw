@@ -5,7 +5,23 @@ title: 更新日志
 
 # 更新日志
 
-## 1.1.2 —— 当前稳定版
+## 1.1.3 —— 当前稳定版
+
+1.1.3 增加经过校验的记忆备份与整机迁移，主库 Schema 保持 v4、配置 Schema 保持
+v3。记忆归档先合并 WAL，再用 `VACUUM INTO` 生成 `memory.db` 与
+`forget-ledger.db` 快照，写入后回读校验，并按 `memory.backup_retention`
+（默认 2）轮转。整机归档额外包含配置、`.security.yml`、launcher 登录库、
+模型目录、home state/skills 与 workspace；logs、cache、media 和嵌套备份被排除。
+
+还原采用排队 + 启动前应用：记忆还原在打开 Store 前、整机还原在读取配置前执行。
+待还原显示大小/SHA-256 并支持取消；当前文件移动到 `pre-*-restore-*`，安装或
+迁移失败自动回滚。launcher、gateway 与 CLI 通过跨进程锁串行化操作，仪表盘显示
+最近还原健康状态（Schema、账本、intent、cleanup）。CLI 覆盖备份、列表、还原与
+取消；自动备份仅覆盖记忆库且默认关闭。
+
+整机归档包含明文密钥、未加密；整机迁移要求 `memory.db_path` 位于 workspace 内。
+
+## 1.1.2 —— 上一稳定版
 
 1.1.2 删除 SILK 出站并恢复 MP3 投递，主库 Schema 保持 v4、配置 Schema 保持 v3。
 QQ 直接上传原始 `send_tts` MP3 作为 `file_type=3` 语音；微信作为完整文件附件发送。

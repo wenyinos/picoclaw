@@ -16,6 +16,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/memstore"
 	"github.com/sipeed/picoclaw/pkg/pid"
 	"github.com/sipeed/picoclaw/pkg/seahorse"
+	"github.com/sipeed/picoclaw/pkg/statebackup"
 )
 
 type cliCleanerGroup []memstore.MessageCleaner
@@ -47,6 +48,10 @@ func NewMemoryCommand() *cobra.Command {
 		Short: "Manage long-term memory (SQLite)",
 	}
 	cmd.AddCommand(
+		newBackupCommand(),
+		newListBackupsCommand(),
+		newRestoreCommand(),
+		newCancelRestoreCommand(),
 		newMigrateCommand(),
 		newRepairCommand(),
 		newInspectCommand(),
@@ -67,6 +72,205 @@ func NewMemoryCommand() *cobra.Command {
 		newRenderCommand(),
 	)
 	return cmd
+}
+
+func newBackupCommand() *cobra.Command {
+	var full bool
+	cmd := &cobra.Command{
+		Use:   "backup",
+		Short: "Create a memory backup, or a full installation archive with --full",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := internal.LoadConfig()
+			if err != nil {
+				return err
+			}
+			if full {
+				info, err := statebackup.CreateFullBackup(context.Background(), statebackup.BackupOptions{
+					Home:         config.GetHome(),
+					ConfigPath:   internal.GetConfigPath(),
+					Workspace:    cfg.Agents.Defaults.Workspace,
+					MemoryDBPath: cfg.Memory.DBPath,
+					Retention:    cfg.Memory.EffectiveBackupRetention(),
+				})
+				if err != nil {
+					return err
+				}
+				return encodeJSON(cmd, info)
+			}
+			store, cfg, err := openStore()
+			if err != nil {
+				return err
+			}
+			defer store.Close()
+			info, err := store.CreateBackup(context.Background())
+			if err != nil {
+				return err
+			}
+			return encodeJSON(cmd, info)
+		},
+	}
+	cmd.Flags().BoolVar(&full, "full", false, "archive config, secrets, workspace and SQLite snapshots")
+	return cmd
+}
+
+func newListBackupsCommand() *cobra.Command {
+	var full bool
+	cmd := &cobra.Command{
+		Use:   "list-backups",
+		Short: "List memory backups, or full installation archives with --full",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if full {
+				backups, err := statebackup.ListFullBackups(config.GetHome())
+				if err != nil {
+					return err
+				}
+				return encodeJSON(cmd, backups)
+			}
+			cfg, err := internal.LoadConfig()
+			if err != nil {
+				return err
+			}
+			backups, err := memstore.ListBackupsFor(cfg.Agents.Defaults.Workspace, cfg.Memory.DBPath)
+			if err != nil {
+				return err
+			}
+			return encodeJSON(cmd, backups)
+		},
+	}
+	cmd.Flags().BoolVar(&full, "full", false, "list full installation archives")
+	return cmd
+}
+
+func newRestoreCommand() *cobra.Command {
+	var archive string
+	var full, migrate, yes, apply bool
+	cmd := &cobra.Command{
+		Use:   "restore",
+		Short: "Verify and queue a memory restore; use --full for a full installation archive",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if strings.TrimSpace(archive) == "" {
+				return fmt.Errorf("--archive is required")
+			}
+			if filepath.Base(archive) != archive {
+				return fmt.Errorf("--archive must be a backup file name, not a path")
+			}
+			cfg, err := internal.LoadConfig()
+			if err != nil {
+				if !full {
+					return err
+				}
+				// A full restore is also the recovery path for a broken config.
+				cfg = config.DefaultConfig()
+				cfg.Agents.Defaults.Workspace = filepath.Join(config.GetHome(), "workspace")
+			}
+			if full {
+				if apply && yes {
+					if running := pid.ReadPidFileWithCheck(config.GetHome()); running != nil {
+						return fmt.Errorf("gateway is running (PID %d); fully stop PicoClaw before --apply", running.PID)
+					}
+				}
+				if !yes {
+					manifest, err := statebackup.VerifyArchive(filepath.Join(config.GetHome(), "backups", archive))
+					if err != nil {
+						return err
+					}
+					return encodeJSON(cmd, manifest)
+				}
+				status, err := statebackup.RequestFullRestore(context.Background(), statebackup.BackupOptions{
+					Home:         config.GetHome(),
+					ConfigPath:   internal.GetConfigPath(),
+					Workspace:    cfg.Agents.Defaults.Workspace,
+					MemoryDBPath: cfg.Memory.DBPath,
+				}, archive, migrate)
+				if err != nil {
+					return err
+				}
+				if apply {
+					report, applyErr := statebackup.ApplyPendingFullRestore(
+						context.Background(), config.GetHome(), internal.GetConfigPath())
+					if applyErr != nil {
+						return applyErr
+					}
+					return encodeJSON(cmd, report)
+				}
+				return encodeJSON(cmd, status)
+			}
+			if fullStatus, statusErr := statebackup.FullRestoreStatusFor(config.GetHome()); statusErr == nil && fullStatus.Pending {
+				return fmt.Errorf("a full restore is already queued; cancel it before queueing a memory restore")
+			}
+			if apply && yes {
+				if running := pid.ReadPidFileWithCheck(config.GetHome()); running != nil {
+					return fmt.Errorf("gateway is running (PID %d); stop it before --apply", running.PID)
+				}
+			}
+			store, cfg, err := openStore()
+			if err != nil {
+				return err
+			}
+			defer store.Close()
+			if !yes {
+				info, err := store.VerifyBackup(context.Background(), archive, true)
+				if err != nil {
+					return err
+				}
+				return encodeJSON(cmd, info)
+			}
+			status, err := store.RequestRestore(context.Background(), archive, migrate)
+			if err != nil {
+				return err
+			}
+			if apply {
+				resolved := memstore.ResolveDBPath(cfg.Agents.Defaults.Workspace, cfg.Memory.DBPath)
+				_ = store.Close()
+				memstore.CloseCachedStore(resolved)
+				report, applyErr := memstore.ApplyPendingRestore(context.Background(), cfg.Agents.Defaults.Workspace, cfg.Memory.DBPath)
+				if applyErr != nil {
+					return applyErr
+				}
+				return encodeJSON(cmd, report)
+			}
+			return encodeJSON(cmd, status)
+		},
+	}
+	cmd.Flags().StringVar(&archive, "archive", "", "backup archive name from the backup directory")
+	cmd.Flags().BoolVar(&full, "full", false, "restore a full installation archive")
+	cmd.Flags().BoolVar(&migrate, "migrate", false, "upgrade a schema v3 memory database while restoring")
+	cmd.Flags().BoolVar(&yes, "yes", false, "actually queue the restore; without it this is a verification preview")
+	cmd.Flags().BoolVar(&apply, "apply", false, "with --yes, apply immediately after checking the gateway is stopped")
+	return cmd
+}
+
+func newCancelRestoreCommand() *cobra.Command {
+	var full bool
+	cmd := &cobra.Command{
+		Use:   "cancel-restore",
+		Short: "Cancel a queued memory or full restore and delete its staged archive",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := internal.LoadConfig()
+			if err != nil {
+				return err
+			}
+			if full {
+				if err := statebackup.CancelFullRestore(config.GetHome()); err != nil {
+					return err
+				}
+				return encodeJSON(cmd, statebackup.RestoreStatus{})
+			}
+			status, err := memstore.CancelPendingRestore(cfg.Agents.Defaults.Workspace, cfg.Memory.DBPath)
+			if err != nil {
+				return err
+			}
+			return encodeJSON(cmd, status)
+		},
+	}
+	cmd.Flags().BoolVar(&full, "full", false, "cancel a full installation restore")
+	return cmd
+}
+
+func encodeJSON(cmd *cobra.Command, value any) error {
+	enc := json.NewEncoder(cmd.OutOrStdout())
+	enc.SetIndent("", "  ")
+	return enc.Encode(value)
 }
 
 func newMigrateCommand() *cobra.Command {
@@ -325,6 +529,7 @@ func openStore() (*memstore.Store, *config.Config, error) {
 		CompanionMoodHalfLifeHours: cfg.Memory.EffectiveCompanionMoodHalfLifeHours(),
 		RelationshipStageEnabled:   cfg.Memory.RelationshipStageEnabled,
 		NarrativeEnabled:           cfg.Memory.NarrativeEnabled,
+		BackupRetention:            cfg.Memory.EffectiveBackupRetention(),
 	})
 	if err != nil {
 		return nil, nil, err

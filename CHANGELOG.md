@@ -1,5 +1,34 @@
 # 变更日志
 
+## v1.1.3
+
+1.1.3 增加数据库备份/还原与整机迁移，主库 Schema 保持 v4、配置 Schema 保持 v3，旧 `config.json` 可直接加载，不需要数据库迁移。
+
+### 新增
+
+- 记忆设置页增加「备份与还原」，支持「记忆备份」与「整机迁移」两种范围。
+- 记忆备份：合并 WAL 后用 `VACUUM INTO` 生成主库与 `forget-ledger.db` 快照，打包为 `memory/backups/memory-backup-<时间>.tar.gz`，写入后回读校验，按 `memory.backup_retention` 轮转（默认 2）。
+- 整机迁移：生成 `PICOCLAW_HOME/backups/full-backup-<时间>.tar.gz`，包含配置、`.security.yml`、launcher 登录库、模型目录、home state/skills 与 workspace 会话/SQLite 快照；排除 logs/cache/media/runtime-user-env/嵌套备份。归档为 0600 明文，不加密。
+- 还原采用排队 + 启动前应用：校验 SHA-256、SQLite 完整性、Schema、账本身份后暂存；记忆还原在打开 Store 前应用，整机还原在读取配置前应用。现有文件移动到 `pre-*-restore-*`，失败自动回滚；旧账本归档会被拒绝。
+- 新增取消待还原、最近还原报告与恢复后健康状态（Schema、账本、intent、cleanup）。
+- 新增跨进程锁与创建后回读校验；WAL checkpoint 持续 busy 时返回警告。
+- 新增 `memory.backup_retention`、`memory.backup_auto_enabled`、`memory.backup_interval_hours`；gateway 可定时创建记忆库备份（默认关闭）。
+- `memory` 工具新增 `backup`、`list_backups`、`restore_backup`；还原仅预览，必须由 owner 在仪表盘确认。
+- CLI 新增 `memory backup`、`list-backups`、`restore`、`cancel-restore`；整机还原支持停止进程后 `--apply`。
+- 新增 API：`GET/POST /api/memory/backups`、`POST/DELETE /api/memory/backups/restore`。
+
+### 验证
+
+```text
+go test -tags 'stdjson,goolm' ./pkg/memstore ./pkg/statebackup ./pkg/tools ./pkg/gateway ./web/backend/api -count=1
+pnpm --dir web/frontend run lint
+pnpm --dir web/frontend run build
+make lint-docs
+cd site && npm run build
+```
+
+本地未执行最终构建/测试，发布验证以 GitHub Actions 结果为准。
+
 ## v1.1.2
 
 1.1.2 删除 SILK 出站功能并恢复 MP3 发送。主库 Schema 保持 v4，配置 Schema 保持 v3，旧 `config.json` 可直接加载，不需要数据库迁移。

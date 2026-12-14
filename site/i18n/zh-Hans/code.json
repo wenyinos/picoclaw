@@ -1,6 +1,6 @@
 {
   "homepage.badge": {
-    "message": "v1.1.2 · 当前稳定版"
+    "message": "v1.1.3 · 当前稳定版"
   },
   "homepage.title": {
     "message": "PicoClaw"
@@ -30,10 +30,10 @@
     "message": "版本重点"
   },
   "release.title": {
-    "message": "1.1.2 新特性"
+    "message": "1.1.3 新特性"
   },
   "release.subtitle": {
-    "message": "1.1.2 删除 SILK 出站：QQ 直接发送原始 MP3 语音，微信发送 MP3 文件；Schema v4 与配置 Schema v3 不变。"
+    "message": "1.1.3 增加经过校验的记忆备份与整机迁移：可取消的排队还原、失败回滚、恢复后健康报告与 owner CLI；Schema v4 与配置 Schema v3 不变。"
   },
   "release.matrix-media.title": {
     "message": "Matrix 加密媒体"
@@ -279,7 +279,7 @@
     "message": "项目链接"
   },
   "community.body": {
-    "message": "本站文档对应 wenyinos/picoclaw fork 的 1.1.2 版本。上游项目为 sipeed/picoclaw。"
+    "message": "本站文档对应 wenyinos/picoclaw fork 的 1.1.3 版本。上游项目为 sipeed/picoclaw。"
   },
   "community.issues": {
     "message": "问题反馈"
@@ -672,6 +672,30 @@
   },
   "release.runprogram.body": {
     "message": "新增可选的 `run_program` 工具，用 argv 数组执行 allowlist 程序，不经过 shell；`exec` 仍是私聊 shell 维护脚本入口。"
+  },
+  "release.backup-verified.title": {
+    "message": "经过校验的记忆备份"
+  },
+  "release.backup-verified.body": {
+    "message": "一次点击先合并 WAL，再用 VACUUM INTO 生成 memory.db 与 forget-ledger.db 快照，写入带 SHA-256 校验的 manifest，随后回读归档并按配置数量轮转。"
+  },
+  "release.full-migration.title": {
+    "message": "整机迁移"
+  },
+  "release.full-migration.body": {
+    "message": "整机归档额外包含 config.json、.security.yml、launcher 登录库、模型目录、home state/skills 与 workspace 会话/人格/cron 及一致的 SQLite 快照；logs、cache、media 与嵌套备份被排除。"
+  },
+  "release.restore-safety.title": {
+    "message": "可审计的安全还原"
+  },
+  "release.restore-safety.body": {
+    "message": "归档先校验并排队，在打开 Store 或读取配置前应用；支持取消、pre-restore 回滚副本、旧账本拒绝、跨进程锁与恢复后健康检查。"
+  },
+  "release.backup-policy.title": {
+    "message": "备份策略与 CLI"
+  },
+  "release.backup-policy.body": {
+    "message": "memory.backup_retention、可选定时记忆备份、owner 仪表盘还原，以及 backup/list/restore/cancel CLI，构成完整操作闭环。"
   },
   "release.silk.title": {
     "message": "SILK 语音条"

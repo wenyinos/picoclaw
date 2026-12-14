@@ -9,8 +9,8 @@ slug: /
 
 PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记本、家庭服务器或小板上，接入你常用的聊天应用，执行工具，并维护一个属于你的 workspace。
 
-本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.1.2** 版本。上游项目为
-[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。本 fork 的 0.7–1.1.2
+本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.1.3** 版本。上游项目为
+[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。本 fork 的 0.7–1.1.3
 版本号属于独立发布线，与上游 tag 不对应；上游最新 release 为 v0.3.1。
 
 `dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目。1.0.0 以其
@@ -18,7 +18,7 @@ PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记
 
 ## 这个分支的重点
 
-0.7–1.1.2 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统，并补齐 dsh-im 的
+0.7–1.1.3 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统，并补齐 dsh-im 的
 IM 能力面：
 
 | 领域 | 能力 |
@@ -30,6 +30,19 @@ IM 能力面：
 | 🧾 **清理回执** | JSONL 与 Seahorse 清理按 locator 报告结果；缺回执不视为成功。 |
 | 🖥️ **陪伴控制台** | `/memory` 提供总览、搜索、复核、关系/人设编辑、设置、数据库维护以及 0.7.26 升级向导。 |
 | 📦 **可迁移 workspace** | 相对路径、成对迁移 `memory.db` + `forget-ledger.db`，不写入机器相关绝对路径。 |
+| 💾 **备份与迁移** | 经过校验的记忆/整机归档，排队还原、回滚副本与恢复后健康检查。 |
+
+## 1.1.3 新特性
+
+1.1.3 增加经过校验的记忆备份与整机迁移。记忆备份先合并 WAL，再用
+`VACUUM INTO` 生成 `memory.db` 与 `forget-ledger.db` 快照，写入后回读校验，
+并按可配置数量轮转。整机归档额外包含配置、密钥、launcher 登录库、home 状态
+与 workspace，用于跨机器迁移。
+
+还原采用排队 + 启动前应用：记忆还原在打开 Store 前、整机还原在读取配置前执行。
+仪表盘显示待还原详情、最近还原健康状态并支持取消，失败时保留 `pre-restore-*`
+回滚副本。launcher、gateway 与 CLI 通过跨进程锁串行化操作。主库 Schema v4、
+配置 Schema v3 不变。
 
 ## 1.1.2 新特性
 

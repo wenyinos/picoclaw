@@ -6,7 +6,6 @@
 package memstore
 
 import (
-	"path/filepath"
 	"sync"
 	"time"
 )
@@ -116,6 +115,8 @@ type Config struct {
 	CompanionMoodHalfLifeHours int
 	RelationshipStageEnabled   bool
 	NarrativeEnabled           bool
+	// BackupRetention is the number of memory archives to keep. Zero uses 2.
+	BackupRetention int
 }
 
 const (
@@ -158,6 +159,7 @@ func DefaultConfig(workspace string) Config {
 		SemanticMinSimilarity:      DefaultSemanticMinSimilarity,
 		RetrievalMinScore:          DefaultRetrievalMinScore,
 		CompanionMoodHalfLifeHours: 12,
+		BackupRetention:            2,
 	}
 }
 
@@ -525,13 +527,7 @@ var stores sync.Map // db path -> *Store
 
 // OpenForWorkspace returns a cached store for workspace.
 func OpenForWorkspace(workspace string, cfg Config) (*Store, error) {
-	path := cfg.DBPath
-	if path == "" {
-		path = "memory/memory.db"
-	}
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(workspace, path)
-	}
+	path := ResolveDBPath(workspace, cfg.DBPath)
 	if v, ok := stores.Load(path); ok {
 		st := v.(*Store)
 		applyCompanionConfig(st, cfg)
@@ -547,11 +543,24 @@ func OpenForWorkspace(workspace string, cfg Config) (*Store, error) {
 	return st, nil
 }
 
+// CloseCachedStore closes and evicts the store for one resolved database path.
+// It is used only by the launcher immediately before applying a queued restore,
+// when the gateway is already stopped. A concurrent API request may observe a
+// closed store and should retry after the restart completes.
+func CloseCachedStore(resolvedPath string) {
+	if value, ok := stores.LoadAndDelete(resolvedPath); ok {
+		if st, ok := value.(*Store); ok {
+			_ = st.Close()
+		}
+	}
+}
+
 func applyCompanionConfig(st *Store, cfg Config) {
 	st.companionMoodHalfLife.Store(int64(normalizeHalfLifeHours(cfg.CompanionMoodHalfLifeHours)))
 	st.companionMoodEnabled.Store(cfg.CompanionMoodEnabled)
 	st.relationshipStageEnabled.Store(cfg.RelationshipStageEnabled)
 	st.narrativeEnabled.Store(cfg.NarrativeEnabled)
+	st.backupRetention.Store(int64(normalizeBackupRetention(cfg.BackupRetention)))
 }
 
 func normalizeHalfLifeHours(hours int) int {

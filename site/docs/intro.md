@@ -11,9 +11,9 @@ PicoClaw is a self-hosted personal AI assistant written in Go. It runs on a lapt
 home server or a small board, connects to the chat apps you already use, executes
 tools, and keeps a workspace you own.
 
-This documentation follows the **`wenyinos/picoclaw` fork** at release **1.1.2**. The
+This documentation follows the **`wenyinos/picoclaw` fork** at release **1.1.3**. The
 upstream project is [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw). The fork's
-0.7–1.1.2 version numbers are an independent release line and do not correspond to
+0.7–1.1.3 version numbers are an independent release line and do not correspond to
 upstream tags; upstream's latest release is v0.3.1.
 
 `dsh-im` refers to the IM channel plugin for DeepSeek Harness (DSH), an external
@@ -22,7 +22,7 @@ target; dsh-im is not a PicoClaw runtime dependency.
 
 ## Why this fork
 
-The 0.7–1.1.2 lines turn the memory V4 foundation into a governed, fail-closed memory
+The 0.7–1.1.3 lines turn the memory V4 foundation into a governed, fail-closed memory
 system and add the dsh-im IM capability surface:
 
 | Area | What you get |
@@ -34,6 +34,21 @@ system and add the dsh-im IM capability surface:
 | 🧾 **Cleanup receipts** | JSONL and Seahorse cleanup report per-locator results; missing receipts are not treated as success. |
 | 🖥️ **Companion dashboard** | `/memory` provides overview, search, review, relationship/persona editing, settings, Database maintenance and the 0.7.26 upgrade wizard. |
 | 📦 **Portable workspace** | Relative paths, `memory.db` + `forget-ledger.db` as a pair, no machine-specific absolute paths. |
+| 💾 **Backup and migration** | Verified memory archives and full-installation archives with queued restores, rollback copies and post-restore health. |
+
+## What's new in 1.1.3
+
+1.1.3 adds verified memory and full-installation backups. Memory backups
+checkpoint the WAL, snapshot `memory.db` and `forget-ledger.db` with
+`VACUUM INTO`, verify the archive by reading it back and rotate a configurable
+number of copies. Full archives add config, secrets, launcher auth, home state
+and the workspace for machine-to-machine migration.
+
+Restores are queued and applied before the store or configuration opens. The
+dashboard shows pending archive details and the last restore health, supports
+cancellation, and keeps `pre-restore-*` rollback copies. A cross-process lock
+serializes launcher, gateway and CLI operations. Schema v4 and config schema v3
+are unchanged.
 
 ## What's new in 1.1.2
 

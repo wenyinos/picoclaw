@@ -55,11 +55,13 @@ import (
 	"github.com/sipeed/picoclaw/pkg/heartbeat"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/media"
+	"github.com/sipeed/picoclaw/pkg/memstore"
 	"github.com/sipeed/picoclaw/pkg/netbind"
 	"github.com/sipeed/picoclaw/pkg/pid"
 	"github.com/sipeed/picoclaw/pkg/proactive"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/state"
+	"github.com/sipeed/picoclaw/pkg/statebackup"
 	"github.com/sipeed/picoclaw/pkg/tools"
 )
 
@@ -159,6 +161,9 @@ func Run(debug bool, homePath, configPath string, allowEmptyStartup bool) (runEr
 		}
 	}()
 
+	if status, statusErr := statebackup.FullRestoreStatusFor(homePath); statusErr == nil && status.Pending {
+		logger.WarnC("statebackup", "A full-installation restore is pending; restart the PicoClaw launcher or run `picoclaw memory restore --full --archive <name> --yes --apply`")
+	}
 	cfg, err := config.LoadConfig(configPath)
 	if err != nil {
 		return fmt.Errorf("error loading config: %w", err)
@@ -201,6 +206,22 @@ func Run(debug bool, homePath, configPath string, allowEmptyStartup bool) (runEr
 			_ = ln.Close()
 		}
 	}()
+
+	// A memory restore queued from the dashboard is applied before any Store is
+	// opened. The PID check above guarantees this is the only live gateway.
+	if restoreReport, restoreErr := memstore.ApplyPendingRestore(
+		context.Background(), cfg.Agents.Defaults.Workspace, cfg.Memory.DBPath,
+	); restoreErr != nil {
+		return fmt.Errorf("apply pending memory restore: %w", restoreErr)
+	} else if restoreReport.Applied {
+		logger.WarnCF("memory", "applied queued memory restore", map[string]any{
+			"archive":         restoreReport.ArchiveName,
+			"schema_version":  restoreReport.SchemaVersion,
+			"migrated":        restoreReport.Migrated,
+			"ledger_replaced": restoreReport.LedgerReplaced,
+			"rollback_dir":    restoreReport.RollbackDir,
+		})
+	}
 
 	provider, modelID, err := createStartupProvider(cfg, allowEmptyStartup)
 	if err != nil {
@@ -246,6 +267,8 @@ func Run(debug bool, homePath, configPath string, allowEmptyStartup bool) (runEr
 	runningServices.HealthServer.SetReady(true)
 	publishGatewayEvent(agentLoop, runtimeevents.KindGatewayReady, startedAt, nil)
 	closeListeners = false
+	stopMemoryAutoBackup := startMemoryAutoBackup(configPath)
+	defer stopMemoryAutoBackup()
 
 	// Setup manual reload channel for /reload endpoint
 	manualReloadChan := make(chan struct{}, 1)

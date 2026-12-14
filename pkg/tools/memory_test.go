@@ -283,3 +283,46 @@ func TestMemoryToolSearchAcceptsLimit(t *testing.T) {
 		t.Fatalf("search with large limit failed: %s", res.ForLLM)
 	}
 }
+
+func TestMemoryToolBackupActions(t *testing.T) {
+	workspace := t.TempDir()
+	tool := NewMemoryTool(workspace, "memory/memory.db", false)
+	privateCtx := toolshared.WithToolChatKind(
+		toolshared.WithToolContext(context.Background(), "pico", "chat1"), "private")
+	groupCtx := toolshared.WithToolChatKind(
+		toolshared.WithToolContext(context.Background(), "pico", "chat1"), "group")
+
+	if res := tool.Execute(groupCtx, map[string]any{"action": "backup"}); !res.IsError {
+		t.Fatal("group chat must not create a memory backup")
+	}
+	res := tool.Execute(privateCtx, map[string]any{"action": "backup"})
+	if res.IsError {
+		t.Fatalf("backup failed: %s", res.ForLLM)
+	}
+	if !strings.Contains(res.ForLLM, "memory-backup-") {
+		t.Fatalf("backup response missing file name: %s", res.ForLLM)
+	}
+	res = tool.Execute(privateCtx, map[string]any{"action": "list_backups"})
+	if res.IsError {
+		t.Fatalf("list_backups failed: %s", res.ForLLM)
+	}
+	if !strings.Contains(res.ForLLM, "memory-backup-") {
+		t.Fatalf("list_backups missing archive: %s", res.ForLLM)
+	}
+	name := ""
+	for _, field := range strings.Fields(res.ForLLM) {
+		if strings.HasPrefix(field, "memory-backup-") {
+			name = field
+			break
+		}
+	}
+	if name == "" {
+		t.Fatalf("list_backups returned no archive: %s", res.ForLLM)
+	}
+	res = tool.Execute(privateCtx, map[string]any{
+		"action": "restore_backup", "name": name,
+	})
+	if !res.IsError || !strings.Contains(res.ForLLM, "dashboard") {
+		t.Fatalf("model restore must require owner confirmation: %s", res.ForLLM)
+	}
+}

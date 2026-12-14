@@ -391,6 +391,70 @@ export interface MemorySettings {
   companion_mood_half_life_hours?: number
   relationship_stage_enabled?: boolean
   narrative_enabled?: boolean
+  backup_retention?: number
+  backup_auto_enabled?: boolean
+  backup_interval_hours?: number
+}
+
+export interface MemoryBackupInfo {
+  name: string
+  size: number
+  created_at: string
+  schema_version: number
+  scope?: string
+  files?: number
+  excluded?: string[]
+  error?: string
+  warning?: string
+}
+
+export interface FullRestoreStatus {
+  pending: boolean
+  archive_name?: string
+  archive_size?: number
+  sha256?: string
+  requested_at?: string
+  target_workspace?: string
+  migrate: boolean
+  restart_required: boolean
+}
+
+export interface RestoreHealth {
+  ready: boolean
+  schema_ready: boolean
+  ledger_ready: boolean
+  pending_intents: number
+  blocked_intents: number
+  pending_cleanup: number
+  blocked_cleanup: number
+  issues?: string[]
+}
+
+export interface RestoreReport {
+  applied: boolean
+  archive_name?: string
+  schema_version?: number
+  migrated?: boolean
+  ledger_replaced?: boolean
+  rollback_dir?: string
+  restored_at?: string
+  health?: RestoreHealth
+}
+
+export interface FullRestoreReport extends RestoreReport {
+  config_path?: string
+  workspace?: string
+}
+
+export interface MemoryRestoreStatus {
+  pending: boolean
+  archive_name?: string
+  archive_size?: number
+  sha256?: string
+  schema_version?: number
+  migrate: boolean
+  requested_at?: string
+  restart_required: boolean
 }
 
 export interface EmbeddingBackfillResult {
@@ -533,6 +597,42 @@ export const memoryApi = {
       body: JSON.stringify(payload),
     })
   },
+  backups: () =>
+    request<{
+      backups: MemoryBackupInfo[]
+      restore: MemoryRestoreStatus
+      last_restore?: RestoreReport | null
+      full_backups?: MemoryBackupInfo[]
+      full_restore?: FullRestoreStatus
+      last_full_restore?: FullRestoreReport | null
+    }>("/api/memory/backups"),
+  createBackup: (scope: "memory" | "full" = "memory") =>
+    request<{
+      backup?: MemoryBackupInfo
+      backups?: MemoryBackupInfo[]
+      full_backup?: MemoryBackupInfo
+      full_backups?: MemoryBackupInfo[]
+    }>("/api/memory/backups", {
+      method: "POST",
+      body: JSON.stringify({ scope }),
+    }),
+  restoreBackup: (
+    name: string,
+    migrate: boolean,
+    scope: "memory" | "full" = "memory",
+  ) =>
+    request<MemoryRestoreStatus | FullRestoreStatus>(
+      "/api/memory/backups/restore",
+      {
+        method: "POST",
+        body: JSON.stringify({ name, migrate, scope, confirm: true }),
+      },
+    ),
+  cancelRestore: (scope: "memory" | "full" = "memory") =>
+    request<MemoryRestoreStatus | FullRestoreStatus>(
+      `/api/memory/backups/restore?scope=${scope}`,
+      { method: "DELETE" },
+    ),
   backfillEmbeddings: () =>
     request<EmbeddingBackfillResult>("/api/memory/embeddings/backfill", {
       method: "POST",

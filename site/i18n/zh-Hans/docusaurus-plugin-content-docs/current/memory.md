@@ -193,6 +193,19 @@ Prompt 注入使用更窄的检索路径：active 的 relationship、episodic、
 - 密码、验证码、API Key、私钥与常见凭证格式在 `Store.Add` 层拒绝，而不是只在一个调用方拒绝。
 - 每次 owner 写入记录宿主 actor、request ID、reason code 与 policy revision。模型提供的 `force` 或 `confirmed` 标志不构成批准。
 
+## 备份与还原
+
+记忆设置页支持两种归档范围：
+
+- **记忆备份**：`memory/backups/memory-backup-<时间>.tar.gz`，包含 `memory.db`、`forget-ledger.db` 与 manifest。先合并 WAL，再用 `VACUUM INTO` 生成两个一致快照；归档写入后回读校验，只保留 `memory.backup_retention` 份（默认 2）。
+- **整机迁移**：`PICOCLAW_HOME/backups/full-backup-<时间>.tar.gz`，包含 `config.json`、`.security.yml`、launcher 登录库、模型目录、home 的 state/skills 与 workspace（会话、人格文件、cron 和一致的 SQLite 快照）。logs、cache、media、`runtime-user-env`、`.git`、`node_modules` 与嵌套记忆备份会被排除。归档含明文密钥，不加密。整机迁移要求 `memory.db_path` 解析后位于 workspace 内；外部记忆库请先移入或改用记忆备份。
+
+还原采用排队 + 启动前应用。记忆还原由 launcher 或 gateway 在打开 Store 前应用；整机还原由 launcher 在读取配置前应用，必须完全重启 PicoClaw。完全停止进程后也可用 CLI 立即应用整机还原。当前文件会移动到 `backups/pre-*-restore-*`，安装或迁移失败自动回滚；账本比当前旧的记忆归档会被拒绝。
+
+`memory.backup_auto_enabled` 与 `memory.backup_interval_hours` 可开启自动记忆备份（默认关闭）。待还原可取消，仪表盘显示最近还原与恢复后健康状态（Schema、账本、intent、cleanup）。跨进程锁串行化备份与还原。
+
+CLI：`picoclaw memory backup [--full]`、`list-backups [--full]`、`restore --archive NAME [--full] [--migrate] [--yes] [--apply]`、`cancel-restore [--full]`。
+
 ## 控制台
 
 Launcher 的 `/memory` 页面提供：

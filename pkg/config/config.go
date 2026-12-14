@@ -104,10 +104,32 @@ type MemoryConfig struct {
 	CompanionMoodHalfLifeHours int  `json:"companion_mood_half_life_hours,omitempty"`
 	RelationshipStageEnabled   bool `json:"relationship_stage_enabled,omitempty"`
 	NarrativeEnabled           bool `json:"narrative_enabled,omitempty"`
+
+	// Backup policy (1.1.3+). Retention defaults to 2 and automatic backups
+	// stay off, so an old config file never starts writing archives.
+	BackupRetention     int  `json:"backup_retention,omitempty"`
+	BackupAutoEnabled   bool `json:"backup_auto_enabled,omitempty"`
+	BackupIntervalHours int  `json:"backup_interval_hours,omitempty"`
 }
 
 // EffectiveCompanionMoodHalfLifeHours returns the mood decay half-life,
 // defaulting to 12 hours when unset or outside the supported 1-72h range.
+// EffectiveBackupRetention returns the number of memory/full archives to keep.
+func (c MemoryConfig) EffectiveBackupRetention() int {
+	if c.BackupRetention < 1 || c.BackupRetention > 20 {
+		return 2
+	}
+	return c.BackupRetention
+}
+
+// EffectiveBackupIntervalHours returns the automatic backup interval.
+func (c MemoryConfig) EffectiveBackupIntervalHours() int {
+	if c.BackupIntervalHours < 1 || c.BackupIntervalHours > 720 {
+		return 24
+	}
+	return c.BackupIntervalHours
+}
+
 func (c MemoryConfig) EffectiveCompanionMoodHalfLifeHours() int {
 	if c.CompanionMoodHalfLifeHours < 1 || c.CompanionMoodHalfLifeHours > 72 {
 		return 12

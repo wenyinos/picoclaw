@@ -134,6 +134,7 @@ picoclaw memory ledger-verify --backup memory/backups/forget-ledger.db.bak-<时�
 | 存在 pending/blocked intent 或未决 cleanup | 长期记忆 fail closed（`ErrMemoryNotReady`），普通聊天可无记忆运行；用 `picoclaw memory recovery-status` 检查 |
 | cleanup 回执缺失或 `outcome_unknown` | `memory cleanup` 返回非零，不能判定完成；用 `requeue-job` 创建 successor |
 | 主库恢复自旧备份 | `POST /api/memory/ledger/replay` 或 `picoclaw memory replay-forget --yes`；先 dry-run 检查 |
+| 仪表盘归档还原 | 校验后排队，在打开 Store 前应用；账本比当前旧的归档会被拒绝。启动后用 `recovery-status` 核对 |
 
 ## 不迁移的内容
 

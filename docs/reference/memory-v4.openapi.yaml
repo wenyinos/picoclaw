@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PicoClaw Memory API
-  version: 1.0.1
+  version: 1.1.3
   description: |
     Owner-facing dashboard contract for the PicoClaw memory system. Owner
     authentication and CSRF protection are supplied by the surrounding
@@ -61,6 +61,14 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/AddResult"}
         "400": {$ref: "#/components/responses/BadRequest"}
+    delete:
+      summary: Cancel a queued restore
+      parameters:
+        - name: scope
+          in: query
+          schema: {type: string, enum: [memory, full], default: memory}
+      responses:
+        "200": {description: Cancelled}
   /memory/entries/{id}:
     parameters: [{$ref: "#/components/parameters/Id"}]
     get:
@@ -512,6 +520,82 @@ paths:
       summary: Detailed storage, FTS and ledger statistics
       responses:
         "200": {description: Statistics}
+  /memory/backups:
+    get:
+      summary: List memory backup archives and any queued restore
+      responses:
+        "200":
+          description: Backups
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  backups:
+                    type: array
+                    items: {$ref: "#/components/schemas/BackupInfo"}
+                  restore: {$ref: "#/components/schemas/RestoreStatus"}
+                  full_backups:
+                    type: array
+                    items: {$ref: "#/components/schemas/BackupInfo"}
+                  full_restore: {$ref: "#/components/schemas/FullRestoreStatus"}
+                  last_restore: {type: object, nullable: true}
+                  last_full_restore: {type: object, nullable: true}
+    post:
+      summary: Create a memory or full-installation backup now
+      description: Memory scope checkpoints the WAL and snapshots memory.db/forget-ledger.db. Full scope archives config, secrets, workspace data and SQLite snapshots. Retention comes from memory.backup_retention.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scope: {type: string, enum: [memory, full], default: memory}
+      responses:
+        "200":
+          description: Created backup and current list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  backup: {$ref: "#/components/schemas/BackupInfo"}
+                  backups:
+                    type: array
+                    items: {$ref: "#/components/schemas/BackupInfo"}
+        "500": {description: Backup failed}
+  /memory/backups/restore:
+    post:
+      summary: Queue a backup restore
+      description: Verifies and stages the archive, then writes restore-pending.json. The live database is replaced only at the next launcher/gateway startup.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, confirm]
+              properties:
+                name: {type: string}
+                scope: {type: string, enum: [memory, full], default: memory}
+                migrate: {type: boolean, default: false}
+                confirm: {type: boolean, description: Must be true}
+      responses:
+        "200":
+          description: Restore queued
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RestoreStatus"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+    delete:
+      summary: Cancel a queued memory or full restore
+      parameters:
+        - name: scope
+          in: query
+          schema: {type: string, enum: [memory, full], default: memory}
+      responses:
+        "200": {description: Cancelled}
 components:
   parameters:
     Id:
@@ -536,6 +620,42 @@ components:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
   schemas:
+    BackupInfo:
+      type: object
+      properties:
+        name: {type: string}
+        size: {type: integer}
+        created_at: {type: string}
+        schema_version: {type: integer}
+        scope: {type: string, enum: [memory, full]}
+        files: {type: integer}
+        excluded:
+          type: array
+          items: {type: string}
+        error: {type: string}
+        warning: {type: string}
+    FullRestoreStatus:
+      type: object
+      properties:
+        pending: {type: boolean}
+        archive_name: {type: string}
+        archive_size: {type: integer}
+        sha256: {type: string}
+        requested_at: {type: string}
+        target_workspace: {type: string}
+        migrate: {type: boolean}
+        restart_required: {type: boolean}
+    RestoreStatus:
+      type: object
+      properties:
+        pending: {type: boolean}
+        archive_name: {type: string}
+        archive_size: {type: integer}
+        sha256: {type: string}
+        schema_version: {type: integer}
+        migrate: {type: boolean}
+        requested_at: {type: string}
+        restart_required: {type: boolean}
     Error:
       type: object
       required: [error]

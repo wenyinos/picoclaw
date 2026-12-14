@@ -31,7 +31,10 @@
     "private_channel_exclusions": [],
     "inject_fictional": false,
     "review_required": true,
-    "episodic_retention_days": 365
+    "episodic_retention_days": 365,
+    "backup_retention": 2,
+    "backup_auto_enabled": false,
+    "backup_interval_hours": 24
   },
   "evolution": {
     "enabled": false,

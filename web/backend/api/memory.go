@@ -15,6 +15,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/agent"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/memstore"
+	"github.com/sipeed/picoclaw/pkg/statebackup"
 )
 
 func (h *Handler) registerMemoryRoutes(mux *http.ServeMux) {
@@ -59,6 +60,10 @@ func (h *Handler) registerMemoryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/memory/persona", h.handleMemoryUpdatePersona)
 	mux.HandleFunc("GET /api/memory/settings", h.handleMemorySettings)
 	mux.HandleFunc("PUT /api/memory/settings", h.handleMemoryUpdateSettings)
+	mux.HandleFunc("GET /api/memory/backups", h.handleMemoryBackups)
+	mux.HandleFunc("POST /api/memory/backups", h.handleMemoryCreateBackup)
+	mux.HandleFunc("POST /api/memory/backups/restore", h.handleMemoryRestoreBackup)
+	mux.HandleFunc("DELETE /api/memory/backups/restore", h.handleMemoryCancelRestore)
 	mux.HandleFunc("POST /api/memory/embeddings/backfill", h.handleMemoryEmbeddingBackfill)
 	mux.HandleFunc("POST /api/memory/compact", h.handleMemoryCompact)
 	mux.HandleFunc("POST /api/memory/repair/preview", h.handleMemoryRepairPreview)
@@ -94,6 +99,7 @@ func (h *Handler) memoryStore() (*memstore.Store, *config.Config, error) {
 		CompanionMoodHalfLifeHours: cfg.Memory.EffectiveCompanionMoodHalfLifeHours(),
 		RelationshipStageEnabled:   cfg.Memory.RelationshipStageEnabled,
 		NarrativeEnabled:           cfg.Memory.NarrativeEnabled,
+		BackupRetention:            cfg.Memory.EffectiveBackupRetention(),
 	})
 	if err != nil {
 		return nil, nil, err
@@ -839,6 +845,7 @@ func memoryConfigFrom(cfg *config.Config) memstore.Config {
 		CompanionMoodHalfLifeHours: cfg.Memory.EffectiveCompanionMoodHalfLifeHours(),
 		RelationshipStageEnabled:   cfg.Memory.RelationshipStageEnabled,
 		NarrativeEnabled:           cfg.Memory.NarrativeEnabled,
+		BackupRetention:            cfg.Memory.EffectiveBackupRetention(),
 	}
 }
 
@@ -1163,6 +1170,187 @@ func (h *Handler) handleMemoryUpdateSettings(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	writeJSON(w, http.StatusOK, body)
+}
+
+func (h *Handler) handleMemoryBackups(w http.ResponseWriter, r *http.Request) {
+	cfg, err := config.LoadConfig(h.configPath)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	backups, err := memstore.ListBackupsFor(cfg.Agents.Defaults.Workspace, cfg.Memory.DBPath)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	restore, err := memstore.PendingRestoreFor(cfg.Agents.Defaults.Workspace, cfg.Memory.DBPath)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	lastRestore, _ := memstore.LastRestoreReport(cfg.Agents.Defaults.Workspace, cfg.Memory.DBPath)
+	fullBackups, fullErr := statebackup.ListFullBackups(config.GetHome())
+	if fullErr != nil {
+		writeError(w, http.StatusInternalServerError, fullErr.Error())
+		return
+	}
+	fullRestore, err := statebackup.FullRestoreStatusFor(config.GetHome())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	lastFullRestore, _ := statebackup.LastReport(config.GetHome())
+	writeJSON(w, http.StatusOK, map[string]any{
+		"backups":           backups,
+		"restore":           restore,
+		"last_restore":      lastRestore,
+		"full_backups":      fullBackups,
+		"full_restore":      fullRestore,
+		"last_full_restore": lastFullRestore,
+	})
+}
+
+func (h *Handler) handleMemoryCreateBackup(w http.ResponseWriter, r *http.Request) {
+	cfg, err := config.LoadConfig(h.configPath)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	scope := "memory"
+	if raw, readErr := io.ReadAll(io.LimitReader(r.Body, 1<<16)); readErr != nil {
+		writeError(w, http.StatusBadRequest, readErr.Error())
+		return
+	} else if len(strings.TrimSpace(string(raw))) > 0 {
+		var body struct {
+			Scope string `json:"scope"`
+		}
+		if err := json.Unmarshal(raw, &body); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if strings.TrimSpace(body.Scope) != "" {
+			scope = strings.ToLower(strings.TrimSpace(body.Scope))
+		}
+	}
+	if scope == "full" {
+		info, err := statebackup.CreateFullBackup(r.Context(), statebackup.BackupOptions{
+			Home:         config.GetHome(),
+			ConfigPath:   h.configPath,
+			Workspace:    cfg.Agents.Defaults.Workspace,
+			MemoryDBPath: cfg.Memory.DBPath,
+			Retention:    cfg.Memory.EffectiveBackupRetention(),
+		})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		backups, _ := statebackup.ListFullBackups(config.GetHome())
+		writeJSON(w, http.StatusOK, map[string]any{"full_backup": info, "full_backups": backups})
+		return
+	}
+	if scope != "memory" {
+		writeError(w, http.StatusBadRequest, "scope must be memory or full")
+		return
+	}
+	store, _, err := h.memoryStore()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	info, err := store.CreateBackup(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	backups, err := store.ListBackups()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"backup":  info,
+		"backups": backups,
+	})
+}
+
+func (h *Handler) handleMemoryRestoreBackup(w http.ResponseWriter, r *http.Request) {
+	cfg, err := config.LoadConfig(h.configPath)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	body, err := decodeBody[struct {
+		Name    string `json:"name"`
+		Scope   string `json:"scope"`
+		Migrate bool   `json:"migrate"`
+		Confirm bool   `json:"confirm"`
+	}](r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if !body.Confirm {
+		writeError(w, http.StatusBadRequest, "restore requires confirm=true")
+		return
+	}
+	scope := strings.ToLower(strings.TrimSpace(body.Scope))
+	if scope == "" {
+		scope = "memory"
+	}
+	if scope == "full" {
+		status, err := statebackup.RequestFullRestore(r.Context(), statebackup.BackupOptions{
+			Home:         config.GetHome(),
+			ConfigPath:   h.configPath,
+			Workspace:    cfg.Agents.Defaults.Workspace,
+			MemoryDBPath: cfg.Memory.DBPath,
+		}, body.Name, body.Migrate)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, status)
+		return
+	}
+	if scope != "memory" {
+		writeError(w, http.StatusBadRequest, "scope must be memory or full")
+		return
+	}
+	if full, _ := statebackup.FullRestoreStatusFor(config.GetHome()); full.Pending {
+		writeError(w, http.StatusConflict, "cancel the pending full restore first")
+		return
+	}
+	store, _, err := h.memoryStore()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	status, err := store.RequestRestore(r.Context(), body.Name, body.Migrate)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, status)
+}
+
+func (h *Handler) handleMemoryCancelRestore(w http.ResponseWriter, r *http.Request) {
+	cfg, err := config.LoadConfig(h.configPath)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("scope")), "full") {
+		if err := statebackup.CancelFullRestore(config.GetHome()); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, statebackup.RestoreStatus{})
+		return
+	}
+	if _, err := memstore.CancelPendingRestore(cfg.Agents.Defaults.Workspace, cfg.Memory.DBPath); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, memstore.RestoreStatus{})
 }
 
 // handleMemoryEmbeddingBackfill manually indexes pending memories. It refuses

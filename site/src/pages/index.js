@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '1.1.2',
+    value: '1.1.3',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -34,31 +34,31 @@ const stats = [
 const releaseHighlights = [
   {
     number: '01',
-    titleId: 'release.silk-removed.title',
-    title: 'SILK removed',
-    bodyId: 'release.silk-removed.body',
-    body: 'The go-silk encoder produced files that QQ could not play; the dsh-im/QQ SDK reference uses silk-wasm. The SILK package, conversion code and UI switches are deleted.',
+    titleId: 'release.backup-verified.title',
+    title: 'Verified memory backups',
+    bodyId: 'release.backup-verified.body',
+    body: 'One click checkpoints the WAL, snapshots memory.db and forget-ledger.db with VACUUM INTO, writes a manifest with SHA-256 checksums, reads the archive back, and rotates the configured number of copies.',
   },
   {
     number: '02',
-    titleId: 'release.mp3-restored.title',
-    title: 'MP3 delivery restored',
-    bodyId: 'release.mp3-restored.body',
-    body: 'QQ uploads the original send_tts MP3 as a file_type=3 voice message. Weixin sends the MP3 as a complete file attachment because iLink drops bot-direction voice_item messages.',
+    titleId: 'release.full-migration.title',
+    title: 'Full installation migration',
+    bodyId: 'release.full-migration.body',
+    body: 'A full archive adds config.json, .security.yml, launcher auth, model catalogs, home state/skills and the workspace with sessions, personality files, cron and consistent SQLite snapshots. Logs, caches, media and nested backups are excluded.',
   },
   {
     number: '03',
-    titleId: 'release.config-compat.title',
-    title: 'Old configs still load',
-    bodyId: 'release.config-compat.body',
-    body: 'voice_silk_enabled and voice_max_seconds remain as deprecated JSON fields and are ignored. Schema v4 and config schema v3 are unchanged.',
+    titleId: 'release.restore-safety.title',
+    title: 'Restore without surprises',
+    bodyId: 'release.restore-safety.body',
+    body: 'Restores are verified and queued, then applied before the store or config opens. Cancellation, rollback copies, stale-ledger refusal, cross-process locking and post-restore recovery health turn a risky operation into an auditable one.',
   },
   {
     number: '04',
-    titleId: 'release.no-migration.title',
-    title: 'No migration required',
-    bodyId: 'release.no-migration.body',
-    body: 'Main schema stays v4 and config schema stays v3. Replace the binary and restart the gateway; no memory migration or config rewrite is needed.',
+    titleId: 'release.backup-policy.title',
+    title: 'Backup policy and CLI',
+    bodyId: 'release.backup-policy.body',
+    body: 'memory.backup_retention, optional scheduled memory backups, owner-only dashboard restores, and CLI commands for backup, list, restore and cancel complete the owner workflow.',
   },
 ];
 
@@ -120,7 +120,7 @@ const features = [
     titleId: 'feature.channels.title',
     title: 'Chat apps you already use',
     bodyId: 'feature.channels.body',
-    body: 'Telegram, Discord, Slack, Feishu, WeCom, WeChat, QQ, DingTalk, LINE, IRC, MQTT, VK, DeltaChat and the native Pico WebSocket UI, with SILK voice bubbles and five-language command menus.',
+    body: 'Telegram, Discord, Slack, Feishu, WeCom, WeChat, QQ, DingTalk, LINE, IRC, MQTT, VK, DeltaChat and the native Pico WebSocket UI, with QQ MP3 voice, Weixin MP3 file delivery and five-language command menus.',
   },
   {
     icon: '🔌',
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 1.1.2: SILK outbound removed; QQ sends MP3 as voice and Weixin sends MP3 as a file, with five-language menus, per-bot agent binding and the full dsh-im IM surface."
+      description="PicoClaw 1.1.3: verified memory backups, full installation migration, safe queued restores with health reports, cross-process locking and optional scheduled memory backups."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v1.1.2 · Current stable</Translate>
+            <Translate id="homepage.badge">v1.1.3 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,12 +251,13 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 1.1.2</Translate>
+                <Translate id="release.title">New in 1.1.3</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  1.1.2 removes SILK outbound. QQ sends the original MP3 as
-                  a voice message; Weixin sends MP3 as a file. Schema v4 and
+                  1.1.3 adds verified memory backups and full-installation
+                  migration, with cancellable queued restores, rollback copies,
+                  post-restore health reports and an owner CLI. Schema v4 and
                   config schema v3 are unchanged.
                 </Translate>
               </p>
@@ -364,7 +365,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 1.1.0 release. The upstream project is sipeed/picoclaw.
+                the 1.1.3 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

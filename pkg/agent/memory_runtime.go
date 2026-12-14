@@ -28,6 +28,7 @@ func memstoreConfigFrom(cfg config.MemoryConfig) memstore.Config {
 		CompanionMoodHalfLifeHours: cfg.EffectiveCompanionMoodHalfLifeHours(),
 		RelationshipStageEnabled:   cfg.RelationshipStageEnabled,
 		NarrativeEnabled:           cfg.NarrativeEnabled,
+		BackupRetention:            cfg.EffectiveBackupRetention(),
 	}
 }
 

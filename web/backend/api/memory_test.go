@@ -514,3 +514,181 @@ func TestMemoryEmbeddingBackfill_ChunkTableMissingDoesNotRun(t *testing.T) {
 		t.Fatalf("error does not mention missing chunk table: %s", rec.Body.String())
 	}
 }
+
+func TestMemoryAPI_BackupAndRestoreQueue(t *testing.T) {
+	h, _ := newMemoryTestHandler(t)
+	mux := http.NewServeMux()
+	h.registerMemoryRoutes(mux)
+
+	rec := doJSON(t, mux, http.MethodPost, "/api/memory/entries", map[string]any{
+		"text": "备份测试事实", "layer": "profile", "importance": 0.8,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("add status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+
+	rec = doJSON(t, mux, http.MethodGet, "/api/memory/backups", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list backups status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var listed struct {
+		Backups []struct {
+			Name string `json:"name"`
+		} `json:"backups"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &listed)
+	if len(listed.Backups) != 0 {
+		t.Fatalf("expected no initial backups, got %s", rec.Body.String())
+	}
+
+	rec = doJSON(t, mux, http.MethodPost, "/api/memory/backups", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create backup status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var created struct {
+		Backup struct {
+			Name string `json:"name"`
+		} `json:"backup"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+	if created.Backup.Name == "" {
+		t.Fatalf("missing backup name: %s", rec.Body.String())
+	}
+
+	rec = doJSON(t, mux, http.MethodPost, "/api/memory/backups/restore", map[string]any{
+		"name": created.Backup.Name, "confirm": false,
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("restore without confirm = %d, want 400", rec.Code)
+	}
+
+	rec = doJSON(t, mux, http.MethodPost, "/api/memory/backups/restore", map[string]any{
+		"name": created.Backup.Name, "confirm": true,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("queue restore status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var status memstore.RestoreStatus
+	_ = json.Unmarshal(rec.Body.Bytes(), &status)
+	if !status.Pending || !status.RestartRequired {
+		t.Fatalf("unexpected restore status: %s", rec.Body.String())
+	}
+
+	rec = doJSON(t, mux, http.MethodGet, "/api/memory/backups", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("reload backups status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var reloaded struct {
+		Restore memstore.RestoreStatus `json:"restore"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &reloaded)
+	if !reloaded.Restore.Pending || reloaded.Restore.ArchiveName != created.Backup.Name {
+		t.Fatalf("restore intent not reported: %s", rec.Body.String())
+	}
+}
+
+func TestApplyPendingMemoryRestoreClosesLauncherStore(t *testing.T) {
+	t.Setenv(config.EnvHome, t.TempDir())
+	h, _ := newMemoryTestHandler(t)
+	mux := http.NewServeMux()
+	h.registerMemoryRoutes(mux)
+
+	if rec := doJSON(t, mux, http.MethodPost, "/api/memory/entries", map[string]any{
+		"text": "还原前事实", "layer": "profile", "importance": 0.8,
+	}); rec.Code != http.StatusOK {
+		t.Fatalf("add before status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	rec := doJSON(t, mux, http.MethodPost, "/api/memory/backups", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create backup status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var created struct {
+		Backup struct {
+			Name string `json:"name"`
+		} `json:"backup"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+	if rec := doJSON(t, mux, http.MethodPost, "/api/memory/entries", map[string]any{
+		"text": "还原后应消失", "layer": "profile", "importance": 0.8,
+	}); rec.Code != http.StatusOK {
+		t.Fatalf("add after status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	if rec := doJSON(t, mux, http.MethodPost, "/api/memory/backups/restore", map[string]any{
+		"name": created.Backup.Name, "confirm": true,
+	}); rec.Code != http.StatusOK {
+		t.Fatalf("queue restore status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	if err := h.applyPendingMemoryRestore(); err != nil {
+		t.Fatalf("applyPendingMemoryRestore: %v", err)
+	}
+
+	rec = doJSON(t, mux, http.MethodGet, "/api/memory/entries?limit=50", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list entries status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "还原前事实") {
+		t.Fatalf("restored entry missing: %s", body)
+	}
+	if strings.Contains(body, "还原后应消失") {
+		t.Fatalf("entry added after backup survived restore: %s", body)
+	}
+}
+
+func TestMemoryAPI_FullBackupQueueAndCancel(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv(config.EnvHome, home)
+	h, _ := newMemoryTestHandler(t)
+	mux := http.NewServeMux()
+	h.registerMemoryRoutes(mux)
+
+	if rec := doJSON(t, mux, http.MethodPost, "/api/memory/entries", map[string]any{
+		"text": "full api token", "layer": "profile", "importance": 0.8,
+	}); rec.Code != http.StatusOK {
+		t.Fatalf("add status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	rec := doJSON(t, mux, http.MethodPost, "/api/memory/backups", map[string]any{"scope": "full"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("full backup status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var created struct {
+		FullBackup struct {
+			Name string `json:"name"`
+		} `json:"full_backup"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+	if created.FullBackup.Name == "" {
+		t.Fatalf("missing full backup name: %s", rec.Body.String())
+	}
+	rec = doJSON(t, mux, http.MethodGet, "/api/memory/backups", nil)
+	var listed struct {
+		FullBackups []struct {
+			Name string `json:"name"`
+		} `json:"full_backups"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &listed)
+	if len(listed.FullBackups) != 1 || listed.FullBackups[0].Name != created.FullBackup.Name {
+		t.Fatalf("full backup list = %s", rec.Body.String())
+	}
+
+	rec = doJSON(t, mux, http.MethodPost, "/api/memory/backups/restore", map[string]any{
+		"name": created.FullBackup.Name, "scope": "full", "confirm": true,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("queue full restore status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, mux, http.MethodDelete, "/api/memory/backups/restore?scope=full", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("cancel full restore status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, mux, http.MethodGet, "/api/memory/backups", nil)
+	var after struct {
+		FullRestore struct {
+			Pending bool `json:"pending"`
+		} `json:"full_restore"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &after)
+	if after.FullRestore.Pending {
+		t.Fatalf("full restore still pending: %s", rec.Body.String())
+	}
+}

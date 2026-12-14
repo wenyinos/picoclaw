@@ -16,7 +16,7 @@ workspace/
 ├── memory/
 │   ├── memory.db          # SQLite 主库（WAL）
 │   ├── forget-ledger.db   # 独立遗忘账本（HMAC 身份）
-│   ├── backups/           # VACUUM INTO 快照：主库 + 账本
+│   ├── backups/           # VACUUM INTO 快照与 memory-backup-*.tar.gz 归档
 │   ├── MEMORY.md          # 可选导出，运行时不会读取
 │   └── import-report.md   # 一次性导入报告
 └── sessions/              # 原始会话历史，不变
@@ -47,6 +47,9 @@ workspace/
   "companion_mood_half_life_hours": 12,
   "relationship_stage_enabled": false,
   "narrative_enabled": false,
+  "backup_retention": 2,
+  "backup_auto_enabled": false,
+  "backup_interval_hours": 24,
   "domain_routes": [
     { "channel": "telegram", "chat_id": "42", "domain_id": "dom_lover" },
     { "channel": "qq", "domain_id": "dom_friends" }
@@ -72,6 +75,7 @@ workspace/
 - 长条目使用可选表 `entry_embedding_chunks` 做分块索引：每块建议 400–800 字符（最长 600，短段合并，单条最多 32 块），并带上首行标题。检索时同一 entry 取最佳块的余弦；尚未回填分块的条目继续使用旧的整条向量，但整条向量只作为召回兜底、权重低于块证据。`memory` 工具返回命中的块片段（仍带 entry ID），提示词注入标记为 `layer/realm/chunk`，不再倾倒整条长文。
 - 关键词查询（≤6 字符）以 FTS/BM25 与锚点为主，语义只占低权重；长句/疑问句以语义为主。短查询没有词面命中时才允许高阈值语义兜底，避免短画像条目淹没关键词查询。`几天`、`多少天`、`多久`、`多长时间` 这类数量/时长查询走 temporal 画像：明确写出时长的条目（如 `7天`）获得直接证据分，优先于只泛泛提到主题的条目。
 - 排序后使用 MMR（λ=0.75）抑制近重复版本；`memory` 工具（`AllLayers`）最多保留 2 条 profile 结果；`inject_fictional=true` 时 real/work 与 fictional 交替合并，而不是在同一池里无序混排。
+- `backup_retention` / `backup_auto_enabled` / `backup_interval_hours`：归档保留数（1–20，默认 2）、自动记忆备份开关（默认关闭）与间隔（1–720 小时，默认 24）。自动备份只覆盖记忆库，不自动创建整机归档。
 - 伴侣状态（0.9.30，全部默认关闭）：`companion_mood_enabled` 助手情绪、`companion_mood_half_life_hours` 半衰期（1–72，默认 12）、`relationship_stage_enabled` 关系阶段与门控、`narrative_enabled` 关系里程碑。关闭时无派生写入、无固定块注入；详见下文「伴侣状态」。
 
 ## 记忆分类
@@ -270,6 +274,47 @@ picoclaw memory migrate
 
 完整步骤见 [Memory Schema v4](../reference/memory-schema-v4.zh.md)。
 
+## 数据库备份与还原
+
+记忆设置页的「备份与还原」卡片有两个范围。
+
+### 记忆备份
+
+记忆备份先重试合并 WAL，再在 `memory/backups/` 生成 `memory-backup-<时间>.tar.gz`，内含 `memory.db`、`forget-ledger.db` 与 `manifest.json`（Schema、账本身份、SHA-256、大小）。两个数据库都用 `VACUUM INTO` 生成一致快照；checkpoint 持续 busy 时会在结果中警告。新归档写入后会回读并完整校验，通过后才列出。只保留配置的数量（`memory.backup_retention`，默认 2）。
+
+### 整机迁移
+
+整机归档位于 `PICOCLAW_HOME/backups/full-backup-<时间>.tar.gz`，包含 `config.json`、`.security.yml`、`launcher-auth.db`、`model_catalogs.json`、home 下的 `skills/` 与 `state/`，以及 workspace 中的会话历史、人格文件、cron 状态和一致的 SQLite 快照。`workspace/memory/backups`、`workspace/media`、logs、cache、`runtime-user-env`、`.git`、`node_modules` 和嵌套备份会被排除。每个文件都有校验和，内嵌 SQLite 都会做完整性检查。
+
+归档包含 `.security.yml` 的明文密钥；文件权限 0600、目录 0700，**不提供加密**。请按敏感数据保管。整机迁移要求 `memory.db_path` 解析后位于 workspace 内；外部绝对路径的记忆库请先移入 workspace，或改用记忆备份。
+
+整机还原会替换配置、密钥、home 状态和 workspace。它由 launcher 在**读取配置之前**应用，因此必须完全重启 PicoClaw；只重启网关不会生效。CLI 用户可在完全停止 gateway 后执行：
+
+```sh
+picoclaw memory restore --full --archive full-backup-....tar.gz --yes --apply
+```
+
+还原前会把当前配置、密钥和 workspace 移到 `backups/pre-full-restore-*`。配置加载、记忆校验或 v3 迁移失败时自动回滚。若记忆归档的遗忘账本比当前账本旧，会被拒绝，避免已遗忘内容复活。
+
+### 计划、取消与校验
+
+`memory.backup_auto_enabled`（默认关闭）与 `memory.backup_interval_hours`（默认 24）让 gateway 自动创建**记忆库**备份；`memory.backup_retention` 同时控制记忆与整机归档保留数（1-20，默认 2）。
+
+待还原会显示归档名、大小、SHA-256 与申请时间，并可在重启前取消。还原完成后，仪表盘显示最近还原报告与恢复后健康状态（Schema、账本、待处理 intent 与 cleanup backlog）。
+
+CLI 等价命令：
+
+```text
+picoclaw memory backup [--full]
+picoclaw memory list-backups [--full]
+picoclaw memory restore --archive NAME [--full] [--migrate] [--yes] [--apply]
+picoclaw memory cancel-restore [--full]
+```
+
+不带 `--yes` 时只做校验预览；`--apply` 可立即应用记忆或整机还原，但必须先停止所有 PicoClaw 进程（包括 gateway）。
+
+launcher 与 gateway 通过跨进程锁串行化归档创建、暂存与还原应用；SIGKILL/崩溃遗留的锁在五分钟无心跳后清理；存活操作每 30 秒刷新一次。不要手工删除正在使用的锁。
+
 ## 后台页面
 
 启动 launcher 后打开 `/memory`：
@@ -369,6 +414,10 @@ GET    /api/memory/persona
 PUT    /api/memory/persona
 GET    /api/memory/settings
 PUT    /api/memory/settings
+GET    /api/memory/backups
+POST   /api/memory/backups
+POST   /api/memory/backups/restore
+DELETE /api/memory/backups/restore
 POST   /api/memory/compact
 POST   /api/memory/repair/preview
 POST   /api/memory/repair/apply

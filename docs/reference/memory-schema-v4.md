@@ -150,6 +150,7 @@ picoclaw memory ledger-verify --backup memory/backups/forget-ledger.db.bak-<time
 | Pending/blocked intent or unresolved cleanup | Long-term memory fails closed (`ErrMemoryNotReady`); ordinary chat can run without memory. Check with `picoclaw memory recovery-status` |
 | Missing cleanup receipt or `outcome_unknown` | `memory cleanup` exits non-zero and cannot claim completion; create a successor with `requeue-job` |
 | Main DB restored from backup | `POST /api/memory/ledger/replay` or `picoclaw memory replay-forget --yes`; inspect the dry run first |
+| Dashboard archive restore | Verified and queued, then applied before the Store opens; archives with an older forget ledger are refused. Check `recovery-status` after startup |
 
 ## What is not migrated
 

@@ -10,6 +10,9 @@ import { Textarea } from "@/components/ui/textarea"
 import { useGateway } from "@/hooks/use-gateway"
 import {
   type CompanionMoodState,
+  type FullRestoreReport,
+  type FullRestoreStatus,
+  type MemoryBackupInfo,
   type MemoryChangePlan,
   type MemoryCluster,
   type MemoryCommitment,
@@ -25,7 +28,9 @@ import {
   type MemoryRepairFilter,
   type MemoryRepairPreview,
   type MemoryRepairTarget,
+  type MemoryRestoreStatus,
   type MemorySettings,
+  type RestoreReport,
   type MemorySummaryVersion,
   type MemoryUpgradePreview,
   type MemoryUpgradeReport,
@@ -2146,6 +2151,32 @@ function SettingsTab({
   const [pendingMigrations, setPendingMigrations] = useState<string[]>([])
   const [backfilling, setBackfilling] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [backups, setBackups] = useState<MemoryBackupInfo[]>([])
+  const [fullBackups, setFullBackups] = useState<MemoryBackupInfo[]>([])
+  const [restoreStatus, setRestoreStatus] = useState<MemoryRestoreStatus | null>(
+    null,
+  )
+  const [fullRestoreStatus, setFullRestoreStatus] =
+    useState<FullRestoreStatus | null>(null)
+  const [lastRestore, setLastRestore] = useState<RestoreReport | null>(null)
+  const [lastFullRestore, setLastFullRestore] =
+    useState<FullRestoreReport | null>(null)
+  const [backupBusy, setBackupBusy] = useState(false)
+  const [restoreMigrate, setRestoreMigrate] = useState(false)
+  const [backupScope, setBackupScope] = useState<"memory" | "full">("memory")
+
+  const reloadBackups = () =>
+    memoryApi
+      .backups()
+      .then((res) => {
+        setBackups(res.backups)
+        setRestoreStatus(res.restore)
+        setFullBackups(res.full_backups ?? [])
+        setFullRestoreStatus(res.full_restore ?? null)
+        setLastRestore(res.last_restore ?? null)
+        setLastFullRestore(res.last_full_restore ?? null)
+      })
+      .catch((e: Error) => onError(e.message))
 
   const reloadMigrationStatus = () =>
     memoryApi
@@ -2171,6 +2202,7 @@ function SettingsTab({
       .catch(() => setModelNames([]))
     reloadDomains()
     reloadMigrationStatus()
+    reloadBackups()
   }, [])
 
   if (!settings)
@@ -2244,6 +2276,64 @@ function SettingsTab({
       .finally(() => setSaving(false))
   }
 
+  const createBackup = () => {
+    if (backupBusy) return
+    setBackupBusy(true)
+    memoryApi
+      .createBackup(backupScope)
+      .then(async (res) => {
+        await reloadBackups()
+        const name = res.backup?.name ?? res.full_backup?.name ?? ""
+        onNotice(
+          mt(
+            backupScope === "full"
+              ? "settings.fullBackupCreated"
+              : "settings.backupCreated",
+            { name },
+          ),
+        )
+      })
+      .catch((e: Error) => onError(e.message))
+      .finally(() => setBackupBusy(false))
+  }
+
+  const requestRestore = (name: string) => {
+    if (backupBusy) return
+    const confirmKey =
+      backupScope === "full"
+        ? "settings.fullRestoreConfirm"
+        : "settings.restoreConfirm"
+    if (!window.confirm(mt(confirmKey, { name }))) return
+    setBackupBusy(true)
+    memoryApi
+      .restoreBackup(name, restoreMigrate, backupScope)
+      .then(async () => {
+        await reloadBackups()
+        onNotice(
+          mt(
+            backupScope === "full"
+              ? "settings.fullRestoreQueued"
+              : "settings.restoreQueued",
+          ),
+        )
+      })
+      .catch((e: Error) => onError(e.message))
+      .finally(() => setBackupBusy(false))
+  }
+
+  const cancelRestore = () => {
+    if (backupBusy) return
+    setBackupBusy(true)
+    memoryApi
+      .cancelRestore(backupScope)
+      .then(async () => {
+        await reloadBackups()
+        onNotice(mt("settings.restoreCancelled"))
+      })
+      .catch((e: Error) => onError(e.message))
+      .finally(() => setBackupBusy(false))
+  }
+
   const createDomain = () => {
     const domainID = newDomain.trim()
     if (!domainID) return
@@ -2256,6 +2346,12 @@ function SettingsTab({
       })
       .catch((e: Error) => onError(e.message))
   }
+
+  const activeBackups = backupScope === "memory" ? backups : fullBackups
+  const activeRestore =
+    backupScope === "memory" ? restoreStatus : fullRestoreStatus
+  const activeLast =
+    backupScope === "memory" ? lastRestore : lastFullRestore
 
   return (
     <div className="flex max-w-2xl flex-col gap-4">
@@ -2656,6 +2752,189 @@ function SettingsTab({
       <p className="text-muted-foreground text-xs">
         {mt("settings.saveHint")}
       </p>
+
+      <div className="rounded-lg border p-3 text-sm">
+        <div className="mb-1 font-medium">{mt("settings.backupTitle")}</div>
+        <div className="mb-2 flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            variant={backupScope === "memory" ? "default" : "outline"}
+            onClick={() => setBackupScope("memory")}
+          >
+            {mt("settings.backupScopeMemory")}
+          </Button>
+          <Button
+            size="sm"
+            variant={backupScope === "full" ? "default" : "outline"}
+            onClick={() => setBackupScope("full")}
+          >
+            {mt("settings.backupScopeFull")}
+          </Button>
+        </div>
+        <p className="text-muted-foreground mb-2 text-xs">
+          {mt(
+            backupScope === "full"
+              ? "settings.fullBackupHint"
+              : "settings.backupHint",
+          )}
+        </p>
+        <div className="mb-3 grid grid-cols-2 gap-2">
+          <label className="text-xs">
+            {mt("settings.backupRetention")}
+            <Input
+              type="number"
+              min={1}
+              max={20}
+              className="mt-1"
+              value={settings.backup_retention || 2}
+              onChange={(e) =>
+                update("backup_retention", Number(e.target.value))
+              }
+            />
+          </label>
+          <label className="text-xs">
+            {mt("settings.backupIntervalHours")}
+            <Input
+              type="number"
+              min={1}
+              max={720}
+              className="mt-1"
+              value={settings.backup_interval_hours || 24}
+              onChange={(e) =>
+                update("backup_interval_hours", Number(e.target.value))
+              }
+            />
+          </label>
+          <label className="col-span-2 flex items-center justify-between text-xs">
+            <span>{mt("settings.backupAutoEnabled")}</span>
+            <input
+              type="checkbox"
+              checked={settings.backup_auto_enabled ?? false}
+              onChange={(e) =>
+                update("backup_auto_enabled", e.target.checked)
+              }
+            />
+          </label>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button onClick={createBackup} disabled={backupBusy}>
+            {backupBusy
+              ? mt("settings.backupRunning")
+              : mt(
+                  backupScope === "full"
+                    ? "settings.fullBackupNow"
+                    : "settings.backupNow",
+                )}
+          </Button>
+          <label className="flex items-center gap-1.5 text-xs">
+            <input
+              type="checkbox"
+              checked={restoreMigrate}
+              onChange={(e) => setRestoreMigrate(e.target.checked)}
+            />
+            {mt("settings.restoreMigrate")}
+          </label>
+        </div>
+        {backupScope === "full" && (
+          <div className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
+            {mt("settings.fullBackupWarning")}
+          </div>
+        )}
+        {activeRestore?.pending && (
+          <div className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
+            <div>
+              {mt(
+                backupScope === "full"
+                  ? "settings.fullRestorePending"
+                  : "settings.restorePending",
+                { name: activeRestore.archive_name ?? "" },
+              )}
+            </div>
+            <div className="text-muted-foreground mt-1">
+              {activeRestore.requested_at || "-"} ·{" "}
+              {Math.max(1, Math.round((activeRestore.archive_size ?? 0) / 1024))}{" "}
+              KB
+              {activeRestore.sha256
+                ? ` · sha256 ${activeRestore.sha256.slice(0, 12)}…`
+                : ""}
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              className="mt-2"
+              onClick={cancelRestore}
+              disabled={backupBusy}
+            >
+              {mt("settings.cancelRestore")}
+            </Button>
+          </div>
+        )}
+        {activeLast?.applied && (
+          <div className="mt-2 rounded-md border p-2 text-xs">
+            <div className="font-medium">
+              {mt("settings.lastRestoreTitle", {
+                name: activeLast.archive_name ?? "",
+              })}
+            </div>
+            {activeLast.health && (
+              <div className="text-muted-foreground mt-1">
+                {activeLast.health.ready
+                  ? mt("settings.lastRestoreReady")
+                  : mt("settings.lastRestoreIssues", {
+                      issues: activeLast.health.issues?.join(", ") || "-",
+                    })}
+              </div>
+            )}
+          </div>
+        )}
+        <div className="mt-3 flex flex-col gap-2">
+          {activeBackups.length === 0 && (
+            <p className="text-muted-foreground text-xs">
+              {mt("settings.backupEmpty")}
+            </p>
+          )}
+          {activeBackups.map((backup) => (
+            <div
+              key={backup.name}
+              className="rounded-md border p-2 text-xs"
+            >
+              <div className="font-mono break-all">{backup.name}</div>
+              <div className="text-muted-foreground mt-1">
+                {backup.created_at || "-"} ·{" "}
+                {Math.max(1, Math.round(backup.size / 1024))} KB
+                {backupScope === "full"
+                  ? ` · ${mt("settings.backupFiles", { count: backup.files ?? 0 })}`
+                  : ` · schema v${backup.schema_version || "?"}`}
+              </div>
+              {backup.error && (
+                <div className="mt-1 text-red-600">{backup.error}</div>
+              )}
+              {backup.warning && (
+                <div className="mt-1 text-amber-600">
+                  {backup.warning.includes("wal_checkpoint_busy")
+                    ? mt("settings.backupWalBusyWarning")
+                    : backup.warning}
+                </div>
+              )}
+              <Button
+                className="mt-2"
+                variant="outline"
+                disabled={backupBusy || Boolean(backup.error)}
+                onClick={() => requestRestore(backup.name)}
+              >
+                {mt("settings.restoreBackup")}
+              </Button>
+            </div>
+          ))}
+        </div>
+        <p className="text-muted-foreground mt-2 text-xs">
+          {mt(
+            backupScope === "full"
+              ? "settings.fullRestoreRestartHint"
+              : "settings.backupRestartHint",
+          )}
+        </p>
+      </div>
 
       <div className="mt-4 rounded-lg border p-4">
         <h2 className="text-sm font-semibold">{mt("settings.importTitle")}</h2>

@@ -19,6 +19,7 @@ type MemoryTool struct {
 	injectFictional   bool
 	semanticMin       float64
 	retrievalMin      float64
+	backupRetention   int
 	// queryVector is the optional semantic query resolver. nil keeps the tool
 	// on the lexical/temporal channels.
 	queryVector func(ctx context.Context, query string) ([]float32, string, bool)
@@ -52,14 +53,22 @@ func (t *MemoryTool) WithRetrievalGuardrails(semanticMin, retrievalMin float64) 
 	return t
 }
 
+// WithBackupRetention keeps tool-created archives consistent with the owner's
+// configured retention.
+func (t *MemoryTool) WithBackupRetention(retention int) *MemoryTool {
+	t.backupRetention = retention
+	return t
+}
+
 func (t *MemoryTool) Name() string { return "memory" }
 
 func (t *MemoryTool) Description() string {
 	return "Manage long-term memory. action=add (text, optional realm/layer/subject/predicate/facet/value/importance), " +
 		"action=search (query, optional limit/realm/layer/predicate/facet/status), action=inspect (id), " +
 		"action=correct (id + text, non-core only), action=forget (id, preview only), " +
-		"action=load_capsule (preset=t0|t0_compact or cluster_id). " +
-		"Confirmation, archive/restore and relationship state updates require owner approval in the dashboard or CLI."
+		"action=load_capsule (preset=t0|t0_compact or cluster_id), " +
+		"action=backup (private chat only), action=list_backups, action=restore_backup (preview only). " +
+		"Confirmation, archive/restore, backup restore and relationship state updates require owner approval in the dashboard."
 }
 
 func (t *MemoryTool) Parameters() map[string]any {
@@ -70,6 +79,7 @@ func (t *MemoryTool) Parameters() map[string]any {
 				"type": "string",
 				"enum": []string{
 					"add", "search", "inspect", "correct", "forget", "load_capsule",
+					"backup", "list_backups", "restore_backup",
 				},
 				"description": "Operation to perform",
 			},
@@ -157,6 +167,10 @@ func (t *MemoryTool) Parameters() map[string]any {
 				"enum":        []string{"t0", "t0_compact"},
 				"description": "Capsule preset: t0=full, t0_compact=compact",
 			},
+			"name": map[string]any{
+				"type":        "string",
+				"description": "Backup file name for action=restore_backup",
+			},
 		},
 		"required": []string{"action"},
 	}
@@ -168,7 +182,7 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 	store, err := memstore.OpenForWorkspace(t.workspace, memstore.Config{
 		Enabled: true, DBPath: t.dbPath, ReviewRequired: t.reviewRequired,
 		SemanticMinSimilarity: t.semanticMin, RetrievalMinScore: t.retrievalMin,
-		CompanionMoodHalfLifeHours: 12,
+		CompanionMoodHalfLifeHours: 12, BackupRetention: t.backupRetention,
 	})
 	if err != nil {
 		return ErrorResult(fmt.Sprintf("memory store unavailable: %v", err))
@@ -427,12 +441,80 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 		}
 		return SilentResult(capsule.CapsuleText())
 
+	case "backup":
+		if !memoryBackupAllowed(ctx) {
+			return ErrorResult("memory backup requires a private owner chat")
+		}
+		info, err := store.CreateBackup(ctx)
+		if err != nil {
+			return ErrorResult(fmt.Sprintf("memory backup failed: %v", err))
+		}
+		message := fmt.Sprintf(
+			"memory backup created: %s (%d bytes, schema v%d); retention follows memory.backup_retention.",
+			info.Name, info.Size, info.SchemaVersion)
+		if info.Warning != "" {
+			message += " warning: " + info.Warning
+		}
+		return SilentResult(message)
+
+	case "list_backups":
+		if !memoryBackupAllowed(ctx) {
+			return ErrorResult("memory backup listing requires a private owner chat")
+		}
+		backups, err := store.ListBackups()
+		if err != nil {
+			return ErrorResult(fmt.Sprintf("memory backup listing failed: %v", err))
+		}
+		if len(backups) == 0 {
+			return SilentResult("No memory backups.")
+		}
+		var b strings.Builder
+		for _, backup := range backups {
+			fmt.Fprintf(&b, "- %s  %s  %d bytes  schema v%d",
+				backup.Name, backup.CreatedAt, backup.Size, backup.SchemaVersion)
+			if backup.Error != "" {
+				fmt.Fprintf(&b, "  error=%s", backup.Error)
+			}
+			if backup.Warning != "" {
+				fmt.Fprintf(&b, "  warning=%s", backup.Warning)
+			}
+			b.WriteString("\n")
+		}
+		return SilentResult(b.String())
+
+	case "restore_backup":
+		if !memoryBackupAllowed(ctx) {
+			return ErrorResult("memory backup restore requires a private owner chat")
+		}
+		name, _ := args["name"].(string)
+		if strings.TrimSpace(name) == "" {
+			return ErrorResult("name is required for action=restore_backup")
+		}
+		info, err := store.VerifyBackup(ctx, name, true)
+		if err != nil {
+			return ErrorResult(fmt.Sprintf("backup %s failed verification: %v", name, err))
+		}
+		message := fmt.Sprintf(
+			"backup %s is fully verified (schema v%d). Restoring replaces the live memory database and requires owner confirmation in the memory dashboard; restart PicoClaw afterwards to apply it.",
+			name, info.SchemaVersion)
+		if info.SchemaVersion == 3 {
+			message += " This archive is schema v3 and needs the migrate option during restore."
+		}
+		if info.Warning != "" {
+			message += " warning: " + info.Warning
+		}
+		return ErrorResult(message)
+
 	case "update_state":
 		return ErrorResult("memory update_state requires owner approval in the dashboard or CLI")
 
 	default:
 		return ErrorResult("unknown action: " + action)
 	}
+}
+
+func memoryBackupAllowed(ctx context.Context) bool {
+	return strings.EqualFold(strings.TrimSpace(toolshared.ToolChatKind(ctx)), "private")
 }
 
 func formatInspect(res *memstore.InspectResult) string {

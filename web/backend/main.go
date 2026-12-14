@@ -28,7 +28,10 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/memstore"
 	"github.com/sipeed/picoclaw/pkg/netbind"
+	ppid "github.com/sipeed/picoclaw/pkg/pid"
+	"github.com/sipeed/picoclaw/pkg/statebackup"
 	"github.com/sipeed/picoclaw/web/backend/api"
 	"github.com/sipeed/picoclaw/web/backend/dashboardauth"
 	"github.com/sipeed/picoclaw/web/backend/launcherconfig"
@@ -477,12 +480,56 @@ func main() {
 	if err != nil {
 		logger.Fatalf("Failed to resolve config path: %v", err)
 	}
+	// A full-installation restore replaces config.json, .security.yml and the
+	// workspace. It must run before onboarding and config loading, and only
+	// when no gateway still owns the old installation.
+	if gatewayPID := ppid.ReadPidFileWithCheck(picoHome); gatewayPID != nil {
+		logger.WarnC("statebackup", fmt.Sprintf(
+			"Queued full restore deferred: gateway PID %d is still running; fully restart PicoClaw",
+			gatewayPID.PID,
+		))
+	} else if report, restoreErr := statebackup.ApplyPendingFullRestore(
+		context.Background(), picoHome, absPath,
+	); restoreErr != nil {
+		logger.ErrorC("statebackup", fmt.Sprintf("Queued full restore failed: %v", restoreErr))
+	} else if report.Applied {
+		logger.WarnC("statebackup", fmt.Sprintf(
+			"Applied full restore %s (workspace %s, migration=%t, rollback %s)",
+			report.ArchiveName, report.Workspace, report.Migrated, report.RollbackDir,
+		))
+	}
 	err = utils.EnsureOnboarded(absPath)
 	if err != nil {
 		logger.Errorf("Warning: Failed to initialize %s config automatically: %v", appName, err)
 	}
 	if !debug {
 		logger.SetLevelFromString(config.ResolveGatewayLogLevel(absPath))
+	}
+
+	// Apply a restore queued from the dashboard before the launcher or the
+	// gateway opens the memory database. A bad archive is reported but does not
+	// hide the dashboard: the owner can queue another archive from Settings.
+	if cfg, cfgErr := config.LoadConfig(absPath); cfgErr == nil {
+		status, statusErr := memstore.PendingRestoreFor(cfg.Agents.Defaults.Workspace, cfg.Memory.DBPath)
+		if statusErr != nil {
+			logger.ErrorC("memory", fmt.Sprintf("Read queued memory restore failed: %v", statusErr))
+		} else if status.Pending {
+			if gatewayPID := ppid.ReadPidFileWithCheck(picoHome); gatewayPID != nil {
+				logger.WarnC("memory", fmt.Sprintf(
+					"Queued memory restore deferred: gateway PID %d is still running; restart the gateway to apply it",
+					gatewayPID.PID,
+				))
+			} else if report, applyErr := memstore.ApplyPendingRestore(
+				context.Background(), cfg.Agents.Defaults.Workspace, cfg.Memory.DBPath,
+			); applyErr != nil {
+				logger.ErrorC("memory", fmt.Sprintf("Queued memory restore failed: %v", applyErr))
+			} else if report.Applied {
+				logger.WarnC("memory", fmt.Sprintf(
+					"Applied queued memory restore %s (schema %d, migration=%t, ledger_replaced=%t, rollback %s)",
+					report.ArchiveName, report.SchemaVersion, report.Migrated, report.LedgerReplaced, report.RollbackDir,
+				))
+			}
+		}
 	}
 
 	logger.InfoC("web", fmt.Sprintf("%s launcher starting (version %s)...", appName, appVersion))

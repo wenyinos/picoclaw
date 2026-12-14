@@ -543,6 +543,8 @@ func DefaultConfig() *Config {
 			ProactiveDailyLimit:        1,
 			ProactiveTopicCooldownDays: 7,
 			CompanionMoodHalfLifeHours: 12,
+			BackupRetention:            2,
+			BackupIntervalHours:        24,
 		},
 		ProactiveDelivery: ProactiveDeliveryConfig{
 			Enabled: false,

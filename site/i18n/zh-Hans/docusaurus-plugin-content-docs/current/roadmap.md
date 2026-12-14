@@ -5,7 +5,15 @@ title: 路线图与边界
 
 # 路线图与边界
 
-本页区分 1.1.2 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 起的记忆能力全部为 opt-in、默认关闭。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；其 5.13.0 渠道能力面是对齐目标，不是运行时依赖。
+本页区分 1.1.3 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 起的记忆能力全部为 opt-in、默认关闭。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；其 5.13.0 渠道能力面是对齐目标，不是运行时依赖。
+
+## 1.1.3 已交付
+
+- **经过校验的记忆备份**：合并 WAL，用 `VACUUM INTO` 生成 `memory.db` 与 `forget-ledger.db` 快照，回读校验、manifest 校验和与可配置保留数。
+- **整机迁移**：配置、密钥、launcher 登录库、模型目录、home state/skills 与 workspace，含 SQLite 快照；排除 logs、cache、media 与嵌套备份。
+- **安全还原生命周期**：排队后在打开 Store/配置前应用，支持取消、大小/SHA-256 详情、回滚副本、旧账本拒绝、跨进程锁与恢复后健康状态。
+- **备份策略**：可选定时记忆备份、保留数、CLI backup/list/restore/cancel 与 owner-only 仪表盘还原。
+- 主库 Schema 保持 v4，配置 Schema 保持 v3；不需要迁移。
 
 ## 1.1.2 已交付
 
