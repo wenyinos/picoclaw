@@ -15,7 +15,8 @@
     "config": "Configuração",
     "logs": "Logs",
     "voice": "Voz",
-    "cron": "Tarefas agendadas"
+    "cron": "Tarefas agendadas",
+    "instructions": "Prompt do sistema"
   },
   "launcherLogin": {
     "title": "Entrar",
@@ -121,7 +122,9 @@
     "modelGroup": {
       "apikey": "API Key",
       "local": "Local"
-    }
+    },
+    "stopGeneration": "Parar geração",
+    "stopGenerationFailed": "Falha ao parar a geração"
   },
   "header": {
     "logout": {
@@ -468,7 +471,14 @@
       "replyInThread": "Responder em thread",
       "autoTopicOnMention": "Abrir tópico ao mencionar",
       "nativeCommandPanel": "Painel de comandos nativo",
-      "assistantCenterCard": "Cartão central do assistente"
+      "assistantCenterCard": "Cartão central do assistente",
+      "maxBase64FileSizeMiB": "Máx. mídia local (MiB)",
+      "maxMessageLength": "Comprimento máximo da mensagem",
+      "notifyGroupEvents": "Notificações de grupo e amigos",
+      "receiveAllGroupMessages": "Receber todas as mensagens do grupo",
+      "sendMarkdown": "Enviar Markdown",
+      "transport": "Transporte",
+      "webhookPath": "Caminho do webhook"
     },
     "page": {
       "notFound": "Canal \"{{name}}\" não é suportado.",
@@ -505,7 +515,11 @@
       "addInstance": "Adicionar bot",
       "deleteInstance": "Excluir instância",
       "instanceNamePrompt": "Nome da nova instância (letras, números, - e _):",
-      "deleteInstanceConfirm": "Excluir esta instância da configuração?"
+      "deleteInstanceConfirm": "Excluir esta instância da configuração?",
+      "voiceHint": "Requer um provedor de voz configurado na página de Voz.",
+      "voiceLabel": "Permitir respostas de voz",
+      "voiceSettings": "Abrir configurações de voz",
+      "voiceUnsupported": "Este canal não pode enviar áudio."
     },
     "form": {
       "desc": {
@@ -583,7 +597,12 @@
         "feishuCardMenu": "Renderizar /menu como cartão interativo em vez de texto simples.",
         "autoTopicOnMention": "Quando o bot é mencionado em um grupo, abre uma thread e trata mensagens seguintes nela como menções.",
         "nativeCommandPanel": "Transforma os botões do cartão /menu em atalhos de comando. Usa o menu de texto quando indisponível.",
-        "assistantCenterCard": "Envia o cartão de menu de comandos após /new."
+        "assistantCenterCard": "Envia o cartão de menu de comandos após /new.",
+        "maxMessageLength": "Dividir mensagens de saída mais longas que este número de caracteres.",
+        "notifyGroupEvents": "Enviar avisos para participação em grupo, pedidos de entrada, amigos e mudanças de recebimento C2C. Não entra na extração de memória.",
+        "receiveAllGroupMessages": "Receber todas as mensagens do grupo, não apenas @menções. Ative primeiro a permissão receive-all do QQ; group_trigger ainda se aplica.",
+        "sendMarkdown": "Enviar mensagens Markdown em vez de texto simples.",
+        "transport": "Transporte WebSocket (padrão) ou callback Webhook. Webhook requer o servidor HTTP compartilhado do gateway e uma URL HTTPS pública de callback."
       }
     },
     "mqtt": {
@@ -764,7 +783,8 @@
           "requires_subagent": "Habilite `tools.subagent` antes que a ferramenta de spawn possa delegar trabalho.",
           "requires_mcp_discovery": "Habilite `tools.mcp.discovery` antes que as ferramentas de descoberta MCP fiquem disponíveis.",
           "requires_web_search_provider": "Configure ao menos um provedor externo de pesquisa web pronto para uso.",
-          "requires_search_provider": "Configure e ative Tavily, SerpAPI, DeepSeek Search ou Zhihu Search antes de usar web_search."
+          "requires_search_provider": "Configure e ative Tavily, SerpAPI, DeepSeek Search ou Zhihu Search antes de usar web_search.",
+          "requires_tts_provider": "Configure e ative um provedor MiMo ou Qwen-Audio-TTS na página de Voz antes de usar send_tts."
         },
         "group_history": {
           "tab": "Histórico de grupo",
@@ -910,6 +930,7 @@
       "turn_profile_tools_allow_placeholder": "web_search\nweb_fetch",
       "session_scope": "Escopo da Sessão",
       "session_scope_hint": "Como o contexto do chat é isolado entre peers/canais.",
+      "session_scope_custom": "Personalizado (manter dimensões atuais)",
       "session_scope_per_channel_peer": "Por Canal + Peer",
       "session_scope_per_channel_peer_desc": "Contexto separado para cada usuário em cada canal.",
       "session_scope_per_channel": "Por Canal",
@@ -1041,6 +1062,37 @@
       "log_level_error": "Falha ao atualizar nível de log.",
       "clear": "Limpar logs",
       "empty": "Aguardando logs..."
+    },
+    "instructions": {
+      "active": "Predefinição ativa",
+      "active_hint": "Todos os canais usam esta única predefinição.",
+      "active_placeholder": "Não selecionado",
+      "add_preset": "Adicionar predefinição",
+      "description": "Instruções anexadas a todos os canais (WeChat, QQ, WebSocket, ...). As alterações valem a partir da próxima rodada da conversa.",
+      "effect_hint": "Observação: instruções personalizadas não podem substituir salvaguardas em nível de código, como restrict_to_workspace ou listas de permissão de comandos exec, nem alterar uma conversa em andamento.",
+      "empty": "Nenhuma predefinição ainda. Adicione uma para ativar este recurso.",
+      "enabled": "Ativar instruções personalizadas",
+      "enabled_hint": "Quando ativado, a predefinição selecionada é anexada ao final do prompt do sistema.",
+      "errors": {
+        "active_required": "Selecione uma predefinição ativa quando habilitado.",
+        "max_presets": "Predefinições demais (limite {{max}}).",
+        "name_required": "Toda predefinição precisa de um nome.",
+        "prompt_required": "Toda predefinição precisa de conteúdo no prompt.",
+        "prompt_too_long": "O prompt excede o limite de comprimento ({{limit}} caracteres)."
+      },
+      "loading": "Carregando…",
+      "new_preset": "Nova predefinição",
+      "preset_name": "Nome",
+      "preset_prompt": "Prompt",
+      "preset_prompt_hint": "{{used}} / {{limit}} caracteres",
+      "presets": "Predefinições",
+      "presets_hint": "Até {{max}} predefinições.",
+      "remove_preset": "Remover predefinição",
+      "saved": "Salvo. Todos os canais usarão as novas instruções a partir da próxima rodada.",
+      "section_general": "Interruptor principal",
+      "section_general_hint": "Quando desativado, nenhuma instrução personalizada é injetada e o comportamento é idêntico ao de uma configuração não definida.",
+      "storage": "Armazenado em: {{path}}",
+      "title": "Prompt do sistema"
     }
   },
   "tour": {

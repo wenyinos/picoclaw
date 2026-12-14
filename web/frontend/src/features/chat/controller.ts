@@ -2,7 +2,8 @@ import { getDefaultStore } from "jotai"
 import { toast } from "sonner"
 
 import {
-  loadSessionMessages,
+  CHAT_HISTORY_PAGE_SIZE,
+  loadSessionPage,
   mergeHistoryMessages,
 } from "@/features/chat/history"
 import { type PicoMessage, handlePicoMessage } from "@/features/chat/protocol"
@@ -30,6 +31,7 @@ let initialized = false
 let unsubscribeGateway: (() => void) | null = null
 let hydratePromise: Promise<void> | null = null
 let connectionGeneration = 0
+let sessionSelectionGeneration = 0
 let reconnectTimer: number | null = null
 let reconnectAttempts = 0
 let shouldMaintainConnection = false
@@ -264,8 +266,10 @@ export async function hydrateActiveSession() {
     return
   }
 
-  hydratePromise = loadSessionMessages(storedSessionId)
-    .then((historyMessages) => {
+  hydratePromise = loadSessionPage(storedSessionId, {
+    limit: CHAT_HISTORY_PAGE_SIZE,
+  })
+    .then((page) => {
       const currentState = getChatState()
       if (currentState.activeSessionId !== storedSessionId) {
         return
@@ -273,19 +277,22 @@ export async function hydrateActiveSession() {
 
       if (currentState.messages.length > 0) {
         updateChatStore({
-          messages: mergeHistoryMessages(
-            historyMessages,
-            currentState.messages,
-          ),
+          messages: mergeHistoryMessages(page.messages, currentState.messages),
           hasHydratedActiveSession: true,
+          historyHasMore: page.hasMore,
+          historyNextCursor: page.nextCursor,
+          isLoadingOlder: false,
         })
         return
       }
 
       updateChatStore({
-        messages: historyMessages,
+        messages: page.messages,
         isTyping: false,
         hasHydratedActiveSession: true,
+        historyHasMore: page.hasMore,
+        historyNextCursor: page.nextCursor,
+        isLoadingOlder: false,
       })
     })
     .catch((error) => {
@@ -306,6 +313,9 @@ export async function hydrateActiveSession() {
         messages: [],
         isTyping: false,
         hasHydratedActiveSession: true,
+        historyHasMore: false,
+        historyNextCursor: null,
+        isLoadingOlder: false,
       })
     })
     .finally(() => {
@@ -397,19 +407,30 @@ export function sendChatMessage({
 
 export async function switchChatSession(sessionId: string) {
   if (sessionId === activeSessionIdRef) {
+    // Selecting the already-active session supersedes any in-flight switch.
+    sessionSelectionGeneration += 1
     return
   }
 
+  const selection = ++sessionSelectionGeneration
   try {
-    const historyMessages = await loadSessionMessages(sessionId)
+    const page = await loadSessionPage(sessionId, {
+      limit: CHAT_HISTORY_PAGE_SIZE,
+    })
+    if (selection !== sessionSelectionGeneration) {
+      return
+    }
 
     disconnectChatInternal({ clearDesiredConnection: false })
     setActiveSessionId(sessionId)
     updateChatStore({
-      messages: historyMessages,
+      messages: page.messages,
       isTyping: false,
       hasHydratedActiveSession: true,
       contextUsage: undefined,
+      historyHasMore: page.hasMore,
+      historyNextCursor: page.nextCursor,
+      isLoadingOlder: false,
     })
 
     if (store.get(gatewayAtom).status === "running") {
@@ -417,28 +438,84 @@ export async function switchChatSession(sessionId: string) {
       await connectChat()
     }
   } catch (error) {
+    if (selection !== sessionSelectionGeneration) {
+      return
+    }
     console.error("Failed to load session history:", error)
     toast.error(i18n.t("chat.historyOpenFailed"))
   }
 }
 
 export async function newChatSession() {
+  const selection = ++sessionSelectionGeneration
   if (getChatState().messages.length === 0) {
     return
   }
 
   disconnectChatInternal({ clearDesiredConnection: false })
+  if (selection !== sessionSelectionGeneration) {
+    return
+  }
   setActiveSessionId(generateSessionId())
   updateChatStore({
     messages: [],
     isTyping: false,
     hasHydratedActiveSession: true,
     contextUsage: undefined,
+    historyHasMore: false,
+    historyNextCursor: null,
+    isLoadingOlder: false,
   })
 
   if (store.get(gatewayAtom).status === "running") {
     shouldMaintainConnection = true
     await connectChat()
+  }
+}
+
+export async function loadOlderMessages(): Promise<boolean> {
+  const state = getChatState()
+  if (
+    !state.historyHasMore ||
+    !state.historyNextCursor ||
+    state.isLoadingOlder
+  ) {
+    return false
+  }
+  const sessionId = activeSessionIdRef
+  const selection = sessionSelectionGeneration
+  updateChatStore({ isLoadingOlder: true })
+  try {
+    const page = await loadSessionPage(sessionId, {
+      limit: CHAT_HISTORY_PAGE_SIZE,
+      before: state.historyNextCursor,
+    })
+    if (
+      selection !== sessionSelectionGeneration ||
+      sessionId !== activeSessionIdRef
+    ) {
+      return false
+    }
+    updateChatStore((prev) => ({
+      messages:
+        page.messages.length > 0
+          ? mergeHistoryMessages(page.messages, prev.messages)
+          : prev.messages,
+      historyHasMore: page.hasMore,
+      historyNextCursor: page.nextCursor,
+      isLoadingOlder: false,
+    }))
+    return page.messages.length > 0
+  } catch (error) {
+    if (
+      selection === sessionSelectionGeneration &&
+      sessionId === activeSessionIdRef
+    ) {
+      console.error("Failed to load older session messages:", error)
+      toast.error(i18n.t("chat.historyOpenFailed"))
+      updateChatStore({ isLoadingOlder: false })
+    }
+    return false
   }
 }
 

@@ -12,6 +12,9 @@
 package instructions
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,10 +22,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/fileutil"
+	"github.com/sipeed/picoclaw/pkg/resourcelock"
 )
 
 const (
@@ -72,22 +77,70 @@ func Load() (File, error) {
 
 // LoadFrom reads an instructions file from an explicit path.
 func LoadFrom(path string) (File, error) {
+	file, _, err := LoadFromWithRevision(path)
+	return file, err
+}
+
+// LoadWithRevision reads the default instructions file and its revision.
+func LoadWithRevision() (File, string, error) {
+	return LoadFromWithRevision(Path())
+}
+
+// LoadFromWithRevision reads the instructions file and returns the content
+// revision observed at read time. A missing file yields an empty document with
+// revision "missing" (distinct from an existing empty document).
+func LoadFromWithRevision(path string) (File, string, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return File{}, nil
+		return File{}, "missing", nil
 	}
 	if err != nil {
-		return File{}, err
+		return File{}, "", err
 	}
 
 	var file File
 	if err := json.Unmarshal(data, &file); err != nil {
-		return File{}, fmt.Errorf("decode %s: %w", path, err)
+		return File{}, "", fmt.Errorf("decode %s: %w", path, err)
 	}
 	if file.Presets == nil {
 		file.Presets = []Preset{}
 	}
-	return file, nil
+	return file, revisionForBytes(data), nil
+}
+
+// ErrRevisionConflict is returned when a conditional save's expected revision
+// no longer matches the on-disk file.
+var ErrRevisionConflict = errors.New("instructions revision conflict")
+
+func revisionForBytes(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func readRevision(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "missing", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return revisionForBytes(data), nil
+}
+
+func withInstructionsLock(path string, fn func() error) error {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		abs = path
+	}
+	lockDir := resourcelock.LockDir(resourcelock.DefaultHome())
+	handle, err := resourcelock.Acquire(context.Background(), lockDir, 10*time.Second,
+		resourcelock.PathSpec(abs, resourcelock.Exclusive))
+	if err != nil {
+		return err
+	}
+	defer handle.Release()
+	return fn()
 }
 
 // Save validates and writes the instructions file atomically.
@@ -97,6 +150,43 @@ func Save(file File) error {
 
 // SaveTo validates and writes to an explicit path atomically.
 func SaveTo(path string, file File) error {
+	return withInstructionsLock(path, func() error {
+		return saveToUnlocked(path, file)
+	})
+}
+
+// SaveToWithRevision writes only when the current file revision matches
+// expectedRevision. Missing/empty revisions and stale revisions are rejected
+// before any write occurs.
+func SaveToWithRevision(path string, file File, expectedRevision string) error {
+	return withInstructionsLock(path, func() error {
+		current, err := readRevision(path)
+		if err != nil {
+			return err
+		}
+		if expectedRevision == "" || expectedRevision != current {
+			return fmt.Errorf("%w: expected %q, current %q", ErrRevisionConflict, expectedRevision, current)
+		}
+		return saveToUnlocked(path, file)
+	})
+}
+
+// SaveWithRevision writes the default instructions file conditionally.
+func SaveWithRevision(file File, expectedRevision string) error {
+	return SaveToWithRevision(Path(), file, expectedRevision)
+}
+
+// RevisionAt returns the current content revision of an explicit path.
+func RevisionAt(path string) (string, error) {
+	return readRevision(path)
+}
+
+// Revision returns the current content revision of the default file.
+func Revision() (string, error) {
+	return readRevision(Path())
+}
+
+func saveToUnlocked(path string, file File) error {
 	if err := file.Validate(); err != nil {
 		return err
 	}

@@ -18,6 +18,7 @@ export interface InstructionsDocument {
   presets: InstructionPreset[]
   path?: string
   limits?: InstructionsLimits
+  revision?: string
 }
 
 export interface InstructionsPayload {
@@ -63,10 +64,17 @@ export function fetchInstructions(): Promise<InstructionsDocument> {
 
 export function saveInstructions(
   payload: InstructionsPayload,
-): Promise<{ status: string; path: string }> {
-  return request<{ status: string; path: string }>("/api/instructions", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  })
+  expectedRevision: string,
+): Promise<{ status: string; path: string; revision?: string }> {
+  return request<{ status: string; path: string; revision?: string }>(
+    "/api/instructions",
+    {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        "If-Match": expectedRevision,
+      },
+      body: JSON.stringify(payload),
+    },
+  )
 }

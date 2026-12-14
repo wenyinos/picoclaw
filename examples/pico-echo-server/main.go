@@ -6,7 +6,8 @@
 //
 //	go run ./examples/pico-echo-server -addr :9090 -token secret
 //
-// Then configure pico_client with url=ws://localhost:9090/ws&token=secret.
+// Then configure pico_client with url=ws://localhost:9090/ws and token=secret
+// (sent in the Authorization: Bearer header).
 package main
 
 import (

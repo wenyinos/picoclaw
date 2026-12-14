@@ -316,16 +316,33 @@ func TestMemoryAPI_RepairReclassify(t *testing.T) {
 		t.Fatalf("preview status = %d, body=%s", rec.Code, rec.Body.String())
 	}
 	var preview struct {
-		Count int `json:"count"`
+		Count             int    `json:"count"`
+		FilterFingerprint string `json:"filter_fingerprint"`
+		Revision          int64  `json:"revision"`
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &preview)
-	if preview.Count != 1 {
-		t.Fatalf("preview count = %d, want 1: %s", preview.Count, rec.Body.String())
+	if preview.Count != 1 || preview.FilterFingerprint == "" || preview.Revision == 0 {
+		t.Fatalf("preview = %s", rec.Body.String())
+	}
+
+	// Stale preview guard is rejected before any backup or update.
+	rec = doJSON(t, mux, http.MethodPost, "/api/memory/repair/apply", map[string]any{
+		"filter":             filter,
+		"target":             map[string]any{"realm": "fictional", "layer": "procedural", "audience": "private"},
+		"filter_fingerprint": preview.FilterFingerprint,
+		"expected_count":     99,
+		"expected_revision":  preview.Revision,
+	})
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("stale apply status = %d, want 409, body=%s", rec.Code, rec.Body.String())
 	}
 
 	rec = doJSON(t, mux, http.MethodPost, "/api/memory/repair/apply", map[string]any{
-		"filter": filter,
-		"target": map[string]any{"realm": "fictional", "layer": "procedural", "audience": "private"},
+		"filter":             filter,
+		"target":             map[string]any{"realm": "fictional", "layer": "procedural", "audience": "private"},
+		"filter_fingerprint": preview.FilterFingerprint,
+		"expected_count":     preview.Count,
+		"expected_revision":  preview.Revision,
 	})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("apply status = %d, body=%s", rec.Code, rec.Body.String())

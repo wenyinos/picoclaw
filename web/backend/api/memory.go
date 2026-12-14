@@ -1114,8 +1114,7 @@ func (h *Handler) handleMemorySettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleMemoryUpdateSettings(w http.ResponseWriter, r *http.Request) {
-	_, cfg, err := h.memoryStore()
-	if err != nil {
+	if _, _, err := h.memoryStore(); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -1133,39 +1132,45 @@ func (h *Handler) handleMemoryUpdateSettings(w http.ResponseWriter, r *http.Requ
 	// available_channels is computed by handleMemorySettings. Clients that
 	// round-trip the whole GET response must not trip strict decoding.
 	delete(patch, "available_channels")
-	baseRaw, err := json.Marshal(cfg.Memory)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	var merged map[string]json.RawMessage
-	if err := json.Unmarshal(baseRaw, &merged); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	for key, value := range patch {
-		merged[key] = value
-	}
-	mergedRaw, err := json.Marshal(merged)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
+
 	var body config.MemoryConfig
-	strict := json.NewDecoder(strings.NewReader(string(mergedRaw)))
-	strict.DisallowUnknownFields()
-	if err := strict.Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	var badRequestErr error
+	err = h.updateConfigLocked(r.Context(), func(cfg *config.Config) error {
+		baseRaw, marshalErr := json.Marshal(cfg.Memory)
+		if marshalErr != nil {
+			return marshalErr
+		}
+		var merged map[string]json.RawMessage
+		if unmarshalErr := json.Unmarshal(baseRaw, &merged); unmarshalErr != nil {
+			return unmarshalErr
+		}
+		for key, value := range patch {
+			merged[key] = value
+		}
+		mergedRaw, marshalErr := json.Marshal(merged)
+		if marshalErr != nil {
+			return marshalErr
+		}
+		strict := json.NewDecoder(strings.NewReader(string(mergedRaw)))
+		strict.DisallowUnknownFields()
+		if decodeErr := strict.Decode(&body); decodeErr != nil {
+			badRequestErr = decodeErr
+			return errConfigValidationFailed
+		}
+		if body.DBPath == "" {
+			body.DBPath = "memory/memory.db"
+		}
+		if body.BudgetTokens <= 0 {
+			body.BudgetTokens = 1200
+		}
+		cfg.Memory = body
+		return nil
+	})
+	if badRequestErr != nil {
+		writeError(w, http.StatusBadRequest, badRequestErr.Error())
 		return
 	}
-	if body.DBPath == "" {
-		body.DBPath = "memory/memory.db"
-	}
-	if body.BudgetTokens <= 0 {
-		body.BudgetTokens = 1200
-	}
-	cfg.Memory = body
-	if err := config.SaveConfig(h.configPath, cfg); err != nil {
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -1547,15 +1552,30 @@ func (h *Handler) handleMemoryRepairApply(w http.ResponseWriter, r *http.Request
 		return
 	}
 	body, err := decodeBody[struct {
-		Filter memstore.RepairFilter `json:"filter"`
-		Target memstore.RepairTarget `json:"target"`
+		Filter            memstore.RepairFilter `json:"filter"`
+		Target            memstore.RepairTarget `json:"target"`
+		FilterFingerprint string                `json:"filter_fingerprint"`
+		ExpectedCount     *int                  `json:"expected_count"`
+		ExpectedRevision  int64                 `json:"expected_revision"`
 	}](r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid repair request: "+err.Error())
 		return
 	}
-	updated, backup, err := store.ApplyRepair(r.Context(), body.Filter, body.Target)
+	if strings.TrimSpace(body.FilterFingerprint) == "" || body.ExpectedCount == nil {
+		writeError(w, http.StatusBadRequest, "repair apply requires a preview guard (filter_fingerprint and expected_count)")
+		return
+	}
+	updated, backup, err := store.ApplyRepairGuarded(r.Context(), body.Filter, body.Target, &memstore.RepairGuard{
+		FilterFingerprint: body.FilterFingerprint,
+		ExpectedCount:     *body.ExpectedCount,
+		ExpectedRevision:  body.ExpectedRevision,
+	})
 	if err != nil {
+		if errors.Is(err, memstore.ErrRepairPreviewMismatch) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}

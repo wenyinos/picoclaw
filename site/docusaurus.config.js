@@ -17,10 +17,10 @@ const config = {
 
   organizationName: 'wenyinos',
   projectName: 'picoclaw',
-  onBrokenLinks: 'warn',
+  onBrokenLinks: 'throw',
   markdown: {
     hooks: {
-      onBrokenMarkdownLinks: 'warn',
+      onBrokenMarkdownLinks: 'throw',
     },
   },
 

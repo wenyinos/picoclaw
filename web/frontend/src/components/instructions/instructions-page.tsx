@@ -63,6 +63,7 @@ function normalizeDocument(raw: InstructionsDocument): InstructionsDocument {
     presets,
     path: raw.path,
     limits: raw.limits,
+    revision: raw.revision,
   }
 }
 
@@ -109,6 +110,8 @@ export function InstructionsPage() {
   const [doc, setDoc] = useState<InstructionsDocument>(EMPTY_DOCUMENT)
   const [baseline, setBaseline] = useState<InstructionsDocument>(EMPTY_DOCUMENT)
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [loadAttempt, setLoadAttempt] = useState(0)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
   const [notice, setNotice] = useState("")
@@ -116,6 +119,7 @@ export function InstructionsPage() {
   useEffect(() => {
     let cancelled = false
     setLoading(true)
+    setLoadFailed(false)
     fetchInstructions()
       .then((raw) => {
         if (cancelled) {
@@ -130,6 +134,7 @@ export function InstructionsPage() {
         if (cancelled) {
           return
         }
+        setLoadFailed(true)
         setError(err instanceof Error ? err.message : String(err))
       })
       .finally(() => {
@@ -140,7 +145,7 @@ export function InstructionsPage() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [loadAttempt])
 
   const limits = doc.limits ?? INSTRUCTIONS_LIMITS
   const isDirty = serialize(doc) !== serialize(baseline)
@@ -185,6 +190,9 @@ export function InstructionsPage() {
   }
 
   const handleSave = async () => {
+    if (loadFailed) {
+      return
+    }
     if (currentValidation !== "") {
       setError(
         t(`pages.instructions.errors.${currentValidation}`, {
@@ -199,12 +207,17 @@ export function InstructionsPage() {
     setError("")
     setNotice("")
     try {
-      await saveInstructions({
-        enabled: doc.enabled,
-        active: doc.active,
-        presets: doc.presets,
-      })
-      setBaseline(doc)
+      const result = await saveInstructions(
+        {
+          enabled: doc.enabled,
+          active: doc.active,
+          presets: doc.presets,
+        },
+        baseline.revision ?? "",
+      )
+      const saved = { ...doc, revision: result.revision ?? baseline.revision }
+      setDoc(saved)
+      setBaseline(saved)
       setNotice(t("pages.instructions.saved"))
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err))
@@ -224,6 +237,34 @@ export function InstructionsPage() {
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="text-muted-foreground mx-auto w-full max-w-4xl p-6 text-sm">
           {t("pages.instructions.loading")}
+        </div>
+      </div>
+    )
+  }
+
+  if (loadFailed) {
+    return (
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 p-6">
+          <div>
+            <h1 className="text-2xl font-semibold">
+              {t("pages.instructions.title")}
+            </h1>
+            <p className="text-muted-foreground mt-1 text-sm">
+              {t("pages.instructions.description")}
+            </p>
+          </div>
+          <div className="rounded-md bg-red-500/10 p-3 text-sm text-red-500">
+            {error}
+          </div>
+          <div>
+            <Button
+              variant="outline"
+              onClick={() => setLoadAttempt((attempt) => attempt + 1)}
+            >
+              {t("common.retry")}
+            </Button>
+          </div>
         </div>
       </div>
     )
@@ -266,6 +307,7 @@ export function InstructionsPage() {
                 hint={t("pages.instructions.enabled_hint")}
                 layout="setting-row"
                 checked={doc.enabled}
+                disabled={saving}
                 onCheckedChange={(checked) =>
                   setDoc((prev) => ({ ...prev, enabled: checked }))
                 }

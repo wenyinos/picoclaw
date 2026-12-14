@@ -13,48 +13,82 @@ on:
         type: string
         default: ""
 
+permissions:
+  contents: read
+
 jobs:
   create-tag:
     name: Create Git Tag
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      TAG_INPUT: ${{ inputs.tag }}
+      COMMIT_INPUT: ${{ inputs.commit }}
+      REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
+      - name: Validate inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG_INPUT" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid tag '$TAG_INPUT'. Expected a semantic version prefixed with v."
+            exit 1
+          fi
+          if [[ -n "$COMMIT_INPUT" && ! "$COMMIT_INPUT" =~ ^[0-9a-fA-F]{40}$ ]]; then
+            echo "::error::Commit must be a full 40-character SHA when provided."
+            exit 1
+          fi
+
       - name: Checkout
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
           ref: main
 
-      - name: Validate commit exists
-        if: ${{ inputs.commit != '' }}
+      - name: Validate target commit
         shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+          COMMIT_INPUT: ${{ inputs.commit }}
         run: |
-          if ! git cat-file -t "${{ inputs.commit }}" &>/dev/null; then
-            echo "::error::Commit '${{ inputs.commit }}' does not exist."
+          set -euo pipefail
+          TARGET="${COMMIT_INPUT:-HEAD}"
+          if ! git cat-file -e "${TARGET}^{commit}" 2>/dev/null; then
+            echo "::error::Target commit does not exist as a commit."
             exit 1
           fi
+          COMMIT_SHA=$(git rev-parse "${TARGET}^{commit}")
+          if ! git merge-base --is-ancestor "$COMMIT_SHA" origin/main; then
+            echo "::error::Target commit $COMMIT_SHA is not contained in origin/main."
+            exit 1
+          fi
+          echo "COMMIT_SHA=$COMMIT_SHA" >> "$GITHUB_ENV"
 
       - name: Check tag does not already exist
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
         run: |
-          if gh api "repos/${{ github.repository }}/git/ref/tags/${{ inputs.tag }}" --silent 2>/dev/null; then
-            echo "::error::Tag '${{ inputs.tag }}' already exists."
+          set -euo pipefail
+          if gh api "repos/$REPO/git/ref/tags/$TAG" --silent 2>/dev/null; then
+            echo "::error::Tag '$TAG' already exists."
             exit 1
           fi
 
       - name: Create and push tag
         shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
         run: |
-          TARGET="${{ inputs.commit || 'HEAD' }}"
-          COMMIT_SHA=$(git rev-parse "$TARGET")
+          set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag -a "${{ inputs.tag }}" "$COMMIT_SHA" -m "Release ${{ inputs.tag }}"
-          git push origin "${{ inputs.tag }}"
+          git tag -a "$TAG" "$COMMIT_SHA" -m "Release $TAG"
+          git push origin "refs/tags/$TAG"
           echo "### Tag Created" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **Tag:** \`${{ inputs.tag }}\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **Commit:** \`${COMMIT_SHA}\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **Branch:** \`$(git branch -r --contains "$COMMIT_SHA" | head -1 | xargs)\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Tag:** \`$TAG\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Commit:** \`$COMMIT_SHA\`" >> "$GITHUB_STEP_SUMMARY"
+          BRANCH=$(git branch -r --contains "$COMMIT_SHA" | head -1 | xargs || true)
+          echo "- **Branch:** \`$BRANCH\`" >> "$GITHUB_STEP_SUMMARY"

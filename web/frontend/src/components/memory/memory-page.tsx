@@ -1715,6 +1715,10 @@ function RepairTab({
     layer: "procedural",
   })
   const [preview, setPreview] = useState<MemoryRepairPreview | null>(null)
+  const [previewFilter, setPreviewFilter] = useState<MemoryRepairFilter | null>(
+    null,
+  )
+  const previewRequestSeq = useRef(0)
   const [upgradePreview, setUpgradePreview] =
     useState<MemoryUpgradePreview | null>(null)
   const [upgradeReport, setUpgradeReport] =
@@ -1779,8 +1783,11 @@ function RepairTab({
   }
 
   const setFilterField = (key: keyof MemoryRepairFilter, value: string) => {
+    previewRequestSeq.current += 1
+    setLoading(false)
     setFilter({ ...filter, [key]: value })
     setPreview(null)
+    setPreviewFilter(null)
     setResult(null)
   }
 
@@ -1790,16 +1797,30 @@ function RepairTab({
   }
 
   const previewRepair = () => {
+    const requestSeq = previewRequestSeq.current + 1
+    previewRequestSeq.current = requestSeq
+    const snapshotFilter = { ...filter }
     setLoading(true)
     memoryApi
-      .repairPreview(filter)
-      .then(setPreview)
-      .catch((e: Error) => onError(e.message))
-      .finally(() => setLoading(false))
+      .repairPreview(snapshotFilter)
+      .then((nextPreview) => {
+        if (requestSeq !== previewRequestSeq.current) return
+        setPreview(nextPreview)
+        setPreviewFilter(snapshotFilter)
+      })
+      .catch((e: Error) => {
+        if (requestSeq !== previewRequestSeq.current) return
+        onError(e.message)
+      })
+      .finally(() => {
+        if (requestSeq === previewRequestSeq.current) {
+          setLoading(false)
+        }
+      })
   }
 
   const applyRepair = () => {
-    if (!preview || preview.count === 0) return
+    if (!preview || !previewFilter || preview.count === 0 || loading) return
     if (
       !window.confirm(
         mt("repair.confirm", {
@@ -1813,10 +1834,15 @@ function RepairTab({
     }
     setLoading(true)
     memoryApi
-      .repairApply(filter, target)
+      .repairApply(previewFilter, target, {
+        filter_fingerprint: preview.filter_fingerprint,
+        expected_count: preview.count,
+        expected_revision: preview.revision,
+      })
       .then((r) => {
         setResult(r)
         setPreview(null)
+        setPreviewFilter(null)
         onNotice(
           mt("repair.done", { updated: r.updated, backup: r.backup }),
         )
@@ -1967,6 +1993,7 @@ function RepairTab({
             <select
               className="h-9 rounded-md border bg-transparent px-2 text-sm"
               value={filter.realm || ""}
+              disabled={loading}
               onChange={(e) => setFilterField("realm", e.target.value)}
             >
               <option value="">{mt("repair.allRealms")}</option>
@@ -1978,6 +2005,7 @@ function RepairTab({
             <select
               className="h-9 rounded-md border bg-transparent px-2 text-sm"
               value={filter.layer || ""}
+              disabled={loading}
               onChange={(e) => setFilterField("layer", e.target.value)}
             >
               <option value="">{mt("repair.allLayers")}</option>
@@ -1991,6 +2019,7 @@ function RepairTab({
             <select
               className="h-9 rounded-md border bg-transparent px-2 text-sm"
               value={filter.status || ""}
+              disabled={loading}
               onChange={(e) => setFilterField("status", e.target.value)}
             >
               <option value="active">active</option>
@@ -2002,6 +2031,7 @@ function RepairTab({
             <select
               className="h-9 rounded-md border bg-transparent px-2 text-sm"
               value={filter.audience || ""}
+              disabled={loading}
               onChange={(e) => setFilterField("audience", e.target.value)}
             >
               <option value="">{mt("repair.allAudiences")}</option>
@@ -2013,6 +2043,7 @@ function RepairTab({
             className="mt-2"
             placeholder={mt("repair.searchPlaceholder")}
             value={filter.query || ""}
+            disabled={loading}
             onChange={(e) => setFilterField("query", e.target.value)}
           />
           <div className="mt-3 flex flex-wrap items-center gap-2">

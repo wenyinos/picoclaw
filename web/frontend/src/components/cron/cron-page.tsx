@@ -14,6 +14,7 @@ import {
   type CronJob,
   type CronJobInput,
   type CronJobUpdate,
+  type CronSchedule,
   type CronScheduleKind,
   createCronJob,
   deleteCronJob,
@@ -62,6 +63,7 @@ interface JobDraft {
   cronExpr: string
   deliver: boolean
   enabled: boolean
+  scheduleDirty: boolean
 }
 
 function emptyDraft(): JobDraft {
@@ -77,6 +79,7 @@ function emptyDraft(): JobDraft {
     cronExpr: "0 9 * * *",
     deliver: false,
     enabled: true,
+    scheduleDirty: true,
   }
 }
 
@@ -100,6 +103,7 @@ function draftFromJob(job: CronJob): JobDraft {
     cronExpr: schedule.kind === "cron" ? schedule.expr || "" : "0 9 * * *",
     deliver: job.payload.deliver === true,
     enabled: job.enabled,
+    scheduleDirty: false,
   }
 }
 
@@ -193,10 +197,43 @@ export function CronPage() {
     key: K,
     value: JobDraft[K],
   ) => {
-    setDraft((current) => ({ ...current, [key]: value }))
+    const scheduleKey =
+      key === "scheduleKind" ||
+      key === "at" ||
+      key === "everySeconds" ||
+      key === "cronExpr"
+    setDraft((current) => ({
+      ...current,
+      [key]: value,
+      ...(scheduleKey && value !== current[key] ? { scheduleDirty: true } : {}),
+    }))
   }
 
-  const buildInput = (): CronJobInput | null => {
+  const buildSchedule = (): CronSchedule | null => {
+    if (draft.scheduleKind === "at") {
+      const atMs = new Date(draft.at).getTime()
+      if (!draft.at || Number.isNaN(atMs)) {
+        toast.error(t("cron.invalidAt"))
+        return null
+      }
+      return { kind: "at" as const, atMs }
+    }
+    if (draft.scheduleKind === "every") {
+      const seconds = Number(draft.everySeconds)
+      if (!Number.isFinite(seconds) || seconds <= 0) {
+        toast.error(t("cron.invalidEvery"))
+        return null
+      }
+      return { kind: "every" as const, everyMs: Math.round(seconds * 1000) }
+    }
+    if (!draft.cronExpr.trim()) {
+      toast.error(t("cron.invalidCron"))
+      return null
+    }
+    return { kind: "cron" as const, expr: draft.cronExpr.trim() }
+  }
+
+  const buildBaseFields = () => {
     const name = draft.name.trim()
     const message = draft.message.trim()
     const channel = draft.channel.trim()
@@ -205,61 +242,41 @@ export function CronPage() {
       toast.error(t("cron.requiredFields"))
       return null
     }
-
-    let schedule
-    if (draft.scheduleKind === "at") {
-      const atMs = new Date(draft.at).getTime()
-      if (!draft.at || Number.isNaN(atMs)) {
-        toast.error(t("cron.invalidAt"))
-        return null
-      }
-      schedule = { kind: "at" as const, atMs }
-    } else if (draft.scheduleKind === "every") {
-      const seconds = Number(draft.everySeconds)
-      if (!Number.isFinite(seconds) || seconds <= 0) {
-        toast.error(t("cron.invalidEvery"))
-        return null
-      }
-      schedule = { kind: "every" as const, everyMs: Math.round(seconds * 1000) }
-    } else {
-      if (!draft.cronExpr.trim()) {
-        toast.error(t("cron.invalidCron"))
-        return null
-      }
-      schedule = { kind: "cron" as const, expr: draft.cronExpr.trim() }
-    }
-
     return {
       name,
       message,
       channel,
       chat_id: chatId,
       chat_type: draft.chatType,
-      schedule,
       deliver: draft.deliver,
       enabled: draft.enabled,
     }
   }
 
   const handleSave = async () => {
-    const input = buildInput()
-    if (!input) return
+    const base = buildBaseFields()
+    if (!base) return
     setSaving(true)
     try {
       if (editing) {
-        const update: CronJobUpdate = {
-          name: input.name,
-          message: input.message,
-          channel: input.channel,
-          chat_id: input.chat_id,
-          chat_type: input.chat_type,
-          schedule: input.schedule,
-          deliver: input.deliver,
-          enabled: input.enabled,
+        const update: CronJobUpdate = { ...base }
+        if (draft.scheduleDirty) {
+          const schedule = buildSchedule()
+          if (!schedule) {
+            setSaving(false)
+            return
+          }
+          update.schedule = schedule
         }
         await updateCronJob(editing.id, update)
         toast.success(t("cron.updateSuccess"))
       } else {
+        const schedule = buildSchedule()
+        if (!schedule) {
+          setSaving(false)
+          return
+        }
+        const input: CronJobInput = { ...base, schedule }
         await createCronJob(input)
         toast.success(t("cron.createSuccess"))
       }

@@ -39,11 +39,20 @@ function toChatAttachments({
   return merged.length > 0 ? merged : undefined
 }
 
-export async function loadSessionMessages(
+export const CHAT_HISTORY_PAGE_SIZE = 80
+
+export interface SessionHistoryPage {
+  messages: ChatMessage[]
+  hasMore: boolean
+  nextCursor: string | null
+}
+
+export async function loadSessionPage(
   sessionId: string,
-): Promise<ChatMessage[]> {
-  const detail = await getSessionHistory(sessionId)
-  return detail.messages.map((message, index) => ({
+  options?: { limit?: number; before?: string | null },
+): Promise<SessionHistoryPage> {
+  const detail = await getSessionHistory(sessionId, options)
+  const messages = detail.messages.map((message, index) => ({
     id: `hist-${index}-${Date.now()}`,
     role: message.role,
     content: message.content,
@@ -59,6 +68,21 @@ export async function loadSessionMessages(
     }),
     timestamp: message.created_at ?? detail.updated,
   }))
+  return {
+    messages,
+    hasMore: detail.has_more === true,
+    nextCursor:
+      detail.next_cursor === undefined || detail.next_cursor === null
+        ? null
+        : String(detail.next_cursor),
+  }
+}
+
+export async function loadSessionMessages(
+  sessionId: string,
+): Promise<ChatMessage[]> {
+  const page = await loadSessionPage(sessionId)
+  return page.messages
 }
 
 function normalizeMessageTimestamp(timestamp: number | string): string {

@@ -4,46 +4,160 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to download and upload (e.g. v0.2.0)"
+        description: "Published stable release tag to download and upload (e.g. v0.2.0)"
         required: true
         type: string
   workflow_call:
     inputs:
       tag:
-        description: "Release tag to download and upload"
+        description: "Published stable release tag to download and upload"
         required: true
         type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upload-tos-latest
+  cancel-in-progress: false
 
 jobs:
   upload-tos:
     name: Upload to Volcengine TOS
     runs-on: ubuntu-latest
+    env:
+      REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - name: Download release assets
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Validate inputs and release state
+        shell: bash
         run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::TOS latest uploads require a stable release tag (vX.Y.Z)."
+            exit 1
+          fi
+          release_json=$(gh api "repos/$REPO/releases/tags/$TAG")
+          if [ "$(jq -r '.tag_name' <<<"$release_json")" != "$TAG" ]; then
+            echo "::error::Release tag mismatch."
+            exit 1
+          fi
+          if [ "$(jq -r '.draft' <<<"$release_json")" != "false" ]; then
+            echo "::error::Draft releases must not be uploaded to latest."
+            exit 1
+          fi
+          if [ "$(jq -r '.prerelease' <<<"$release_json")" != "false" ]; then
+            echo "::error::Pre-releases must not be uploaded to latest."
+            exit 1
+          fi
+
+      - name: Download and verify release assets
+        shell: bash
+        run: |
+          set -euo pipefail
           mkdir -p artifacts
-          gh release download "${{ inputs.tag }}" \
-            --repo "${{ github.repository }}" \
+          gh release download "$TAG" \
+            --repo "$REPO" \
             --dir artifacts \
             --pattern "*.tar.gz" \
             --pattern "*.zip" \
             --pattern "*.rpm" \
-            --pattern "*.deb"
+            --pattern "*.deb" \
+            --pattern "checksums.txt"
+          if [ ! -s artifacts/checksums.txt ]; then
+            echo "::error::Release checksums.txt is missing."
+            exit 1
+          fi
+          (cd artifacts && sha256sum --ignore-missing -c checksums.txt)
+          if ! find artifacts -maxdepth 1 -type f ! -name checksums.txt | grep -q .; then
+            echo "::error::No release assets downloaded."
+            exit 1
+          fi
 
-      - name: Upload to Volcengine TOS
+      - name: Upload versioned assets and update latest atomically
+        shell: bash
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.VOLC_TOS_ACCESS_KEY }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.VOLC_TOS_SECRET_KEY }}
           AWS_DEFAULT_REGION: cn-beijing
         run: |
+          set -euo pipefail
           aws configure set default.s3.addressing_style virtual
           TOS_ENDPOINT="https://tos-s3-cn-beijing.volces.com"
-          # Upload to versioned directory
-          aws s3 sync artifacts/ "s3://picoclaw-downloads/${{ inputs.tag }}/" \
-            --endpoint-url "$TOS_ENDPOINT"
-          # Upload to latest (overwrite)
-          aws s3 sync artifacts/ "s3://picoclaw-downloads/latest/" \
-            --endpoint-url "$TOS_ENDPOINT" \
-            --delete
+          BUCKET="picoclaw-downloads"
+          STAGING="_latest-staging-${TAG}"
+          BACKUP="_latest-backup-${TAG}"
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+
+          current=""
+          if aws s3 cp "s3://$BUCKET/latest/VERSION" "$work/VERSION" \
+               --endpoint-url "$TOS_ENDPOINT" --only-show-errors 2>/dev/null; then
+            current=$(tr -d '[:space:]' < "$work/VERSION" || true)
+          fi
+          if [ -n "$current" ]; then
+            if [ "$current" = "$TAG" ]; then
+              echo "::error::Version $TAG is already the current latest."
+              exit 1
+            fi
+            newest=$(printf '%s\n%s\n' "$current" "$TAG" | sort -V | tail -n 1)
+            if [ "$newest" != "$TAG" ]; then
+              echo "::error::Refusing to move latest backwards from $current to $TAG."
+              exit 1
+            fi
+          fi
+
+          aws s3 sync artifacts/ "s3://$BUCKET/$TAG/" \
+            --endpoint-url "$TOS_ENDPOINT" --only-show-errors
+
+          # Stage the complete candidate latest tree and verify the object count
+          # before touching the live latest prefix.
+          aws s3 sync artifacts/ "s3://$BUCKET/$STAGING/" \
+            --endpoint-url "$TOS_ENDPOINT" --delete --only-show-errors
+          local_count=$(find artifacts -maxdepth 1 -type f | wc -l | tr -d ' ')
+          remote_count=$(aws s3 ls "s3://$BUCKET/$STAGING/" \
+            --recursive --endpoint-url "$TOS_ENDPOINT" | wc -l | tr -d ' ')
+          # VERSION will be added below, so the staged tree has one fewer file.
+          if [ "$remote_count" -lt "$local_count" ]; then
+            echo "::error::Staged latest tree is incomplete ($remote_count < $local_count)."
+            exit 1
+          fi
+
+          had_backup=false
+          if [ -n "$current" ]; then
+            aws s3 sync "s3://$BUCKET/latest/" "s3://$BUCKET/$BACKUP/" \
+              --endpoint-url "$TOS_ENDPOINT" --delete --only-show-errors
+            had_backup=true
+          fi
+          rollback_latest() {
+            if [ "$had_backup" = "true" ]; then
+              aws s3 sync "s3://$BUCKET/$BACKUP/" "s3://$BUCKET/latest/" \
+                --endpoint-url "$TOS_ENDPOINT" --delete --only-show-errors || true
+            else
+              aws s3 rm "s3://$BUCKET/latest/" --recursive \
+                --endpoint-url "$TOS_ENDPOINT" --only-show-errors || true
+            fi
+          }
+          if ! aws s3 sync "s3://$BUCKET/$STAGING/" "s3://$BUCKET/latest/" \
+               --endpoint-url "$TOS_ENDPOINT" --delete --only-show-errors; then
+            rollback_latest
+            echo "::error::Failed to switch latest prefix; restored previous latest."
+            exit 1
+          fi
+          printf '%s\n' "$TAG" > "$work/VERSION"
+          if ! aws s3 cp "$work/VERSION" "s3://$BUCKET/latest/VERSION" \
+               --endpoint-url "$TOS_ENDPOINT" --only-show-errors; then
+            rollback_latest
+            echo "::error::Failed to update latest VERSION pointer; restored previous latest."
+            exit 1
+          fi
+
+          aws s3 rm "s3://$BUCKET/$STAGING/" --recursive \
+            --endpoint-url "$TOS_ENDPOINT" --only-show-errors || true
+          if [ "$had_backup" = "true" ]; then
+            aws s3 rm "s3://$BUCKET/$BACKUP/" --recursive \
+              --endpoint-url "$TOS_ENDPOINT" --only-show-errors || true
+          fi
+          echo "### TOS latest updated" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Version:** \`$TAG\`" >> "$GITHUB_STEP_SUMMARY"

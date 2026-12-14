@@ -947,13 +947,53 @@ func (h *Handler) handleGetSession(w http.ResponseWriter, r *http.Request) {
 	}
 	messages := detailSessionMessages(sess.Messages, toolFeedbackMaxArgsLength)
 
+	limit := 0
+	if rawLimit := strings.TrimSpace(r.URL.Query().Get("limit")); rawLimit != "" {
+		parsed, parseErr := strconv.Atoi(rawLimit)
+		if parseErr != nil || parsed <= 0 || parsed > 1000 {
+			http.Error(w, "limit must be between 1 and 1000", http.StatusBadRequest)
+			return
+		}
+		limit = parsed
+	}
+	before := -1
+	if rawBefore := strings.TrimSpace(r.URL.Query().Get("before")); rawBefore != "" {
+		parsed, parseErr := strconv.Atoi(rawBefore)
+		if parseErr != nil || parsed < 0 {
+			http.Error(w, "before must be a non-negative cursor", http.StatusBadRequest)
+			return
+		}
+		before = parsed
+	}
+	hasMore := false
+	var nextCursor any
+	if limit > 0 {
+		end := len(messages)
+		if before >= 0 {
+			if before < end {
+				end = before
+			}
+		}
+		start := end - limit
+		if start < 0 {
+			start = 0
+		}
+		hasMore = start > 0
+		if hasMore {
+			nextCursor = strconv.Itoa(start)
+		}
+		messages = messages[start:end]
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
-		"id":       sessionID,
-		"messages": messages,
-		"summary":  sess.Summary,
-		"created":  sess.Created.Format(time.RFC3339),
-		"updated":  sess.Updated.Format(time.RFC3339),
+		"id":          sessionID,
+		"messages":    messages,
+		"summary":     sess.Summary,
+		"created":     sess.Created.Format(time.RFC3339),
+		"updated":     sess.Updated.Format(time.RFC3339),
+		"has_more":    hasMore,
+		"next_cursor": nextCursor,
 	})
 }
 

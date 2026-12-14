@@ -134,11 +134,15 @@ export function ChatPage() {
     isTyping,
     activeSessionId,
     contextUsage,
+    historyHasMore,
+    isLoadingOlder,
     sendMessage,
     stopGeneration,
     switchSession,
     newChat,
+    loadOlderMessages,
   } = usePicoChat()
+  const pendingPrependHeightRef = useRef<number | null>(null)
 
   const { state: gwState } = useGateway()
   const isGatewayRunning = gwState === "running"
@@ -179,16 +183,40 @@ export function ChatPage() {
   }
 
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
-    syncScrollState(e.currentTarget)
+    const element = e.currentTarget
+    if (
+      element.scrollTop <= 80 &&
+      historyHasMore &&
+      !isLoadingOlder &&
+      pendingPrependHeightRef.current === null
+    ) {
+      pendingPrependHeightRef.current = element.scrollHeight
+      void loadOlderMessages().then((added) => {
+        if (!added) {
+          pendingPrependHeightRef.current = null
+        }
+      })
+    }
+    syncScrollState(element)
   }
 
   useEffect(() => {
-    if (scrollRef.current) {
-      if (isAtBottom) {
-        scrollRef.current.scrollTop = scrollRef.current.scrollHeight
-      }
-      syncScrollState(scrollRef.current)
+    pendingPrependHeightRef.current = null
+  }, [activeSessionId])
+
+  useEffect(() => {
+    const element = scrollRef.current
+    if (!element) {
+      return
     }
+    if (pendingPrependHeightRef.current !== null) {
+      const previousHeight = pendingPrependHeightRef.current
+      pendingPrependHeightRef.current = null
+      element.scrollTop += element.scrollHeight - previousHeight
+    } else if (isAtBottom) {
+      element.scrollTop = element.scrollHeight
+    }
+    syncScrollState(element)
   }, [messages, isTyping, isAtBottom])
 
   const handleSend = () => {

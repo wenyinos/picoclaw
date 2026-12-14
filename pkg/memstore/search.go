@@ -2,6 +2,10 @@ package memstore
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -70,10 +74,29 @@ type RepairTarget struct {
 }
 
 // RepairPreview reports how many entries match a migration and returns a small
-// sample for confirmation.
+// sample for confirmation together with the guard values required by apply.
 type RepairPreview struct {
-	Count   int     `json:"count"`
-	Entries []Entry `json:"entries"`
+	Count             int     `json:"count"`
+	Entries           []Entry `json:"entries"`
+	FilterFingerprint string  `json:"filter_fingerprint"`
+	Revision          int64   `json:"revision"`
+}
+
+// RepairGuard binds an apply request to the preview the operator confirmed.
+type RepairGuard struct {
+	FilterFingerprint string `json:"filter_fingerprint"`
+	ExpectedCount     int    `json:"expected_count"`
+	ExpectedRevision  int64  `json:"expected_revision"`
+}
+
+// ErrRepairPreviewMismatch indicates the database changed since the preview.
+var ErrRepairPreviewMismatch = errors.New("memstore: repair preview is stale")
+
+// RepairFilterFingerprint returns a stable digest for a repair filter.
+func RepairFilterFingerprint(filter RepairFilter) string {
+	data, _ := json.Marshal(filter)
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
 }
 
 func repairWhere(filter RepairFilter) (string, []any) {
@@ -122,6 +145,8 @@ func validateRepairTarget(target RepairTarget) error {
 
 // PreviewRepair counts matching entries and returns up to 20 examples.
 func (s *Store) PreviewRepair(ctx context.Context, filter RepairFilter) (RepairPreview, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	where, args := repairWhere(filter)
 	var count int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM entries WHERE `+where, args...).Scan(&count); err != nil {
@@ -144,12 +169,29 @@ func (s *Store) PreviewRepair(ctx context.Context, filter RepairFilter) (RepairP
 	if err := rows.Err(); err != nil {
 		return RepairPreview{}, err
 	}
-	return RepairPreview{Count: count, Entries: entries}, nil
+	return RepairPreview{
+		Count:             count,
+		Entries:           entries,
+		FilterFingerprint: RepairFilterFingerprint(filter),
+		Revision:          s.Revision(),
+	}, nil
 }
 
 // ApplyRepair creates a consistent backup and then updates the classification
-// of matching entries in one transaction.
+// of matching entries in one transaction. Callers that show a preview should
+// use ApplyRepairGuarded so stale previews are rejected before any side effect.
 func (s *Store) ApplyRepair(ctx context.Context, filter RepairFilter, target RepairTarget) (int, string, error) {
+	return s.ApplyRepairGuarded(ctx, filter, target, nil)
+}
+
+// ApplyRepairGuarded enforces the preview guard before creating a backup or
+// modifying entries.
+func (s *Store) ApplyRepairGuarded(
+	ctx context.Context,
+	filter RepairFilter,
+	target RepairTarget,
+	guard *RepairGuard,
+) (int, string, error) {
 	if err := validateRepairTarget(target); err != nil {
 		return 0, "", err
 	}
@@ -160,6 +202,22 @@ func (s *Store) ApplyRepair(ctx context.Context, filter RepairFilter, target Rep
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	if guard != nil {
+		if guard.FilterFingerprint == "" || guard.FilterFingerprint != RepairFilterFingerprint(filter) {
+			return 0, "", fmt.Errorf("%w: filter fingerprint does not match", ErrRepairPreviewMismatch)
+		}
+		if guard.ExpectedRevision != 0 && guard.ExpectedRevision != s.Revision() {
+			return 0, "", fmt.Errorf("%w: revision changed (%d != %d)", ErrRepairPreviewMismatch, guard.ExpectedRevision, s.Revision())
+		}
+		var currentCount int
+		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM entries WHERE `+where, args...).Scan(&currentCount); err != nil {
+			return 0, "", err
+		}
+		if guard.ExpectedCount < 0 || currentCount != guard.ExpectedCount {
+			return 0, "", fmt.Errorf("%w: matched count changed (%d != %d)", ErrRepairPreviewMismatch, guard.ExpectedCount, currentCount)
+		}
+	}
 
 	backupPath, err := s.backupWithRotation(ctx, "repair")
 	if err != nil {

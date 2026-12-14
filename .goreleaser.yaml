@@ -165,6 +165,10 @@ changelog:
 #      lzma: true
 
 release:
+  # Always create the release as a draft. The release workflow verifies
+  # artifacts first and then conditionally publishes it with the requested
+  # draft/prerelease flags and Chinese notes.
+  draft: true
   disable: '{{ isEnvSet "NIGHTLY_BUILD" }}'
   extra_files:
     - glob: ./build/picoclaw-android-universal.zip

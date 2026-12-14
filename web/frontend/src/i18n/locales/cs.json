@@ -15,7 +15,8 @@
     "config": "Nastavení",
     "logs": "Logy",
     "voice": "Hlas",
-    "cron": "Naplánované úlohy"
+    "cron": "Naplánované úlohy",
+    "instructions": "Systémový prompt"
   },
   "launcherLogin": {
     "title": "Přihlášení",
@@ -119,7 +120,11 @@
     "modelGroup": {
       "apikey": "API Key",
       "local": "Lokální"
-    }
+    },
+    "disableCodeWrap": "Vypnout zalamování",
+    "enableCodeWrap": "Zalamovat řádky",
+    "stopGeneration": "Zastavit generování",
+    "stopGenerationFailed": "Nepodařilo se zastavit generování"
   },
   "header": {
     "logout": {
@@ -466,7 +471,14 @@
       "replyInThread": "Odpovídat ve vlákně",
       "autoTopicOnMention": "Otevřít téma při zmínce",
       "nativeCommandPanel": "Nativní panel příkazů",
-      "assistantCenterCard": "Karta asistenta"
+      "assistantCenterCard": "Karta asistenta",
+      "maxBase64FileSizeMiB": "Max místní média (MiB)",
+      "maxMessageLength": "Maximální délka zprávy",
+      "notifyGroupEvents": "Notifikace skupin a přátel",
+      "receiveAllGroupMessages": "Přijímat všechny zprávy skupin",
+      "sendMarkdown": "Odesílat Markdown",
+      "transport": "Přeprava",
+      "webhookPath": "Cesta webhooku"
     },
     "page": {
       "notFound": "Kanál \"{{name}}\" není podporován.",
@@ -503,7 +515,11 @@
       "addInstance": "Přidat bota",
       "deleteInstance": "Smazat instanci",
       "instanceNamePrompt": "Název nové instance (písmena, čísla, - a _):",
-      "deleteInstanceConfirm": "Smazat tuto instanci bota z konfigurace?"
+      "deleteInstanceConfirm": "Smazat tuto instanci bota z konfigurace?",
+      "voiceHint": "Vyžaduje poskytovatele hlasu nakonfigurovaného na stránce Hlas.",
+      "voiceLabel": "Povolit hlasové odpovědi",
+      "voiceSettings": "Otevřít nastavení hlasu",
+      "voiceUnsupported": "Tento kanál nemůže odesílat zvuk."
     },
     "form": {
       "desc": {
@@ -581,7 +597,12 @@
         "feishuCardMenu": "Vykreslit /menu jako interaktivní kartu místo prostého textu.",
         "autoTopicOnMention": "Když je bot zmíněn ve skupině, otevře vlákno a další zprávy v něm považuje za zmínky.",
         "nativeCommandPanel": "Změní tlačítka karty /menu na funkční zkratky příkazů. Při nedostupnosti použije textové menu.",
-        "assistantCenterCard": "Po /new odešle kartu s nabídkou příkazů."
+        "assistantCenterCard": "Po /new odešle kartu s nabídkou příkazů.",
+        "maxMessageLength": "Rozdělit odchozí zprávy delší než tento počet znaků.",
+        "notifyGroupEvents": "Posílat upozornění na členství ve skupině, žádosti o připojení, přátele a změny příjmu C2C. Nevstupuje do extrakce paměti.",
+        "receiveAllGroupMessages": "Přijímat každou zprávu skupiny, nejen @zmínky. Nejprve povolte oprávnění receive-all v QQ; group_trigger stále platí.",
+        "sendMarkdown": "Odesílat zprávy Markdown místo prostého textu.",
+        "transport": "Přeprava WebSocket (výchozí) nebo webhook callback. Webhook vyžaduje sdílený HTTP server brány a veřejnou HTTPS URL callbacku."
       }
     },
     "validation": {
@@ -762,7 +783,8 @@
           "requires_subagent": "Nejprve aktivujte `tools.subagent`, aby nástroj spawn mohl delegovat práci.",
           "requires_mcp_discovery": "Nejprve aktivujte `tools.mcp.discovery`, aby byly nástroje MCP discovery dostupné.",
           "requires_web_search_provider": "Nakonfigurujte alespoň jednoho připraveného externího providera webového vyhledávání.",
-          "requires_search_provider": "Před použitím web_search nakonfigurujte a povolte Tavily, SerpAPI, DeepSeek Search nebo Zhihu Search."
+          "requires_search_provider": "Před použitím web_search nakonfigurujte a povolte Tavily, SerpAPI, DeepSeek Search nebo Zhihu Search.",
+          "requires_tts_provider": "Před použitím send_tts nakonfigurujte a povolte poskytovatele MiMo nebo Qwen-Audio-TTS na stránce Hlas."
         },
         "group_history": {
           "tab": "Historie skupin",
@@ -908,6 +930,7 @@
       "turn_profile_tools_allow_placeholder": "web_search\nweb_fetch",
       "session_scope": "Rozsah relace",
       "session_scope_hint": "Způsob izolace kontextu chatu mezi partnery/kanály.",
+      "session_scope_custom": "Vlastní (ponechat aktuální dimenze)",
       "session_scope_per_channel_peer": "Podle kanálu + partnera",
       "session_scope_per_channel_peer_desc": "Oddělený kontext pro každého uživatele v každém kanálu.",
       "session_scope_per_channel": "Podle kanálu",
@@ -1039,6 +1062,37 @@
       "log_level_error": "Aktualizace úrovně logování selhala.",
       "clear": "Vymazat logy",
       "empty": "Čekám na logy..."
+    },
+    "instructions": {
+      "active": "Aktivní přednastavení",
+      "active_hint": "Každý kanál používá toto jediné přednastavení.",
+      "active_placeholder": "Nevybráno",
+      "add_preset": "Přidat přednastavení",
+      "description": "Pokyny připojené ke každému kanálu (WeChat, QQ, WebSocket, ...). Změny se projeví od dalšího tahu konverzace.",
+      "effect_hint": "Poznámka: vlastní pokyny nemohou přepsat ochrany na úrovni kódu, jako jsou restrict_to_workspace nebo allowlisty příkazů exec, ani změnit probíhající konverzaci.",
+      "empty": "Zatím žádná přednastavení. Přidejte jedno pro zapnutí této funkce.",
+      "enabled": "Povolit vlastní pokyny",
+      "enabled_hint": "Když je zapnuto, vybraný přednastavený profil se připojí na konec systémového promptu.",
+      "errors": {
+        "active_required": "Když je zapnuto, vyberte aktivní přednastavení.",
+        "max_presets": "Příliš mnoho přednastavení (limit {{max}}).",
+        "name_required": "Každé přednastavení potřebuje název.",
+        "prompt_required": "Každé přednastavení potřebuje obsah promptu.",
+        "prompt_too_long": "Prompt překračuje délkový limit ({{limit}} znaků)."
+      },
+      "loading": "Načítání…",
+      "new_preset": "Nové přednastavení",
+      "preset_name": "Název",
+      "preset_prompt": "Prompt",
+      "preset_prompt_hint": "{{used}} / {{limit}} znaků",
+      "presets": "Přednastavení",
+      "presets_hint": "Až {{max}} přednastavení.",
+      "remove_preset": "Odebrat přednastavení",
+      "saved": "Uloženo. Každý kanál bude od dalšího tahu používat nové pokyny.",
+      "section_general": "Hlavní přepínač",
+      "section_general_hint": "Když je vypnuto, žádné vlastní pokyny se nevkládají a chování je stejné jako u nenastavené konfigurace.",
+      "storage": "Uloženo v: {{path}}",
+      "title": "Systémový prompt"
     }
   },
   "tour": {

@@ -15,7 +15,8 @@
     "config": "কনফিগ",
     "logs": "লগ",
     "voice": "ভয়েস",
-    "cron": "নির্ধারিত কাজ"
+    "cron": "নির্ধারিত কাজ",
+    "instructions": "সিস্টেম প্রম্পট"
   },
   "launcherLogin": {
     "title": "সাইন ইন",
@@ -120,7 +121,10 @@
     "modelGroup": {
       "apikey": "API Key",
       "local": "লোকাল"
-    }
+    },
+    "dropImagesActive": "ছবি যোগ করতে ছেড়ে দিন",
+    "stopGeneration": "জেনারেশন থামান",
+    "stopGenerationFailed": "জেনারেশন থামাতে ব্যর্থ হয়েছে"
   },
   "header": {
     "logout": {
@@ -467,7 +471,14 @@
       "replyInThread": "থ্রেডে উত্তর",
       "autoTopicOnMention": "মেনশনে টপিক খুলুন",
       "nativeCommandPanel": "নেটিভ কমান্ড প্যানেল",
-      "assistantCenterCard": "সহকারী কেন্দ্র কার্ড"
+      "assistantCenterCard": "সহকারী কেন্দ্র কার্ড",
+      "maxBase64FileSizeMiB": "সর্বোচ্চ লোকাল মিডিয়া (MiB)",
+      "maxMessageLength": "সর্বোচ্চ বার্তা দৈর্ঘ্য",
+      "notifyGroupEvents": "গ্রুপ ও বন্ধু নোটিফিকেশন",
+      "receiveAllGroupMessages": "সব গ্রুপ বার্তা গ্রহণ করুন",
+      "sendMarkdown": "Markdown পাঠান",
+      "transport": "ট্রান্সপোর্ট",
+      "webhookPath": "ওয়েবহুক পাথ"
     },
     "page": {
       "notFound": "চ্যানেল \"{{name}}\" সমর্থিত নয়।",
@@ -504,7 +515,11 @@
       "addInstance": "বট যোগ করুন",
       "deleteInstance": "ইনস্ট্যান্স মুছুন",
       "instanceNamePrompt": "নতুন বট ইনস্ট্যান্সের নাম (অক্ষর, সংখ্যা, - ও _):",
-      "deleteInstanceConfirm": "কনফিগারেশন থেকে এই বট ইনস্ট্যান্স মুছবেন?"
+      "deleteInstanceConfirm": "কনফিগারেশন থেকে এই বট ইনস্ট্যান্স মুছবেন?",
+      "voiceHint": "ভয়েস পেজে কনফিগার করা ভয়েস প্রোভাইডার প্রয়োজন।",
+      "voiceLabel": "ভয়েস উত্তর অনুমোদন করুন",
+      "voiceSettings": "ভয়েস সেটিংস খুলুন",
+      "voiceUnsupported": "এই চ্যানেল অডিও পাঠাতে পারে না।"
     },
     "form": {
       "desc": {
@@ -582,7 +597,12 @@
         "feishuCardMenu": "/menu কে সাধারণ টেক্সটের বদলে ইন্টারঅ্যাকটিভ কার্ড হিসেবে দেখান।",
         "autoTopicOnMention": "গ্রুপে বটকে মেনশন করলে একটি থ্রেড খোলে এবং সেই থ্রেডের পরের বার্তাগুলোকে মেনশন হিসেবে ধরে।",
         "nativeCommandPanel": "/menu কার্ডের বোতামগুলোকে কার্যকর কমান্ড শর্টকাট করে; না পারলে টেক্সট মেনুতে ফিরে যায়।",
-        "assistantCenterCard": "/new এর পরে কমান্ড মেনু কার্ড পাঠায়।"
+        "assistantCenterCard": "/new এর পরে কমান্ড মেনু কার্ড পাঠায়।",
+        "maxMessageLength": "এই অক্ষর সংখ্যার চেয়ে লম্বা আউটবাউন্ড বার্তা ভাগ করুন।",
+        "notifyGroupEvents": "গ্রুপ সদস্যপদ, যোগদান অনুরোধ, বন্ধু ও C2C গ্রহণ পরিবর্তনের জন্য বিজ্ঞপ্তি পাঠান। মেমরি এক্সট্র্যাকশনে প্রবেশ করে না।",
+        "receiveAllGroupMessages": "শুধু @উল্লেখ নয়, প্রতিটি গ্রুপ বার্তা গ্রহণ করুন। আগে QQ-এর receive-all অনুমতি সক্রিয় করুন; group_trigger এখনও প্রযোজ্য।",
+        "sendMarkdown": "সাধারণ টেক্সটের বদলে Markdown বার্তা পাঠান।",
+        "transport": "WebSocket (ডিফল্ট) বা Webhook কলব্যাক ট্রান্সপোর্ট। Webhook-এর জন্য শেয়ার করা গেটওয়ে HTTP সার্ভার এবং পাবলিক HTTPS কলব্যাক URL প্রয়োজন।"
       }
     },
     "validation": {
@@ -763,7 +783,8 @@
           "requires_subagent": "স্প্যান টুল কাজ অর্পণ করার আগে `tools.subagent` সক্ষম করুন।",
           "requires_mcp_discovery": "MCP আবিষ্কার টুল উপলব্ধ হওয়ার আগে `tools.mcp.discovery` সক্ষম করুন।",
           "requires_web_search_provider": "কমপক্ষে একটি প্রস্তুত বাহ্যিক ওয়েব-অনুসন্ধান প্রোভাইডার কনফিগার করুন।",
-          "requires_search_provider": "web_search ব্যবহারের আগে Tavily, SerpAPI, DeepSeek Search বা Zhihu Search কনফিগার ও সক্রিয় করুন।"
+          "requires_search_provider": "web_search ব্যবহারের আগে Tavily, SerpAPI, DeepSeek Search বা Zhihu Search কনফিগার ও সক্রিয় করুন।",
+          "requires_tts_provider": "send_tts ব্যবহারের আগে ভয়েস পেজে একটি MiMo বা Qwen-Audio-TTS প্রোভাইডার কনফিগার ও সক্রিয় করুন।"
         },
         "group_history": {
           "tab": "গ্রুপ ইতিহাস",
@@ -909,6 +930,7 @@
       "turn_profile_tools_allow_placeholder": "web_search\nweb_fetch",
       "session_scope": "সেশন স্কোপ",
       "session_scope_hint": "পিয়ার/চ্যানেল জুড়ে চ্যাট প্রসঙ্গ কীভাবে বিচ্ছিন্ন করা হয়।",
+      "session_scope_custom": "কাস্টম (বর্তমান ডাইমেনশন রাখুন)",
       "session_scope_per_channel_peer": "প্রতি চ্যানেল + পিয়ার",
       "session_scope_per_channel_peer_desc": "প্রতিটি চ্যানেলে প্রতিটি ব্যবহারকারীর জন্য আলাদা প্রসঙ্গ।",
       "session_scope_per_channel": "প্রতি চ্যানেল",
@@ -1040,6 +1062,37 @@
       "log_level_error": "লগ লেভেল আপডেট করতে ব্যর্থ।",
       "clear": "লগ পরিষ্কার করুন",
       "empty": "লগের জন্য অপেক্ষা করা হচ্ছে..."
+    },
+    "instructions": {
+      "active": "সক্রিয় প্রিসেট",
+      "active_hint": "প্রতিটি চ্যানেল এই একক প্রিসেট ব্যবহার করে।",
+      "active_placeholder": "নির্বাচিত নয়",
+      "add_preset": "প্রিসেট যোগ করুন",
+      "description": "প্রতিটি চ্যানেলে (WeChat, QQ, WebSocket, ...) যোগ করা নির্দেশনা। পরিবর্তন পরবর্তী কথোপকথন টার্ন থেকে কার্যকর হয়।",
+      "effect_hint": "দ্রষ্টব্য: কাস্টম নির্দেশনা restrict_to_workspace বা exec কমান্ড allowlist-এর মতো কোড-স্তরের সুরক্ষা অতিক্রম করতে পারে না এবং চলমান কথোপকথন পরিবর্তন করতে পারে না।",
+      "empty": "এখনও কোনো প্রিসেট নেই। এই বৈশিষ্ট্য সক্রিয় করতে একটি যোগ করুন।",
+      "enabled": "কাস্টম নির্দেশনা সক্রিয় করুন",
+      "enabled_hint": "চালু থাকলে নির্বাচিত প্রিসেট সিস্টেম প্রম্পটের শেষে যোগ হয়।",
+      "errors": {
+        "active_required": "সক্রিয় থাকলে একটি সক্রিয় প্রিসেট বেছে নিন।",
+        "max_presets": "অনেক বেশি প্রিসেট (সীমা {{max}})।",
+        "name_required": "প্রতিটি প্রিসেটের নাম প্রয়োজন।",
+        "prompt_required": "প্রতিটি প্রিসেটের প্রম্পট বিষয়বস্তু প্রয়োজন।",
+        "prompt_too_long": "প্রম্পট দৈর্ঘ্যের সীমা অতিক্রম করেছে ({{limit}} অক্ষর)।"
+      },
+      "loading": "লোড হচ্ছে…",
+      "new_preset": "নতুন প্রিসেট",
+      "preset_name": "নাম",
+      "preset_prompt": "প্রম্পট",
+      "preset_prompt_hint": "{{used}} / {{limit}} অক্ষর",
+      "presets": "প্রিসেট",
+      "presets_hint": "সর্বোচ্চ {{max}}টি প্রিসেট।",
+      "remove_preset": "প্রিসেট সরান",
+      "saved": "সংরক্ষিত। পরবর্তী টার্ন থেকে প্রতিটি চ্যানেল নতুন নির্দেশনা ব্যবহার করবে।",
+      "section_general": "মাস্টার সুইচ",
+      "section_general_hint": "বন্ধ থাকলে কোনো কাস্টম নির্দেশনা ইনজেক্ট হয় না এবং আচরণ অসনফিগার করা সেটআপের মতোই থাকে।",
+      "storage": "সংরক্ষিত স্থান: {{path}}",
+      "title": "সিস্টেম প্রম্পট"
     }
   },
   "tour": {

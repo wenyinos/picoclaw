@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1760,5 +1761,79 @@ func TestHandleSessions_IgnoresMetaJSONInLegacyFallback(t *testing.T) {
 	}
 	if len(items) != 0 {
 		t.Fatalf("len(items) = %d, want 0", len(items))
+	}
+}
+
+func TestHandleGetSession_PaginatesWithStableCursor(t *testing.T) {
+	configPath, cleanup := setupOAuthTestEnv(t)
+	defer cleanup()
+
+	dir := sessionsTestDir(t, configPath)
+	store, err := memory.NewJSONLStore(dir)
+	if err != nil {
+		t.Fatalf("NewJSONLStore() error = %v", err)
+	}
+	sessionKey := legacyPicoSessionPrefix + "paged-jsonl"
+	for i := 0; i < 5; i++ {
+		role := "user"
+		if i%2 == 1 {
+			role = "assistant"
+		}
+		if err := store.AddFullMessage(nil, sessionKey, providers.Message{
+			Role: role, Content: fmt.Sprintf("message-%d", i),
+		}); err != nil {
+			t.Fatalf("AddFullMessage(%d): %v", i, err)
+		}
+	}
+	h := NewHandler(configPath)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	type pageResp struct {
+		Messages []struct {
+			Content string `json:"content"`
+		} `json:"messages"`
+		HasMore    bool    `json:"has_more"`
+		NextCursor *string `json:"next_cursor"`
+	}
+	fetch := func(rawURL string) pageResp {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, rawURL, nil)
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s status = %d, body=%s", rawURL, rec.Code, rec.Body.String())
+		}
+		var resp pageResp
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		return resp
+	}
+
+	first := fetch("/api/sessions/paged-jsonl?limit=2")
+	if len(first.Messages) != 2 || first.Messages[0].Content != "message-3" || first.Messages[1].Content != "message-4" {
+		t.Fatalf("first page = %#v", first.Messages)
+	}
+	if !first.HasMore || first.NextCursor == nil || *first.NextCursor != "3" {
+		t.Fatalf("first pagination = hasMore=%v cursor=%v", first.HasMore, first.NextCursor)
+	}
+	second := fetch("/api/sessions/paged-jsonl?limit=2&before=" + *first.NextCursor)
+	if len(second.Messages) != 2 || second.Messages[0].Content != "message-1" || second.Messages[1].Content != "message-2" {
+		t.Fatalf("second page = %#v", second.Messages)
+	}
+	if !second.HasMore || second.NextCursor == nil || *second.NextCursor != "1" {
+		t.Fatalf("second pagination = hasMore=%v cursor=%v", second.HasMore, second.NextCursor)
+	}
+	third := fetch("/api/sessions/paged-jsonl?limit=2&before=" + *second.NextCursor)
+	if len(third.Messages) != 1 || third.Messages[0].Content != "message-0" || third.HasMore || third.NextCursor != nil {
+		t.Fatalf("third page = %#v hasMore=%v cursor=%v", third.Messages, third.HasMore, third.NextCursor)
+	}
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/sessions/paged-jsonl?limit=0", nil)
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid limit status = %d, want 400", rec.Code)
 	}
 }

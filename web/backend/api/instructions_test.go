@@ -27,6 +27,40 @@ func newInstructionsTestMux(t *testing.T) (mux *http.ServeMux, path string) {
 	return mux, filepath.Join(home, "instructions.json")
 }
 
+func instructionsRevision(t *testing.T, mux *http.ServeMux) string {
+	t.Helper()
+	rec := doJSON(t, mux, http.MethodGet, "/api/instructions", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var payload struct {
+		Revision string `json:"revision"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode GET revision: %v", err)
+	}
+	if payload.Revision == "" {
+		t.Fatalf("GET body missing revision: %s", rec.Body.String())
+	}
+	return payload.Revision
+}
+
+func putInstructions(t *testing.T, mux *http.ServeMux, body any, revision string) *httptest.ResponseRecorder {
+	t.Helper()
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		t.Fatalf("marshal body: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodPut, "/api/instructions", strings.NewReader(string(encoded)))
+	req.Header.Set("Content-Type", "application/json")
+	if revision != "" {
+		req.Header.Set("If-Match", revision)
+	}
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	return rec
+}
+
 // TestInstructionsAPI_FirstSaveCreatesFile is the acceptance test for the WebUI
 // flow: opening the page must not touch the filesystem, and the first save must
 // create a readable 0600 file.
@@ -57,13 +91,13 @@ func TestInstructionsAPI_FirstSaveCreatesFile(t *testing.T) {
 		t.Fatalf("a fresh home must render an empty document, got %s", rec.Body.String())
 	}
 
-	rec = doJSON(t, mux, http.MethodPut, "/api/instructions", map[string]any{
+	rec = putInstructions(t, mux, map[string]any{
 		"enabled": true,
 		"active":  "work",
 		"presets": []map[string]any{
 			{"id": "work", "name": "工作模式", "prompt": "先给结论，再给依据。"},
 		},
-	})
+	}, instructionsRevision(t, mux))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PUT status = %d, body=%s", rec.Code, rec.Body.String())
 	}
@@ -168,15 +202,73 @@ func TestInstructionsAPI_RejectsMalformedJSON(t *testing.T) {
 func TestInstructionsAPI_DisabledDocumentIsAccepted(t *testing.T) {
 	mux, path := newInstructionsTestMux(t)
 
-	rec := doJSON(t, mux, http.MethodPut, "/api/instructions", map[string]any{
+	rec := putInstructions(t, mux, map[string]any{
 		"enabled": false,
 		"active":  "",
 		"presets": []map[string]any{},
-	})
+	}, instructionsRevision(t, mux))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PUT status = %d, body=%s", rec.Code, rec.Body.String())
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("a disabled document must still be persisted: %v", err)
+	}
+}
+
+func TestInstructionsAPI_RequiresCurrentRevision(t *testing.T) {
+	mux, path := newInstructionsTestMux(t)
+
+	rec := putInstructions(t, mux, map[string]any{
+		"enabled": false, "active": "", "presets": []map[string]any{},
+	}, "")
+	if rec.Code != http.StatusPreconditionRequired {
+		t.Fatalf("missing If-Match status = %d, want 428, body=%s", rec.Code, rec.Body.String())
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("rejected missing revision must not create the file")
+	}
+
+	rev := instructionsRevision(t, mux)
+	rec = putInstructions(t, mux, map[string]any{
+		"enabled": false, "active": "", "presets": []map[string]any{},
+	}, rev)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("valid save status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec = putInstructions(t, mux, map[string]any{
+		"enabled": true, "active": "x",
+		"presets": []map[string]any{{"id": "x", "name": "x", "prompt": "x"}},
+	}, rev)
+	if rec.Code != http.StatusPreconditionFailed {
+		t.Fatalf("stale If-Match status = %d, want 412, body=%s", rec.Code, rec.Body.String())
+	}
+	after, _ := os.ReadFile(path)
+	if string(before) != string(after) {
+		t.Fatal("stale save modified the instructions file")
+	}
+}
+
+func TestInstructionsAPI_CorruptFileFailsReadAndBlocksSave(t *testing.T) {
+	mux, path := newInstructionsTestMux(t)
+	if err := os.WriteFile(path, []byte("{broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec := doJSON(t, mux, http.MethodGet, "/api/instructions", nil)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("corrupt GET status = %d, want 500", rec.Code)
+	}
+	rec = putInstructions(t, mux, map[string]any{
+		"enabled": false, "active": "", "presets": []map[string]any{},
+	}, "missing")
+	if rec.Code != http.StatusPreconditionFailed {
+		t.Fatalf("PUT after corrupt GET status = %d, want 412, body=%s", rec.Code, rec.Body.String())
+	}
+	data, _ := os.ReadFile(path)
+	if string(data) != "{broken" {
+		t.Fatal("corrupt file was overwritten")
 	}
 }

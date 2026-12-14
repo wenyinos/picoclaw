@@ -71,6 +71,9 @@ export interface ChatStoreState {
   activeSessionId: string
   hasHydratedActiveSession: boolean
   contextUsage?: ContextUsage
+  historyHasMore: boolean
+  historyNextCursor: string | null
+  isLoadingOlder: boolean
 }
 
 type ChatStorePatch = Partial<ChatStoreState>
@@ -81,6 +84,9 @@ const DEFAULT_CHAT_STATE: ChatStoreState = {
   isTyping: false,
   activeSessionId: getInitialActiveSessionId(),
   hasHydratedActiveSession: false,
+  historyHasMore: false,
+  historyNextCursor: null,
+  isLoadingOlder: false,
 }
 
 export const chatAtom = atom<ChatStoreState>(DEFAULT_CHAT_STATE)

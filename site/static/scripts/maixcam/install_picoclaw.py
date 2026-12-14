@@ -1,16 +1,25 @@
 import argparse
+import hashlib
 import os
 import platform
-import signal
+import re
 import shutil
+import signal
 import subprocess
 import tarfile
+import tempfile
 import urllib.request
 from pathlib import Path
 
 
 DEFAULT_ACTION = "install"
 START_PICOCLAW = True
+REPO_SLUG = "wenyinos/picoclaw"
+DEFAULT_VERSION = "v1.1.3"
+INSTALL_DIR = Path("/opt/picoclaw")
+LINK_DIR = Path("/usr/bin")
+VERSION_RE = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$")
+MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024
 
 
 def parse_args() -> argparse.Namespace:
@@ -20,6 +29,11 @@ def parse_args() -> argparse.Namespace:
         choices=["install", "uninstall"],
         default=DEFAULT_ACTION,
         help=f"Action to perform, defaults to '{DEFAULT_ACTION}'.",
+    )
+    parser.add_argument(
+        "--version",
+        default=DEFAULT_VERSION,
+        help=f"Release tag to install, defaults to '{DEFAULT_VERSION}'.",
     )
     return parser.parse_args()
 
@@ -41,20 +55,81 @@ def ensure_picoclaw_dir() -> Path:
     return target_dir
 
 
-def get_download_url(arch: str) -> str:
+def release_asset_name(arch: str) -> str:
     if arch == "riscv64":
-        return "https://github.com/wenyinos/picoclaw/releases/latest/download/picoclaw_Linux_riscv64.tar.gz"
+        return "picoclaw_Linux_riscv64.tar.gz"
     if arch == "arm64":
-        return "https://github.com/wenyinos/picoclaw/releases/latest/download/picoclaw_aarch64.deb"
-
+        return "picoclaw_aarch64.deb"
     raise ValueError(f"Unsupported architecture: {arch}")
+
+
+def get_download_url(arch: str, version: str = DEFAULT_VERSION) -> str:
+    if not VERSION_RE.match(version):
+        raise ValueError(f"Invalid release version: {version}")
+    asset = release_asset_name(arch)
+    return f"https://github.com/{REPO_SLUG}/releases/download/{version}/{asset}"
 
 
 def download_package(url: str, target_dir: Path) -> Path:
     file_name = Path(url).name
     target_path = target_dir / file_name
-    urllib.request.urlretrieve(url, target_path)
+    tmp_path = target_path.with_suffix(target_path.suffix + ".part")
+    try:
+        with urllib.request.urlopen(url, timeout=30) as response, open(tmp_path, "wb") as out:
+            total = 0
+            while True:
+                chunk = response.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_DOWNLOAD_BYTES:
+                    raise ValueError("Downloaded package exceeds size limit")
+                out.write(chunk)
+        tmp_path.replace(target_path)
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink()
     return target_path
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def verify_asset_checksum(asset_path: Path, checksums_path: Path) -> None:
+    expected = None
+    asset_name = asset_path.name
+    for raw_line in checksums_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        digest, name = parts[0].lower(), parts[-1].lstrip("*")
+        if Path(name).name == asset_name:
+            expected = digest
+            break
+    if expected is None:
+        raise ValueError(f"Checksum entry not found for {asset_name}")
+    actual = sha256_file(asset_path)
+    if actual != expected:
+        raise ValueError(f"Checksum mismatch for {asset_name}: expected {expected}, got {actual}")
+
+
+def download_release_artifacts(arch: str, version: str, target_dir: Path) -> tuple[Path, Path]:
+    asset_url = get_download_url(arch, version)
+    checksums_url = f"https://github.com/{REPO_SLUG}/releases/download/{version}/checksums.txt"
+    print(f"Downloading from: {asset_url}")
+    asset = download_package(asset_url, target_dir)
+    checksums = download_package(checksums_url, target_dir)
+    verify_asset_checksum(asset, checksums)
+    print("Checksum verified.")
+    return asset, checksums
 
 
 def install_arm64(deb_file: Path) -> None:
@@ -68,23 +143,98 @@ def find_file_recursive(root: Path, file_name: str) -> Path:
     return matches[0]
 
 
-def install_riscv64(tar_file: Path, work_dir: Path) -> None:
-    install_dir = Path("/opt/picoclaw")
-    if install_dir.exists():
-        shutil.rmtree(install_dir)
-    install_dir.mkdir(parents=True, exist_ok=True)
-
+def safe_extract_tar(tar_file: Path, staging_dir: Path) -> None:
+    staging_root = staging_dir.resolve()
     with tarfile.open(tar_file, "r:gz") as tar:
-        tar.extractall(path=install_dir)
+        for member in tar.getmembers():
+            if member.issym() or member.islnk() or member.isdev() or member.isfifo():
+                raise ValueError(f"Unsupported archive member type: {member.name}")
+            target = (staging_root / member.name).resolve()
+            if target != staging_root and staging_root not in target.parents:
+                raise ValueError(f"Archive member escapes staging directory: {member.name}")
+        tar.extractall(path=staging_root)
 
-    for binary_name in ["picoclaw", "picoclaw-launcher", "picoclaw-launcher-tui"]:
-        installed_binary = find_file_recursive(install_dir, binary_name)
-        installed_binary.chmod(0o755)
 
-        link_path = Path("/usr/bin") / binary_name
-        if link_path.exists() or link_path.is_symlink():
-            link_path.unlink()
-        link_path.symlink_to(installed_binary)
+def atomic_update_symlink(link_path: Path, target: Path) -> None:
+    tmp_link = link_path.parent / f".{link_path.name}.picoclaw-new-{os.getpid()}"
+    if tmp_link.exists() or tmp_link.is_symlink():
+        tmp_link.unlink()
+    try:
+        tmp_link.symlink_to(target)
+        os.replace(tmp_link, link_path)
+    finally:
+        if tmp_link.exists() or tmp_link.is_symlink():
+            tmp_link.unlink()
+
+
+def install_riscv64(tar_file: Path, work_dir: Path) -> None:
+    install_dir = INSTALL_DIR
+    install_dir.parent.mkdir(parents=True, exist_ok=True)
+    staging_dir = Path(tempfile.mkdtemp(prefix=".picoclaw-staging-", dir=str(install_dir.parent)))
+    backup_dir = install_dir.parent / f".picoclaw-backup-{os.getpid()}"
+    old_links: dict[Path, str | None] = {}
+    try:
+        safe_extract_tar(tar_file, staging_dir)
+        required_binaries = ["picoclaw", "picoclaw-launcher"]
+        optional_binaries = ["picoclaw-launcher-tui"]
+        staged_binaries: dict[str, Path] = {}
+        for binary_name in required_binaries:
+            staged = find_file_recursive(staging_dir, binary_name)
+            if not staged.is_file():
+                raise FileNotFoundError(f"Required binary is not a regular file: {binary_name}")
+            staged.chmod(0o755)
+            staged_binaries[binary_name] = staged
+        for binary_name in optional_binaries:
+            try:
+                staged = find_file_recursive(staging_dir, binary_name)
+            except FileNotFoundError:
+                continue
+            if staged.is_file():
+                staged.chmod(0o755)
+                staged_binaries[binary_name] = staged
+
+        # Move old installation aside, publish the verified staging tree, then
+        # update links. Any failure restores the previous installation/links.
+        swapped_old = False
+        published_new = False
+        try:
+            if install_dir.exists():
+                if backup_dir.exists():
+                    shutil.rmtree(backup_dir)
+                install_dir.rename(backup_dir)
+                swapped_old = True
+            staging_dir.rename(install_dir)
+            published_new = True
+            for binary_name, staged in staged_binaries.items():
+                installed_binary = install_dir / staged.relative_to(staging_dir)
+                if not installed_binary.exists():
+                    installed_binary = find_file_recursive(install_dir, binary_name)
+                link_path = LINK_DIR / binary_name
+                if link_path.exists() or link_path.is_symlink():
+                    old_links[link_path] = os.readlink(link_path) if link_path.is_symlink() else str(link_path)
+                else:
+                    old_links[link_path] = None
+                atomic_update_symlink(link_path, installed_binary)
+        except BaseException:
+            for link_path, old_target in old_links.items():
+                try:
+                    if old_target is None:
+                        if link_path.exists() or link_path.is_symlink():
+                            link_path.unlink()
+                    else:
+                        atomic_update_symlink(link_path, Path(old_target))
+                except OSError:
+                    pass
+            if published_new and install_dir.exists():
+                shutil.rmtree(install_dir, ignore_errors=True)
+            if swapped_old and backup_dir.exists():
+                backup_dir.rename(install_dir)
+            raise
+        if swapped_old and backup_dir.exists():
+            shutil.rmtree(backup_dir, ignore_errors=True)
+    finally:
+        if staging_dir.exists():
+            shutil.rmtree(staging_dir, ignore_errors=True)
 
 
 def cleanup_dir(target_dir: Path) -> None:
@@ -216,24 +366,27 @@ if __name__ == "__main__":
         picoclaw_dir = ensure_picoclaw_dir()
         print(f"Ensured directory exists: {picoclaw_dir}")
 
-        download_url = get_download_url(arch)
-        print(f"Downloading from: {download_url}")
+        version = args.version
+        if not VERSION_RE.match(version):
+            print(f"Invalid version: {version}")
+            raise SystemExit(1)
 
-        downloaded_file = download_package(download_url, picoclaw_dir)
-        print(f"Downloaded file: {downloaded_file}")
+        try:
+            downloaded_file, _ = download_release_artifacts(arch, version, picoclaw_dir)
+            print(f"Downloaded file: {downloaded_file}")
 
-        if arch == "arm64":
-            print("Installing with dpkg...")
-            install_arm64(downloaded_file)
-        else:
-            print("Extracting all files to /opt/picoclaw and creating symlinks...")
-            install_riscv64(downloaded_file, picoclaw_dir)
+            if arch == "arm64":
+                print("Installing with dpkg...")
+                install_arm64(downloaded_file)
+            else:
+                print("Extracting all files to /opt/picoclaw and creating symlinks...")
+                install_riscv64(downloaded_file, picoclaw_dir)
+        finally:
+            cleanup_dir(picoclaw_dir)
+            print(f"Cleaned up directory: {picoclaw_dir}")
 
         if START_PICOCLAW:
             start_picoclaw_launcher()
-
-        cleanup_dir(picoclaw_dir)
-        print(f"Cleaned up directory: {picoclaw_dir}")
     else:
         stop_picoclaw()
 

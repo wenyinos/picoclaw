@@ -7,7 +7,11 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
-    image: docker.io/sipeed/picoclaw:latest
+      args:
+        VERSION: "${PICOCLAW_VERSION:-dev}"
+        GIT_COMMIT: "${PICOCLAW_GIT_COMMIT:-unknown}"
+        BUILD_TIME: "${PICOCLAW_BUILD_TIME:-unknown}"
+    image: picoclaw-local:agent
     container_name: picoclaw-agent
     profiles:
       - agent
@@ -28,7 +32,11 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
-    image: docker.io/sipeed/picoclaw:latest
+      args:
+        VERSION: "${PICOCLAW_VERSION:-dev}"
+        GIT_COMMIT: "${PICOCLAW_GIT_COMMIT:-unknown}"
+        BUILD_TIME: "${PICOCLAW_BUILD_TIME:-unknown}"
+    image: picoclaw-local:gateway
     container_name: picoclaw-gateway
     restart: unless-stopped
     profiles:
@@ -47,7 +55,11 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile.launcher
-    image: docker.io/sipeed/picoclaw:launcher
+      args:
+        VERSION: "${PICOCLAW_VERSION:-dev}"
+        GIT_COMMIT: "${PICOCLAW_GIT_COMMIT:-unknown}"
+        BUILD_TIME: "${PICOCLAW_BUILD_TIME:-unknown}"
+    image: picoclaw-local:launcher
     container_name: picoclaw-launcher
     restart: unless-stopped
     profiles:

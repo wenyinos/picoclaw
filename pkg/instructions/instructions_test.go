@@ -1,6 +1,7 @@
 package instructions
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -223,4 +224,26 @@ func manyPresets(count int) []Preset {
 		})
 	}
 	return presets
+}
+
+func TestSaveToWithRevisionRejectsStaleOrMissingRevision(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "instructions.json")
+	file := File{Enabled: false, Active: "", Presets: []Preset{}}
+	if err := SaveToWithRevision(path, file, "missing"); err != nil {
+		t.Fatalf("first conditional save failed: %v", err)
+	}
+	file2 := File{Enabled: true, Active: "x", Presets: []Preset{{ID: "x", Name: "X", Prompt: "X"}}}
+	if err := SaveToWithRevision(path, file2, "missing"); !errors.Is(err, ErrRevisionConflict) {
+		t.Fatalf("stale save err = %v, want ErrRevisionConflict", err)
+	}
+	if err := SaveToWithRevision(path, file2, ""); !errors.Is(err, ErrRevisionConflict) {
+		t.Fatalf("missing expected revision err = %v, want ErrRevisionConflict", err)
+	}
+	rev, err := RevisionAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveToWithRevision(path, file2, rev); err != nil {
+		t.Fatalf("current revision save failed: %v", err)
+	}
 }

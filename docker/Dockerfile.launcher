@@ -3,7 +3,7 @@
 # ============================================================
 FROM node:24-alpine3.23 AS frontend
 
-RUN corepack enable && corepack prepare pnpm@latest --activate
+RUN corepack enable && corepack prepare pnpm@10.33.0 --activate
 
 WORKDIR /src/web/frontend
 
@@ -24,6 +24,10 @@ RUN apk add --no-cache git make
 
 WORKDIR /src
 
+ARG VERSION=dev
+ARG GIT_COMMIT=unknown
+ARG BUILD_TIME=unknown
+
 # Cache Go dependencies
 COPY go.mod go.sum ./
 RUN go mod download
@@ -35,14 +39,11 @@ COPY . .
 COPY --from=frontend /src/web/backend/dist web/backend/dist
 
 # Build picoclaw binary (includes go generate)
-RUN make build
+RUN make build VERSION="${VERSION}" GIT_COMMIT="${GIT_COMMIT}" BUILD_TIME="${BUILD_TIME}"
 
 # Build picoclaw-launcher binary (frontend already built in stage 1)
 # Mirror ldflags from web/Makefile to inject version metadata
 RUN CONFIG_PKG=github.com/sipeed/picoclaw/pkg/config && \
-    VERSION=$(git describe --tags --always --dirty 2>/dev/null || echo dev) && \
-    GIT_COMMIT=$(git rev-parse --short=8 HEAD 2>/dev/null || echo dev) && \
-    BUILD_TIME=$(date +%FT%T%z) && \
     GO_VERSION=$(go env GOVERSION) && \
     CGO_ENABLED=0 go build -v -tags stdjson \
       -ldflags "-X ${CONFIG_PKG}.Version=${VERSION} -X ${CONFIG_PKG}.GitCommit=${GIT_COMMIT} -X ${CONFIG_PKG}.BuildTime=${BUILD_TIME} -X ${CONFIG_PKG}.GoVersion=${GO_VERSION} -s -w" \
@@ -52,6 +53,12 @@ RUN CONFIG_PKG=github.com/sipeed/picoclaw/pkg/config && \
 # Stage 3: Minimal runtime image
 # ============================================================
 FROM alpine:3.23
+
+ARG VERSION=dev
+ARG GIT_COMMIT=unknown
+LABEL org.opencontainers.image.title="picoclaw-launcher" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${GIT_COMMIT}"
 
 RUN apk add --no-cache ca-certificates tzdata curl
 

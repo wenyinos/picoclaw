@@ -39,6 +39,8 @@ export interface SessionDetail {
   summary: string
   created: string
   updated: string
+  has_more?: boolean
+  next_cursor?: string | number | null
 }
 
 export async function getSessions(
@@ -57,8 +59,21 @@ export async function getSessions(
   return res.json()
 }
 
-export async function getSessionHistory(id: string): Promise<SessionDetail> {
-  const res = await launcherFetch(`/api/sessions/${encodeURIComponent(id)}`)
+export async function getSessionHistory(
+  id: string,
+  options?: { limit?: number; before?: string | null },
+): Promise<SessionDetail> {
+  const params = new URLSearchParams()
+  if (options?.limit) {
+    params.set("limit", String(options.limit))
+  }
+  if (options?.before) {
+    params.set("before", options.before)
+  }
+  const query = params.toString()
+  const res = await launcherFetch(
+    `/api/sessions/${encodeURIComponent(id)}${query ? `?${query}` : ""}`,
+  )
   if (!res.ok) {
     throw new Error(`Failed to fetch session ${id}: ${res.status}`)
   }

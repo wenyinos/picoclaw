@@ -7,18 +7,28 @@ RUN apk add --no-cache git make
 
 WORKDIR /src
 
+ARG VERSION=dev
+ARG GIT_COMMIT=unknown
+ARG BUILD_TIME=unknown
+
 # Cache dependencies
 COPY go.mod go.sum ./
 RUN go mod download
 
 # Copy source and build
 COPY . .
-RUN make build
+RUN make build VERSION="${VERSION}" GIT_COMMIT="${GIT_COMMIT}" BUILD_TIME="${BUILD_TIME}"
 
 # ============================================================
 # Stage 2: Minimal runtime image
 # ============================================================
 FROM alpine:3.23
+
+ARG VERSION=dev
+ARG GIT_COMMIT=unknown
+LABEL org.opencontainers.image.title="picoclaw" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${GIT_COMMIT}"
 
 RUN apk add --no-cache ca-certificates tzdata curl
 

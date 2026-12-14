@@ -353,6 +353,8 @@ export interface MemoryRepairTarget {
 export interface MemoryRepairPreview {
   count: number
   entries: MemoryEntry[]
+  filter_fingerprint: string
+  revision: number
 }
 
 export interface MemoryRepairResult {
@@ -642,10 +644,18 @@ export const memoryApi = {
       method: "POST",
       body: JSON.stringify(filter),
     }),
-  repairApply: (filter: MemoryRepairFilter, target: MemoryRepairTarget) =>
+  repairApply: (
+    filter: MemoryRepairFilter,
+    target: MemoryRepairTarget,
+    guard: {
+      filter_fingerprint: string
+      expected_count: number
+      expected_revision: number
+    },
+  ) =>
     request<MemoryRepairResult>("/api/memory/repair/apply", {
       method: "POST",
-      body: JSON.stringify({ filter, target }),
+      body: JSON.stringify({ filter, target, ...guard }),
     }),
   upgradePreview: () =>
     request<MemoryUpgradePreview>("/api/memory/upgrade/preview"),

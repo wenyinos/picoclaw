@@ -2,6 +2,7 @@ import dayjs from "dayjs"
 import { useAtomValue } from "jotai"
 
 import {
+  loadOlderMessages,
   newChatSession,
   sendChatMessage,
   stopChatGeneration,
@@ -56,8 +57,15 @@ export function formatMessageTime(dateRaw: number | string | Date): string {
 }
 
 export function usePicoChat() {
-  const { messages, connectionState, isTyping, activeSessionId, contextUsage } =
-    useAtomValue(chatAtom)
+  const {
+    messages,
+    connectionState,
+    isTyping,
+    activeSessionId,
+    contextUsage,
+    historyHasMore,
+    isLoadingOlder,
+  } = useAtomValue(chatAtom)
 
   return {
     messages,
@@ -65,9 +73,12 @@ export function usePicoChat() {
     isTyping,
     activeSessionId,
     contextUsage,
+    historyHasMore,
+    isLoadingOlder,
     sendMessage: sendChatMessage,
     stopGeneration: stopChatGeneration,
     switchSession: switchChatSession,
     newChat: newChatSession,
+    loadOlderMessages,
   }
 }
