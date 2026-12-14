@@ -145,9 +145,16 @@ job, including disabled ones.
 - create one-time (`at`), interval (`every`), and cron-expression jobs
 - choose the target `channel` and `chat_id`; `chat_type` preserves whether a
   scheduled agent turn runs as a group, direct, or channel conversation
+- editing a job without touching its schedule fields (for example renaming it) does
+  not submit a new schedule: the original exact schedule (millisecond `atMS`/`everyMs`
+  or cron expr/tz) and `nextRunAtMs` are preserved. The next run is recomputed only
+  when the schedule actually changes or a disabled job is re-enabled.
 
 The running gateway reloads the file through its existing watcher, so dashboard
-changes take effect without restarting it.
+changes take effect without restarting it. Creation and update persist the complete
+job once (atomic file write with the full payload) and only publish to the in-memory
+store/scheduler after the save succeeds; a failed save leaves the previous state and
+emits no notification or executable partial job.
 
 When a job was created from a group chat, the cron tool stores the bare chat ID
 together with `payload.chat_type`. QQ targets are normalized by removing
@@ -184,6 +191,7 @@ Both the gateway and `picoclaw cron` CLI subcommands use the same `cron/jobs.jso
 - One-time `at_seconds` jobs are deleted after they run
 - Recurring jobs stay in the store until explicitly removed
 - Disabled jobs stay in the store and still appear in `picoclaw cron list`
+- Adds and updates are persisted atomically before in-memory state or scheduler notification changes
 
 ## Job Lifecycle
 

@@ -149,6 +149,15 @@ IM 能力面：
 - **语音** —— MiMo、Qwen-Audio-TTS 与 Voice Studio Provider、基于意图的语音回复、自定义/自动来源、MP3 输出、渠道级手动开启和音频缓存自动清理。
 - **入口** —— CLI（`onboard`、`agent`、`gateway`）、桌面 launcher、Docker 与 Android/Termux。
 
+## 当前需注意的边界
+
+- Launcher 默认监听回环地址；首次设置需要 `$PICOCLAW_HOME/launcher-setup-token` 或 `PICOCLAW_LAUNCHER_SETUP_TOKEN` 提供的一次性令牌。
+- Docker Compose 从本仓库构建本地 `picoclaw-local:*` 镜像，不拉取上游镜像；更新时用 `docker compose ... build` 或 `up --build` 重建。
+- 官方更新要求构建时注入的 minisign 公钥（否则故障关闭），校验校验和与签名；Dashboard 只对固定目标 `picoclaw-launcher` 执行 `stable`/`nightly` 更新。
+- 语音 TTS 校验完整 MP3 结构、脱敏 Provider 错误，并默认拒绝私有音频 URL 目的地（需显式配置）；手动与后台清理只删除超过 1 分钟的普通 `tts-*.mp3` 文件。
+- 图片输入拒绝未知/不支持的格式与超限像素头，不回退原图。LINE 出站仅支持文本；Email 要求认证且对齐的邮件头；MQTT 始终校验 TLS。
+- 文档站构建要求 Node.js >=22。
+
 ## 从这里开始
 
 - [快速开始](./getting-started.md) —— 安装并运行 PicoClaw。

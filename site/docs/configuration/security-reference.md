@@ -236,3 +236,8 @@ skills:
 - Add `.security.yml` to `.gitignore`
 - Restrict permissions (`chmod 600 ~/.picoclaw/.security.yml`)
 - Prefer `.security.yml` for real credentials, keep `config.json` shareable
+- Dashboard/API/CLI writers serialize through a cross-process lock. `config.json` and
+  `.security.yml` are staged as temporary `0600` files and published together; if the
+  second publish fails, the previous pair is restored so metadata and secrets never
+  diverge. Concurrent edits or migrations are retried or rejected instead of silently
+  overwriting newer values.

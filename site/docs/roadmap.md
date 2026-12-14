@@ -311,6 +311,30 @@ production capabilities in 1.1.0:
   global default. The 0.9.20 QQ transport (GoQQBot) was verified on 2026-12-07: a
   10-hour post-deploy window had zero 4004/9005 errors (pre-deploy 12-06: 19× 4004,
   42× 9005) with QQ API connections established.
+- **Updater trust**: updates only target the official `wenyinos/picoclaw` repository
+  (`stable`/`nightly`; the dashboard API always replaces `picoclaw-launcher` and
+  rejects custom `url`/`binary`). Verification requires a matching SHA-256 checksum
+  and minisign publisher signature; builds must inject the trusted public key and
+  fail closed when it is absent. CLI custom HTTPS sources require
+  `--allow-custom-source`.
+- **Dashboard exposure**: the launcher binds loopback by default; `-public`/`-host`
+  or `PICOCLAW_LAUNCHER_HOST` is an explicit exposure. First password setup requires
+  the local one-time token (`$PICOCLAW_HOME/launcher-setup-token` or
+  `PICOCLAW_LAUNCHER_SETUP_TOKEN`), not `PICOCLAW_LAUNCHER_TOKEN`.
+- **Docker chain**: Compose builds local `picoclaw-local:agent/gateway/launcher`
+  images from this repository; there is no upstream image pull. Build arguments
+  `VERSION`/`GIT_COMMIT`/`BUILD_TIME` can be injected through
+  `PICOCLAW_VERSION`/`PICOCLAW_GIT_COMMIT`/`PICOCLAW_BUILD_TIME` and checked with
+  `picoclaw version` or the launcher version display.
+- **Image input**: unknown/unrecognized image formats, corrupt images and images whose
+  headers exceed 16384 px per edge, 40 MP per image or 80 MP per turn are rejected
+  before full decode rather than falling back to the original.
+- **Channel hardening boundaries**: Email requires a trusted `authserv_id` plus aligned
+  DMARC/DKIM/SPF; MQTT always validates TLS chains and hostnames; WeCom App accepts
+  only encrypted callbacks; MaixCam requires HMAC device authentication with targeted
+  replies; LINE is outbound text-only and explicitly rejects image/voice calls.
+- **Toolchain / docs**: the Docusaurus site requires Node.js >=22; the dashboard
+  frontend uses pnpm per `web/frontend/package.json`.
 
 ## How to track changes
 

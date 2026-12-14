@@ -170,6 +170,12 @@ title: 路线图与边界
 - 模型抽取、语义检索、主动联系与域路由全部 opt-in、默认关闭；开启语义检索会把记忆文本发送给所配置的 Embedding Provider。未路由会话留在隔离的 `legacy_unassigned` 域；路由到未注册的域时记忆保持该域隔离，不回退全库视图。
 - 模型抽取只写 `profile`/`episodic` 层，`review_required` 时全部候选进入审核；语义检索开启后扫描全部已存向量（万级无感，十万级需评估主机内存）；主动联系共享每日上限与话题冷却、群聊/公开渠道跳过，到期只生成提醒候选、不判违约。
 - 域没有自己的 active persona 时回退 `legacy_unassigned` 全局默认。0.9.20 的 QQ 传输层（GoQQBot）已于 2026-12-07 完成部署验证：上线后 10 小时窗口内 4004/9005 错误为 0（部署前 12-06 全天为 4004×19、9005×42），QQ API 连接保持 ESTABLISHED。
+- **更新器信任边界**：更新只指向官方 `wenyinos/picoclaw` 仓库（`stable`/`nightly`；Dashboard API 固定替换 `picoclaw-launcher`，拒绝自定义 `url`/`binary`）。校验要求匹配的 SHA-256 与 minisign 发布者签名；构建必须注入受信公钥，缺失时故障关闭。CLI 自定义 HTTPS 源需要 `--allow-custom-source`。
+- **Dashboard 暴露面**：Launcher 默认绑定回环地址；`-public`/`-host` 或 `PICOCLAW_LAUNCHER_HOST` 属于显式暴露。首次设置密码需要本机一次性令牌（`$PICOCLAW_HOME/launcher-setup-token` 或 `PICOCLAW_LAUNCHER_SETUP_TOKEN`），不是 `PICOCLAW_LAUNCHER_TOKEN`。
+- **Docker 本地构建链**：Compose 从本仓库构建本地 `picoclaw-local:agent/gateway/launcher` 镜像，不再拉取上游镜像。可通过 `PICOCLAW_VERSION`/`PICOCLAW_GIT_COMMIT`/`PICOCLAW_BUILD_TIME` 注入 `VERSION`/`GIT_COMMIT`/`BUILD_TIME`，并用 `picoclaw version` 或启动器版本显示核验。
+- **图片输入**：未知/不支持的图片格式、损坏图片以及头尺寸超过单边 16384 px、单图 40 MP 或每回合 80 MP 的图片会在完整解码前被拒绝，不回退原图。
+- **渠道加固边界**：Email 需要可信 `authserv_id` 与对齐的 DMARC/DKIM/SPF；MQTT 始终校验 TLS 链与主机名；企业微信应用只接受加密回调；MaixCam 要求 HMAC 设备认证并定向回复；LINE 出站仅文本，调用图片/语音会明确拒绝。
+- **工具链/文档站**：Docusaurus 站点要求 Node.js >=22；Dashboard 前端按 `web/frontend/package.json` 使用 pnpm。
 
 ## 如何跟踪变更
 

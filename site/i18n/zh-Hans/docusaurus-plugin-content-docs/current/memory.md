@@ -9,7 +9,7 @@ slug: /memory
 
 PicoClaw 把长期事实保存在本地 SQLite 数据库，而不是自由格式的 `MEMORY.md`。数据库是唯一运行时来源。`MEMORY.md` 只是 `picoclaw memory render` 生成的可选导出，PicoClaw 运行时从不读取它，包括 `memory.enabled` 为 `false` 时。
 
-当前 Schema 为 **v4**。从 0.7.25 到 1.1.1 都不改变主库 Schema，只给独立遗忘账本增加表。
+当前 Schema 为 **v4**。从 0.7.25 到 1.1.3 都不改变主库 Schema，只给独立遗忘账本增加表。
 
 ## 目录结构
 
@@ -197,12 +197,16 @@ Prompt 注入使用更窄的检索路径：active 的 relationship、episodic、
 
 记忆设置页支持两种归档范围：
 
-- **记忆备份**：`memory/backups/memory-backup-<时间>.tar.gz`，包含 `memory.db`、`forget-ledger.db` 与 manifest。先合并 WAL，再用 `VACUUM INTO` 生成两个一致快照；归档写入后回读校验，只保留 `memory.backup_retention` 份（默认 2）。
-- **整机迁移**：`PICOCLAW_HOME/backups/full-backup-<时间>.tar.gz`，包含 `config.json`、`.security.yml`、launcher 登录库、模型目录、home 的 state/skills 与 workspace（会话、人格文件、cron 和一致的 SQLite 快照）。logs、cache、media、`runtime-user-env`、`.git`、`node_modules` 与嵌套记忆备份会被排除。归档含明文密钥，不加密。整机迁移要求 `memory.db_path` 解析后位于 workspace 内；外部记忆库请先移入或改用记忆备份。
+- **记忆备份**：`memory/backups/memory-backup-<时间>.tar.gz`，包含 `memory.db`、`forget-ledger.db` 与 manifest。先合并 WAL，再在共享写屏障下用 `VACUUM INTO` 生成两个一致快照；manifest 记录配对证明（`pairing_version: 1`、主库 revision、账本 UUID/key ID/水位/义务计数与摘要）和校验和。归档写入后回读校验，只保留 `memory.backup_retention` 份（默认 2）。
+- **整机迁移**：`PICOCLAW_HOME/backups/full-backup-<时间>.tar.gz`，包含 `config.json`、`.security.yml`、launcher 登录库、模型目录、home 的 state/skills 与 workspace（会话、人格文件、cron 和一致的 SQLite 快照）。manifest 同样携带记忆配对证明；解包限制条目数、累计展开字节与路径长度，并双向核对 manifest 与实际文件。logs、cache、media、`runtime-user-env`、`.git`、`node_modules` 与嵌套记忆备份会被排除。归档含明文密钥，不加密。整机迁移要求 `memory.db_path` 解析后位于 workspace 内；外部记忆库请先移入或改用记忆备份。
 
-还原采用排队 + 启动前应用。记忆还原由 launcher 或 gateway 在打开 Store 前应用；整机还原由 launcher 在读取配置前应用，必须完全重启 PicoClaw。完全停止进程后也可用 CLI 立即应用整机还原。当前文件会移动到 `backups/pre-*-restore-*`，安装或迁移失败自动回滚；账本比当前旧的记忆归档会被拒绝。
+还原采用排队 + 启动前应用。记忆还原由 launcher 或 gateway 在打开 Store 前应用；整机还原由 launcher 在读取配置前应用，必须完全重启 PicoClaw。完全停止进程后也可用 CLI 立即应用整机还原。当前文件会移动到 `backups/pre-*-restore-*`，回滚 manifest 记录每项原路径与回滚路径；安装、迁移或结构校验失败时会按原路径恢复原文件。
 
-`memory.backup_auto_enabled` 与 `memory.backup_interval_hours` 可开启自动记忆备份（默认关闭）。待还原可取消，仪表盘显示最近还原与恢复后健康状态（Schema、账本、intent、cleanup）。跨进程锁串行化备份与还原。
+常规还原不会跳过账本校验。替换任何文件之前会先比较归档账本与活动账本：UUID 与 key ID 必须一致，归档必须包含活动账本的全部义务且身份一致、状态相同或更新；活动账本缺失、损坏、无法读取，水位落后，或缺少/降级义务时一律拒绝。只有目标确实是未初始化安装（没有 entries、memory_operations 或账本义务，且不存在冲突的活动账本）时才允许不同账本身份迁入。整机还原按归档自身配置解析归档账本，并在替换文件前校验身份与义务。安装完成后必须通过 v4 结构校验（必需表/列/索引、默认域与账本身份）；结构失败会回滚。结构有效但仍带 pending cleanup/intent 的归档可以安装，但返回 `health.ready=false` 并保持恢复门禁关闭。
+
+常规 Dashboard/CLI 还原不接受无法核验的账本。库内灾备替换路径要求精确的 owner 确认短语：记忆数据库/账本使用 `REPLACE-UNVERIFIED-MEMORY-LEDGER`，整机安装使用 `REPLACE-UNVERIFIED-FULL-INSTALL`；它们仍会校验归档本身，并把旧文件移入隔离的 pre-restore 回滚目录。当前版本的 Dashboard 与 CLI 没有暴露这两个灾备入口。
+
+`memory.backup_auto_enabled` 与 `memory.backup_interval_hours` 可开启自动记忆备份（默认关闭）。待还原可取消，仪表盘显示最近还原与恢复后健康状态（Schema、账本、intent、cleanup）。跨进程锁串行化备份与还原（包括移动安装目录），gateway/资源租约通过共享锁目录协调。
 
 CLI：`picoclaw memory backup [--full]`、`list-backups [--full]`、`restore --archive NAME [--full] [--migrate] [--yes] [--apply]`、`cancel-restore [--full]`。
 
@@ -246,6 +250,6 @@ picoclaw memory render
 
 ## 明确边界
 
-仍未接线：完整持久化 `MemoryUseManifest`、临时无记忆会话与超出确定性相对时间解析器的事件时间抽取。MMR 与分块检索已接入。模型抽取、Embedding/向量检索、主动联系与域路由（含按域 persona）已实现，但均为 opt-in、默认关闭；字段存在不代表能力已启用。语义检索开启后扫描整条与分块向量：万级条目无感，十万级需评估主机内存。
+仍未接线：完整持久化 `MemoryUseManifest`、临时无记忆会话与超出确定性相对时间解析器的事件时间抽取（本构建）。MMR 与分块检索已接入。模型抽取、Embedding/向量检索、主动联系与域路由（含按域 persona）已实现，但均为 opt-in、默认关闭；字段存在不代表能力已启用。语义检索开启后扫描整条与分块向量：万级条目无感，十万级需评估主机内存。
 
 长期记忆本身不是安全边界：同 UID 且可访问文件系统的进程可以绕过应用层。宿主隔离与可信批准必须独立于 prompt 层控制。

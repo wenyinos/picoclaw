@@ -150,10 +150,12 @@ Voice is disabled for every channel by default. Configure MiMo, Qwen-Audio-TTS o
 dashboard **Voice** page, then enable **Allow voice replies** on the QQ channel page.
 
 `send_tts` produces non-streaming MP3. Audio up to 60 seconds is sent as a QQ voice
-message; longer or unparseable files fall back to a file attachment. Since 1.1.0,
-Since 1.1.2 the original MP3 is uploaded directly as a QQ `file_type=3` voice message; if the
-platform rejects it, the file is sent instead. Legacy SILK settings are ignored. Enabling voice does
-not automatically turn every assistant reply into audio.
+message; longer or unparseable files fall back to a file attachment. Since 1.1.2 the
+original MP3 (validated for full MP3 structure, not just a magic prefix) is uploaded
+directly as a QQ `file_type=3` voice message; if the platform rejects it, the file is
+sent instead. Legacy SILK settings (`voice_silk_enabled`, `voice_max_seconds`) are
+accepted for config compatibility and ignored; no SILK conversion path exists.
+Enabling voice does not automatically turn every assistant reply into audio.
 
 Inbound voice uses only the platform-provided `asr_refer_text`. If it is missing or empty,
 PicoClaw replies “没听清，再说一遍” without downloading SILK/WAV or running local ASR.

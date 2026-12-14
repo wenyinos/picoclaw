@@ -57,3 +57,4 @@ picoclaw gateway
 
 - In group chats, the bot responds only when @mentioned (default `group_trigger.mention_only: true`)
 - Replies quote the original message
+- **Outbound text only**: LINE declares no outbound image/voice/media capability, `SendMedia` rejects media delivery explicitly, and `send_image`/`send_tts` are refused at the host capability gate before any image search, download or TTS provider call. Do not expect native LINE image or voice messages from PicoClaw.

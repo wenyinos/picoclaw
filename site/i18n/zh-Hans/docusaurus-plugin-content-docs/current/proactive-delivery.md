@@ -21,13 +21,16 @@ sidebar_label: 主动投递
 }
 ```
 
-修改后请重载或重启 Gateway。
+修改后 Gateway 重载（或重启）即生效：关闭 `enabled` 后新发送返回 `not-enabled`，`allow_http: false` 拒绝 HTTP 请求，会话镜像停止，无需等待重启。
 
 ## 目标
 
 在 **工具 → 主动投递** 管理目标。目标包含 `bot_id`、自动生成的 `target_id`、
 `channel`、`chat_id`、可选 `chat_type` / `thread_id` 与 `sync_session`。
-注册表保存在 `<workspace>/proactive-targets.json`（0600）。
+注册表保存在 `<workspace>/proactive-targets.json`（0600），带有持久单调递增的
+`generation`，写入时使用跨进程锁。
+
+每次查找、发送与列表都会从磁盘刷新注册表，因此 Dashboard 提交的撤销或修改会立即对运行中的 Gateway 生效。旧实例不能覆盖较新的编辑或复活已删除目标；缺失或已撤销目标故障关闭（`unknown-target`）。
 
 ## 发送接口
 
@@ -38,7 +41,11 @@ curl http://127.0.0.1:18790/api/proactive/send \
   -d '{"bot_id":"telegram","target_id":"tgt_0123456789abcdef","text":"你好"}'
 ```
 
-`outcome` 为 `sent`、`failed` 或 `unknown`；`unknown` 不要自动重试。
+`outcome` 为 `sent`、`partial`、`unknown` 或 `failed`。只有确认 `sent` 才返回 HTTP 200 与 `ok: true`；`partial`/`unknown`/`failed` 返回 HTTP 502 并带上 outcome，绝不报告成功。稳定错误码包括 `not-enabled`、`unknown-bot`、`unknown-target`、`target-not-connected` 与 `invalid-request`。`unknown` 不要自动重试。
+
+## 受众与重试
+
+由心跳驱动的主动候选只会在明确的私聊（`direct`/`private`）目标快照上评估；群聊、频道、未知或空目标会在任何模型回合或候选创建前故障关闭。只有确认投递才记为 `sent`；精确的 `HEARTBEAT_OK` 记为取消。失败或 `unknown` 的主动召回最多重试 3 次，每次间隔 10 分钟，之后停止，不会无限循环。
 
 ## 会话同步
 

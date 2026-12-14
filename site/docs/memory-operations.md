@@ -52,6 +52,17 @@ A missing locator receipt counts as missing. `done`, exit code `0` or `removed=0
 not proof of completion. Check `CleanupOutcome.Details`, `Unavailable` and
 `OutcomeUnknown` before claiming success.
 
+A `running` receipt left behind by a crash is never promoted to `verified_absent`:
+only an explicit backend proof that the target is absent yields `verified_absent`.
+`root_no_match` without such a proof stays `unavailable` and blocks the job; the
+recovery gate remains closed until an owner resolves or requeues it.
+
+Cleanup jobs use per-attempt lease fencing. Each claim issues a unique lease token;
+workers renew the lease while running, and renew/complete/fail/block/receipt writes
+must match the current lease token and attempt. If a lease expired and another worker
+reclaimed the job, the stale worker receives `ErrJobLeaseLost` and cannot overwrite
+the newer attempt's terminal state or receipts.
+
 The JSONL cleaner depends on session locators and a normalized HMAC match over the
 whole `Content` / `ReasoningContent`; it is not word-level semantic deletion and does
 not locate a message by `MessageID` alone. The Seahorse cleaner removes messages,
@@ -76,6 +87,18 @@ Restoring an old main database without replaying the latest ledger can resurrect
 content that was forgotten after the snapshot. Always restore the database and ledger
 as a pair and run `ledger-verify` first.
 
+Regular memory and full restores verify the archive's ledger pairing proof before
+moving files: the archive must carry the same ledger UUID/key ID and every active
+obligation at an equal-or-newer state; a missing, corrupt or unreadable active ledger,
+stale watermark, or missing/downgraded obligation refuses the restore. Different
+ledger identities are accepted only into a truly uninitialized installation. Structural
+validation failures after install roll back to the pre-restore copy; pending cleanup or
+intents keep `health.ready=false` without claiming readiness. The library-level
+disaster replacement paths require the exact phrases
+`REPLACE-UNVERIFIED-MEMORY-LEDGER` (memory pair) or
+`REPLACE-UNVERIFIED-FULL-INSTALL` (full installation); they are not exposed by the
+dashboard or CLI. See [Backup and restore](./memory.md#backup-and-restore) for details.
+
 ## Requeue unresolved cleanup
 
 `blocked`, `failed` and `cancelled` jobs cannot be edited into success and are not
@@ -89,6 +112,17 @@ picoclaw memory requeue-job <job-id> --yes
 The command creates a successor job and marks the old row `superseded`. The original
 audit row and ledger approval remain intact. The API equivalent is
 `POST /api/memory/jobs/{id}/requeue`.
+
+## Repair preview guard
+
+`POST /api/memory/repair/preview` returns the matching count, entries, a
+`filter_fingerprint` and the current store `revision`. `POST /api/memory/repair/apply`
+requires `filter_fingerprint` and `expected_count` (and checks `expected_revision` when
+supplied). Missing guard fields are rejected with HTTP 400; if the filter fingerprint,
+matched count or revision changed since the preview, apply returns HTTP 409
+(`memstore: repair preview is stale`) before creating a backup or modifying entries.
+The dashboard binds confirmation to the previewed filter and refuses to submit a stale
+preview.
 
 ## Recovery gate
 

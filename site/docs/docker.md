@@ -9,13 +9,19 @@ Run PicoClaw with Docker Compose without installing anything locally.
 
 ## Docker Compose Setup
 
+The Compose file builds local images from this repository
+(`picoclaw-local:agent`, `picoclaw-local:gateway` and
+`picoclaw-local:launcher`). It does not pull an upstream `docker.io/sipeed/picoclaw`
+image; build and rebuild them locally with `docker compose ... build` or
+`up --build`.
+
 ```bash
 # 1. Clone the repo
 git clone https://github.com/wenyinos/picoclaw.git
 cd picoclaw
 
 # 2. First run — auto-generates docker/data/config.json then exits
-docker compose -f docker/docker-compose.yml --profile gateway up
+docker compose -f docker/docker-compose.yml --profile gateway up --build
 # The container prints "First-run setup complete." and stops.
 
 # 3. Set your API keys
@@ -42,14 +48,24 @@ The gateway and launcher services use `restart: unless-stopped` so they automati
 The Launcher provides a browser-based setup UI on port **18800**:
 
 ```bash
-docker compose -f docker/docker-compose.yml --profile launcher up -d
+docker compose -f docker/docker-compose.yml --profile launcher up -d --build
 ```
 
 Open `http://localhost:18800` to manage models, channels, and the gateway process.
+The host ports bind to `127.0.0.1` by default; `PICOCLAW_LAUNCHER_BIND` can change
+the host bind address (the container listens on `0.0.0.0` internally).
 
 :::warning Dashboard password
 
-On first launch, open `/launcher-setup` to create the dashboard password. The console no longer supports `PICOCLAW_LAUNCHER_TOKEN` or `?token=` login. Do not expose the launcher to untrusted networks or the public internet without TLS and your own access layer (reverse proxy, VPN, etc.).
+On first launch, open `/launcher-setup` and paste the one-time setup token: inside
+the container it is written to `$PICOCLAW_HOME/launcher-setup-token`
+(`docker/data/launcher-setup-token` in the bind mount, mode 0600), or provide it
+with the `PICOCLAW_LAUNCHER_SETUP_TOKEN` environment variable. API clients send
+`X-PicoClaw-Setup-Token` (or `bootstrap_token`). The token is removed after the
+password is created. The console no longer supports `PICOCLAW_LAUNCHER_TOKEN` or
+`?token=` login. Keep the default loopback binding; do not expose the launcher to
+untrusted networks or the public internet without TLS and your own access layer
+(reverse proxy, VPN, etc.).
 :::
 
 ## Agent Mode
@@ -62,10 +78,30 @@ docker compose -f docker/docker-compose.yml run --rm picoclaw-agent -m "What is 
 docker compose -f docker/docker-compose.yml run --rm picoclaw-agent
 ```
 
-## Update
+## Build metadata and verification
+
+Set `PICOCLAW_VERSION`, `PICOCLAW_GIT_COMMIT` and `PICOCLAW_BUILD_TIME` before
+building; Compose passes them as the `VERSION`, `GIT_COMMIT` and `BUILD_TIME`
+build arguments to both Dockerfiles. After deployment, verify the image matches
+the intended build:
 
 ```bash
-docker compose -f docker/docker-compose.yml pull
+docker compose -f docker/docker-compose.yml exec picoclaw-gateway picoclaw version
+# Launcher: check the version shown in the dashboard (backed by /api/system/version),
+# or inspect the binary inside the image:
+docker compose -f docker/docker-compose.yml run --rm --entrypoint picoclaw picoclaw-launcher version
+```
+
+The launcher image embeds the same build metadata and prefers the gateway
+binary's `picoclaw version` output for its version display.
+
+## Update
+
+Rebuild local images whenever the source changes; there is no `docker compose pull`
+step for this fork's local image chain.
+
+```bash
+docker compose -f docker/docker-compose.yml build
 docker compose -f docker/docker-compose.yml --profile gateway up -d
 ```
 

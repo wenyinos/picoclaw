@@ -36,9 +36,8 @@ Callback URL: `https://<your-host>/webhook/wecom-app`.
 
 ## Behavior
 
-- GET verification validates the signature and decrypts `echostr`.
-- POST payloads are decrypted with AES-256-CBC, checked against `corp_id`, and
-  acknowledged with `success` before processing.
+- GET verification validates the signature, decrypts `echostr` and checks `corp_id`.
+- POST only accepts encrypted callbacks: plaintext envelopes are rejected with 400. Every callback must have `msg_signature`, `timestamp` and `nonce`; the timestamp must be within 5 minutes, nonce and `MsgId` replay are rejected (409), the signature is verified, the payload is decrypted with AES-256-CBC, and `CorpID`/`AgentID` (envelope and decrypted message) are checked before acknowledging `success` and dispatching. Failed verification never triggers thinking, media download or agent dispatch.
 - Long replies split at 2048 characters; Markdown falls back to text.
 - Media is downloaded/uploaded through the WeCom media API.
 - The app API has no message-edit endpoint, so “streaming” is best-effort chunk

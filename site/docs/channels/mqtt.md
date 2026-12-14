@@ -41,6 +41,18 @@ publish/subscribe topics.
 | `client_id` | string | generated | MQTT client identifier |
 | `keep_alive` | int | broker default | Keep-alive interval in seconds |
 | `qos` | int | `0` | Publish QoS level |
+| `tls_ca_file` | string | `""` | Optional custom CA trust roots for TLS brokers; system roots are used when empty |
+| `tls_client_cert_file` | string | `""` | Optional client certificate for mutual TLS |
+| `tls_client_key_file` | string | `""` | Client private key paired with `tls_client_cert_file` |
+
+## TLS
+
+For TLS broker schemes (`ssl://`, `tls://`, `tcps://`, `mqtts://`, `wss://`), the
+client always verifies the certificate chain and broker hostname (`ServerName`).
+Verification is never disabled or downgraded; an untrusted, expired or
+hostname-mismatched certificate fails the connection. Use `tls_ca_file` to trust a
+private CA and `tls_client_cert_file`/`tls_client_key_file` for client-certificate
+authentication.
 
 Environment variables use the `PICOCLAW_CHANNELS_MQTT_` prefix, for example
 `PICOCLAW_CHANNELS_MQTT_BROKER`.

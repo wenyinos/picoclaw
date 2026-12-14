@@ -143,7 +143,7 @@ PicoClaw 处理以下 QQ 机器人消息类型：
 
 所有渠道默认关闭语音。先在后台上“语音”页配置 MiMo、Qwen-Audio-TTS 或 Voice Studio，再在 QQ 渠道页开启“允许语音回复”。
 
-`send_tts` 生成非流式 MP3。1.1.2 起直接上传原始 MP3 作为 QQ `file_type=3` 语音；平台拒绝时按文件发送。旧配置中的 SILK 字段会被忽略。开启语音不会把每条助手回复自动转成音频。
+`send_tts` 生成非流式 MP3。1.1.2 起原始 MP3（经过完整 MP3 结构校验，不只是文件头前缀）直接作为 QQ `file_type=3` 语音上传；平台拒绝时按文件发送。旧配置中的 SILK 字段（`voice_silk_enabled`、`voice_max_seconds`）为兼容而保留并被忽略，不存在 SILK 转换路径。开启语音不会把每条助手回复自动转成音频。
 
 QQ 入站语音只使用平台提供的 `asr_refer_text`。字段缺失或为空时直接回复“没听清，再说一遍”，不下载 SILK/WAV，也不运行本地 ASR。
 

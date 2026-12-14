@@ -238,6 +238,24 @@ The 0.7.26 one-time Database repair wizard remains available. See the
 - **Interfaces** — CLI (`onboard`, `agent`, `gateway`), desktop launcher, Docker and
   Android/Termux.
 
+## Current boundaries of note
+
+- The launcher listens on loopback by default; first setup requires the local
+  one-time token from `$PICOCLAW_HOME/launcher-setup-token` or
+  `PICOCLAW_LAUNCHER_SETUP_TOKEN`.
+- Docker Compose builds local `picoclaw-local:*` images and does not pull upstream
+  images; rebuild with `docker compose ... build` or `up --build`.
+- Official updates require a build-injected minisign public key (otherwise fail
+  closed), verify checksum and signature, and the dashboard only updates the fixed
+  `picoclaw-launcher` target for `stable`/`nightly`.
+- Voice TTS validates full MP3 structure, sanitizes provider errors and blocks
+  private audio URL destinations unless explicitly configured; manual/background
+  cleanup only removes regular `tts-*.mp3` files older than one minute.
+- Image input rejects unknown/unrecognized formats and over-limit pixel headers
+  instead of passing the original through. LINE is outbound text-only; Email
+  requires authenticated aligned mail headers; MQTT always verifies TLS.
+- The documentation site build requires Node.js >=22.
+
 ## Start here
 
 - [Getting started](./getting-started.md) — install and run PicoClaw.

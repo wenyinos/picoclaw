@@ -100,14 +100,32 @@ and update every client. Existing WebSocket connections are closed on restart.
 
 ## Launcher dashboard password
 
-The launcher dashboard uses a password, not a token:
+The launcher dashboard uses a password. Initial setup additionally requires a local
+one-time bootstrap token so an unclaimed dashboard cannot be taken over remotely:
 
-- On first launch, open `/launcher-setup` to create the dashboard password.
-- Sign in at `/launcher-login`. The form calls `POST /api/auth/login`; sign-out calls
-  `POST /api/auth/logout`; `GET /api/auth/status` reports the current state.
-- The password is stored as a bcrypt hash, never in plaintext.
-- The session cookie is HttpOnly, `SameSite=Lax`, and valid for 31 days.
-- Login attempts are rate-limited per client IP.
+- The launcher listens on loopback by default. Binding a LAN/public interface
+  requires an explicit `-public` or `-host` flag or `PICOCLAW_LAUNCHER_HOST`; treat
+  that as a deliberate exposure and put a TLS reverse proxy or access layer in front.
+- On first launch, a random setup token is written to
+  `$PICOCLAW_HOME/launcher-setup-token` (mode 0600), or taken from
+  `PICOCLAW_LAUNCHER_SETUP_TOKEN` when that variable is set. The file is removed
+  after the password is created.
+- Open `/launcher-setup` and enter that token with the new password. API callers
+  setting the initial password send `X-PicoClaw-Setup-Token` (or a
+  `bootstrap_token` JSON field) to `POST /api/auth/setup`. A missing/invalid token
+  is rejected; an empty token configuration fails closed. Once a password exists,
+  changing it requires an authenticated session.
+- Post-setup, sign in at `/launcher-login`. The form calls `POST /api/auth/login`;
+  sign-out calls `POST /api/auth/logout`; `GET /api/auth/status` reports the current
+  state. The password is stored as a bcrypt hash, never in plaintext. Initialization
+  only succeeds when storage is empty, so concurrent first setups cannot overwrite
+  each other; password-store errors fail closed instead of looking uninitialized.
+- Sessions are independent random tokens kept server-side (only hashes in memory),
+  expire after 31 days by the server clock, and are lost on process restart. The
+  cookie is HttpOnly and `SameSite=Lax`. Logout revokes only the current session;
+  changing the password revokes every existing dashboard session.
+- Login attempts are rate-limited per resolved client IP using the same trusted-proxy
+  rules as access control; untrusted forwarded headers are ignored.
 - `PICOCLAW_LAUNCHER_TOKEN` and `?token=` dashboard login are no longer supported. A
   stored `launcher_token` is migration-only and is not an accepted credential.
 

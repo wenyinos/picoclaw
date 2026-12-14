@@ -56,7 +56,9 @@ The binary is placed in `build/picoclaw-{platform}-{arch}`.
 
 ## Option 3: Docker Compose
 
-Run PicoClaw without installing anything locally.
+Run PicoClaw without installing anything locally. Compose builds local images
+(`picoclaw-local:agent`, `:gateway`, `:launcher`) from this repository; it does
+not pull upstream images.
 
 ```bash
 # 1. Clone this repo
@@ -64,7 +66,7 @@ git clone https://github.com/wenyinos/picoclaw.git
 cd picoclaw
 
 # 2. First run — auto-generates docker/data/config.json then exits
-docker compose -f docker/docker-compose.yml --profile gateway up
+docker compose -f docker/docker-compose.yml --profile gateway up --build
 # The container prints "First-run setup complete." and stops.
 
 # 3. Set your API keys
@@ -98,14 +100,21 @@ docker compose -f docker/docker-compose.yml run --rm picoclaw-agent
 
 ### Docker: Update
 
+Rebuild the local images from the repository; there is no `docker compose pull`
+step. Set `PICOCLAW_VERSION`, `PICOCLAW_GIT_COMMIT` and `PICOCLAW_BUILD_TIME`
+before building to inject build metadata, then verify with
+`docker compose -f docker/docker-compose.yml exec picoclaw-gateway picoclaw version`
+or inspect the launcher version in the dashboard (`/api/system/version`). See
+[Docker Deployment](./docker.md#build-metadata-and-verification).
+
 ```bash
-docker compose -f docker/docker-compose.yml pull
+docker compose -f docker/docker-compose.yml build
 docker compose -f docker/docker-compose.yml --profile gateway up -d
 ```
 
 ## Innovative Low-Cost Hardware
 
-PicoClaw runs on almost any Linux device:
+PicoClaw runs on almost any Linux device. For MaixCam/MaixCam2, see [Deploy on MaixCam](./installation/maixcam.md); the MaixVision installer installs `v1.1.3` by default (`--version` overrides), verifies the release SHA-256 against `checksums.txt`, stages/atomically switches with rollback on failure, and no longer requires `picoclaw-launcher-tui`.
 
 | Device | Price | Use Case |
 | --- | --- | --- |

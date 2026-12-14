@@ -39,6 +39,10 @@ sidebar_label: 运维与恢复
 
 缺失 locator 回执按 missing 计。`done`、退出码 `0` 或 `removed=0` 都不是完成证明。在声称成功前检查 `CleanupOutcome.Details`、`Unavailable`、`OutcomeUnknown`。
 
+崩溃遗留的 `running` 回执不会被自动提升为 `verified_absent`：只有后端给出目标确实不存在的显式证明才能标记 `verified_absent`。没有该证明的 `root_no_match` 保持 `unavailable` 并阻塞任务；恢复门禁会保持关闭，直到 owner 处理或重排。
+
+清理任务使用逐次领取的租约围栏。每次领取生成唯一 lease token；worker 运行期间续租，续租/完成/失败/阻塞/回执写入都必须匹配当前 lease token 与 attempt。如果租约过期并被另一个 worker 重新领取，迟到的旧 worker 会收到 `ErrJobLeaseLost`，不能覆盖新尝试的终态或回执。
+
 JSONL 清理依赖 session locator，并对完整 `Content` / `ReasoningContent` 做规范化 HMAC 匹配；它不是逐词语义删除，也不能只凭 `MessageID` 定位消息。Seahorse 清理在同一事务中删除消息、part、上下文项与依赖摘要。无法验证的内容报告为 `partial` 或 `unavailable`，绝不猜测。
 
 ## 从备份恢复后重放
@@ -53,6 +57,8 @@ JSONL 清理依赖 session locator，并对完整 `Content` / `ReasoningContent`
 
 只恢复旧主库而不重放最新账本，可能复活快照之后被遗忘的内容。始终成对恢复数据库与账本，并先运行 `ledger-verify`。
 
+常规记忆还原与整机还原在移动文件前会校验归档的账本配对证明：归档必须具有相同的账本 UUID/key ID，且包含所有活动义务、状态相同或更新；活动账本缺失、损坏、无法读取，水位落后，或义务缺失/降级时拒绝还原。只有目标确实是未初始化安装时才允许不同账本身份。安装后的结构校验失败会回滚到 pre-restore 旧副本；仍有 pending cleanup/intent 时报告 `health.ready=false`，不会宣称已就绪。库内灾备替换路径要求精确短语 `REPLACE-UNVERIFIED-MEMORY-LEDGER`（记忆库/账本）或 `REPLACE-UNVERIFIED-FULL-INSTALL`（整机安装）；Dashboard 与 CLI 未暴露这些灾备入口。详见[备份与还原](./memory.md#备份与还原)。
+
 ## 重排未完成的清理
 
 `blocked`、`failed`、`cancelled` 清理任务不能被编辑成成功，也不会自动重试。
@@ -62,6 +68,10 @@ picoclaw memory requeue-job <job-id> --yes
 ```
 
 命令创建 successor 任务，并把旧行标记 `superseded`。原始审计行与账本批准保持不变。API 等价接口为 `POST /api/memory/jobs/{id}/requeue`。1.1.0 只校验任务状态，不校验 job kind；请把它当作清理任务的操作工具，而不是通用任务编辑器。
+
+## 修复预览守卫
+
+`POST /api/memory/repair/preview` 返回匹配数量、样例外加 `filter_fingerprint` 与当前 Store `revision`。`POST /api/memory/repair/apply` 必须携带 `filter_fingerprint` 与 `expected_count`（提供 `expected_revision` 时也会校验）。缺少守卫字段返回 HTTP 400；若筛选指纹、匹配数量或 revision 在预览后发生变化，apply 会在备份和修改条目前返回 HTTP 409（`memstore: repair preview is stale`）。Dashboard 将确认绑定到已预览的筛选快照，过期预览不能提交。
 
 ## 恢复门禁
 

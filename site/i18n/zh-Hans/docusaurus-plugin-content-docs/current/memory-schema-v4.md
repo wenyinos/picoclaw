@@ -6,7 +6,7 @@ sidebar_label: Schema v4 与迁移
 
 # 记忆 Schema v4 与迁移
 
-PicoClaw 主库 Schema 为 **v4**。0.7.0 引入唯一的 `v3 → v4` 迁移段。从 0.7.25 到 1.1.1 都不改变主库版本，只给独立 `forget-ledger.db` 增加表与列。
+PicoClaw 主库 Schema 为 **v4**。0.7.0 引入唯一的 `v3 → v4` 迁移段。从 0.7.25 到 1.1.3 都不改变主库版本，只给独立 `forget-ledger.db` 增加表与列。
 
 旧的 `v1 → v2 → v3` 链已移除。v1 或 v2 数据库会被明确拒绝，必须先用 0.6.x 构建打开一次升级到 v3。
 
@@ -107,6 +107,14 @@ picoclaw memory ledger-verify --backup memory/backups/forget-ledger.db.bak-<time
 
 `legacy_closed` 不表示“已验证删除”。它只是让未解决的清理义务不再阻塞记忆。pending 或 running cleanup 不会被结案。报告保留 `residual_risk` 与备份路径。向导返回 `restart_required=true`；重启 gateway/launcher 后重新检查 `picoclaw memory recovery-status`。完整流程见[记忆运维](/docs/memory-operations)。
 
+## 备份配对与还原校验
+
+记忆备份与整机安装会在 manifest 中记录配对证明（`pairing_version: 1`）：主库 Schema/revision 以及账本 UUID、key ID、水位、pending/blocked/applied 计数与义务摘要；两个快照在共享写屏障下用 `VACUUM INTO` 生成。校验时会回读归档并重新计算证明，不匹配即拒绝归档。
+
+常规还原在移动任何文件前会比较归档账本与活动账本：UUID 与 key ID 相同，且包含所有活动义务、身份一致、状态相同或更新。活动账本缺失、损坏、无法读取，水位落后，或义务缺失/降级时拒绝；只有目标确实是未初始化安装时才允许不同身份。整机还原按归档自身配置解析账本。安装后必须通过 v4 结构校验（必需表/列/索引、默认域、账本身份），否则回滚到原路径的旧文件。结构有效但仍有 pending 义务时可以完成，但 `health.ready=false`，恢复门禁保持关闭。
+
+Dashboard 与 CLI 还原只走常规路径。库内灾备替换路径要求精确的 owner 短语：记忆数据库/账本使用 `REPLACE-UNVERIFIED-MEMORY-LEDGER`，整机安装使用 `REPLACE-UNVERIFIED-FULL-INSTALL`；它们仍校验归档本身，并把旧文件移入隔离的 pre-restore 回滚目录。Dashboard 与 CLI 未暴露这些入口。
+
 ## 回滚
 
 - 应用回滚意味着关闭新能力，而不是降级 Schema。0.6.x 二进制不得写入 v4 数据库。
@@ -128,7 +136,10 @@ picoclaw memory ledger-verify --backup memory/backups/forget-ledger.db.bak-<time
 | 账本身份损坏 | 读取可用；`forget` 与 `replay-forget` 故障关闭，身份不会被重置 |
 | journal 已写、主库未清理 | 下次启动做账本对账；只重放 eligible intent |
 | pending/blocked intent 或未完成清理 | 长期记忆故障关闭；普通聊天可在无记忆状态下运行 |
-| 缺清理回执或 `outcome_unknown` | `memory cleanup` 非零退出，不能声称完成 |
+| 缺清理回执或 `outcome_unknown` | `memory cleanup` 非零退出，不能声称完成；遗留的 `running` 回执没有证明时保持 unavailable/blocked |
+| 备份/还原账本证明或活动账本无效 | 常规还原在移动任何文件前拒绝；只能使用带精确确认短语的库内灾备路径 |
+| 还原后的数据库未通过 v4 结构校验 | 安装/迁移回滚到 pre-restore 原文件，不报告 `Applied` 成功 |
+| 结构有效但带 pending cleanup/intent | 安装完成但 `health.ready=false`；恢复门禁保持关闭，直到义务清理完成 |
 | 主库从备份恢复 | 先看 dry run，再执行 `picoclaw memory replay-forget --yes` |
 
 ## 哪些内容不迁移

@@ -7,7 +7,7 @@ sidebar_label: Schema v4 and migration
 # Memory schema v4 and migration
 
 The main PicoClaw database schema is **v4**. PicoClaw 0.7.0 introduced the single
-`v3 → v4` migration segment. 0.7.25 through 1.1.1 do not change the main schema version;
+`v3 → v4` migration segment. 0.7.25 through 1.1.3 do not change the main schema version;
 they only add tables and columns to the independent `forget-ledger.db`.
 
 The old `v1 → v2 → v3` chain is intentionally gone. A v1 or v2 database is rejected
@@ -140,6 +140,30 @@ backup path. The wizard returns
 `picoclaw memory recovery-status` afterward. See [Memory operations](./memory-operations.md)
 for the full sequence.
 
+## Backup pairing and restore validation
+
+Memory backups and full installations record a pairing proof (`pairing_version: 1`) in
+their manifest: the memory schema/revision plus the ledger UUID, key ID, watermark,
+pending/blocked/applied counts and obligation digest, captured under a shared write
+barrier with `VACUUM INTO`. Verification reads the archive back and recomputes the
+proof; a mismatch rejects the archive.
+
+Regular restores compare the archive ledger with the active ledger before moving any
+file: same UUID and key ID, and every active obligation present with the same identity
+and an equal-or-newer state. Missing, corrupt or unreadable active ledgers, stale
+watermarks and missing/downgraded obligations are refused; a different identity is
+allowed only into a truly uninitialized installation. Full restores resolve the ledger
+from the archive's own config. After install, v4 structural validation (required
+tables/columns/indexes, default domain, ledger identity) must pass or the restore
+rolls back to exact original paths. Valid structure with pending obligations applies
+with `health.ready=false` and leaves the recovery gate closed.
+
+Dashboard and CLI restores only use the regular path. The library-level disaster
+replacement paths require an exact owner phrase — `REPLACE-UNVERIFIED-MEMORY-LEDGER`
+for a memory database/ledger pair and `REPLACE-UNVERIFIED-FULL-INSTALL` for a full
+installation — still verify the archive itself and isolate the previous files in the
+pre-restore rollback directory; they are not exposed by the dashboard or CLI.
+
 ## Rollback
 
 - Application rollback means disabling the new capabilities, not downgrading the
@@ -170,7 +194,10 @@ for the full sequence.
 | Damaged ledger identity | Reads keep working; `forget` and `replay-forget` fail closed; identity is not reset |
 | Journal written, main database not cleaned | Ledger reconciliation on startup; only eligible intents are replayed |
 | Pending or blocked intent, unresolved cleanup | Long-term memory fails closed; ordinary chat can run without memory |
-| Missing cleanup receipt or `outcome_unknown` | `memory cleanup` exits non-zero and cannot claim completion |
+| Missing cleanup receipt or `outcome_unknown` | `memory cleanup` exits non-zero and cannot claim completion; a stale `running` receipt stays unavailable/blocked without proof |
+| Backup/restore ledger proof or active ledger invalid | Regular restore is refused before any file moves; use the explicit library disaster path only with the exact confirmation phrase |
+| Restored database fails v4 structural validation | Install/migration rolls back to the pre-restore original files; no `Applied` success is reported |
+| Valid restore with pending cleanup/intents | Install completes with `health.ready=false`; the recovery gate stays closed until obligations are resolved |
 | Main database restored from backup | Run `picoclaw memory replay-forget --yes` after inspecting the dry run |
 
 ## What is not migrated

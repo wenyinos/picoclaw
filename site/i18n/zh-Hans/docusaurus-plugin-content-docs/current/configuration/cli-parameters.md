@@ -681,17 +681,31 @@ picoclaw memory forget <id> --yes
 
 ## picoclaw update
 
-更新 PicoClaw 到最新版本。
+从 `wenyinos/picoclaw` 的官方 GitHub Release 更新 PicoClaw。
 
 ```bash
-picoclaw update
+picoclaw update [flags]
 ```
+
+| 参数 | 缩写 | 说明 |
+| --- | --- | --- |
+| `--url` | `-u` | 官方 Release URL 或发布页；非官方 HTTPS 源必须同时使用 `--allow-custom-source` |
+| `--allow-custom-source` | | 显式允许非官方 HTTPS 发布源（仍强制校验发布者签名与校验和） |
+| `--platform` | | 目标平台（默认当前系统） |
+| `--arch` | | 目标架构（默认当前架构） |
+
+更新规则与校验：
+
+- 只有 `wenyinos/picoclaw` 的发布属于官方源。Dashboard 更新 API 只接受 `stable`（默认）或 `nightly`，固定更新 `picoclaw-launcher`，并拒绝自定义 `url`/`binary` 字段（HTTP 400）。
+- 每次更新都要求匹配的 SHA-256 校验和与有效的 minisign 发布者签名（`.minisig`）；签名/制品缺失或不匹配时不会替换当前二进制。
+- 受信 minisign 公钥不会无条件内置：正式构建必须在构建时注入公钥；未配置受信公钥时更新故障关闭。
+- 自定义源仍只允许 HTTPS，且仍需发布者签名；CLI 未带 `--allow-custom-source` 时会拒绝自定义 `--url`。
 
 ---
 
 ## picoclaw version
 
-显示版本信息。
+显示版本、Git 提交、构建时间与 Go 版本信息。可用它核验本地或 Docker 构建是否对应预期的 `VERSION`/`GIT_COMMIT`/`BUILD_TIME`；启动器 Dashboard 通过 `/api/system/version` 显示相同元数据。
 
 ```bash
 picoclaw version
@@ -708,6 +722,8 @@ picoclaw version
 | `TZ` | 设置时区 |
 | `EDITOR` | 用于 `picoclaw mcp edit` 命令的编辑器 |
 | `PICOCLAW_GATEWAY_HOST` | 网关绑定的主机地址（可被 `--host` 参数覆盖） |
+| `PICOCLAW_LAUNCHER_HOST` | Launcher 绑定主机（覆盖默认值，等价于 `-host`） |
+| `PICOCLAW_LAUNCHER_SETUP_TOKEN` | 固定的一次性设置令牌，替代 `$PICOCLAW_HOME/launcher-setup-token` |
 
 ---
 
@@ -731,17 +747,24 @@ picoclaw mcp edit
 
 | 参数 | 作用 | 示例 |
 | --- | --- | --- |
-| `-console` | 终端模式运行（不启用托盘 GUI），并在启动输出中打印登录提示和令牌来源 | `picoclaw-launcher -console` |
-| `-public` | 监听 `0.0.0.0`，允许局域网设备访问 WebUI | `picoclaw-launcher -public` |
+| `-console` | 终端模式运行（不启用托盘 GUI），待首次设置时打印控制台地址与设置令牌来源 | `picoclaw-launcher -console` |
+| `-host <host>` | 监听主机地址；覆盖 `-public`（也可用 `PICOCLAW_LAUNCHER_HOST`） | `picoclaw-launcher -host 127.0.0.1` |
+| `-public` | 监听所有接口而不是回环地址（显式暴露；请自备 TLS/访问控制） | `picoclaw-launcher -public` |
 | `-no-browser` | 启动时不自动打开浏览器 | `picoclaw-launcher -no-browser` |
 | `-port <port>` | 指定端口（默认 `18800`） | `picoclaw-launcher -port 19999` |
 | `-lang <en\|zh>` | 指定 UI 语言 | `picoclaw-launcher -lang zh` |
+| `-debug` / `-d` | 启用调试日志 | `picoclaw-launcher -debug` |
 | `[config.json]` | 可选：指定配置文件路径 | `picoclaw-launcher ./config.json` |
+
+Launcher 默认只监听回环地址。首次 `/launcher-setup` 需要 `$PICOCLAW_HOME/launcher-setup-token` 中的一次性令牌（或环境变量 `PICOCLAW_LAUNCHER_SETUP_TOKEN`），而不是 `PICOCLAW_LAUNCHER_TOKEN`。
 
 常见组合：
 
 ```bash
-# 无头服务器（SSH）常用：终端模式 + 不自动开浏览器 + 局域网访问
+# 无头服务器（SSH）默认回环监听，通过 SSH 隧道访问
+picoclaw-launcher -console -no-browser
+
+# 显式暴露到局域网（请自行提供 TLS/访问层）
 picoclaw-launcher -console -no-browser -public
 
 # 自定义端口 + 指定配置文件

@@ -35,8 +35,8 @@ sidebar_label: 企业微信应用
 
 ## 行为说明
 
-- GET 校验签名并解密 `echostr`。
-- POST 使用 AES-256-CBC 解密、校验 `corp_id`，先返回 `success` 再异步处理。
+- GET 校验签名、解密 `echostr` 并核对 `corp_id`。
+- POST 只接受加密回调：明文信封会被 HTTP 400 拒绝。每次回调必须带 `msg_signature`、`timestamp`、`nonce`；时间戳必须在 5 分钟窗口内，nonce 与 `MsgId` 重放会被拒绝（409）；随后校验签名、用 AES-256-CBC 解密，并核对信封与解密消息中的 `CorpID`/`AgentID`，全部通过后才返回 `success` 并分发。校验失败不会触发 thinking、媒体下载或 Agent 分发。
 - 长回复按 2048 字符分段，Markdown 失败回退纯文本。
 - 媒体通过企微素材接口收发。
 - 企微应用接口不支持编辑消息，流式仅为分段尽力实现。

@@ -72,13 +72,17 @@ picoclaw onboard
 </Tabs>
 接下来，您就可以使用 PicoClaw 的 TUI 在终端界面中进行配置和管理。
 
-4. 如果要启动 PicoClaw 的 Web UI，可以使用以下命令：
+4. 如果要在默认回环地址启动 PicoClaw 的 Web UI，可以使用：
 
 ```bash
-picoclaw-launcher -no-browser -public
+picoclaw-launcher -no-browser
 ```
 
-然后在同一个局域网的浏览器中访问 `http://<设备IP>:18800` 即可进入 PicoClaw 的 Web UI。
+如需从局域网其他设备访问 Web UI，需要显式绑定局域网接口
+（`picoclaw-launcher -no-browser -public` 或 `-host <设备IP>`）；这会向该网络暴露
+控制台，请使用 TLS 或自己的访问层保护。首次设置时在 `http://<设备IP>:18800`
+输入 `/root/.picoclaw/launcher-setup-token` 中的一次性设置令牌（或环境变量
+`PICOCLAW_LAUNCHER_SETUP_TOKEN`）。
 
 ### 通过 MaixVision 应用连接设备，并部署 PicoClaw
 
@@ -88,7 +92,20 @@ picoclaw-launcher -no-browser -public
    脚本地址：[`install_picoclaw.py`](pathname:///scripts/maixcam/install_picoclaw.py)
 
 3. 点击运行，PicoClaw 将会被下载并安装到设备上，并启动 PicoClaw 的 Web UI 界面。
-4. 在同一个局域网的浏览器中访问 `http://<设备IP>:18800` 即可进入 PicoClaw 的 Web UI。
+
+   安装器行为：
+   - 默认安装 `v1.1.3`；可用 `--version vX.Y.Z` 指定其他发布版本，用
+     `--action uninstall` 卸载安装并清理 `/root/.picoclaw`。
+   - 从 `wenyinos/picoclaw` 下载发布制品与 `checksums.txt`，安装前校验制品
+     SHA-256；校验缺失或不匹配时中止安装，不触碰旧安装。
+   - ARM64 使用 `dpkg` 安装 `.deb`；RISC-V64 先解压到暂存目录，校验必需的
+     `picoclaw` 与 `picoclaw-launcher`（TUI 二进制为可选），再原子切换
+     `/opt/picoclaw` 与 `/usr/bin` 符号链接。任一步失败都会恢复旧安装并清理暂存。
+   - 以后台方式启动 `picoclaw-launcher -no-browser`，默认只监听回环地址（不带
+     `-public`）。如需从局域网访问，请先停止它，再显式运行
+     `picoclaw-launcher -no-browser -public` 或 `-host <设备IP>`，然后打开
+     `http://<设备IP>:18800` 并输入 `/root/.picoclaw/launcher-setup-token` 中的
+     设置令牌。
 
 ## 使用示例
 

@@ -63,6 +63,7 @@ For substantial new features, please open an issue first to discuss the design b
 
 - Go 1.27 or later
 - `make`
+- For the documentation site (`site/`): Node.js >=22 and npm. The dashboard frontend under `web/frontend/` uses pnpm as pinned in `web/frontend/package.json`.
 
 ### Build
 

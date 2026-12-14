@@ -402,6 +402,9 @@ Instead of loading all tools, the LLM is provided with a lightweight search tool
     - `command` is set -> `stdio`
 - `http` and `sse` both use `url` + optional `headers`.
 - `env` and `env_file` are only applied to `stdio` servers.
+- Dashboard edits to a server's `headers` or `env` are saved even while the server is
+  disabled; malformed input is reported, and URL/command validation runs only when the
+  server is enabled. Disabling a server never starts it.
 
 MCP tools are registered with the naming convention `mcp_<server>_<tool>` and appear alongside built-in tools.
 
@@ -605,6 +608,8 @@ The `load_image` tool loads a local image file into the agent's context so visio
 ```
 
 The tool returns a `media://` reference that the agent loop resolves to a base64-encoded image in the next LLM request. This is distinct from `send_file` (which sends the file to the user); `load_image` makes the image visible to the LLM.
+
+Before an image reaches the model, `tools.image_input` enforces source bytes (default 30 MiB), header dimensions before full decode (max edge 16384, 40 MP per image, 80 MP cumulative per turn), per-message image count (default 20) and model copy bytes (default 5 MiB each, 20 MiB total), downscaling only when the format decodes successfully. Unrecognized/unknown formats, corrupt images and over-limit headers or pixel budgets are rejected instead of falling back to the original. Set `tools.image_input.enabled: false` to disable this policy.
 
 ### Send Image
 

@@ -71,20 +71,20 @@ picoclaw gateway
 | `qq` | QQ | 官方 QQ Bot API（`app_id` + `app_secret`）。 |
 | `dingtalk` | 钉钉 | Stream 模式，无需公网 IP。 |
 | `wecom` | 企业微信 | 基于 WebSocket 的 AI Bot，支持流式与媒体。 |
-| `wecom_app` | 企业微信应用 | HTTP 回调 + AES 的自建应用。 |
+| `wecom_app` | 企业微信应用 | 仅加密 HTTP 回调的自建应用（AES、签名与 CorpID/AgentID 校验）。 |
 | `weixin` | 微信 | 通过腾讯 iLink API 扫码登录。 |
 | `feishu` | 飞书 / Lark | 企业协作；国际版需设置 `is_lark`。 |
 | `matrix` | Matrix | CS API 长轮询、线程、媒体、可选 E2EE。 |
-| `email` | 邮件 | IMAP 轮询 + SMTP 回复。 |
+| `email` | 邮件 | IMAP 轮询 + SMTP 回复；需要可信 `authserv_id` 与对齐的 DMARC/DKIM/SPF。 |
 | `imessage` | iMessage | macOS 使用 Messages.app，其他平台可用外部桥。 |
-| `line` | LINE | 通过共享 gateway HTTP 服务的 HTTPS webhook。 |
+| `line` | LINE | 通过共享 gateway HTTP 服务的 HTTPS webhook；出站仅文本（明确拒绝媒体/语音）。 |
 | `onebot` | OneBot | 兼容 NapCat / Go-CQHTTP 的 WebSocket。 |
 | `whatsapp` | WhatsApp bridge | 连接 WhatsApp bridge URL。 |
 | `whatsapp_native` | WhatsApp 原生 | 原生模式，需要使用 `whatsapp_native` 构建标签。 |
-| `maixcam` | MaixCam | Sipeed AI 摄像头集成。 |
+| `maixcam` | MaixCam | 带 HMAC 设备认证与定向回复的 Sipeed AI 摄像头集成。 |
 | `vk` | VK | 通过 Long Poll API 的社区机器人。 |
 | `irc` | IRC | 服务器、TLS、SASL/NickServ 与频道列表。 |
-| `mqtt` | MQTT | 通过 broker 发布/订阅。 |
+| `mqtt` | MQTT | 通过 broker 发布/订阅；TLS 始终校验证书链与主机名。 |
 | `deltachat` | Delta Chat | 基于邮件、端到端加密，通过 JSON-RPC 通信。 |
 | `teams_webhook` | Microsoft Teams | 只输出 webhook 目标。 |
 | `slack_webhook` | Slack webhook | 只输出 Slack Incoming Webhook。 |

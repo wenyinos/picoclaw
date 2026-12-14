@@ -29,10 +29,15 @@ picoclaw-launcher
 
 >`picoclaw onboard` 已停止维护，正在逐步淘汰，建议优先使用 `picoclaw-launcher`。
 
-2. 打开 `http://localhost:18800`，在界面内完成：
+2. 打开 `http://localhost:18800`。首次启动时先用 `~/.picoclaw/launcher-setup-token`
+   中的一次性令牌（或环境变量 `PICOCLAW_LAUNCHER_SETUP_TOKEN`）完成 `/launcher-setup`，然后在界面内完成：
 - 至少添加一个模型并设为默认模型
 - 配置网络搜索（当前需通过配置文件，见 [网络搜索配置](./configuration/web-search-setup.md) ）
+- 打开 `/memory` 检查长期记忆状态
 - 在 Launcher 中启动 Gateway
+
+Launcher 默认只监听回环地址。远程访问必须显式绑定 `-public`/`-host` 或
+`PICOCLAW_LAUNCHER_HOST`，并配合自己的 TLS/访问层；见[认证](./configuration/token_authentication.md#launcher-控制台密码)。
 
 ![WebUI](/img/picoclaw-launcher.png)
 

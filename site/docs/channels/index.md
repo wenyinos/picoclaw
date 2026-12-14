@@ -82,20 +82,20 @@ the current shape directly.
 | `qq` | QQ | Official QQ bot API (`app_id` + `app_secret`). |
 | `dingtalk` | DingTalk | Stream mode, no public IP needed. |
 | `wecom` | WeCom | AI Bot over WebSocket, streaming and media. |
-| `wecom_app` | WeCom App | Self-built application over HTTP callback with AES. |
+| `wecom_app` | WeCom App | Self-built application over encrypted HTTP callback (AES, signature and CorpID/AgentID checks). |
 | `weixin` | WeChat | Native QR login through the Tencent iLink API. |
 | `feishu` | Feishu / Lark | Enterprise collaboration; set `is_lark` for the international service. |
 | `matrix` | Matrix | CS API long polling, threads, media, optional E2EE. |
-| `email` | Email | IMAP polling and SMTP replies. |
+| `email` | Email | IMAP polling and SMTP replies; requires a trusted `authserv_id` with aligned DMARC/DKIM/SPF. |
 | `imessage` | iMessage | Messages.app on macOS or an external bridge on any platform. |
-| `line` | LINE | HTTPS webhook through the shared gateway server. |
+| `line` | LINE | HTTPS webhook through the shared gateway server; outbound text only (media/voice rejected). |
 | `onebot` | OneBot | NapCat / Go-CQHTTP compatible WebSocket. |
 | `whatsapp` | WhatsApp bridge | Connects to a WhatsApp bridge URL. |
 | `whatsapp_native` | WhatsApp native | Native mode, requires a build with the `whatsapp_native` tag. |
-| `maixcam` | MaixCam | Sipeed AI camera integration. |
+| `maixcam` | MaixCam | Sipeed AI camera integration with HMAC device authentication and targeted replies. |
 | `vk` | VK | Community bot over the Long Poll API. |
 | `irc` | IRC | Server, TLS, SASL/NickServ and channel list. |
-| `mqtt` | MQTT | Publish/subscribe through a broker. |
+| `mqtt` | MQTT | Publish/subscribe through a broker; TLS always verifies chain and hostname. |
 | `deltachat` | Delta Chat | Email-based, end-to-end encrypted chat over JSON-RPC. |
 | `teams_webhook` | Microsoft Teams | Output-only webhook targets. |
 | `slack_webhook` | Slack webhook | Output-only Slack Incoming Webhooks. |

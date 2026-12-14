@@ -12,7 +12,7 @@ PicoClaw keeps long-term facts in a local SQLite database instead of a free-form
 regenerable export produced by `picoclaw memory render`; PicoClaw never reads it at
 runtime, including when `memory.enabled` is `false`.
 
-The current schema is **v4**. Schema v4 is unchanged from 0.7.25 through 1.1.1; those
+The current schema is **v4**. Schema v4 is unchanged from 0.7.25 through 1.1.3; those
 releases only add tables to the independent forget ledger.
 
 ## Directory layout
@@ -285,12 +285,16 @@ Entries and personas are isolated by `domain_id`; relationship state currently s
 
 The memory settings page supports two archive scopes:
 
-- **Memory backup**: `memory/backups/memory-backup-<timestamp>.tar.gz` contains `memory.db`, `forget-ledger.db` and a manifest. The WAL is checkpointed, both databases are snapshotted with `VACUUM INTO`, archives are verified by reading them back, and only `memory.backup_retention` files are kept (default 2).
-- **Full migration**: `PICOCLAW_HOME/backups/full-backup-<timestamp>.tar.gz` contains `config.json`, `.security.yml`, launcher auth, model catalogs, home state/skills and the workspace (sessions, personality files, cron and consistent SQLite snapshots). Logs, caches, media, `runtime-user-env`, `.git`, `node_modules` and nested memory backups are excluded. The archive contains plaintext secrets and is not encrypted. Full migration requires `memory.db_path` to resolve inside the workspace; move an external database under the workspace or use a memory-only backup.
+- **Memory backup**: `memory/backups/memory-backup-<timestamp>.tar.gz` contains `memory.db`, `forget-ledger.db` and a manifest. The WAL is checkpointed, both databases are snapshotted with `VACUUM INTO` under a shared write barrier, and the manifest records a pairing proof (`pairing_version: 1`, memory revision, ledger UUID/key ID/watermark/obligation counts and digest) plus checksums. Archives are verified by reading them back, and only `memory.backup_retention` files are kept (default 2).
+- **Full migration**: `PICOCLAW_HOME/backups/full-backup-<timestamp>.tar.gz` contains `config.json`, `.security.yml`, launcher auth, model catalogs, home state/skills and the workspace (sessions, personality files, cron and consistent SQLite snapshots). The manifest also carries the memory pairing proof, and archive extraction enforces bounded entry/byte/path limits and two-way manifest consistency. Logs, caches, media, `runtime-user-env`, `.git`, `node_modules` and nested memory backups are excluded. The archive contains plaintext secrets and is not encrypted. Full migration requires `memory.db_path` to resolve inside the workspace; move an external database under the workspace or use a memory-only backup.
 
-Restore is queued and applied at startup. A memory restore can be applied by the launcher or gateway before opening the store; a full restore is applied by the launcher before loading configuration and requires a complete PicoClaw restart. Full restores can also be applied from the CLI after stopping all processes. Current files move to `backups/pre-*-restore-*` and failed installs/migrations roll back. A memory archive whose forget ledger is older than the active one is refused.
+Restore is queued and applied at startup. A memory restore can be applied by the launcher or gateway before opening the store; a full restore is applied by the launcher before loading configuration and requires a complete PicoClaw restart. Full restores can also be applied from the CLI after stopping all processes. Current files move to `backups/pre-*-restore-*` with a rollback manifest recording each original and rollback path; failed installs, migrations or structural validation restore the exact originals.
 
-`memory.backup_auto_enabled` and `memory.backup_interval_hours` enable automatic memory-only backups (off by default). Pending restores can be cancelled, and the dashboard shows the last restore plus post-restore health (schema, ledger, pending intents and cleanup). A cross-process lock serializes backup and restore operations.
+Regular restores never bypass ledger verification. Before moving any file, the archive ledger is compared with the active ledger: UUID and key ID must match, every active obligation must exist in the archive with the same identity and an equal-or-newer state, and missing, corrupt or unreadable active ledgers, stale watermarks or missing/downgraded obligations are refused. A different ledger identity is allowed only into a truly uninitialized installation (no entries, memory operations or ledger obligations, and no conflicting active ledger). A full restore resolves the archive ledger from the archive's own config and validates identity/obligations before replacing files. After install, v4 structural validation must pass (required tables/columns/indexes, default domain and ledger identity); structural failures roll back. A structurally valid archive with pending cleanup/intents still applies but reports `health.ready=false` and keeps the recovery gate closed.
+
+Regular dashboard/CLI restores never accept unverifiable ledgers. The library-level disaster replacement paths require an exact owner confirmation phrase — `REPLACE-UNVERIFIED-MEMORY-LEDGER` for a memory database/ledger pair and `REPLACE-UNVERIFIED-FULL-INSTALL` for a full installation — still verify the archive itself and isolate the old files in the pre-restore rollback directory. These disaster entry points are not exposed by the dashboard or CLI in this build.
+
+`memory.backup_auto_enabled` and `memory.backup_interval_hours` enable automatic memory-only backups (off by default). Pending restores can be cancelled, and the dashboard shows the last restore plus post-restore health (schema, ledger, pending intents and cleanup). A cross-process lock serializes backup and restore operations (including moving the installation), and gateway/resource leases are coordinated through the shared lock directory.
 
 CLI: `picoclaw memory backup [--full]`, `list-backups [--full]`, `restore --archive NAME [--full] [--migrate] [--yes] [--apply]`, and `cancel-restore [--full]`.
 
@@ -342,7 +346,7 @@ See [Schema v4 and migration](./memory-schema-v4.md) and
 
 ## Explicit boundaries
 
-The 1.1.1 build does not wire the full persistent `MemoryUseManifest`, temporary
+This build does not wire the full persistent `MemoryUseManifest`, temporary
 no-memory sessions, or event-time extraction beyond the deterministic relative-time
 parser. MMR and chunked retrieval are wired. Model-based
 extraction, embeddings/vector retrieval, proactive outreach and domain routing

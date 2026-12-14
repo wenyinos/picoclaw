@@ -681,7 +681,7 @@ The full subcommand list and safety rules are in [Long-term memory](../memory.md
 
 ## picoclaw update
 
-Update PicoClaw to the latest version.
+Update PicoClaw from official GitHub releases of `wenyinos/picoclaw`.
 
 ```bash
 picoclaw update [flags]
@@ -689,15 +689,23 @@ picoclaw update [flags]
 
 | Parameter | Short | Description |
 | --- | --- | --- |
-| `--url` | `-u` | Direct URL to a release asset or release page |
+| `--url` | `-u` | Official release URL or release page; a non-official HTTPS source requires `--allow-custom-source` |
+| `--allow-custom-source` | | Explicitly allow a non-official HTTPS release source (publisher signature and checksum are still required) |
 | `--platform` | | Target platform (default: current OS) |
 | `--arch` | | Target architecture (default: current architecture) |
+
+Update rules and verification:
+
+- Only `wenyinos/picoclaw` releases are official. The dashboard update API accepts only `stable` (default) or `nightly`, always updates `picoclaw-launcher`, and rejects custom `url`/`binary` fields with HTTP 400.
+- Every update requires a matching SHA-256 checksum and a valid minisign publisher signature (`.minisig`); an invalid or missing signature/asset leaves the running binary unchanged.
+- The trusted minisign public key is not embedded unconditionally: release builds must inject it at build time. If no trusted key is configured, updates fail closed.
+- Custom sources are still restricted to HTTPS and still require the publisher signature; the CLI refuses a custom `--url` without `--allow-custom-source`.
 
 ---
 
 ## picoclaw version
 
-Show version information.
+Show version, git commit, build time and Go version information. Use it to verify local or Docker builds against the intended `VERSION`/`GIT_COMMIT`/`BUILD_TIME` values; the launcher dashboard shows the same metadata through `/api/system/version`.
 
 ```bash
 picoclaw version
@@ -714,6 +722,8 @@ picoclaw version
 | `TZ` | Set timezone |
 | `EDITOR` | Editor for `picoclaw mcp edit` command |
 | `PICOCLAW_GATEWAY_HOST` | Gateway bind host address (can be overridden by `--host` flag) |
+| `PICOCLAW_LAUNCHER_HOST` | Launcher bind host (overrides default; same as `-host`) |
+| `PICOCLAW_LAUNCHER_SETUP_TOKEN` | Fixed one-time setup token instead of `$PICOCLAW_HOME/launcher-setup-token` |
 
 ---
 
@@ -737,19 +747,24 @@ The `picoclaw-launcher` binary provides the GUI launcher with the following para
 
 | Parameter | Description | Example |
 | --- | --- | --- |
-| `-console` | Run in terminal mode (no tray GUI) | `picoclaw-launcher -console` |
-| `-host <host>` | Host to listen on; overrides `-public` | `picoclaw-launcher -host 127.0.0.1` |
-| `-public` | Listen on `0.0.0.0`, allow LAN devices to access WebUI | `picoclaw-launcher -public` |
+| `-console` | Run in terminal mode (no tray GUI) and print the dashboard address plus setup-token source while initial setup is pending | `picoclaw-launcher -console` |
+| `-host <host>` | Host to listen on; overrides `-public` (also `PICOCLAW_LAUNCHER_HOST`) | `picoclaw-launcher -host 127.0.0.1` |
+| `-public` | Listen on all interfaces instead of loopback (explicit exposure; add TLS/access control) | `picoclaw-launcher -public` |
 | `-no-browser` | Do not auto-open browser on startup | `picoclaw-launcher -no-browser` |
 | `-port <port>` | Specify launcher port (default `18800`) | `picoclaw-launcher -port 19999` |
 | `-lang <en\|zh>` | Set launcher UI language | `picoclaw-launcher -lang zh` |
 | `-debug` / `-d` | Enable debug logging | `picoclaw-launcher -debug` |
 | `[config.json]` | Optional positional config path | `picoclaw-launcher ./config.json` |
 
+The launcher listens on loopback by default. First-time `/launcher-setup` requires the one-time token from `$PICOCLAW_HOME/launcher-setup-token` (or `PICOCLAW_LAUNCHER_SETUP_TOKEN`), not `PICOCLAW_LAUNCHER_TOKEN`.
+
 Common combinations:
 
 ```bash
-# Headless/SSH server: run in console mode and expose to LAN
+# Headless/SSH server on loopback (reach it over an SSH tunnel)
+picoclaw-launcher -console -no-browser
+
+# Explicitly expose to LAN behind your own TLS/access layer
 picoclaw-launcher -console -no-browser -public
 
 # Custom port with explicit config file

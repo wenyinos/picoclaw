@@ -63,6 +63,7 @@ PicoClaw 本身在很大程度上是借助 AI 辅助开发的——我们拥抱�
 
 - Go 1.27 或更高版本
 - `make`
+- 文档站（`site/`）构建：Node.js >=22 与 npm。`web/frontend/` 下的 Dashboard 前端按 `web/frontend/package.json` 使用 pnpm。
 
 ### 构建
 

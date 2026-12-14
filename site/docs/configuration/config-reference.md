@@ -233,7 +233,13 @@ For day-to-day model management, Web UI is recommended. Use manual JSON editing 
       "reasoning_channel_id": "",
       "settings": {
         "host": "0.0.0.0",
-        "port": 18790
+        "port": 18790,
+        "devices": [
+          {
+            "device_id": "cam-01",
+            "secret": "YOUR_DEVICE_SECRET"
+          }
+        ]
       }
     },
     "whatsapp": {
@@ -337,7 +343,7 @@ For day-to-day model management, Web UI is recommended. Use manual JSON editing 
 | `model` | string | — | **Deprecated**: use `model_name` instead |
 | `model_fallbacks` | array | [] | Fallback model names tried in order if primary fails |
 | `max_tokens` | int | 32768 | Maximum tokens per response |
-| `temperature` | float | — | LLM temperature (omit to use provider default) |
+| `temperature` | float | — | LLM temperature 0–2. Clearing it in the dashboard saves `null` and restores the provider default; an explicit `0` is preserved |
 | `max_tool_iterations` | int | 50 | Maximum tool call iterations per request |
 | `max_parallel_turns` | int | 1 | Maximum concurrent session turns (1 = sequential, max 8; same-session messages stay serialized) |
 | `bot_language` | string | `zh` | Fixed bot command/menu/help/usage/error language: `zh`, `en`, `pt-BR`, `bn-IN` or `cs`. Model replies are not forced |
@@ -355,6 +361,32 @@ For day-to-day model management, Web UI is recommended. Use manual JSON editing 
 | `threshold` | float | — | Complexity score in [0,1]; messages scoring >= threshold use the primary model, below use `light_model` |
 
 When enabled, PicoClaw scores each incoming message against structural features (length, code blocks, tool call history, conversation depth, attachments) and routes simple messages to a lighter/cheaper model.
+
+### `session`
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `dm_scope` | string | derived from `dimensions` | Preset direct-message session scope: `per-channel-peer`, `per-channel`, `per-peer` or `global`. Applies only when `dimensions` is empty. |
+| `dimensions` | array | `[]` | Explicit session key dimensions (for example `["chat","topic"]`). Takes precedence over `dm_scope`; custom values leave `dm_scope` empty. |
+| `identity_links` | object | `{}` | Identity alias map for session/identity resolution |
+
+The dashboard treats custom `dimensions` without a matching preset as a custom scope: saving unrelated settings does not submit `session.dm_scope` and preserves the existing dimensions and routing. Switching to a preset explicitly submits the selected scope; the backend only rebuilds derived dimensions when `dm_scope` actually changes or the patch includes explicit `dimensions`.
+
+### `evolution`
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `llm_enabled` | bool | `false` | Separate opt-in switch for evolution cold-path/judge/draft model calls. Off uses local heuristics only. |
+| `llm_allowed_receivers` | array | `[]` | Authorized receivers in `provider` or `provider/model` form. Empty means no external model calls; each call is checked against this list, and private or unmarked-source records are not sent. |
+
+### `voice.tts`
+
+Provider profiles under `voice.tts.providers.<id>` accept:
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `private_host_whitelist` | array | `[]` | Explicit IP/CIDR allowlist for private or loopback audio URLs returned by Qwen-Audio-TTS or Voice Studio. Empty blocks private destinations. |
+| `allow_private_hosts` | bool | `false` | Explicitly allow any private destination for self-hosted TTS audio URLs. Initial URL, redirects and dialed IPs are checked by the download guard. |
 
 ### `model_list[]`
 
@@ -443,5 +475,9 @@ When resolving credentials, PicoClaw applies values in this order:
 3. **config.json**: Base values
 
 For `model_list` in schema V3, `api_key` in `config.json` is invalid; use `.security.yml` + `api_keys`.
+
+### Configuration Write Safety
+
+Dashboard/API/CLI configuration writers serialize through a cross-process lock. `config.json` and `.security.yml` are staged as temporary `0600` files and published as a pair; if publishing the second file fails, the previous pair is restored instead of leaving metadata and secrets on different generations. Concurrent migrations/changes are retried or rejected rather than silently overwriting newer edits. MCP server `headers` and `env` edits are also saved while the server is disabled; URL/command validation only applies when that server is enabled.
 
 For field-by-field `.security.yml` paths, mapping rules, and complete examples, see [`.security.yml Reference`](./security-reference.md).

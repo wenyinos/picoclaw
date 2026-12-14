@@ -1,6 +1,6 @@
 # 语音合成
 
-PicoClaw 1.0.1 保留全局语音合成配置页和渠道级语音授权，并修正 Telegram 的语音投递：`send_tts` 生成的 MP3 作为原生语音气泡发送，不需要转码。语音仍是显式能力：开启渠道语音不会把所有回复自动转成音频，只有模型调用 `send_tts` 工具时才合成。
+PicoClaw 保留全局语音合成配置页和渠道级语音授权，并修正 Telegram 的语音投递：`send_tts` 生成的 MP3 作为原生语音气泡发送，不需要转码。语音仍是显式能力：开启渠道语音不会把所有回复自动转成音频，只有模型调用 `send_tts` 工具时才合成。
 
 ## 配置服务渠道
 
@@ -55,7 +55,7 @@ Qwen 支持 `preset` 和 `style`。它不支持 MiMo 的内联音色设计；Qwe
 - `custom`（自定义预设）：使用「默认风格指令」，所有风格模式请求固定使用该指令；为空时保存或配置检测会失败。
 - `auto`（自动生成预设）：忽略后台预设；模型调用 `send_tts` 时传入简短的 `voice_request`，由文本模型生成一句话风格指令。
 
-Qwen 返回音频 URL；PicoClaw 会立即下载、校验真实 MP3 内容、写入 MediaStore，然后再交给渠道发送。
+Qwen 返回音频 URL；PicoClaw 会通过受守卫的下载路径立即下载、校验真实 MP3 结构（不只是文件头前缀）、写入 MediaStore，然后再交给渠道发送。
 
 ### Voice Studio
 
@@ -71,9 +71,15 @@ Voice Studio 是阿里云伶鹊平台。适配器把配置的平台原点映射�
 
 PicoClaw 不执行音色克隆，也不内置音色列表，因为可用的 Voice Studio 音色 ID 取决于平台与账号。请先在 Voice Studio 控制台选择系统音色或克隆音色，再把音色 ID（UUID）填入「默认音色」。
 
-Voice Studio 支持 `preset` 和 `style`。请求固定使用 `format=mp3`、`sample_rate=24000`，`volume=50`、`rate=1.0`、`pitch=1.0` 为固定默认值。API 返回音频 URL；PicoClaw 会立即下载、校验真实 MP3 内容、写入 MediaStore，然后再交给渠道发送。
+Voice Studio 支持 `preset` 和 `style`。请求固定使用 `format=mp3`、`sample_rate=24000`，`volume=50`、`rate=1.0`、`pitch=1.0` 为固定默认值。API 返回音频 URL；PicoClaw 会通过受守卫的下载路径立即下载、校验真实 MP3 结构、写入 MediaStore，然后再交给渠道发送。
 
 三个 Provider 都输出 MP3。
+
+## MP3 校验、下载安全与错误处理
+
+- **真实 MP3 结构校验**：三个 Provider 在缓存或投递前都会解析完整音频：ID3v2 synchsafe 头/尾边界与 ID3v1、合法的 MPEG Layer III 帧头（版本、码率、采样率、声道模式、padding）、连续完整帧且流参数一致、至少两个连续帧，以及 Xing/Info/VBRI VBR 头边界。只有前缀、截断或损坏的音频会被拒绝，不会进入 MediaStore 或渠道；不进行隐式转码或 SILK 转换。
+- **TTS 音频 URL 下载守卫**：Qwen-Audio-TTS 与 Voice Studio 的音频 URL 使用共享网络目的地守卫下载（大小上限、60 秒超时、最多 5 次重定向、禁止 userinfo、不携带 Provider 认证头）。初始 URL、每次重定向以及实际拨号的 IP 都会校验；默认拒绝私有、回环、链路本地和元数据地址。自托管音频端点可在对应 Provider 配置 `private_host_whitelist`（IP/CIDR）或 `allow_private_hosts: true`；默认分别为空和 false。
+- **错误脱敏**：Provider HTTP 错误以类型化错误返回，仅包含 Provider、状态码、分类（`auth`、`rate_limit`、`transient`、`request`）和可选的上游 request ID；上游响应正文不会出现在错误、Dashboard 响应或日志中（日志只记录状态、分类、request ID、正文长度与 SHA-256 摘要前缀）。语音检测接口把鉴权失败映射为 401/403，限流为 429，暂时性/5xx 故障为 502，请求错误为 400。
 
 ## 开启渠道
 
@@ -175,6 +181,13 @@ Voice Studio 支持 `preset` 和 `style`。请求固定使用 `format=mp3`、`sa
 
 API Key 不进入 `config.json`。后台通过现有安全机制写入权限受限的 `.security.yml`，读取接口只返回“是否已配置”。
 
+每个 Provider 配置还支持两个用于 Qwen-Audio-TTS 与 Voice Studio 音频 URL 下载守卫的私有目的地字段：
+
+| 字段 | 默认值 | 说明 |
+| --- | --- | --- |
+| `private_host_whitelist` | `[]` | 允许 Provider 返回的私有/回环音频 URL 的 IP/CIDR 白名单 |
+| `allow_private_hosts` | `false` | 显式允许自托管 TTS 音频 URL 使用任意私有目的地 |
+
 没有保存 `voice.tts.active_provider` 时，旧的 `voice.tts_model_name` 与 `model_list` 路径继续可用；PicoClaw 不会自动迁移旧配置。
 
 ## 输出与缓存
@@ -186,8 +199,8 @@ API Key 不进入 `config.json`。后台通过现有安全机制写入权限受�
 - 不超过 60 秒的 QQ 音频发送为语音条；超长或无法解析时降级为文件。
 - 生成音频复用统一媒体清理策略；过期且未注册的 `tts-*.mp3` 也会被清理，不会删除其他媒体。
 - TTS 音频保存在 `<workspace>/media`，不再写入系统临时目录。
-- 语音页提供「清理音频缓存」按钮，手动删除超过 1 分钟的 `tts-*.mp3`；只删普通文件，不跟随符号链接。
+- 语音页提供「清理音频缓存」按钮，手动删除超过 1 分钟的 `tts-*.mp3` 普通文件。手动清理与后台孤儿清理都只匹配 `tts-*.mp3` 普通文件：`.silk` 文件（已不再生成）、目录、符号链接和其他媒体都不会被删除或计入结果。
 
-## 1.1.0 边界
+## 边界
 
 1.1.2 起已删除 SILK 出站：QQ 直接把 MP3 作为 `file_type=3` 语音发送，微信把 MP3 作为文件附件发送；仍不支持在 PicoClaw 内上传参考音频做音色克隆（Voice Studio 的克隆音色需在平台控制台创建后填音色 ID）、Qwen3-TTS、Qwen 内联音色设计、每条回复自动转语音，也不会自动把超长音频拆成多条语音。Telegram 直接发送 MP3 语音气泡；企业微信原生语音条所需的 MP3 → AMR 转码不在本次范围内。明确的语音请求（例如“讲个笑话”“唱个歌”）会触发 `send_tts`，但这不等同于全量自动语音。

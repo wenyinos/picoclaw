@@ -7,7 +7,7 @@ title: .security.yml 配置参考
 
 使用 `.security.yml` 存放敏感值，并将结构配置保留在 `config.json`。
 
-对于配置 schema `2`，推荐采用如下分层：
+对于配置 schema `3`，推荐采用如下分层：
 
 - `config.json`：模型结构、路由、渠道开关、行为配置
 - `.security.yml`：API 密钥、Token、Secret
@@ -236,3 +236,6 @@ skills:
 - 将 `.security.yml` 添加到 `.gitignore`
 - 限制权限（`chmod 600 ~/.picoclaw/.security.yml`）
 - 在 `config.json` 保留可共享结构，在 `.security.yml` 放真实凭证
+- Dashboard/API/CLI 写入配置时通过跨进程锁串行化。`config.json` 与 `.security.yml`
+  先写入临时 `0600` 文件，再成对发布；第二次发布失败时会恢复旧的配置对，避免元数据
+  与密钥错配。并发编辑或迁移会重试或拒绝，而不是静默覆盖较新的值。

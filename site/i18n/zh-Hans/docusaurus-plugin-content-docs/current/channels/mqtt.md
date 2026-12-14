@@ -40,5 +40,12 @@ title: MQTT
 | `client_id` | string | 自动生成 | MQTT client ID |
 | `keep_alive` | int | broker 默认 | keep-alive 秒数 |
 | `qos` | int | `0` | 发布 QoS |
+| `tls_ca_file` | string | `""` | TLS broker 的可选自定义 CA 信任根；为空时使用系统根证书 |
+| `tls_client_cert_file` | string | `""` | 双向 TLS 的可选客户端证书 |
+| `tls_client_key_file` | string | `""` | 与 `tls_client_cert_file` 配对的客户端私钥 |
+
+## TLS
+
+使用 TLS broker 协议（`ssl://`、`tls://`、`tcps://`、`mqtts://`、`wss://`）时，客户端始终校验证书链与 broker 主机名（`ServerName`），不会关闭或降级校验；不受信任、过期或主机名不匹配的证书会导致连接失败。可用 `tls_ca_file` 信任私有 CA，用 `tls_client_cert_file`/`tls_client_key_file` 配置客户端证书认证。
 
 环境变量使用 `PICOCLAW_CHANNELS_MQTT_` 前缀，例如 `PICOCLAW_CHANNELS_MQTT_BROKER`。

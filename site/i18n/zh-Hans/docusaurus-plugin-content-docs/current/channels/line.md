@@ -57,3 +57,4 @@ picoclaw gateway
 
 - 在群聊中，机器人默认仅在被 @ 时响应（默认 `group_trigger.mention_only: true`）
 - 回复会引用原始消息
+- **出站仅支持文本**：LINE 不声明出站图片/语音/媒体能力，`SendMedia` 会明确拒绝媒体投递，`send_image`/`send_tts` 会在宿主能力门禁处被拒绝，不会发起图片搜索、下载或 TTS Provider 调用。不要把 LINE 当作支持原生图片或语音的通道。

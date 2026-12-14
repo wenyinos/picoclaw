@@ -9,13 +9,18 @@ title: Docker 部署
 
 ## Docker Compose 配置
 
+Compose 使用本仓库源码构建本地镜像
+（`picoclaw-local:agent`、`picoclaw-local:gateway`、`picoclaw-local:launcher`），
+不再使用上游 `docker.io/sipeed/picoclaw` 镜像；更新时执行 `docker compose ... build`
+或 `up --build` 本地重建。
+
 ```bash
 # 1. 克隆仓库
 git clone https://github.com/wenyinos/picoclaw.git
 cd picoclaw
 
 # 2. 首次运行 — 自动生成 docker/data/config.json 后退出
-docker compose -f docker/docker-compose.yml --profile gateway up
+docker compose -f docker/docker-compose.yml --profile gateway up --build
 # 容器输出 "First-run setup complete." 后停止。
 
 # 3. 设置 API Key
@@ -42,14 +47,23 @@ docker compose -f docker/docker-compose.yml --profile gateway up -d
 启动器提供基于浏览器的配置界面，监听端口 **18800**：
 
 ```bash
-docker compose -f docker/docker-compose.yml --profile launcher up -d
+docker compose -f docker/docker-compose.yml --profile launcher up -d --build
 ```
 
-打开 `http://localhost:18800` 即可管理模型、渠道和网关进程。
+打开 `http://localhost:18800` 即可管理模型、渠道和网关进程。宿主机端口默认绑定
+`127.0.0.1`（可用 `PICOCLAW_LAUNCHER_BIND` 修改宿主机绑定地址；容器内部监听
+`0.0.0.0`）。
 
 :::warning Dashboard 密码
 
-首次启动打开 `/launcher-setup` 创建控制台密码。控制台不再支持 `PICOCLAW_LAUNCHER_TOKEN` 或 `?token=` 登录。不要把 launcher 暴露到不受信任的网络或公网；如需暴露，请使用 TLS 和额外的访问层（反向代理、VPN 等）。
+首次启动打开 `/launcher-setup`，粘贴一次性设置令牌：容器内令牌写入
+`$PICOCLAW_HOME/launcher-setup-token`（bind mount 对应
+`docker/data/launcher-setup-token`，权限 0600），也可通过环境变量
+`PICOCLAW_LAUNCHER_SETUP_TOKEN` 提供。API 客户端使用
+`X-PicoClaw-Setup-Token` 请求头（或 JSON 的 `bootstrap_token`）。密码创建后令牌
+文件会被删除。控制台不再支持 `PICOCLAW_LAUNCHER_TOKEN` 或 `?token=` 登录。请保持
+默认回环绑定；不要把 launcher 暴露到不受信任的网络或公网；如需暴露，请使用 TLS
+和额外的访问层（反向代理、VPN 等）。
 :::
 
 ## Agent 模式
@@ -62,10 +76,28 @@ docker compose -f docker/docker-compose.yml run --rm picoclaw-agent -m "1+1 等�
 docker compose -f docker/docker-compose.yml run --rm picoclaw-agent
 ```
 
-## 更新
+## 构建元数据与版本核验
+
+构建前可导出 `PICOCLAW_VERSION`、`PICOCLAW_GIT_COMMIT`、`PICOCLAW_BUILD_TIME`；
+Compose 会把它们作为 `VERSION`、`GIT_COMMIT`、`BUILD_TIME` 构建参数传给两个
+Dockerfile。部署后运行以下命令核验镜像与构建标识：
 
 ```bash
-docker compose -f docker/docker-compose.yml pull
+docker compose -f docker/docker-compose.yml exec picoclaw-gateway picoclaw version
+# 启动器：在 Dashboard 查看版本（由 /api/system/version 提供），或直接检查镜像内二进制：
+docker compose -f docker/docker-compose.yml run --rm --entrypoint picoclaw picoclaw-launcher version
+```
+
+启动器镜像内嵌相同的构建元数据，并优先使用 gateway 二进制的 `picoclaw version`
+输出作为版本显示。
+
+## 更新
+
+源码或构建参数变化后本地重建镜像；本 fork 的本地镜像链没有 `docker compose pull`
+步骤。
+
+```bash
+docker compose -f docker/docker-compose.yml build
 docker compose -f docker/docker-compose.yml --profile gateway up -d
 ```
 

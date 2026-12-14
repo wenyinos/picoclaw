@@ -72,13 +72,18 @@ picoclaw onboard
 </Tabs>
 You can now configure PicoClaw from the terminal.
 
-4. To start PicoClaw Web UI, run:
+4. To start PicoClaw Web UI on loopback by default, run:
 
 ```bash
-picoclaw-launcher -no-browser -public
+picoclaw-launcher -no-browser
 ```
 
-Then open `http://<device-ip>:18800` in a browser on the same LAN.
+To open the Web UI from another device on the LAN, explicitly bind a LAN interface
+(`picoclaw-launcher -no-browser -public` or `-host <device-ip>`); this exposes the
+dashboard to that network, so protect it with TLS/your own access layer. Open
+`http://<device-ip>:18800` and enter the one-time setup token from
+`/root/.picoclaw/launcher-setup-token` (or `PICOCLAW_LAUNCHER_SETUP_TOKEN`) on first
+setup.
 
 ### Connect via MaixVision and Deploy PicoClaw
 
@@ -88,7 +93,23 @@ Then open `http://<device-ip>:18800` in a browser on the same LAN.
 	Script: [`install_picoclaw.py`](pathname:///scripts/maixcam/install_picoclaw.py)
 
 3. Click **Run**. PicoClaw will be downloaded and installed on the device, and the PicoClaw Web UI will start.
-4. Open `http://<device-ip>:18800` in a browser on the same LAN to access the PicoClaw Web UI.
+
+   Installer behavior:
+   - Defaults to release `v1.1.3`; pass `--version vX.Y.Z` to choose another
+     release tag, and `--action uninstall` to remove the installation and
+     `/root/.picoclaw`.
+   - Downloads the release asset and `checksums.txt` from `wenyinos/picoclaw` and
+     verifies the asset's SHA-256 before installing; a missing or mismatched
+     checksum aborts the install without touching the old installation.
+   - On ARM64 it installs the `.deb` with `dpkg`. On RISC-V64 it extracts into a
+     staging directory, requires `picoclaw` and `picoclaw-launcher` (the TUI binary
+     is optional), then atomically switches `/opt/picoclaw` and `/usr/bin` symlinks.
+     Any failure restores the previous installation and cleans the staging files.
+   - Starts `picoclaw-launcher -no-browser` on loopback only (no `-public`). The
+     script itself starts it on `127.0.0.1`; for LAN access, stop it and run
+     `picoclaw-launcher -no-browser -public` or `-host <device-ip>` explicitly, then
+     open `http://<device-ip>:18800` and enter the setup token from
+     `/root/.picoclaw/launcher-setup-token`.
 
 ## Usage example
 

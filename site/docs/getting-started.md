@@ -29,11 +29,17 @@ Or double-click `picoclaw-launcher` (`picoclaw-launcher.exe` on Windows).
 
 > `picoclaw onboard` is no longer maintained and is being phased out. Prefer `picoclaw-launcher`.
 
-2. Open `http://localhost:18800` and complete the following in the UI:
+2. Open `http://localhost:18800`. On first launch, finish `/launcher-setup` using
+   the one-time token from `~/.picoclaw/launcher-setup-token` (or
+   `PICOCLAW_LAUNCHER_SETUP_TOKEN`), then complete the following in the UI:
 - Add at least one LLM model and set it as default
 - Configure web search in the launcher or in config files; see [Web Search Setup](./configuration/web-search-setup.md)
 - Open `/memory` to check long-term memory status
 - Start Gateway in Launcher
+
+The launcher binds loopback by default. Remote access requires an explicit
+`-public`/`-host` or `PICOCLAW_LAUNCHER_HOST` binding plus your own TLS/access layer;
+see [Authentication](./configuration/token_authentication.md#launcher-dashboard-password).
 
 ![WebUI](/img/picoclaw-launcher.png)
 

@@ -55,7 +55,8 @@ make install
 
 ## 方式三：Docker Compose
 
-无需本地安装，直接运行。
+无需本地安装，直接运行。Compose 使用本仓库构建本地镜像
+（`picoclaw-local:agent`、`:gateway`、`:launcher`），不再拉取上游镜像。
 
 ```bash
 # 1. 克隆仓库
@@ -63,7 +64,7 @@ git clone https://github.com/wenyinos/picoclaw.git
 cd picoclaw
 
 # 2. 首次运行 — 自动生成 docker/data/config.json 后退出
-docker compose -f docker/docker-compose.yml --profile gateway up
+docker compose -f docker/docker-compose.yml --profile gateway up --build
 # 容器打印 "First-run setup complete." 后停止
 
 # 3. 设置 API Key
@@ -97,14 +98,20 @@ docker compose -f docker/docker-compose.yml run --rm picoclaw-agent
 
 ### Docker: 更新
 
+从本地仓库重新构建镜像，不再执行 `docker compose pull`。构建前可导出
+`PICOCLAW_VERSION`、`PICOCLAW_GIT_COMMIT`、`PICOCLAW_BUILD_TIME` 注入构建元数据，
+部署后用 `docker compose -f docker/docker-compose.yml exec picoclaw-gateway picoclaw version`
+核验，或在 Dashboard 查看启动器版本（`/api/system/version`）。详见
+[Docker 部署](./docker.md#构建元数据与版本核验)。
+
 ```bash
-docker compose -f docker/docker-compose.yml pull
+docker compose -f docker/docker-compose.yml build
 docker compose -f docker/docker-compose.yml --profile gateway up -d
 ```
 
 ## 低成本硬件部署
 
-PicoClaw 可以运行在几乎任何 Linux 设备上：
+PicoClaw 可以运行在几乎任何 Linux 设备上。MaixCam/MaixCam2 部署见[在 MaixCam / MaixCam2 上部署](./installation/maixcam.md)；MaixVision 安装器默认安装 `v1.1.3`（可用 `--version` 覆盖），用 `checksums.txt` 校验制品 SHA-256，暂存校验后原子切换并在失败时恢复旧安装，不再要求 `picoclaw-launcher-tui`。
 
 | 设备 | 价格 | 用途 |
 | --- | --- | --- |

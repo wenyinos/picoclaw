@@ -1,6 +1,6 @@
 # Voice synthesis
 
-PicoClaw 1.1.0 keeps the global voice-synthesis page and per-channel voice authorization, and corrects Telegram delivery: MP3 output from `send_tts` is sent as a native voice note without transcoding. Voice remains explicit: enabling a channel does not convert every assistant reply into audio; the model invokes `send_tts`.
+PicoClaw keeps the global voice-synthesis page and per-channel voice authorization, and corrects Telegram delivery: MP3 output from `send_tts` is sent as a native voice note without transcoding. Voice remains explicit: enabling a channel does not convert every assistant reply into audio; the model invokes `send_tts`.
 
 ## Configure a provider
 
@@ -56,7 +56,7 @@ Style mode supports two instruction sources:
 - `custom` (custom preset): uses the default style instruction for every style-mode request. Saving or testing fails when it is empty.
 - `auto` (auto-generate): ignores the backend preset. When the model calls `send_tts`, it passes a short `voice_request` and the text model generates a one-sentence style instruction.
 
-Qwen returns an audio URL; PicoClaw downloads it immediately, validates the actual MP3 content, stores it through the media store, and only then sends it to channels.
+Qwen returns an audio URL; PicoClaw downloads it immediately through the guarded download path, validates the actual MP3 structure (frames, not only a magic prefix), stores it through the media store, and only then sends it to channels.
 
 ### Voice Studio
 
@@ -72,9 +72,15 @@ Voice Studio is the Aliyun LingQue platform. The adapter maps the configured ori
 
 PicoClaw does not perform voice cloning and ships no built-in voice list, because available Voice Studio voice IDs depend on the platform and account. Open the Voice Studio console, pick a system voice or clone a voice, then paste its voice ID (UUID) into **Default voice**.
 
-Voice Studio supports `preset` and `style`. Requests always use `format=mp3` and `sample_rate=24000`; `volume=50`, `rate=1.0` and `pitch=1.0` are fixed defaults. The API returns an audio URL; PicoClaw downloads it immediately, validates the actual MP3 content, stores it through the media store, and only then sends it to channels.
+Voice Studio supports `preset` and `style`. Requests always use `format=mp3` and `sample_rate=24000`; `volume=50`, `rate=1.0` and `pitch=1.0` are fixed defaults. The API returns an audio URL; PicoClaw downloads it immediately through the guarded download path, validates the actual MP3 structure, stores it through the media store, and only then sends it to channels.
 
 All three providers output MP3.
+
+## MP3 validation, download safety and errors
+
+- **Real MP3 structure validation**: before caching or delivery, all three providers parse the full payload: ID3v2 synchsafe header/footer bounds and ID3v1, valid MPEG Layer III frame headers (version, bitrate, sample rate, channel mode, padding), contiguous complete frames with consistent stream parameters and at least two consecutive frames, plus Xing/Info/VBRI VBR header bounds. Prefix-only, truncated or corrupt payloads are rejected and never enter the media store or channels; no implicit transcoding or SILK conversion is performed.
+- **TTS audio URL download guard**: Qwen-Audio-TTS and Voice Studio audio URLs are fetched with the shared network destination guard (size limit, 60-second timeout, at most 5 redirects, no userinfo, no provider Authorization header). The initial URL, every redirect and the actual dialed IP are checked. Private, loopback, link-local and metadata addresses are rejected by default. For a self-hosted audio endpoint, configure the provider's `private_host_whitelist` (IP/CIDR entries) or `allow_private_hosts: true`; both are empty/false by default.
+- **Sanitized provider errors**: provider HTTP failures are reported as a typed error with provider, status code, category (`auth`, `rate_limit`, `transient`, `request`) and an optional upstream request ID. The upstream response body is never echoed into errors, dashboard responses or logs (logs keep status, category, request ID, body length and a SHA-256 digest prefix). The Voice test endpoint maps auth failures to 401/403, rate limits to 429, transient/5xx failures to 502 and request errors to 400.
 
 ## Enable channels
 
@@ -177,6 +183,13 @@ A typical QQ configuration after manual opt-in:
 
 API keys never appear in `config.json`. The dashboard writes them to `.security.yml` with owner-only permissions and only reports whether a key is configured.
 
+Each provider profile also accepts two private-destination fields used by the Qwen-Audio-TTS and Voice Studio audio URL download guard:
+
+| Field | Default | Description |
+| --- | --- | --- |
+| `private_host_whitelist` | `[]` | IP/CIDR allowlist for private or loopback audio URLs returned by the provider |
+| `allow_private_hosts` | `false` | Explicitly allow any private destination for self-hosted TTS audio URLs |
+
 The legacy `voice.tts_model_name` and `model_list` path remains supported when no direct `voice.tts.active_provider` is saved. Existing configurations are not migrated automatically.
 
 ## Output and cleanup
@@ -188,7 +201,7 @@ The legacy `voice.tts_model_name` and `model_list` path remains supported when n
 - QQ sends audio up to 60 seconds as a voice message. Longer or unparseable audio falls back to a file attachment.
 - Generated audio uses the shared media cleanup policy. Expired, unregistered `tts-*.mp3` files are also removed without deleting other media.
 - TTS audio is stored under `<workspace>/media`, not the system temporary directory.
-- The Voice page exposes **Clean audio cache**, which removes `tts-*.mp3` files older than one minute. It only removes regular files and never follows symlinks.
+- The Voice page exposes **Clean audio cache**, which removes regular `tts-*.mp3` files older than one minute. Both manual cleanup and background orphan cleanup only match `tts-*.mp3` regular files: `.silk` files (no longer produced), directories, symlinks and unrelated media are never deleted or counted.
 
 ## Boundaries
 

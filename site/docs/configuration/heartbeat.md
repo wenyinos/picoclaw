@@ -37,6 +37,20 @@ The agent reads this file every 30 minutes (configurable) and executes any tasks
 - `PICOCLAW_HEARTBEAT_ENABLED=false` — disable heartbeat
 - `PICOCLAW_HEARTBEAT_INTERVAL=60` — change interval
 
+## Destination and delivery rules
+
+- Heartbeats only deliver to an explicitly private one-to-one destination
+  (`direct`/`private`) taken from one atomic snapshot of the last *real* inbound
+  conversation. Synthetic heartbeat turns never overwrite that snapshot.
+- Group, channel, unknown or empty destinations fail closed before any model turn
+  or proactive candidate is evaluated; the result is not sent.
+- Only an exact `HEARTBEAT_OK` response is treated as silent. Other replies are sent
+  once to the validated private destination and their delivery outcome is recorded
+  as sent, failed or unknown; failures/unknowns do not look like success.
+- Heartbeat proactive candidates (see [Proactive delivery](../proactive-delivery.md))
+  retry failed or unknown deliveries at most three times with a 10-minute backoff
+  before giving up; a delivered or explicitly silent outcome is not retried.
+
 ## Async Tasks with Spawn
 
 For long-running tasks (web search, API calls), use the `spawn` tool to create a **subagent**:

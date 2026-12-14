@@ -233,7 +233,13 @@ title: 完整配置参考
       "reasoning_channel_id": "",
       "settings": {
         "host": "0.0.0.0",
-        "port": 18790
+        "port": 18790,
+        "devices": [
+          {
+            "device_id": "cam-01",
+            "secret": "YOUR_DEVICE_SECRET"
+          }
+        ]
       }
     },
     "whatsapp": {
@@ -337,7 +343,7 @@ title: 完整配置参考
 | `model` | string | — | **已废弃**：请使用 `model_name` |
 | `model_fallbacks` | array | [] | 备用模型名列表，主模型失败时按顺序尝试 |
 | `max_tokens` | int | 32768 | 每次响应最大 token 数 |
-| `temperature` | float | — | LLM 温度（省略则使用提供商默认值） |
+| `temperature` | float | — | LLM 温度 0–2。在 Dashboard 留空保存会写入 `null` 恢复提供商默认值；显式 `0` 会保留 |
 | `max_tool_iterations` | int | 50 | 每次请求最多工具调用次数 |
 | `max_parallel_turns` | int | 1 | 最大并行会话轮次（1 = 串行，最大 8；同一会话始终串行） |
 | `bot_language` | string | `zh` | 机器人固定命令/菜单/help/usage/错误语言：`zh`、`en`、`pt-BR`、`bn-IN`、`cs`；模型自由回复不强制 |
@@ -355,6 +361,32 @@ title: 完整配置参考
 | `threshold` | float | — | 复杂度评分阈值 [0,1]；评分 >= 阈值使用主模型，低于阈值使用 `light_model` |
 
 启用后，PicoClaw 会根据消息的结构特征（长度、代码块、工具调用历史、对话深度、附件）对每条消息评分，将简单消息路由到更轻量/低成本的模型。
+
+### `session`
+
+| 字段 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `dm_scope` | string | 由 `dimensions` 推导 | 私聊会话作用域预设：`per-channel-peer`、`per-channel`、`per-peer` 或 `global`。仅在 `dimensions` 为空时生效。 |
+| `dimensions` | array | `[]` | 显式会话键维度（如 `["chat","topic"]`），优先于 `dm_scope`；自定义值会让 `dm_scope` 保持为空。 |
+| `identity_links` | object | `{}` | 会话/身份解析的别名映射 |
+
+Dashboard 会把没有匹配预设的自定义 `dimensions` 视为“自定义作用域”：保存其他无关设置时不会提交 `session.dm_scope`，保留现有维度与路由。只有显式切换预设才会提交新作用域；后端仅在 `dm_scope` 确实变化或补丁包含显式 `dimensions` 时才重建派生维度。
+
+### `evolution`
+
+| 字段 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `llm_enabled` | bool | `false` | Evolution 冷路径/评判/草稿模型调用的独立开关；关闭时仅使用本地启发式。 |
+| `llm_allowed_receivers` | array | `[]` | 授权接收方，格式为 `provider` 或 `provider/model`。空列表表示不进行任何外部模型调用；每次调用都会检查该列表，私密或缺少可信来源标记的记录不会外发。 |
+
+### `voice.tts`
+
+`voice.tts.providers.<id>` 下的配置还支持：
+
+| 字段 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `private_host_whitelist` | array | `[]` | 显式允许 Qwen-Audio-TTS 或 Voice Studio 返回的私有/回环音频 URL 的 IP/CIDR 白名单；为空时阻止私有目的地。 |
+| `allow_private_hosts` | bool | `false` | 显式允许自托管 TTS 音频 URL 使用任意私有目的地；下载守卫会检查初始 URL、重定向和实际拨号 IP。 |
 
 ### `model_list[]`
 
@@ -376,8 +408,8 @@ title: 完整配置参考
 | `extra_body` | object | 否 | 注入 API 请求体的额外字段 |
 | `custom_headers` | object | 否 | 注入到该 provider 每次请求的额外 HTTP 头（仅 HTTP 类 provider 有效） |
 
-:::note Schema V2 中 API Key 行为
-在配置 schema V2 中，`config.json` 的 `model_list[].api_key` 会被忽略。请使用 `api_keys`，并优先将真实密钥写入 `.security.yml`。从 V0/V1 迁移时，旧的 `api_key` 与 `api_keys` 会自动合并为 `api_keys`。API 密钥支持 `SecureString` 格式：明文、`enc://<base64>`、`file://<path>`。详见[凭证加密](../credential-encryption.md)。
+:::note Schema V3 中 API Key 行为
+在配置 schema V3 中，`config.json` 的 `model_list[].api_key` 不是合法字段，会触发严格未知字段校验失败。请使用 `api_keys`，并优先将真实密钥写入 `.security.yml`。从 V1 到 V2 迁移时，旧的 `api_key` 会合并进 `api_keys`。API 密钥支持 `SecureString` 格式：明文、`enc://<base64>`、`file://<path>`。详见[凭证加密](../credential-encryption.md)。
 :::
 
 ### `gateway`
@@ -442,7 +474,11 @@ PicoClaw 支持专用的 `.security.yml` 文件来存储敏感凭证（API 密�
 2. **.security.yml**：覆盖 `config.json` 中同路径字段
 3. **config.json**：基础值
 
-对于 schema V2 的 `model_list`，`config.json` 中的 `api_key` 会被忽略，请使用 `.security.yml` + `api_keys`。
+对于 schema V3 的 `model_list`，`config.json` 中的单数 `api_key` 是非法字段，请使用 `.security.yml` + `api_keys`。
+
+### 配置写入安全
+
+Dashboard/API/CLI 的配置写入通过跨进程锁串行化。`config.json` 与 `.security.yml` 先写入临时 `0600` 文件，再成对发布；若第二次发布失败，会恢复旧的配置对，避免元数据与密钥落在不同代次。并发迁移/修改会被重试或拒绝，不会静默覆盖较新的编辑。停用 MCP 服务器时，其 `headers` 与 `env` 仍可编辑保存；URL/命令校验只在该服务器启用时生效。
 
 关于 `.security.yml` 的字段路径、映射规则和完整示例，请参考[`.security.yml 配置参考`](./security-reference.md)。
 
