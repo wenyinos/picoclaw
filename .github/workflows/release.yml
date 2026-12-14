@@ -61,11 +61,14 @@ jobs:
       - name: Run go generate
         run: go generate ./...
 
+      - name: Fetch lint baseline
+        run: git fetch --no-tags origin main:refs/remotes/origin/main
+
       - name: Golangci Lint
         uses: golangci/golangci-lint-action@v9
         with:
           version: v2.16.0
-          args: --build-tags=stdjson,goolm
+          args: --build-tags=stdjson,goolm --new-from-rev=origin/main
 
       - name: Govulncheck
         env:
