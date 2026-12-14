@@ -182,9 +182,9 @@ Example clean web policy:
 PicoClaw's updater accepts only the official repository (`wenyinos/picoclaw`) and official `stable`/`nightly` channels. The dashboard update endpoint (`POST /api/update`) accepts only `channel` (`stable` or `nightly`, default `stable`) and always targets the fixed `picoclaw-launcher` binary; requests containing `url` or `binary` are rejected. The CLI `picoclaw update` accepts `--url` only for the official repository unless `--allow-custom-source` is explicitly passed, plus optional `--platform` and `--arch`.
 
 - URLs must use HTTPS, match the official host/path allowlist (release assets must come from the official repository download prefix or API), and redirects are restricted to allowed HTTPS hosts; cross-origin credential-bearing redirects are refused and user info/ports are rejected.
-- Release metadata must provide a strict SHA-256 checksum, an asset matching the target platform/architecture, and a matching target binary name. The archive is verified against the downloaded checksum, and a publisher minisign signature (`<asset>.minisig`) is required before extraction.
-- `officialReleasePublicKey` is empty by default, so self-update fails closed (`no trusted release signing key configured`) until a release build injects the official minisign public key via ldflags. Release assets must include the matching `.minisig` file. Custom sources allowed by the CLI still require a valid publisher signature and checksum.
-- Any source, signature, checksum, platform, architecture or target mismatch leaves the existing executable untouched.
+- Release metadata must provide a strict SHA-256 checksum, an asset matching the target platform/architecture, and a matching target binary name. The archive is verified against the downloaded checksum. Publisher signature verification is not implemented; checksum metadata is the remaining integrity check.
+- Custom sources allowed by the CLI still require a checksum and are still restricted to HTTPS. A checksum supplied by the same release metadata does not provide independent publisher provenance; verify release sources separately.
+- Any source, checksum, platform, architecture or target mismatch leaves the existing executable untouched.
 
 ### Global System Prompt
 

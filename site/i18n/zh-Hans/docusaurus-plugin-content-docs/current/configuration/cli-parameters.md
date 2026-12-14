@@ -690,16 +690,15 @@ picoclaw update [flags]
 | 参数 | 缩写 | 说明 |
 | --- | --- | --- |
 | `--url` | `-u` | 官方 Release URL 或发布页；非官方 HTTPS 源必须同时使用 `--allow-custom-source` |
-| `--allow-custom-source` | | 显式允许非官方 HTTPS 发布源（仍强制校验发布者签名与校验和） |
+| `--allow-custom-source` | | 显式允许非官方 HTTPS 发布源（仍强制校验校验和） |
 | `--platform` | | 目标平台（默认当前系统） |
 | `--arch` | | 目标架构（默认当前架构） |
 
 更新规则与校验：
 
 - 只有 `wenyinos/picoclaw` 的发布属于官方源。Dashboard 更新 API 只接受 `stable`（默认）或 `nightly`，固定更新 `picoclaw-launcher`，并拒绝自定义 `url`/`binary` 字段（HTTP 400）。
-- 每次更新都要求匹配的 SHA-256 校验和与有效的 minisign 发布者签名（`.minisig`）；签名/制品缺失或不匹配时不会替换当前二进制。
-- 受信 minisign 公钥不会无条件内置：正式构建必须在构建时注入公钥；未配置受信公钥时更新故障关闭。
-- 自定义源仍只允许 HTTPS，且仍需发布者签名；CLI 未带 `--allow-custom-source` 时会拒绝自定义 `--url`。
+- 每次更新都要求匹配的 SHA-256 校验和与匹配平台/架构的制品；摘要元数据是当前剩余的内容完整性检查。
+- 自定义源仍只允许 HTTPS，且仍需提供校验和；CLI 未带 `--allow-custom-source` 时会拒绝自定义 `--url`。与 Release 同源提供的摘要不等同于独立的发布者来源证明。
 
 ---
 

@@ -180,9 +180,9 @@ PicoClaw 将数据存储在您配置的工作区中（默认：`~/.picoclaw/work
 PicoClaw 更新器只接受官方仓库（`wenyinos/picoclaw`）和官方 `stable`/`nightly` 渠道。后台更新接口（`POST /api/update`）只接受 `channel`（`stable` 或 `nightly`，默认 `stable`），并固定更新 `picoclaw-launcher`；请求携带 `url` 或 `binary` 会被拒绝。CLI `picoclaw update` 的 `--url` 默认只能指向官方仓库，只有显式传入 `--allow-custom-source` 才允许自定义来源，另支持 `--platform` 与 `--arch`。
 
 - URL 必须使用 HTTPS、匹配官方主机/路径白名单（release 资产必须来自官方仓库下载前缀或 API），重定向限制在允许的 HTTPS 主机内；跨源携带凭据的重定向、URL 用户信息和非法端口会被拒绝。
-- release 元数据必须提供严格 SHA-256 摘要、与目标平台/架构匹配的资产以及匹配的目标二进制名。归档必须通过下载摘要校验，并在解压前验证发布者的 minisign 签名（`<asset>.minisig`）。
-- `officialReleasePublicKey` 默认为空，因此未在构建时通过 ldflags 注入官方 minisign 公钥之前，自更新按 fail-closed 拒绝（`no trusted release signing key configured`）。Release 资产必须同时提供对应的 `.minisig` 文件。即使 CLI 显式允许自定义来源，仍必须提供有效发布者签名与摘要。
-- 来源、签名、摘要、平台、架构或目标二进制任一不符时，不会替换现有程序。
+- release 元数据必须提供严格 SHA-256 摘要、与目标平台/架构匹配的资产以及匹配的目标二进制名。归档必须通过下载摘要校验。当前不包含发布者签名校验；摘要元数据是剩余的内容完整性检查。
+- 即使 CLI 显式允许自定义来源，仍必须提供摘要且只允许 HTTPS。与 Release 同源提供的摘要不等同于独立的发布者来源证明；应另行确认发布源可信。
+- 来源、摘要、平台、架构或目标二进制任一不符时，不会替换现有程序。
 
 ### 全局系统提示词
 

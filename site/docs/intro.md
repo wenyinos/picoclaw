@@ -245,9 +245,9 @@ The 0.7.26 one-time Database repair wizard remains available. See the
   `PICOCLAW_LAUNCHER_SETUP_TOKEN`.
 - Docker Compose builds local `picoclaw-local:*` images and does not pull upstream
   images; rebuild with `docker compose ... build` or `up --build`.
-- Official updates require a build-injected minisign public key (otherwise fail
-  closed), verify checksum and signature, and the dashboard only updates the fixed
-  `picoclaw-launcher` target for `stable`/`nightly`.
+- Official updates verify a matching SHA-256 checksum and update the fixed
+  `picoclaw-launcher` target for `stable`/`nightly`. Publisher signature
+  verification is not implemented.
 - Voice TTS validates full MP3 structure, sanitizes provider errors and blocks
   private audio URL destinations unless explicitly configured; manual/background
   cleanup only removes regular `tts-*.mp3` files older than one minute.

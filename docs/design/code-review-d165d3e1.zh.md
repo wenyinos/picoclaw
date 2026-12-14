@@ -455,7 +455,7 @@
 
 ### 实施边界与运维前提
 
-- 更新器默认 `officialReleasePublicKey` 为空，未注入受信 minisign 公钥前自更新按 fail-closed 拒绝；正式发布需在构建 ldflags 注入公钥，并在 Release 资产提供对应 `.minisig` 文件并完成签名密钥管理。
+- 更新器当前按 owner 要求彻底移除发布者签名校验：删除签名校验代码、相关依赖与公钥变量；仍强制官方仓库/渠道、固定目标、HTTPS 主机与路径限制、严格 SHA-256、平台/架构与目标二进制名校验。
 - 发布工作流已改为默认创建草稿、校验制品后再按输入发布，但本次未执行任何发布动作；`workflow_dispatch` 参数与外部 TOS/Docker/MaixCam 真实环境仍需在受保护环境完成发布演练。
 - 渠道真实租户/平台验收（飞书、钉钉、WhatsApp、Email 认证头、MQTT Broker、WeComApp 回调、MaixCam 设备、Discord 语音）与真实第三方 Provider/CLI 集成仍依赖部署环境，代码测试以桩/协议/fixture 覆盖。
 - 图片未知格式（无 DecodeConfig 解码器的 WebP/BMP 等）按 fail-closed 拒绝；ASR 分段/并发/超时与图片像素预算当前为包内常量；TTS 私网白名单通过 `config.json` 字段配置，未扩展 Dashboard 表单。

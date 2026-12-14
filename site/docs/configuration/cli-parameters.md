@@ -690,16 +690,15 @@ picoclaw update [flags]
 | Parameter | Short | Description |
 | --- | --- | --- |
 | `--url` | `-u` | Official release URL or release page; a non-official HTTPS source requires `--allow-custom-source` |
-| `--allow-custom-source` | | Explicitly allow a non-official HTTPS release source (publisher signature and checksum are still required) |
+| `--allow-custom-source` | | Explicitly allow a non-official HTTPS release source (checksum is still required) |
 | `--platform` | | Target platform (default: current OS) |
 | `--arch` | | Target architecture (default: current architecture) |
 
 Update rules and verification:
 
 - Only `wenyinos/picoclaw` releases are official. The dashboard update API accepts only `stable` (default) or `nightly`, always updates `picoclaw-launcher`, and rejects custom `url`/`binary` fields with HTTP 400.
-- Every update requires a matching SHA-256 checksum and a valid minisign publisher signature (`.minisig`); an invalid or missing signature/asset leaves the running binary unchanged.
-- The trusted minisign public key is not embedded unconditionally: release builds must inject it at build time. If no trusted key is configured, updates fail closed.
-- Custom sources are still restricted to HTTPS and still require the publisher signature; the CLI refuses a custom `--url` without `--allow-custom-source`.
+- Every update requires a matching SHA-256 checksum and a matching platform/architecture asset; checksum metadata is the remaining integrity check.
+- Custom sources are still restricted to HTTPS and still require a checksum; the CLI refuses a custom `--url` without `--allow-custom-source`. A checksum supplied alongside the release does not provide independent publisher provenance.
 
 ---
 

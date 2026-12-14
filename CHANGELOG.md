@@ -34,7 +34,7 @@
 
 - Launcher 默认只监听回环；首次设置密码需要一次性 setup token（`$PICOCLAW_HOME/launcher-setup-token` 0600 或 `PICOCLAW_LAUNCHER_SETUP_TOKEN`，请求头 `X-PicoClaw-Setup-Token` 或 JSON `bootstrap_token`），密码存储原子仅空初始化，并发 setup 返回 409。
 - Dashboard 会话改为服务端独立随机令牌哈希 + TTL；登出只吊销当前会话，改密吊销全部会话，重启失效；登录限流与访问控制共用可信代理 `ClientIPResolver`，桶上限 4096。
-- 更新器只接受官方仓库 `wenyinos/picoclaw` 的 `stable`/`nightly` 渠道与固定目标二进制；Dashboard 拒绝自定义 `url`/`binary`；增加 HTTPS 主机白名单、跨源重定向限制、严格摘要、平台/架构与二进制名校验、minisign `.minisig` 校验；`officialReleasePublicKey` 默认空 fail-closed，需发布构建通过 ldflags 注入公钥；CLI 自定义源需 `--allow-custom-source`。
+- 更新器只接受官方仓库 `wenyinos/picoclaw` 的 `stable`/`nightly` 渠道与固定目标二进制；Dashboard 拒绝自定义 `url`/`binary`；增加 HTTPS 主机白名单、跨源重定向限制、严格摘要、平台/架构与二进制名校验；仍强制 SHA-256 摘要，CLI 自定义源需 `--allow-custom-source`。
 - 配置保存统一写锁与 `config.json`/`.security.yml` 两文件原子配对（失败回滚、0600）；保存无关设置不覆盖自定义 `session.dimensions`；停用 MCP 保留 headers/env 草稿；清空温度提交 `null` 恢复默认。配置热重载使用主配置+`.security.yml` 复合内容哈希，latest-wins，候选服务/渠道先启动再切换，失败保留旧代；Cron 创建/更新单次原子持久化。
 - 前端修复记忆修复预览竞态 guard；Instructions GET 返回 revision/ETag、PUT 要求 If-Match（缺失 428/过期 412），读取失败禁编辑并可重试；聊天切换用代次防止晚到历史覆盖；Cron 仅改名不提交 schedule；会话历史 API 支持 `limit`/`before` 分页，前端默认最近 80 条并上滑加载。
 - 五语言补齐缺失键并新增 `pnpm run check:i18n` 脚本校验键集合、占位符与复数形状。
@@ -57,6 +57,7 @@
 ### 更正
 
 - v1.1.2 曾记录“历史 `tts-*.silk` 缓存仍会被清理”。当前合同已更正：手动清理与后台孤儿清理只匹配 `tts-*.mp3` 普通文件，`.silk` 文件保留不动。
+- 更新器曾要求发布者签名与构建注入公钥；当前已彻底移除签名校验代码、相关依赖与公钥变量，只保留官方来源、严格 SHA-256、平台/架构与固定目标校验。
 
 ### 验证入口
 

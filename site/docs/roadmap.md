@@ -314,9 +314,9 @@ production capabilities in 1.1.0:
 - **Updater trust**: updates only target the official `wenyinos/picoclaw` repository
   (`stable`/`nightly`; the dashboard API always replaces `picoclaw-launcher` and
   rejects custom `url`/`binary`). Verification requires a matching SHA-256 checksum
-  and minisign publisher signature; builds must inject the trusted public key and
-  fail closed when it is absent. CLI custom HTTPS sources require
-  `--allow-custom-source`.
+  and a matching platform/architecture asset. Publisher signature verification is
+  not implemented. CLI custom HTTPS sources still require `--allow-custom-source`
+  and a checksum.
 - **Dashboard exposure**: the launcher binds loopback by default; `-public`/`-host`
   or `PICOCLAW_LAUNCHER_HOST` is an explicit exposure. First password setup requires
   the local one-time token (`$PICOCLAW_HOME/launcher-setup-token` or

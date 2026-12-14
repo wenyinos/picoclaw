@@ -19,8 +19,6 @@ import (
 	"strings"
 	"time"
 
-	"aead.dev/minisign"
-	"github.com/minio/selfupdate"
 	"github.com/spf13/cobra"
 
 	"github.com/sipeed/picoclaw/pkg/config"
@@ -34,12 +32,6 @@ import (
 // TLS handshake, response header wait), supply a custom Transport with
 // an appropriately configured net.Dialer.
 var httpClient = &http.Client{Timeout: 2 * time.Minute}
-
-// officialReleasePublicKey is the trusted minisign public key (full public key
-// text or base64 key) used to verify official release archives. It is empty by
-// default so updates fail closed until a release build injects the official
-// key (for example via -ldflags -X on this variable).
-var officialReleasePublicKey string
 
 const (
 	officialReleaseOwner          = "wenyinos"
@@ -146,76 +138,10 @@ func getWithPolicy(policy sourcePolicy, rawURL string, asset bool) (*http.Respon
 	return utils.DoRequestWithRetry(policy.newHTTPClient(), req)
 }
 
-func trustedReleasePublicKey() (minisign.PublicKey, error) {
-	keyText := strings.TrimSpace(officialReleasePublicKey)
-	if keyText == "" {
-		return minisign.PublicKey{}, fmt.Errorf("no trusted release signing key configured")
-	}
-	var pub minisign.PublicKey
-	if err := pub.UnmarshalText([]byte(keyText)); err != nil {
-		return minisign.PublicKey{}, fmt.Errorf("invalid trusted release signing key: %w", err)
-	}
-	return pub, nil
-}
-
-func verifyMinisignSignature(pub minisign.PublicKey, archivePath string, sigBytes []byte) error {
-	var sig minisign.Signature
-	if err := sig.UnmarshalText(sigBytes); err != nil {
-		return fmt.Errorf("invalid release signature: %w", err)
-	}
-	if sig.Algorithm == minisign.HashEdDSA {
-		f, err := os.Open(archivePath)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		r := minisign.NewReader(f)
-		if _, err := io.Copy(io.Discard, r); err != nil {
-			return err
-		}
-		if !r.Verify(pub, sigBytes) {
-			return fmt.Errorf("release signature verification failed")
-		}
-		return nil
-	}
-	data, err := os.ReadFile(archivePath)
-	if err != nil {
-		return err
-	}
-	if !minisign.Verify(pub, data, sigBytes) {
-		return fmt.Errorf("release signature verification failed")
-	}
-	return nil
-}
-
-func verifyReleaseSignature(policy sourcePolicy, archivePath, signatureURL string) error {
-	pub, err := trustedReleasePublicKey()
-	if err != nil {
-		return err
-	}
-	resp, err := getWithPolicy(policy, signatureURL, true)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("failed to download release signature: status %d", resp.StatusCode)
-	}
-	sigBytes, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-	if err != nil {
-		return err
-	}
-	if len(sigBytes) == 0 {
-		return fmt.Errorf("empty release signature")
-	}
-	return verifyMinisignSignature(pub, archivePath, sigBytes)
-}
-
 // DownloadAndExtractRelease downloads an official release archive and verifies
-// its checksum and publisher signature before extracting it to a temporary
-// directory. It returns the extraction directory on success. If releaseURL is
-// empty, the latest official release is used. platform/arch select the asset
-// (e.g. "linux", "amd64").
+// its checksum before extracting it to a temporary directory. It returns the
+// extraction directory on success. If releaseURL is empty, the latest official
+// release is used. platform/arch select the asset (e.g. "linux", "amd64").
 func DownloadAndExtractRelease(releaseURL, platform, arch string) (string, error) {
 	return downloadAndExtractRelease(releaseURL, platform, arch, false)
 }
@@ -284,9 +210,6 @@ func downloadAndExtractRelease(releaseURL, platform, arch string, allowCustom bo
 	if !strings.EqualFold(got, asset.Checksum) {
 		return "", fmt.Errorf("checksum mismatch: got %s expected %s", got, asset.Checksum)
 	}
-	if err := verifyReleaseSignature(policy, tmpPath, asset.SignatureURL); err != nil {
-		return "", err
-	}
 
 	destDir, err := os.MkdirTemp("", "picoclaw-extract-*")
 	if err != nil {
@@ -313,9 +236,9 @@ func validateProgramName(programName string) error {
 }
 
 // UpdateSelfFromRelease downloads an official release matching the given
-// parameters, verifies its checksum and publisher signature, extracts it and
+// parameters, verifies its checksum, extracts it and
 // applies the binary named programName to update the currently running
-// executable using minio/selfupdate. releaseURL must refer to the official
+// executable using an atomic rename. releaseURL must refer to the official
 // repository; use UpdateSelfFromCustomSource for an explicit custom source.
 // If releaseURL is empty, the latest official release is used. If platform or
 // arch is empty, runtime values are used.
@@ -324,7 +247,7 @@ func UpdateSelfFromRelease(releaseURL, platform, arch, programName string) error
 }
 
 // UpdateSelfFromCustomSource updates from an explicitly authorized non-official
-// HTTPS source. The publisher signature and checksum are still required.
+// HTTPS source. The checksum is still required.
 func UpdateSelfFromCustomSource(releaseURL, platform, arch, programName string) error {
 	return updateSelfFromRelease(releaseURL, platform, arch, programName, true, "")
 }
@@ -359,24 +282,69 @@ func updateSelfFromRelease(releaseURL, platform, arch, programName string, allow
 		_ = os.Chmod(binPath, 0o755)
 	}
 
-	f, err := os.Open(binPath)
+	if err := applyUpdateBinary(binPath, targetPath); err != nil {
+		return fmt.Errorf("apply update: %w", err)
+	}
+	return nil
+}
+
+func applyUpdateBinary(sourcePath, targetPath string) error {
+	keepBackup := false
+	if targetPath == "" {
+		exePath, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		targetPath = exePath
+		keepBackup = true
+	}
+	source, err := os.Open(sourcePath)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer source.Close()
 
-	opts := selfupdate.Options{TargetPath: targetPath}
-	// Backup current executable so we can roll back if needed.
-	if targetPath == "" {
-		if exePath, err := os.Executable(); err == nil {
-			opts.OldSavePath = exePath + ".old"
-		}
+	dir := filepath.Dir(targetPath)
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(targetPath)+".new-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanupTmp := func() { _ = os.Remove(tmpPath) }
+	if _, err := io.Copy(tmp, source); err != nil {
+		_ = tmp.Close()
+		cleanupTmp()
+		return err
+	}
+	if err := tmp.Chmod(0o755); err != nil {
+		_ = tmp.Close()
+		cleanupTmp()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		cleanupTmp()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		cleanupTmp()
+		return err
 	}
 
-	if err := selfupdate.Apply(f, opts); err != nil {
-		return fmt.Errorf("apply update: %w", err)
+	oldPath := targetPath + ".old"
+	_ = os.Remove(oldPath)
+	if err := os.Rename(targetPath, oldPath); err != nil {
+		cleanupTmp()
+		return err
 	}
-
+	if err := os.Rename(tmpPath, targetPath); err != nil {
+		_ = os.Rename(oldPath, targetPath)
+		cleanupTmp()
+		return err
+	}
+	if !keepBackup {
+		_ = os.Remove(oldPath)
+	}
 	return nil
 }
 
@@ -449,10 +417,9 @@ type releaseJSON struct {
 }
 
 type releaseAssetInfo struct {
-	URL          string
-	Name         string
-	Checksum     string
-	SignatureURL string
+	URL      string
+	Name     string
+	Checksum string
 }
 
 func officialReleaseAPIURL(releaseURL string) (string, bool) {
@@ -705,26 +672,10 @@ func findReleaseAsset(
 		}
 	}
 
-	sigName := selected.Name + ".minisig"
-	signatureURL := ""
-	for _, a := range data.Assets {
-		if a.Name == sigName {
-			signatureURL = a.BrowserDownloadURL
-			break
-		}
-	}
-	if signatureURL == "" {
-		return nil, policy, fmt.Errorf("no signature found for asset %s", selected.Name)
-	}
-	if err := policy.validateURL(signatureURL, true); err != nil {
-		return nil, policy, err
-	}
-
 	return &releaseAssetInfo{
-		URL:          selected.BrowserDownloadURL,
-		Name:         selected.Name,
-		Checksum:     checksum,
-		SignatureURL: signatureURL,
+		URL:      selected.BrowserDownloadURL,
+		Name:     selected.Name,
+		Checksum: checksum,
 	}, policy, nil
 }
 
@@ -1029,7 +980,7 @@ func NewUpdateCommand(binaryName string) *cobra.Command {
 	cmd.Flags().StringVarP(&urlStr, "url", "u", "",
 		"Official release URL or release page (custom sources require --allow-custom-source)")
 	cmd.Flags().BoolVar(&allowCustomSource, "allow-custom-source", false,
-		"Explicitly allow a non-official HTTPS update source (publisher signature is still required)")
+		"Explicitly allow a non-official HTTPS update source (checksum is still required)")
 	cmd.Flags().StringVar(&platform, "platform", "", "Target platform (default: runtime.GOOS)")
 	cmd.Flags().StringVar(&arch, "arch", "", "Target arch (default: runtime.GOARCH)")
 	return cmd

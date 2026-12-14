@@ -29,7 +29,6 @@ require (
 	github.com/larksuite/oapi-sdk-go/v3 v3.14.0
 	github.com/line/line-bot-sdk-go/v8 v8.24.0
 	github.com/mdp/qrterminal/v3 v3.2.1
-	github.com/minio/selfupdate v0.6.0
 	github.com/modelcontextprotocol/go-sdk v1.9.0
 	github.com/muesli/termenv v0.16.0
 	github.com/mymmrac/telego v1.14.0
@@ -60,7 +59,6 @@ require (
 )
 
 require (
-	aead.dev/minisign v0.2.1 // indirect
 	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/Azure/azure-sdk-for-go/sdk/internal v1.13.0 // indirect
 	github.com/AzureAD/microsoft-authentication-library-for-go v1.10.1 // indirect

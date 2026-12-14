@@ -153,7 +153,7 @@ IM 能力面：
 
 - Launcher 默认监听回环地址；首次设置需要 `$PICOCLAW_HOME/launcher-setup-token` 或 `PICOCLAW_LAUNCHER_SETUP_TOKEN` 提供的一次性令牌。
 - Docker Compose 从本仓库构建本地 `picoclaw-local:*` 镜像，不拉取上游镜像；更新时用 `docker compose ... build` 或 `up --build` 重建。
-- 官方更新要求构建时注入的 minisign 公钥（否则故障关闭），校验校验和与签名；Dashboard 只对固定目标 `picoclaw-launcher` 执行 `stable`/`nightly` 更新。
+- 官方更新校验匹配的 SHA-256 校验和，Dashboard 只对固定目标 `picoclaw-launcher` 执行 `stable`/`nightly` 更新。当前不包含发布者签名校验。
 - 语音 TTS 校验完整 MP3 结构、脱敏 Provider 错误，并默认拒绝私有音频 URL 目的地（需显式配置）；手动与后台清理只删除超过 1 分钟的普通 `tts-*.mp3` 文件。
 - 图片输入拒绝未知/不支持的格式与超限像素头，不回退原图。LINE 出站仅支持文本；Email 要求认证且对齐的邮件头；MQTT 始终校验 TLS。
 - 文档站构建要求 Node.js >=22。
