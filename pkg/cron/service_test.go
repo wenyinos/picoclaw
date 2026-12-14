@@ -536,3 +536,141 @@ func TestCronService_EnableOverdueOneTimeJobSchedulesImmediately(t *testing.T) {
 		t.Fatal("retry next run should not be in the future")
 	}
 }
+
+func makeStoreUnwritable(path string) error {
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return os.Mkdir(path, 0o755)
+}
+
+func assertNoWakeNotification(t *testing.T, cs *CronService) {
+	t.Helper()
+	select {
+	case <-cs.wakeChan:
+		t.Fatal("unexpected scheduler wake notification after failed persistence")
+	default:
+	}
+}
+
+func TestCronService_AddJobWithPayloadSuccessIsComplete(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cron", "jobs.json")
+	cs := NewCronService(path, nil)
+	at := time.Now().Add(30 * time.Second).UnixMilli()
+	job, err := cs.AddJobWithPayload(
+		"command-job",
+		CronSchedule{Kind: "at", AtMS: &at},
+		CronPayload{
+			Kind:     "agent_turn",
+			Message:  "run",
+			Command:  "df -h",
+			Channel:  "cli",
+			To:       "direct",
+			ChatType: "direct",
+			Deliver:  false,
+		},
+	)
+	if err != nil {
+		t.Fatalf("AddJobWithPayload failed: %v", err)
+	}
+	if job.Payload.Command != "df -h" || job.Payload.ChatType != "direct" || job.Payload.Deliver {
+		t.Fatalf("payload incomplete: %+v", job.Payload)
+	}
+	if !job.DeleteAfterRun {
+		t.Fatal("at job should set DeleteAfterRun")
+	}
+	if job.State.NextRunAtMS == nil || *job.State.NextRunAtMS != at {
+		t.Fatalf("next run = %v, want %d", job.State.NextRunAtMS, at)
+	}
+	got, ok := cs.GetJob(job.ID)
+	if !ok || got.Payload.Command != "df -h" || got.Payload.Channel != "cli" {
+		t.Fatalf("stored job mismatch: %+v", got)
+	}
+}
+
+func TestCronService_AddJobWithPayloadSaveFailureKeepsStateAndDoesNotNotify(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cron", "jobs.json")
+	cs := NewCronService(path, nil)
+	cs.wakeChan = make(chan struct{}, 1)
+
+	everyMS := int64(60_000)
+	initial, err := cs.AddJob("initial", CronSchedule{Kind: "every", EveryMS: &everyMS}, "msg", "cli", "direct")
+	if err != nil {
+		t.Fatalf("initial AddJob failed: %v", err)
+	}
+	<-cs.wakeChan // drain the success notification
+
+	if err := makeStoreUnwritable(path); err != nil {
+		t.Fatalf("failed to make store unwritable: %v", err)
+	}
+
+	_, err = cs.AddJobWithPayload(
+		"failed-add",
+		CronSchedule{Kind: "every", EveryMS: &everyMS},
+		CronPayload{Kind: "agent_turn", Message: "never", Channel: "cli", To: "direct"},
+	)
+	if err == nil {
+		t.Fatal("expected AddJobWithPayload to fail when store cannot be saved")
+	}
+
+	jobs := cs.ListJobs(true)
+	if len(jobs) != 1 || jobs[0].ID != initial.ID {
+		t.Fatalf("jobs after failed add = %+v, want only %s", jobs, initial.ID)
+	}
+	assertNoWakeNotification(t, cs)
+}
+
+func TestCronService_AddJobWithPayloadInitialSaveFailureLeavesNoJob(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cron", "jobs.json")
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		t.Fatalf("failed to create directory at store path: %v", err)
+	}
+	cs := NewCronService(path, nil)
+	cs.wakeChan = make(chan struct{}, 1)
+
+	everyMS := int64(60_000)
+	if _, err := cs.AddJob("failed", CronSchedule{Kind: "every", EveryMS: &everyMS}, "msg", "cli", "direct"); err == nil {
+		t.Fatal("expected AddJob to fail when store path is a directory")
+	}
+	if jobs := cs.ListJobs(true); len(jobs) != 0 {
+		t.Fatalf("jobs after failed add = %+v, want none", jobs)
+	}
+	assertNoWakeNotification(t, cs)
+}
+
+func TestCronService_UpdateJobSaveFailureKeepsOldStateAndDoesNotNotify(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cron", "jobs.json")
+	cs := NewCronService(path, nil)
+	cs.wakeChan = make(chan struct{}, 1)
+	everyMS := int64(60_000)
+	job, err := cs.AddJob("original", CronSchedule{Kind: "every", EveryMS: &everyMS}, "msg", "cli", "direct")
+	if err != nil {
+		t.Fatalf("AddJob failed: %v", err)
+	}
+	<-cs.wakeChan
+
+	before, _ := cs.GetJob(job.ID)
+	if err := makeStoreUnwritable(path); err != nil {
+		t.Fatalf("failed to make store unwritable: %v", err)
+	}
+
+	updated := *before
+	updated.Name = "changed"
+	updated.Payload.Message = "changed message"
+	if err := cs.UpdateJob(&updated); err == nil {
+		t.Fatal("expected UpdateJob to fail when store cannot be saved")
+	}
+
+	after, ok := cs.GetJob(job.ID)
+	if !ok {
+		t.Fatal("job disappeared after failed update")
+	}
+	if after.Name != before.Name || after.Payload.Message != before.Payload.Message {
+		t.Fatalf("job changed in memory after failed update: before=%+v after=%+v", before, after)
+	}
+	if after.State.NextRunAtMS == nil || before.State.NextRunAtMS == nil ||
+		*after.State.NextRunAtMS != *before.State.NextRunAtMS {
+		t.Fatalf("next run changed after failed update: before=%v after=%v", before.State.NextRunAtMS, after.State.NextRunAtMS)
+	}
+	assertNoWakeNotification(t, cs)
+}

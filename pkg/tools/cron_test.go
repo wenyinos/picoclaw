@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -1415,5 +1416,80 @@ func TestCronTool_ExecuteJobRejectsMissingTarget(t *testing.T) {
 	}
 	if executor.lastPrompt != "" {
 		t.Fatalf("agent should not run without a target, prompt = %q", executor.lastPrompt)
+	}
+}
+
+func TestCronTool_AddSaveFailureLeavesNoJob(t *testing.T) {
+	storePath := filepath.Join(t.TempDir(), "cron", "jobs.json")
+	if err := os.MkdirAll(storePath, 0o755); err != nil {
+		t.Fatalf("failed to create directory at store path: %v", err)
+	}
+	cronService := cron.NewCronService(storePath, nil)
+	tool, err := NewCronTool(cronService, &stubJobExecutor{}, bus.NewMessageBus(), t.TempDir(), true, 0, config.DefaultConfig())
+	if err != nil {
+		t.Fatalf("NewCronTool() error: %v", err)
+	}
+	ctx := WithToolChatKind(WithToolContext(context.Background(), "cli", "direct"), "private")
+
+	result := tool.Execute(ctx, map[string]any{
+		"action":          "add",
+		"message":         "check disk",
+		"command":         "df -h",
+		"command_confirm": true,
+		"at_seconds":      float64(60),
+	})
+	if !result.IsError {
+		t.Fatalf("expected add to fail when persistence fails, got: %s", result.ForLLM)
+	}
+	if jobs := cronService.ListJobs(true); len(jobs) != 0 {
+		t.Fatalf("jobs after failed add = %+v, want none", jobs)
+	}
+}
+
+func TestCronTool_AddImmediateJobExecutesWithCompletePayload(t *testing.T) {
+	storePath := filepath.Join(t.TempDir(), "cron", "jobs.json")
+	executed := make(chan cron.CronJob, 1)
+	cronService := cron.NewCronService(storePath, func(job *cron.CronJob) (string, error) {
+		executed <- *job
+		return "ok", nil
+	})
+	if err := cronService.Start(); err != nil {
+		t.Fatalf("CronService.Start() error: %v", err)
+	}
+	defer cronService.Stop()
+
+	tool, err := NewCronTool(cronService, &stubJobExecutor{}, bus.NewMessageBus(), t.TempDir(), true, 0, config.DefaultConfig())
+	if err != nil {
+		t.Fatalf("NewCronTool() error: %v", err)
+	}
+	ctx := WithToolChatKind(WithToolContext(context.Background(), "cli", "direct"), "private")
+
+	result := tool.Execute(ctx, map[string]any{
+		"action":          "add",
+		"message":         "check disk",
+		"command":         "echo immediate",
+		"command_confirm": true,
+		"at_seconds":      float64(0.001),
+	})
+	if result.IsError {
+		t.Fatalf("immediate add failed: %s", result.ForLLM)
+	}
+
+	select {
+	case job := <-executed:
+		if job.Payload.Command != "echo immediate" {
+			t.Fatalf("executed command = %q, want echo immediate", job.Payload.Command)
+		}
+		if job.Payload.Channel != "cli" || job.Payload.To != "direct" || job.Payload.ChatType != "direct" {
+			t.Fatalf("executed payload incomplete: %+v", job.Payload)
+		}
+		if job.Payload.Deliver {
+			t.Fatalf("command job should not deliver: %+v", job.Payload)
+		}
+		if job.Payload.Kind != "agent_turn" {
+			t.Fatalf("payload kind = %q, want agent_turn", job.Payload.Kind)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for immediate cron job execution")
 	}
 }

@@ -121,19 +121,21 @@ func (h *Handler) handleCreateCronJob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	job, err := cs.AddJob(req.Name, req.Schedule, req.Message, req.Channel, req.ChatID)
+	enabled := true
+	if req.Enabled != nil {
+		enabled = *req.Enabled
+	}
+	job, err := cs.AddJobWithPayload(req.Name, req.Schedule, cron.CronPayload{
+		Kind:     "agent_turn",
+		Message:  req.Message,
+		Channel:  req.Channel,
+		To:       req.ChatID,
+		ChatType: req.ChatType,
+		Deliver:  req.Deliver,
+	}, enabled)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
-	}
-	job.Payload.ChatType = req.ChatType
-	job.Payload.Deliver = req.Deliver
-	if err := cs.UpdateJob(job); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	if req.Enabled != nil && !*req.Enabled {
-		cs.EnableJob(job.ID, false)
 	}
 	created, _ := cs.GetJob(job.ID)
 	writeJSON(w, http.StatusCreated, map[string]any{"job": created})

@@ -329,36 +329,24 @@ func (t *CronTool) addJob(ctx context.Context, args map[string]any) *ToolResult 
 	// Truncate message for job name (max 30 chars)
 	messagePreview := utils.Truncate(message, 30)
 
-	job, err := t.cronService.AddJob(
-		messagePreview,
-		schedule,
-		message,
-		channel,
-		chatID,
-	)
-	if err != nil {
-		return ErrorResult(fmt.Sprintf("Error adding job: %v", err))
+	payload := cron.CronPayload{
+		Kind:     "agent_turn",
+		Message:  message,
+		Channel:  channel,
+		To:       chatID,
+		ChatType: chatType,
+	}
+	// Command jobs always use command mode, regardless of the deliver flag.
+	if command != "" {
+		payload.Command = command
+		payload.Deliver = false
+	} else if deliver, _ := args["deliver"].(bool); deliver {
+		payload.Deliver = true
 	}
 
-	// Apply optional payload fields and persist in a single UpdateJob call.
-	// Command jobs always use command mode, regardless of the deliver flag.
-	needsUpdate := false
-	if chatType != "" {
-		job.Payload.ChatType = chatType
-		needsUpdate = true
-	}
-	if command != "" {
-		job.Payload.Command = command
-		job.Payload.Deliver = false
-		needsUpdate = true
-	} else if deliver, _ := args["deliver"].(bool); deliver {
-		job.Payload.Deliver = true
-		needsUpdate = true
-	}
-	if needsUpdate {
-		if err := t.cronService.UpdateJob(job); err != nil {
-			return ErrorResult(fmt.Sprintf("Error updating job: %v", err))
-		}
+	job, err := t.cronService.AddJobWithPayload(messagePreview, schedule, payload)
+	if err != nil {
+		return ErrorResult(fmt.Sprintf("Error adding job: %v", err))
 	}
 
 	return SilentResult(fmt.Sprintf("Cron job added: %s (id: %s)", job.Name, job.ID))

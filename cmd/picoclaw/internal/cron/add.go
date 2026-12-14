@@ -40,15 +40,15 @@ func newAddCommand(storePath func() string) *cobra.Command {
 			}
 
 			cs := cron.NewCronService(storePath(), nil)
-			job, err := cs.AddJob(name, schedule, message, channel, to)
+			job, err := cs.AddJobWithPayload(name, schedule, cron.CronPayload{
+				Kind:    "agent_turn",
+				Message: message,
+				Channel: channel,
+				To:      to,
+				Deliver: deliver,
+			})
 			if err != nil {
 				return fmt.Errorf("error adding job: %w", err)
-			}
-			if deliver {
-				job.Payload.Deliver = true
-				if err := cs.UpdateJob(job); err != nil {
-					return fmt.Errorf("error enabling direct delivery: %w", err)
-				}
 			}
 
 			fmt.Printf("✓ Added job '%s' (%s)\n", job.Name, job.ID)

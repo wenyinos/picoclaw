@@ -43,7 +43,7 @@ func matchesMagic(path, platform string) (bool, error) {
 	return false, nil
 }
 
-const testReleaseAPIPath = "/repos/sipeed/picoclaw/releases/latest"
+const testReleaseAPIPath = "/repos/wenyinos/picoclaw/releases/latest"
 
 var testReleaseAPIURL = GetProdReleaseAPIURL()
 
@@ -394,12 +394,12 @@ func TestFindReleaseAsset_UsesChecksumAssetWhenDigestMissing(t *testing.T) {
 func TestResolveReleaseSource_OfficialOnlyByDefault(t *testing.T) {
 	valid := map[string]string{
 		"": GetProdReleaseAPIURL(),
-		"https://api.github.com/repos/sipeed/picoclaw/releases/latest":       GetProdReleaseAPIURL(),
-		"https://api.github.com/repos/sipeed/picoclaw/releases/tags/nightly": GetNightlyReleaseAPIURL(),
-		"https://github.com/sipeed/picoclaw/releases/latest":                 GetProdReleaseAPIURL(),
-		"https://github.com/sipeed/picoclaw/releases/tag/v1.2.3":             GetReleaseTagAPIURL("sipeed", "v1.2.3"),
-		"https://github.com/sipeed/picoclaw":                                 GetProdReleaseAPIURL(),
-		"https://github.com/sipeed/picoclaw/releases/tag/v1.2.3-nightly.1":   GetReleaseTagAPIURL("sipeed", "v1.2.3-nightly.1"),
+		"https://api.github.com/repos/wenyinos/picoclaw/releases/latest":       GetProdReleaseAPIURL(),
+		"https://api.github.com/repos/wenyinos/picoclaw/releases/tags/nightly": GetNightlyReleaseAPIURL(),
+		"https://github.com/wenyinos/picoclaw/releases/latest":                 GetProdReleaseAPIURL(),
+		"https://github.com/wenyinos/picoclaw/releases/tag/v1.2.3":             GetReleaseTagAPIURL("wenyinos", "v1.2.3"),
+		"https://github.com/wenyinos/picoclaw":                                 GetProdReleaseAPIURL(),
+		"https://github.com/wenyinos/picoclaw/releases/tag/v1.2.3-nightly.1":   GetReleaseTagAPIURL("wenyinos", "v1.2.3-nightly.1"),
 	}
 	for input, want := range valid {
 		got, policy, err := resolveReleaseSource(input, false)
@@ -415,18 +415,18 @@ func TestResolveReleaseSource_OfficialOnlyByDefault(t *testing.T) {
 	}
 
 	invalid := []string{
-		"http://api.github.com/repos/sipeed/picoclaw/releases/latest",
-		"http://github.com/sipeed/picoclaw/releases/latest",
+		"http://api.github.com/repos/wenyinos/picoclaw/releases/latest",
+		"http://github.com/wenyinos/picoclaw/releases/latest",
 		"https://api.github.com/repos/evil/picoclaw/releases/latest",
 		"https://api.github.com/repos/sipeed/evil/releases/latest",
 		"https://github.com/evil/picoclaw/releases/latest",
-		"https://github.com/sipeed/picoclaw-fork/releases/latest",
-		"https://evil.example/repos/sipeed/picoclaw/releases/latest",
-		"https://api.github.com.evil.example/repos/sipeed/picoclaw/releases/latest",
-		"https://api.github.com/repos/sipeed/picoclaw/releases/tags/bad/tag",
-		"https://api.github.com:8443/repos/sipeed/picoclaw/releases/latest",
-		"https://api.github.com/repos/sipeed/picoclaw/releases/latest?next=https://evil.example",
-		"ftp://github.com/sipeed/picoclaw/releases/latest",
+		"https://github.com/wenyinos/picoclaw-fork/releases/latest",
+		"https://evil.example/repos/wenyinos/picoclaw/releases/latest",
+		"https://api.github.com.evil.example/repos/wenyinos/picoclaw/releases/latest",
+		"https://api.github.com/repos/wenyinos/picoclaw/releases/tags/bad/tag",
+		"https://api.github.com:8443/repos/wenyinos/picoclaw/releases/latest",
+		"https://api.github.com/repos/wenyinos/picoclaw/releases/latest?next=https://evil.example",
+		"ftp://github.com/wenyinos/picoclaw/releases/latest",
 	}
 	for _, input := range invalid {
 		if _, _, err := resolveReleaseSource(input, false); err == nil {
@@ -776,7 +776,7 @@ func TestUpdateSelfChannel_RejectsUnknownChannel(t *testing.T) {
 	if got := GetReleaseTagAPIURL("evil", "v1"); got != "" {
 		t.Fatalf("GetReleaseTagAPIURL(evil) = %q, want empty", got)
 	}
-	if got := GetReleaseTagAPIURL("sipeed", "../bad"); got != "" {
+	if got := GetReleaseTagAPIURL("wenyinos", "../bad"); got != "" {
 		t.Fatalf("GetReleaseTagAPIURL(bad tag) = %q, want empty", got)
 	}
 }

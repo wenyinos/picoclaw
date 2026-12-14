@@ -2,7 +2,9 @@ package gateway
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"fmt"
 	"net"
 	"net/http"
@@ -320,10 +322,11 @@ func Run(debug bool, homePath, configPath string, allowEmptyStartup bool) (runEr
 
 	go agentLoop.Run(ctx)
 
-	var configReloadChan <-chan *config.Config
+	reloadState := newConfigReloadState(configPath)
+	var configReloadChan <-chan struct{}
 	stopWatch := func() {}
 	if cfg.Gateway.HotReload {
-		configReloadChan, stopWatch = setupConfigWatcherPolling(configPath, debug)
+		configReloadChan, stopWatch = setupConfigWatcherPolling(configPath, debug, reloadState)
 		logger.Info("Config hot reload enabled")
 	}
 	defer stopWatch()
@@ -337,17 +340,34 @@ func Run(debug bool, homePath, configPath string, allowEmptyStartup bool) (runEr
 			logger.Info("Shutting down...")
 			shutdownGateway(runningServices, agentLoop, provider, msgBus, true)
 			return nil
-		case newCfg := <-configReloadChan:
+		case <-configReloadChan:
 			if !runningServices.reloading.CompareAndSwap(false, true) {
-				logger.Warn("Config reload skipped: another reload is in progress")
 				continue
 			}
-			err := executeReload(ctx, agentLoop, newCfg, &provider, runningServices, msgBus, allowEmptyStartup, debug)
-			if err != nil {
-				logger.Errorf("Config reload failed: %v", err)
+			reloadSig, sigErr := computeConfigFileSignature(configPath)
+			newCfg, loadErr := config.LoadConfig(configPath)
+			if loadErr != nil {
+				logger.Errorf("Error loading changed config: %v", loadErr)
+				runningServices.reloading.Store(false)
+				continue
 			}
+			if valErr := newCfg.ValidateModelList(); valErr != nil {
+				logger.Errorf("Config validation failed: %v", valErr)
+				runningServices.reloading.Store(false)
+				continue
+			}
+			reloadErr := executeReload(ctx, agentLoop, newCfg, &provider, runningServices, msgBus, allowEmptyStartup, debug)
+			if reloadErr != nil {
+				logger.Errorf("Config reload failed: %v", reloadErr)
+				continue
+			}
+			if sigErr == nil {
+				reloadState.markApplied(reloadSig)
+			}
+			logger.Info("Config reload completed successfully")
 		case <-manualReloadChan:
 			logger.Info("Manual reload triggered via /reload endpoint")
+			reloadSig, sigErr := computeConfigFileSignature(configPath)
 			newCfg, err := config.LoadConfig(configPath)
 			if err != nil {
 				logger.Errorf("Error loading config for manual reload: %v", err)
@@ -363,6 +383,9 @@ func Run(debug bool, homePath, configPath string, allowEmptyStartup bool) (runEr
 			if err != nil {
 				logger.Errorf("Manual reload failed: %v", err)
 			} else {
+				if sigErr == nil {
+					reloadState.markApplied(reloadSig)
+				}
 				logger.Info("Manual reload completed successfully")
 			}
 		}
@@ -517,16 +540,8 @@ func setupAndStartServices(
 ) (*services, error) {
 	runningServices := &services{GroupHistory: groupHistory}
 
-	execTimeout := time.Duration(cfg.Tools.Cron.ExecTimeoutMinutes) * time.Minute
 	var err error
-	runningServices.CronService, err = setupCronTool(
-		agentLoop,
-		msgBus,
-		cfg.WorkspacePath(),
-		cfg.Agents.Defaults.RestrictToWorkspace,
-		execTimeout,
-		cfg,
-	)
+	runningServices.CronService, err = setupCronTool(agentLoop, msgBus, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("error setting up cron service: %w", err)
 	}
@@ -721,6 +736,146 @@ func shutdownGateway(
 	logger.Info("✓ Gateway stopped")
 }
 
+type reloadCandidate struct {
+	provider         providers.LLMProvider
+	cronService      *cron.CronService
+	cronTool         *tools.CronTool
+	heartbeatService *heartbeat.HeartbeatService
+	mediaStore       media.MediaStore
+	deviceService    *devices.Service
+	proactiveService *proactive.Service
+	transcriber      asr.Transcriber
+	startedCron      bool
+	startedHeartbeat bool
+	startedMedia     bool
+	startedDevice    bool
+}
+
+func closeReloadProvider(provider providers.LLMProvider) {
+	if provider == nil {
+		return
+	}
+	if stateful, ok := provider.(providers.StatefulProvider); ok {
+		stateful.Close()
+	}
+}
+
+func prepareReloadCandidate(
+	al *agent.AgentLoop,
+	msgBus *bus.MessageBus,
+	cfg *config.Config,
+	allowEmptyStartup bool,
+	runningServices *services,
+) (*reloadCandidate, error) {
+	newModel := cfg.Agents.Defaults.ModelName
+	newProvider, newModelID, err := createStartupProvider(cfg, allowEmptyStartup)
+	if err != nil {
+		return nil, fmt.Errorf("error creating new provider: %w", err)
+	}
+	if newModelID != "" {
+		cfg.Agents.Defaults.ModelName = newModelID
+	}
+	logger.Infof(" New model is '%s'", newModel)
+	cand := &reloadCandidate{provider: newProvider, transcriber: asr.DetectTranscriber(cfg)}
+	cleanup := func() {
+		cand.cleanup()
+	}
+
+	cronSvc, cronTool, err := buildCronService(al, msgBus, cfg)
+	if err != nil {
+		cleanup()
+		return nil, fmt.Errorf("error setting up cron service: %w", err)
+	}
+	cand.cronService = cronSvc
+	cand.cronTool = cronTool
+
+	hb := heartbeat.NewHeartbeatService(
+		cfg.WorkspacePath(),
+		cfg.Heartbeat.Interval,
+		cfg.Heartbeat.Enabled,
+	)
+	hb.SetBus(msgBus)
+	hb.SetMetaHandler(createHeartbeatHandler(al))
+	hb.SetResponseSender(createHeartbeatResponseSender(runningServices.ChannelManager))
+	hb.SetProactiveProvider(al.ProactiveRecallProvider())
+	cand.heartbeatService = hb
+
+	cand.mediaStore = media.NewFileMediaStoreWithCleanup(media.MediaCleanerConfig{
+		Enabled:  cfg.Tools.MediaCleanup.Enabled,
+		MaxAge:   time.Duration(cfg.Tools.MediaCleanup.MaxAge) * time.Minute,
+		Interval: time.Duration(cfg.Tools.MediaCleanup.Interval) * time.Minute,
+		Dir:      media.WorkspaceMediaDir(cfg.WorkspacePath()),
+	})
+
+	stateManager := state.NewManager(cfg.WorkspacePath())
+	dev := devices.NewService(devices.Config{
+		Enabled:       cfg.Devices.Enabled,
+		MonitorUSB:    cfg.Devices.MonitorUSB,
+		NotifyChannel: cfg.Devices.NotifyChannel,
+		NotifyChatID:  cfg.Devices.NotifyChatID,
+		RevealSerial:  cfg.Devices.RevealSerial,
+	}, stateManager)
+	dev.SetBus(msgBus)
+	cand.deviceService = dev
+
+	if runningServices.ChannelManager != nil {
+		svc, svcErr := buildProactiveService(runningServices.ChannelManager, cfg)
+		if svcErr != nil {
+			cleanup()
+			return nil, fmt.Errorf("error building proactive service: %w", svcErr)
+		}
+		svc.SetEnabled(cfg.ProactiveDelivery.Enabled)
+		cand.proactiveService = svc
+	}
+	return cand, nil
+}
+
+func (c *reloadCandidate) start(ctx context.Context) error {
+	if err := c.cronService.Start(); err != nil {
+		return fmt.Errorf("error starting cron service: %w", err)
+	}
+	c.startedCron = true
+	if err := c.heartbeatService.Start(); err != nil {
+		return fmt.Errorf("error starting heartbeat service: %w", err)
+	}
+	c.startedHeartbeat = true
+	if fms, ok := c.mediaStore.(*media.FileMediaStore); ok {
+		fms.Start()
+		c.startedMedia = true
+	}
+	if c.deviceService != nil {
+		if err := c.deviceService.Start(ctx); err != nil {
+			return fmt.Errorf("error starting device service: %w", err)
+		}
+		c.startedDevice = true
+	}
+	return nil
+}
+
+func (c *reloadCandidate) cleanup() {
+	if c == nil {
+		return
+	}
+	if c.startedDevice && c.deviceService != nil {
+		c.deviceService.Stop()
+	}
+	if c.startedHeartbeat && c.heartbeatService != nil {
+		c.heartbeatService.Stop()
+	}
+	if c.startedCron && c.cronService != nil {
+		c.cronService.Stop()
+	}
+	if c.startedMedia {
+		if fms, ok := c.mediaStore.(*media.FileMediaStore); ok {
+			fms.Stop()
+		}
+	}
+	if c.provider != nil {
+		closeReloadProvider(c.provider)
+		c.provider = nil
+	}
+}
+
 func handleConfigReload(
 	ctx context.Context,
 	al *agent.AgentLoop,
@@ -732,233 +887,212 @@ func handleConfigReload(
 	debug bool,
 ) error {
 	logger.Info("🔄 Config file changed, reloading...")
-
-	newModel := newCfg.Agents.Defaults.ModelName
-
-	logger.Infof(" New model is '%s', recreating provider...", newModel)
-
-	logger.Info("  Stopping all services...")
-	stopAndCleanupServices(runningServices, serviceShutdownTimeout, true)
-
-	newProvider, newModelID, err := createStartupProvider(newCfg, allowEmptyStartup)
-	if err != nil {
-		logger.Errorf("  ⚠ Error creating new provider: %v", err)
-		logger.Warn("  Attempting to restart services with old provider and config...")
-		if restartErr := restartServices(al, runningServices, msgBus); restartErr != nil {
-			logger.Errorf("  ⚠ Failed to restart services: %v", restartErr)
-		}
-		return fmt.Errorf("error creating new provider: %w", err)
+	if runningServices.ChannelManager == nil {
+		return fmt.Errorf("channel manager is unavailable")
+	}
+	oldCfg := al.GetConfig()
+	if oldCfg == nil {
+		return fmt.Errorf("current agent config is unavailable")
 	}
 
-	if newModelID != "" {
-		newCfg.Agents.Defaults.ModelName = newModelID
+	// Create and start the complete candidate set before touching the live
+	// generation. Failures at any pre-commit step leave the old provider,
+	// agent config, channels and auxiliary services untouched.
+	cand, err := prepareReloadCandidate(al, msgBus, newCfg, allowEmptyStartup, runningServices)
+	if err != nil {
+		return err
+	}
+	if err = cand.start(ctx); err != nil {
+		cand.cleanup()
+		return fmt.Errorf("error starting reload candidates: %w", err)
+	}
+
+	if err = runningServices.ChannelManager.Reload(ctx, newCfg); err != nil {
+		cand.cleanup()
+		return fmt.Errorf("error reload channels: %w", err)
 	}
 
 	reloadCtx, reloadCancel := context.WithTimeout(context.Background(), providerReloadTimeout)
 	defer reloadCancel()
-
-	if err := al.ReloadProviderAndConfig(reloadCtx, newProvider, newCfg); err != nil {
-		logger.Errorf("  ⚠ Error reloading agent loop: %v", err)
-		if cp, ok := newProvider.(providers.StatefulProvider); ok {
-			cp.Close()
+	if err = al.ReloadProviderAndConfig(reloadCtx, cand.provider, newCfg); err != nil {
+		if rollbackErr := runningServices.ChannelManager.Reload(ctx, oldCfg); rollbackErr != nil {
+			logger.Errorf("  ⚠ Failed to restore previous channels: %v", rollbackErr)
+			cand.cleanup()
+			return fmt.Errorf("error reloading agent loop: %w (channel rollback failed: %v)", err, rollbackErr)
 		}
-		logger.Warn("  Attempting to restart services with old provider and config...")
-		if restartErr := restartServices(al, runningServices, msgBus); restartErr != nil {
-			logger.Errorf("  ⚠ Failed to restart services: %v", restartErr)
-		}
+		cand.cleanup()
 		return fmt.Errorf("error reloading agent loop: %w", err)
 	}
 
-	*providerRef = newProvider
+	// Agent now owns the new provider.
+	*providerRef = cand.provider
+	cand.provider = nil
 
-	logger.Info("  Restarting all services with new configuration...")
-	if err := restartServices(al, runningServices, msgBus); err != nil {
-		logger.Errorf("  ⚠ Error restarting services: %v", err)
-		return fmt.Errorf("error restarting services: %w", err)
+	// Retire the old service generation only after the new one is live.
+	if runningServices.VoiceAgentCancel != nil {
+		runningServices.VoiceAgentCancel()
+		runningServices.VoiceAgentCancel = nil
 	}
-
-	logger.Info("  ✓ Provider, configuration, and services reloaded successfully (thread-safe)")
-
-	// Debug mode permanently overrides the config log level to DEBUG.
-	if !debug {
-		// Update log level last so that reload-related info/warn logs above are not suppressed.
-		effectiveLogLevel := config.EffectiveGatewayLogLevel(newCfg)
-		logger.SetLevelFromString(effectiveLogLevel)
-		logger.Infof("Log level changing from current to %q", effectiveLogLevel)
-	}
-
-	return nil
-}
-
-func restartServices(
-	al *agent.AgentLoop,
-	runningServices *services,
-	msgBus *bus.MessageBus,
-) error {
-	cfg := al.GetConfig()
-
-	// Stop the old schedulers before replacing them. Otherwise both the old
-	// and new CronService/HeartbeatService loops keep running and can execute
-	// the same job twice after a config reload.
-	if runningServices.CronService != nil {
-		runningServices.CronService.Stop()
-		runningServices.CronService = nil
+	if runningServices.DeviceService != nil {
+		runningServices.DeviceService.Stop()
 	}
 	if runningServices.HeartbeatService != nil {
 		runningServices.HeartbeatService.Stop()
-		runningServices.HeartbeatService = nil
 	}
-
-	execTimeout := time.Duration(cfg.Tools.Cron.ExecTimeoutMinutes) * time.Minute
-	var err error
-	runningServices.CronService, err = setupCronTool(
-		al,
-		msgBus,
-		cfg.WorkspacePath(),
-		cfg.Agents.Defaults.RestrictToWorkspace,
-		execTimeout,
-		cfg,
-	)
-	if err != nil {
-		return fmt.Errorf("error restarting cron service: %w", err)
+	if runningServices.CronService != nil {
+		runningServices.CronService.Stop()
 	}
-	if err = runningServices.CronService.Start(); err != nil {
-		return fmt.Errorf("error restarting cron service: %w", err)
-	}
-	fmt.Println("  ✓ Cron service restarted")
-
-	runningServices.HeartbeatService = heartbeat.NewHeartbeatService(
-		cfg.WorkspacePath(),
-		cfg.Heartbeat.Interval,
-		cfg.Heartbeat.Enabled,
-	)
-	runningServices.HeartbeatService.SetBus(msgBus)
-	runningServices.HeartbeatService.SetMetaHandler(createHeartbeatHandler(al))
-	runningServices.HeartbeatService.SetResponseSender(createHeartbeatResponseSender(runningServices.ChannelManager))
-	runningServices.HeartbeatService.SetProactiveProvider(al.ProactiveRecallProvider())
-	if err = runningServices.HeartbeatService.Start(); err != nil {
-		return fmt.Errorf("error restarting heartbeat service: %w", err)
-	}
-	fmt.Println("  ✓ Heartbeat service restarted")
-
-	runningServices.MediaStore = media.NewFileMediaStoreWithCleanup(media.MediaCleanerConfig{
-		Enabled:  cfg.Tools.MediaCleanup.Enabled,
-		MaxAge:   time.Duration(cfg.Tools.MediaCleanup.MaxAge) * time.Minute,
-		Interval: time.Duration(cfg.Tools.MediaCleanup.Interval) * time.Minute,
-		Dir:      media.WorkspaceMediaDir(cfg.WorkspacePath()),
-	})
 	if fms, ok := runningServices.MediaStore.(*media.FileMediaStore); ok {
-		fms.Start()
+		fms.Stop()
 	}
-	if runningServices.ChannelManager != nil {
-		runningServices.ChannelManager.SetMediaStore(runningServices.MediaStore)
-	}
-	al.SetMediaStore(runningServices.MediaStore)
 
+	runningServices.CronService = cand.cronService
+	runningServices.HeartbeatService = cand.heartbeatService
+	runningServices.MediaStore = cand.mediaStore
+	runningServices.DeviceService = cand.deviceService
+	cand.cronService = nil
+	cand.heartbeatService = nil
+	cand.mediaStore = nil
+	cand.deviceService = nil
+
+	if cand.cronTool != nil && newCfg.Tools.IsToolEnabled("cron") {
+		al.RegisterTool(cand.cronTool)
+	}
+	runningServices.ChannelManager.SetMediaStore(runningServices.MediaStore)
+	al.SetMediaStore(runningServices.MediaStore)
 	al.SetChannelManager(runningServices.ChannelManager)
 
-	if err = runningServices.ChannelManager.Reload(context.Background(), cfg); err != nil {
-		return fmt.Errorf("error reload channels: %w", err)
-	}
-	fmt.Println("  ✓ Channels restarted.")
-
-	enabledChannels := runningServices.ChannelManager.GetEnabledChannels()
-	if len(enabledChannels) > 0 {
-		fmt.Printf("  ✓ Channels enabled: %s\n", enabledChannels)
-	} else {
-		fmt.Println("  ⚠ Warning: No channels enabled")
-	}
-
-	stateManager := state.NewManager(cfg.WorkspacePath())
-	runningServices.DeviceService = devices.NewService(devices.Config{
-		Enabled:       cfg.Devices.Enabled,
-		MonitorUSB:    cfg.Devices.MonitorUSB,
-		NotifyChannel: cfg.Devices.NotifyChannel,
-		NotifyChatID:  cfg.Devices.NotifyChatID,
-		RevealSerial:  cfg.Devices.RevealSerial,
-	}, stateManager)
-	runningServices.DeviceService.SetBus(msgBus)
-	if err := runningServices.DeviceService.Start(context.Background()); err != nil {
-		logger.WarnCF("device", "Failed to restart device service", map[string]any{"error": err.Error()})
-	} else if cfg.Devices.Enabled {
-		fmt.Println("  ✓ Device event service restarted")
+	if cand.proactiveService != nil {
+		runningServices.Proactive = cand.proactiveService
+		allowHTTP := newCfg.ProactiveDelivery.Enabled && newCfg.ProactiveDelivery.AllowHTTP
+		authorize := proactiveAuthorize(runningServices.authToken)
+		runningServices.ProactiveHTTP = proactive.NewHTTPHandler(cand.proactiveService, authorize, allowHTTP)
+		runningServices.ProactiveTargetsHTTP = proactive.NewTargetsHTTPHandler(
+			cand.proactiveService.Registry(), authorize, allowHTTP,
+		)
+		runningServices.ChannelManager.RegisterHTTPHandler("/api/proactive/send", runningServices.ProactiveHTTP)
+		runningServices.ChannelManager.RegisterHTTPHandler("/api/proactive/targets", runningServices.ProactiveTargetsHTTP)
+		registerProactiveBots(cand.proactiveService, runningServices.ChannelManager)
+		al.SetProactiveSync(proactive.NewSessionSyncFromConfig(cand.proactiveService, newCfg.ProactiveDelivery))
 	}
 
-	refreshProactiveRuntime(runningServices, al, cfg)
-
-	transcriber := asr.DetectTranscriber(cfg)
-	al.SetTranscriber(transcriber)
-	if transcriber != nil {
-		logger.InfoCF("voice", "Transcription re-enabled (agent-level)", map[string]any{"provider": transcriber.Name()})
-
-		// Start Voice Agent Orchestrator on reload
+	al.SetTranscriber(cand.transcriber)
+	if cand.transcriber != nil {
+		logger.InfoCF("voice", "Transcription re-enabled (agent-level)", map[string]any{"provider": cand.transcriber.Name()})
 		vaCtx, vaCancel := context.WithCancel(context.Background())
 		runningServices.VoiceAgentCancel = vaCancel
-		voiceAgent := asr.NewAgent(msgBus, transcriber)
+		voiceAgent := asr.NewAgent(msgBus, cand.transcriber)
 		voiceAgent.Start(vaCtx)
 	} else {
 		logger.InfoCF("voice", "Transcription disabled", nil)
 	}
 
-	ttsAvailable := tts.DetectTTS(cfg) != nil
-	logChannelVoiceCapabilities(runningServices.ChannelManager, transcriber != nil, ttsAvailable)
-	// NOTE: PID file is written once at startup and not updated on reload.
-	// Changing the gateway listen address requires a full restart.
+	ttsAvailable := tts.DetectTTS(newCfg) != nil
+	logChannelVoiceCapabilities(runningServices.ChannelManager, cand.transcriber != nil, ttsAvailable)
+	fmt.Println("  ✓ Services, channels and agent reloaded successfully")
+	logger.Info("  ✓ Provider, configuration, and services reloaded successfully (thread-safe)")
 
+	if !debug {
+		effectiveLogLevel := config.EffectiveGatewayLogLevel(newCfg)
+		logger.SetLevelFromString(effectiveLogLevel)
+		logger.Infof("Log level changing from current to %q", effectiveLogLevel)
+	}
 	return nil
 }
 
-func setupConfigWatcherPolling(configPath string, debug bool) (chan *config.Config, func()) {
-	configChan := make(chan *config.Config, 1)
+type configReloadState struct {
+	configPath string
+	mu         sync.Mutex
+	appliedSig string
+}
+
+func newConfigReloadState(configPath string) *configReloadState {
+	state := &configReloadState{configPath: configPath}
+	if sig, err := computeConfigFileSignature(configPath); err == nil {
+		state.appliedSig = sig
+	}
+	return state
+}
+
+func (s *configReloadState) markApplied(sig string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.appliedSig = sig
+	s.mu.Unlock()
+}
+
+func (s *configReloadState) applied() string {
+	if s == nil {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.appliedSig
+}
+
+// computeConfigFileSignature hashes the main config and paired security file
+// so credential-only rotations are observed as a new configuration generation.
+func computeConfigFileSignature(configPath string) (string, error) {
+	h := sha256.New()
+	paths := []string{configPath, config.SecurityPath(configPath)}
+	for _, path := range paths {
+		data, err := os.ReadFile(path)
+		if err == nil {
+			_, _ = h.Write([]byte("present:"))
+			_, _ = h.Write(data)
+		} else if os.IsNotExist(err) {
+			_, _ = h.Write([]byte("missing:"))
+		} else {
+			return "", err
+		}
+		_, _ = h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func setupConfigWatcherPolling(
+	configPath string,
+	debug bool,
+	state *configReloadState,
+) (chan struct{}, func()) {
+	return setupConfigWatcherPollingInterval(configPath, debug, state, 2*time.Second)
+}
+
+func setupConfigWatcherPollingInterval(
+	configPath string,
+	debug bool,
+	state *configReloadState,
+	interval time.Duration,
+) (chan struct{}, func()) {
+	configChan := make(chan struct{}, 1)
 	stop := make(chan struct{})
-	var wg sync.WaitGroup
+	done := make(chan struct{})
 
-	wg.Add(1)
 	go func() {
-		defer wg.Done()
-
-		lastModTime := getFileModTime(configPath)
-		lastSize := getFileSize(configPath)
-
-		ticker := time.NewTicker(2 * time.Second)
+		defer close(done)
+		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
-
 		for {
 			select {
 			case <-ticker.C:
-				currentModTime := getFileModTime(configPath)
-				currentSize := getFileSize(configPath)
-
-				if currentModTime.After(lastModTime) || currentSize != lastSize {
+				sig, err := computeConfigFileSignature(configPath)
+				if err != nil {
 					if debug {
-						logger.Debugf("🔍 Config file change detected")
+						logger.Debugf("Config watcher failed to read config generation: %v", err)
 					}
-
-					time.Sleep(500 * time.Millisecond)
-
-					lastModTime = currentModTime
-					lastSize = currentSize
-
-					newCfg, err := config.LoadConfig(configPath)
-					if err != nil {
-						logger.Errorf("⚠ Error loading new config: %v", err)
-						logger.Warn("  Using previous valid config")
-						continue
-					}
-
-					if err := newCfg.ValidateModelList(); err != nil {
-						logger.Errorf("  ⚠ New config validation failed: %v", err)
-						logger.Warn("  Using previous valid config")
-						continue
-					}
-
-					logger.Info("✓ Config file validated and loaded")
-
-					select {
-					case configChan <- newCfg:
-					default:
-						logger.Warn("⚠ Previous config reload still in progress, skipping")
-					}
+					continue
+				}
+				if sig == state.applied() {
+					continue
+				}
+				if debug {
+					logger.Debugf("🔍 Config file change detected")
+				}
+				select {
+				case configChan <- struct{}{}:
+				default:
 				}
 			case <-stop:
 				return
@@ -968,9 +1102,8 @@ func setupConfigWatcherPolling(configPath string, debug bool) (chan *config.Conf
 
 	stopFunc := func() {
 		close(stop)
-		wg.Wait()
+		<-done
 	}
-
 	return configChan, stopFunc
 }
 
@@ -990,14 +1123,13 @@ func getFileSize(path string) int64 {
 	return info.Size()
 }
 
-func setupCronTool(
+func buildCronService(
 	agentLoop *agent.AgentLoop,
 	msgBus *bus.MessageBus,
-	workspace string,
-	restrict bool,
-	execTimeout time.Duration,
 	cfg *config.Config,
-) (*cron.CronService, error) {
+) (*cron.CronService, *tools.CronTool, error) {
+	workspace := cfg.WorkspacePath()
+	execTimeout := time.Duration(cfg.Tools.Cron.ExecTimeoutMinutes) * time.Minute
 	cronStorePath := filepath.Join(workspace, "cron", "jobs.json")
 
 	cronService := cron.NewCronService(cronStorePath, nil)
@@ -1006,17 +1138,30 @@ func setupCronTool(
 	// the agent-facing cron tool is disabled. Disabling the tool only hides
 	// creation/management from the agent; it must not turn scheduled jobs into
 	// silent no-ops.
-	cronTool, err := tools.NewCronTool(cronService, agentLoop, msgBus, workspace, restrict, execTimeout, cfg)
+	cronTool, err := tools.NewCronTool(
+		cronService, agentLoop, msgBus, workspace, cfg.Agents.Defaults.RestrictToWorkspace, execTimeout, cfg,
+	)
 	if err != nil {
-		return nil, fmt.Errorf("critical error during CronTool initialization: %w", err)
-	}
-	if cfg.Tools.IsToolEnabled("cron") {
-		agentLoop.RegisterTool(cronTool)
+		return nil, nil, fmt.Errorf("critical error during CronTool initialization: %w", err)
 	}
 	cronService.SetOnJob(func(job *cron.CronJob) (string, error) {
 		return cronTool.ExecuteJob(context.Background(), job)
 	})
+	return cronService, cronTool, nil
+}
 
+func setupCronTool(
+	agentLoop *agent.AgentLoop,
+	msgBus *bus.MessageBus,
+	cfg *config.Config,
+) (*cron.CronService, error) {
+	cronService, cronTool, err := buildCronService(agentLoop, msgBus, cfg)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Tools.IsToolEnabled("cron") {
+		agentLoop.RegisterTool(cronTool)
+	}
 	return cronService, nil
 }
 

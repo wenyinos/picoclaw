@@ -303,12 +303,6 @@ func (h *Handler) handleListTools(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleUpdateToolState(w http.ResponseWriter, r *http.Request) {
-	cfg, err := config.LoadConfig(h.configPath)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to load config: %v", err), http.StatusInternalServerError)
-		return
-	}
-
 	var req toolStateRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, fmt.Sprintf("Invalid JSON: %v", err), http.StatusBadRequest)
@@ -320,13 +314,16 @@ func (h *Handler) handleUpdateToolState(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	name := r.PathValue("name")
-	if req.PrivateEnabled == nil && req.GroupEnabled == nil {
-		enabled := req.Enabled != nil && *req.Enabled
-		if err := applyToolState(cfg, name, enabled); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
+	var badRequestErr error
+	err := h.updateConfigLocked(r.Context(), func(cfg *config.Config) error {
+		if req.PrivateEnabled == nil && req.GroupEnabled == nil {
+			enabled := req.Enabled != nil && *req.Enabled
+			if err := applyToolState(cfg, name, enabled); err != nil {
+				badRequestErr = err
+				return errConfigValidationFailed
+			}
+			return nil
 		}
-	} else {
 		private, group, _ := cfg.Tools.ChatScopeForTool(name)
 		if req.PrivateEnabled != nil {
 			private = *req.PrivateEnabled
@@ -335,12 +332,16 @@ func (h *Handler) handleUpdateToolState(w http.ResponseWriter, r *http.Request) 
 			group = *req.GroupEnabled
 		}
 		if err := applyToolChatState(cfg, name, private, group); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
+			badRequestErr = err
+			return errConfigValidationFailed
 		}
+		return nil
+	})
+	if badRequestErr != nil {
+		http.Error(w, badRequestErr.Error(), http.StatusBadRequest)
+		return
 	}
-
-	if err := config.SaveConfig(h.configPath, cfg); err != nil {
+	if err != nil {
 		http.Error(w, fmt.Sprintf("Failed to save config: %v", err), http.StatusInternalServerError)
 		return
 	}
@@ -632,12 +633,6 @@ func (h *Handler) handleGetWebSearchConfig(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *Handler) handleUpdateWebSearchConfig(w http.ResponseWriter, r *http.Request) {
-	cfg, err := config.LoadConfig(h.configPath)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to load config: %v", err), http.StatusInternalServerError)
-		return
-	}
-
 	var req webSearchConfigRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, fmt.Sprintf("Invalid JSON: %v", err), http.StatusBadRequest)
@@ -650,50 +645,55 @@ func (h *Handler) handleUpdateWebSearchConfig(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	cfg.Tools.Web.Provider = provider
-	cfg.Tools.Web.PreferNative = req.PreferNative
-	cfg.Tools.Web.Proxy = strings.TrimSpace(req.Proxy)
+	var savedCfg *config.Config
+	err := h.updateConfigLocked(r.Context(), func(cfg *config.Config) error {
+		cfg.Tools.Web.Provider = provider
+		cfg.Tools.Web.PreferNative = req.PreferNative
+		cfg.Tools.Web.Proxy = strings.TrimSpace(req.Proxy)
 
-	if settings, ok := req.Settings["tavily"]; ok {
-		cfg.Tools.Web.Tavily.Enabled = settings.Enabled
-		cfg.Tools.Web.Tavily.MaxResults = settings.MaxResults
-		cfg.Tools.Web.Tavily.BaseURL = strings.TrimSpace(settings.BaseURL)
-		if keys, ok := normalizeWebSearchAPIKeys(settings.APIKeys, settings.APIKey); ok {
-			cfg.Tools.Web.Tavily.SetAPIKeys(keys)
+		if settings, ok := req.Settings["tavily"]; ok {
+			cfg.Tools.Web.Tavily.Enabled = settings.Enabled
+			cfg.Tools.Web.Tavily.MaxResults = settings.MaxResults
+			cfg.Tools.Web.Tavily.BaseURL = strings.TrimSpace(settings.BaseURL)
+			if keys, ok := normalizeWebSearchAPIKeys(settings.APIKeys, settings.APIKey); ok {
+				cfg.Tools.Web.Tavily.SetAPIKeys(keys)
+			}
 		}
-	}
-	if settings, ok := req.Settings["serpapi"]; ok {
-		cfg.Tools.Web.SerpAPI.Enabled = settings.Enabled
-		cfg.Tools.Web.SerpAPI.MaxResults = settings.MaxResults
-		cfg.Tools.Web.SerpAPI.BaseURL = strings.TrimSpace(settings.BaseURL)
-		if key := strings.TrimSpace(settings.APIKey); key != "" {
-			cfg.Tools.Web.SerpAPI.APIKey = *config.NewSecureString(key)
+		if settings, ok := req.Settings["serpapi"]; ok {
+			cfg.Tools.Web.SerpAPI.Enabled = settings.Enabled
+			cfg.Tools.Web.SerpAPI.MaxResults = settings.MaxResults
+			cfg.Tools.Web.SerpAPI.BaseURL = strings.TrimSpace(settings.BaseURL)
+			if key := strings.TrimSpace(settings.APIKey); key != "" {
+				cfg.Tools.Web.SerpAPI.APIKey = *config.NewSecureString(key)
+			}
 		}
-	}
-	if settings, ok := req.Settings["deepseek_search"]; ok {
-		cfg.Tools.Web.DeepSeekSearch.Enabled = settings.Enabled
-		cfg.Tools.Web.DeepSeekSearch.MaxResults = settings.MaxResults
-		cfg.Tools.Web.DeepSeekSearch.BaseURL = strings.TrimSpace(settings.BaseURL)
-		if key := strings.TrimSpace(settings.APIKey); key != "" {
-			cfg.Tools.Web.DeepSeekSearch.APIKey = *config.NewSecureString(key)
+		if settings, ok := req.Settings["deepseek_search"]; ok {
+			cfg.Tools.Web.DeepSeekSearch.Enabled = settings.Enabled
+			cfg.Tools.Web.DeepSeekSearch.MaxResults = settings.MaxResults
+			cfg.Tools.Web.DeepSeekSearch.BaseURL = strings.TrimSpace(settings.BaseURL)
+			if key := strings.TrimSpace(settings.APIKey); key != "" {
+				cfg.Tools.Web.DeepSeekSearch.APIKey = *config.NewSecureString(key)
+			}
 		}
-	}
-	if settings, ok := req.Settings["zhihu_search"]; ok {
-		cfg.Tools.Web.ZhihuSearch.Enabled = settings.Enabled
-		cfg.Tools.Web.ZhihuSearch.MaxResults = settings.MaxResults
-		cfg.Tools.Web.ZhihuSearch.BaseURL = strings.TrimSpace(settings.BaseURL)
-		if secret := strings.TrimSpace(settings.APIKey); secret != "" {
-			cfg.Tools.Web.ZhihuSearch.AccessSecret = *config.NewSecureString(secret)
+		if settings, ok := req.Settings["zhihu_search"]; ok {
+			cfg.Tools.Web.ZhihuSearch.Enabled = settings.Enabled
+			cfg.Tools.Web.ZhihuSearch.MaxResults = settings.MaxResults
+			cfg.Tools.Web.ZhihuSearch.BaseURL = strings.TrimSpace(settings.BaseURL)
+			if secret := strings.TrimSpace(settings.APIKey); secret != "" {
+				cfg.Tools.Web.ZhihuSearch.AccessSecret = *config.NewSecureString(secret)
+			}
 		}
-	}
-
-	if err := config.SaveConfig(h.configPath, cfg); err != nil {
+		copyCfg := *cfg
+		savedCfg = &copyCfg
+		return nil
+	})
+	if err != nil {
 		http.Error(w, fmt.Sprintf("Failed to save config: %v", err), http.StatusInternalServerError)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(buildWebSearchConfigResponse(cfg)); err != nil {
+	if err := json.NewEncoder(w).Encode(buildWebSearchConfigResponse(savedCfg)); err != nil {
 		http.Error(w, "Failed to encode response", http.StatusInternalServerError)
 	}
 }

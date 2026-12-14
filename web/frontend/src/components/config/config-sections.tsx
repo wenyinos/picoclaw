@@ -1117,20 +1117,31 @@ export function RuntimeSection({ form, onFieldChange }: RuntimeSectionProps) {
         layout="setting-row"
       >
         <Select
-          value={form.dmScope}
-          onValueChange={(value) => onFieldChange("dmScope", value)}
+          value={form.dmScopeMode === "custom" ? "__custom__" : form.dmScope}
+          onValueChange={(value) => {
+            if (value === "__custom__") return
+            onFieldChange("dmScopeMode", "preset")
+            onFieldChange("dmScope", value)
+          }}
         >
           <SelectTrigger className="w-full">
             <SelectValue>
-              {selectedDmScopeOption
-                ? t(
-                    selectedDmScopeOption.labelKey,
-                    selectedDmScopeOption.labelDefault,
-                  )
-                : form.dmScope}
+              {form.dmScopeMode === "custom"
+                ? t("pages.config.session_scope_custom")
+                : selectedDmScopeOption
+                  ? t(
+                      selectedDmScopeOption.labelKey,
+                      selectedDmScopeOption.labelDefault,
+                    )
+                  : form.dmScope}
             </SelectValue>
           </SelectTrigger>
           <SelectContent>
+            {form.dmScopeMode === "custom" && (
+              <SelectItem value="__custom__" disabled>
+                {t("pages.config.session_scope_custom")}
+              </SelectItem>
+            )}
             {DM_SCOPE_OPTIONS.map((scope) => (
               <SelectItem key={scope.value} value={scope.value}>
                 <div className="flex flex-col gap-0.5">

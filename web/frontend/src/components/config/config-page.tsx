@@ -312,11 +312,15 @@ export function ConfigPage() {
       if (configDirty) {
         const workspace = form.workspace.trim()
         const dmScope = form.dmScope.trim()
+        const dmScopeDirty =
+          form.dmScopeMode !== baseline.dmScopeMode ||
+          (form.dmScopeMode === "preset" &&
+            dmScope !== baseline.dmScope.trim())
 
         if (!workspace) {
           throw new Error("Workspace path is required.")
         }
-        if (!dmScope) {
+        if (dmScopeDirty && form.dmScopeMode === "preset" && !dmScope) {
           throw new Error("Session scope is required.")
         }
 
@@ -339,7 +343,9 @@ export function ConfigPage() {
               min: 0,
               max: 2,
             })
-          : undefined
+          : baseline.temperature.trim() !== ""
+            ? null
+            : undefined
         const contextWindow = form.contextWindow.trim()
           ? parseIntField(form.contextWindow, "Context window", { min: 1 })
           : undefined
@@ -511,12 +517,10 @@ export function ConfigPage() {
                   type: server.type,
                   url: server.url,
                   headers: buildStringMapMergePatch(
-                    shouldValidateServer
-                      ? parseJSONObjectField(
-                          server.headersText,
-                          `MCP server ${server.name} headers`,
-                        )
-                      : baselineHeaders,
+                    parseJSONObjectField(
+                      server.headersText,
+                      `MCP server ${server.name} headers`,
+                    ),
                     baselineHeaders,
                   ),
                   command: null,
@@ -547,12 +551,10 @@ export function ConfigPage() {
                 command: server.command,
                 args: parseMultilineList(server.argsText),
                 env: buildStringMapMergePatch(
-                  shouldValidateServer
-                    ? parseJSONObjectField(
-                        server.envText,
-                        `MCP server ${server.name} env`,
-                      )
-                    : baselineEnv,
+                  parseJSONObjectField(
+                    server.envText,
+                    `MCP server ${server.name} env`,
+                  ),
                   baselineEnv,
                 ),
                 env_file: server.envFile === "" ? null : server.envFile,
@@ -609,9 +611,9 @@ export function ConfigPage() {
               turn_profile: turnProfile,
             },
           },
-          session: {
-            dm_scope: dmScope,
-          },
+          ...(dmScopeDirty && form.dmScopeMode === "preset"
+            ? { session: { dm_scope: dmScope } }
+            : {}),
           evolution: {
             enabled: form.evolutionEnabled,
             mode: form.evolutionMode,

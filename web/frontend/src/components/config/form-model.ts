@@ -1,5 +1,7 @@
 export type JsonRecord = Record<string, unknown>
 
+export type DmScopeMode = "preset" | "custom"
+
 export interface CoreConfigForm {
   workspace: string
   restrictToWorkspace: boolean
@@ -25,6 +27,7 @@ export interface CoreConfigForm {
   summarizeTokenPercent: string
   turnProfile: TurnProfileForm
   dmScope: string
+  dmScopeMode: DmScopeMode
   heartbeatEnabled: boolean
   heartbeatInterval: string
   devicesEnabled: boolean
@@ -147,6 +150,7 @@ export const EMPTY_FORM: CoreConfigForm = {
     toolsAllowText: "",
   },
   dmScope: "per-channel-peer",
+  dmScopeMode: "preset",
   heartbeatEnabled: true,
   heartbeatInterval: "30",
   devicesEnabled: false,
@@ -394,7 +398,18 @@ export function buildFormFromConfig(config: unknown): CoreConfigForm {
       EMPTY_FORM.summarizeTokenPercent,
     ),
     turnProfile: mapTurnProfile(defaults.turn_profile),
-    dmScope: asString(session.dm_scope) || EMPTY_FORM.dmScope,
+    dmScope:
+      asString(session.dm_scope) === "" &&
+      Array.isArray(session.dimensions) &&
+      session.dimensions.length > 0
+        ? ""
+        : asString(session.dm_scope) || EMPTY_FORM.dmScope,
+    dmScopeMode:
+      asString(session.dm_scope) === "" &&
+      Array.isArray(session.dimensions) &&
+      session.dimensions.length > 0
+        ? "custom"
+        : "preset",
     heartbeatEnabled:
       heartbeat.enabled === undefined
         ? EMPTY_FORM.heartbeatEnabled

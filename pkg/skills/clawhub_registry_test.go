@@ -336,3 +336,49 @@ func createTestZip(t *testing.T, files map[string]string) []byte {
 	require.NoError(t, zw.Close())
 	return buf.Bytes()
 }
+
+func TestClawHubRegistryDownloadAndInstallInvalidArchiveKeepsPreviousInstall(t *testing.T) {
+	var zipBuf bytes.Buffer
+	zw := zip.NewWriter(&zipBuf)
+	w, err := zw.Create("../../escape.txt")
+	require.NoError(t, err)
+	_, err = w.Write([]byte("bad"))
+	require.NoError(t, err)
+	require.NoError(t, zw.Close())
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/skills/existing-skill":
+			json.NewEncoder(w).Encode(clawhubSkillResponse{
+				Slug:          "existing-skill",
+				LatestVersion: &clawhubVersionInfo{Version: "2.0.0"},
+			})
+		case "/api/v1/download":
+			w.Header().Set("Content-Type", "application/zip")
+			w.Write(zipBuf.Bytes())
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	parent := t.TempDir()
+	targetDir := filepath.Join(parent, "existing-skill")
+	require.NoError(t, os.MkdirAll(targetDir, 0o755))
+	oldContent := []byte("---\nname: existing-skill\ndescription: Existing\n---\nOld\n")
+	require.NoError(t, os.WriteFile(filepath.Join(targetDir, "SKILL.md"), oldContent, 0o600))
+
+	reg := newTestRegistry(srv.URL, "")
+	_, err = reg.DownloadAndInstall(context.Background(), "existing-skill", "", targetDir)
+	require.Error(t, err)
+
+	got, readErr := os.ReadFile(filepath.Join(targetDir, "SKILL.md"))
+	require.NoError(t, readErr)
+	assert.Equal(t, oldContent, got)
+
+	for _, pattern := range []string{".existing-skill.staging-*", ".existing-skill.backup-*"} {
+		matches, globErr := filepath.Glob(filepath.Join(parent, pattern))
+		require.NoError(t, globErr)
+		assert.Empty(t, matches, "unexpected extraction residue for pattern %s", pattern)
+	}
+}

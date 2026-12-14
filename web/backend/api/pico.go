@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -212,23 +213,21 @@ func (h *Handler) handleGetPicoInfo(w http.ResponseWriter, r *http.Request) {
 //
 //	POST /api/pico/token
 func (h *Handler) handleRegenPicoToken(w http.ResponseWriter, r *http.Request) {
-	cfg, err := config.LoadConfig(h.configPath)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to load config: %v", err), http.StatusInternalServerError)
-		return
-	}
-
 	token := generateSecureToken()
-	if bc := cfg.Channels.GetByType(config.ChannelPico); bc != nil {
-		decoded, err := bc.GetDecoded()
-		if err == nil && decoded != nil {
-			if settings, ok := decoded.(*config.PicoSettings); ok {
-				settings.Token = *config.NewSecureString(token)
+	var savedCfg config.Config
+	err := h.updateConfigLocked(r.Context(), func(cfg *config.Config) error {
+		if bc := cfg.Channels.GetByType(config.ChannelPico); bc != nil {
+			decoded, err := bc.GetDecoded()
+			if err == nil && decoded != nil {
+				if settings, ok := decoded.(*config.PicoSettings); ok {
+					settings.Token = *config.NewSecureString(token)
+				}
 			}
 		}
-	}
-
-	if err := config.SaveConfig(h.configPath, cfg); err != nil {
+		savedCfg = *cfg
+		return nil
+	})
+	if err != nil {
 		http.Error(w, fmt.Sprintf("Failed to save config: %v", err), http.StatusInternalServerError)
 		return
 	}
@@ -237,45 +236,41 @@ func (h *Handler) handleRegenPicoToken(w http.ResponseWriter, r *http.Request) {
 	gateway.picoToken = token
 	gateway.mu.Unlock()
 
-	h.writePicoInfoResponse(w, r, cfg, nil)
+	h.writePicoInfoResponse(w, r, &savedCfg, nil)
 }
 
 // EnsurePicoChannel enables the Pico channel with sane defaults if it isn't
 // already configured. Returns true when the config was modified.
 func (h *Handler) EnsurePicoChannel() (bool, error) {
-	cfg, err := config.LoadConfig(h.configPath)
-	if err != nil {
-		return false, fmt.Errorf("failed to load config: %w", err)
-	}
-
 	changed := false
+	err := h.updateConfigLocked(context.Background(), func(cfg *config.Config) error {
+		bc := cfg.Channels.GetByType(config.ChannelPico)
+		if bc == nil {
+			bc = &config.Channel{Type: config.ChannelPico}
+			cfg.Channels["pico"] = bc
+		}
 
-	bc := cfg.Channels.GetByType(config.ChannelPico)
-	if bc == nil {
-		bc = &config.Channel{Type: config.ChannelPico}
-		cfg.Channels["pico"] = bc
-	}
+		if !bc.Enabled {
+			bc.Enabled = true
+			changed = true
+		}
 
-	if !bc.Enabled {
-		bc.Enabled = true
-		changed = true
-	}
-
-	if decoded, err := bc.GetDecoded(); err == nil && decoded != nil {
-		if picoCfg, ok := decoded.(*config.PicoSettings); ok {
-			if picoCfg.Token.String() == "" {
-				picoCfg.Token = *config.NewSecureString(generateSecureToken())
-				changed = true
+		if decoded, err := bc.GetDecoded(); err == nil && decoded != nil {
+			if picoCfg, ok := decoded.(*config.PicoSettings); ok {
+				if picoCfg.Token.String() == "" {
+					picoCfg.Token = *config.NewSecureString(generateSecureToken())
+					changed = true
+				}
 			}
 		}
-	}
-
-	if changed {
-		if err := config.SaveConfig(h.configPath, cfg); err != nil {
-			return false, fmt.Errorf("failed to save config: %w", err)
+		if !changed {
+			return config.ErrNoConfigChange
 		}
+		return nil
+	})
+	if err != nil {
+		return false, fmt.Errorf("failed to save config: %w", err)
 	}
-
 	return changed, nil
 }
 

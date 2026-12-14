@@ -1,7 +1,9 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -21,6 +23,13 @@ func (h *Handler) registerConfigRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/config", h.handlePatchConfig)
 	mux.HandleFunc("POST /api/config/reset", h.handleResetConfig)
 	mux.HandleFunc("POST /api/config/test-command-patterns", h.handleTestCommandPatterns)
+}
+
+// updateConfigLocked serializes config mutations across handlers and processes.
+func (h *Handler) updateConfigLocked(ctx context.Context, mutate func(*config.Config) error) error {
+	h.configMu.Lock()
+	defer h.configMu.Unlock()
+	return config.UpdateConfig(ctx, h.configPath, mutate)
 }
 
 func (h *Handler) applyRuntimeLogLevel() {
@@ -83,26 +92,31 @@ func (h *Handler) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 		cfg.Tools.Exec.AllowRemote = config.DefaultConfig().Tools.Exec.AllowRemote
 	}
 
-	// Load existing config and copy security credentials before validation,
-	// so that security-managed fields (e.g. pico token) are available.
-	err = cfg.SecurityCopyFrom(h.configPath)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to apply security config: %v", err), http.StatusInternalServerError)
-		return
-	}
-	applyConfigSecretsFromMap(&cfg, raw)
-
-	if errs := validateConfig(&cfg); len(errs) > 0 {
+	var validationErrs []string
+	err = h.updateConfigLocked(r.Context(), func(current *config.Config) error {
+		// Copy security credentials from the existing security file before
+		// validation so security-managed fields (e.g. pico token) are available.
+		if err := cfg.SecurityCopyFrom(h.configPath); err != nil {
+			return fmt.Errorf("apply security config: %w", err)
+		}
+		applyConfigSecretsFromMap(&cfg, raw)
+		if errs := validateConfig(&cfg); len(errs) > 0 {
+			validationErrs = errs
+			return errConfigValidationFailed
+		}
+		*current = cfg
+		return nil
+	})
+	if validationErrs != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(map[string]any{
 			"status": "validation_error",
-			"errors": errs,
+			"errors": validationErrs,
 		})
 		return
 	}
-
-	if err := config.SaveConfig(h.configPath, &cfg); err != nil {
+	if err != nil {
 		http.Error(w, fmt.Sprintf("Failed to save config: %v", err), http.StatusInternalServerError)
 		return
 	}
@@ -147,79 +161,86 @@ func (h *Handler) handlePatchConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Load existing config and marshal to a map for merging
-	cfg, err := config.LoadConfig(h.configPath)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to load config: %v", err), http.StatusInternalServerError)
-		return
-	}
-	existing, err := json.Marshal(cfg)
-	if err != nil {
-		http.Error(w, "Failed to serialize current config", http.StatusInternalServerError)
-		return
-	}
+	var validationErrs []string
+	var badRequestErr error
+	err = h.updateConfigLocked(r.Context(), func(cfg *config.Config) error {
+		existing, marshalErr := json.Marshal(cfg)
+		if marshalErr != nil {
+			return fmt.Errorf("serialize current config: %w", marshalErr)
+		}
+		var base map[string]any
+		if unmarshalErr := json.Unmarshal(existing, &base); unmarshalErr != nil {
+			return fmt.Errorf("parse current config: %w", unmarshalErr)
+		}
 
-	var base map[string]any
-	if err = json.Unmarshal(existing, &base); err != nil {
-		http.Error(w, "Failed to parse current config", http.StatusInternalServerError)
-		return
-	}
+		// Recursively merge patch into base
+		mergeMap(base, patch)
 
-	// Recursively merge patch into base
-	mergeMap(base, patch)
-
-	// When the patch updates dm_scope, the old derived dimensions from the
-	// base must be cleared so that ApplyDmScope() can re-derive them from
-	// the new dm_scope value. Otherwise the stale dimensions survive the
-	// merge and ApplyDmScope() exits early due to its precedence guard.
-	if sess, ok := base["session"].(map[string]any); ok {
-		if patchSess, patchHasSession := patch["session"].(map[string]any); patchHasSession {
-			if _, hasDmScope := patchSess["dm_scope"]; hasDmScope {
-				if _, hasDimsInPatch := patchSess["dimensions"]; !hasDimsInPatch {
-					delete(sess, "dimensions")
+		// Only clear derived dimensions when dm_scope actually changes (or the
+		// patch supplies explicit dimensions). A no-op patch from an unrelated
+		// settings page must not erase custom session dimensions.
+		if sess, ok := base["session"].(map[string]any); ok {
+			if patchSess, patchHasSession := patch["session"].(map[string]any); patchHasSession {
+				if rawDmScope, hasDmScope := patchSess["dm_scope"]; hasDmScope {
+					nextScope, _ := rawDmScope.(string)
+					scopeChanged := strings.TrimSpace(nextScope) != strings.TrimSpace(cfg.Session.DmScope)
+					if _, hasDimsInPatch := patchSess["dimensions"]; !hasDimsInPatch && scopeChanged {
+						delete(sess, "dimensions")
+					} else if !hasDimsInPatch && strings.TrimSpace(nextScope) == "" && len(cfg.Session.Dimensions) > 0 {
+						// Preserve custom dimensions when the patch sends an empty
+						// dm_scope without a real change.
+						sess["dimensions"] = cfg.Session.Dimensions
+					}
 				}
 			}
 		}
-	}
-	if err = normalizeChannelArrayFields(base); err != nil {
-		http.Error(w, fmt.Sprintf("Invalid channel array field: %v", err), http.StatusBadRequest)
+		if normErr := normalizeChannelArrayFields(base); normErr != nil {
+			badRequestErr = normErr
+			return errConfigValidationFailed
+		}
+
+		// Convert merged map back to Config struct
+		merged, marshalErr := json.Marshal(base)
+		if marshalErr != nil {
+			return fmt.Errorf("serialize merged config: %w", marshalErr)
+		}
+
+		var newCfg config.Config
+		if unmarshalErr := json.Unmarshal(merged, &newCfg); unmarshalErr != nil {
+			badRequestErr = fmt.Errorf("merged config is invalid: %w", unmarshalErr)
+			return errConfigValidationFailed
+		}
+		newCfg.Session.ApplyDmScope()
+		newCfg.Session.DeriveDmScope()
+
+		// Restore security fields (tokens/keys) from the loaded config before validation,
+		// because private fields are lost during JSON round-trip.
+		if err := newCfg.SecurityCopyFrom(h.configPath); err != nil {
+			return fmt.Errorf("apply security config: %w", err)
+		}
+		applyConfigSecretsFromMap(&newCfg, base)
+
+		if errs := validateConfig(&newCfg); len(errs) > 0 {
+			validationErrs = errs
+			return errConfigValidationFailed
+		}
+		*cfg = newCfg
+		return nil
+	})
+	if badRequestErr != nil {
+		http.Error(w, badRequestErr.Error(), http.StatusBadRequest)
 		return
 	}
-
-	// Convert merged map back to Config struct
-	merged, err := json.Marshal(base)
-	if err != nil {
-		http.Error(w, "Failed to serialize merged config", http.StatusInternalServerError)
-		return
-	}
-
-	var newCfg config.Config
-	if err = json.Unmarshal(merged, &newCfg); err != nil {
-		http.Error(w, fmt.Sprintf("Merged config is invalid: %v", err), http.StatusBadRequest)
-		return
-	}
-	newCfg.Session.ApplyDmScope()
-	newCfg.Session.DeriveDmScope()
-
-	// Restore security fields (tokens/keys) from the loaded config before validation,
-	// because private fields are lost during JSON round-trip.
-	if err = newCfg.SecurityCopyFrom(h.configPath); err != nil {
-		http.Error(w, fmt.Sprintf("Failed to apply security config: %v", err), http.StatusInternalServerError)
-		return
-	}
-	applyConfigSecretsFromMap(&newCfg, base)
-
-	if errs := validateConfig(&newCfg); len(errs) > 0 {
+	if validationErrs != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(map[string]any{
 			"status": "validation_error",
-			"errors": errs,
+			"errors": validationErrs,
 		})
 		return
 	}
-
-	if err := config.SaveConfig(h.configPath, &newCfg); err != nil {
+	if err != nil {
 		http.Error(w, fmt.Sprintf("Failed to save config: %v", err), http.StatusInternalServerError)
 		return
 	}
@@ -236,6 +257,8 @@ func (h *Handler) handlePatchConfig(w http.ResponseWriter, r *http.Request) {
 //
 //	POST /api/config/reset
 func (h *Handler) handleResetConfig(w http.ResponseWriter, r *http.Request) {
+	h.configMu.Lock()
+	defer h.configMu.Unlock()
 	if err := config.ResetToDefaults(h.configPath); err != nil {
 		http.Error(w, fmt.Sprintf("Failed to reset config: %v", err), http.StatusInternalServerError)
 		return
@@ -375,6 +398,15 @@ func validateConfig(cfg *config.Config) []string {
 		}
 	}
 
+	switch cfg.Session.DmScope {
+	case "", "per-channel-peer", "per-channel", "per-peer", "global":
+	default:
+		errs = append(errs, fmt.Sprintf(
+			"session.dm_scope %q is not supported (want per-channel-peer, per-channel, per-peer or global)",
+			cfg.Session.DmScope,
+		))
+	}
+
 	// Max parallel turns: 0 and 1 both mean sequential processing.
 	if cfg.Agents.Defaults.MaxParallelTurns < 0 || cfg.Agents.Defaults.MaxParallelTurns > 8 {
 		errs = append(errs, fmt.Sprintf(
@@ -492,6 +524,8 @@ func validateRegexPatterns(field string, patterns []string) []string {
 	}
 	return errs
 }
+
+var errConfigValidationFailed = errors.New("config validation failed")
 
 // mergeMap recursively merges src into dst (JSON Merge Patch semantics).
 // - If a key in src has a null value, it is deleted from dst.

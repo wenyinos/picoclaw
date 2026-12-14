@@ -318,8 +318,8 @@ func (c *ClawHubRegistry) DownloadAndInstall(
 	}
 	defer os.Remove(tmpPath)
 
-	// Step 4: Extract from file on disk.
-	if err := utils.ExtractZipFile(tmpPath, targetDir); err != nil {
+	// Step 4: Extract from file on disk with bounded staging + atomic publish.
+	if err := utils.ExtractZipFileContext(ctx, tmpPath, targetDir, utils.DefaultZipExtractOptions()); err != nil {
 		return nil, err
 	}
 

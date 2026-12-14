@@ -565,41 +565,92 @@ func (cs *CronService) AddJob(
 	message string,
 	channel, to string,
 ) (*CronJob, error) {
+	return cs.AddJobWithPayload(name, schedule, CronPayload{
+		Kind:    "agent_turn",
+		Message: message,
+		Channel: channel,
+		To:      to,
+	})
+}
+
+// AddJobWithPayload creates a job with its complete payload in one atomic
+// store commit. The job is only published to the in-memory store and the
+// scheduler after the persistence succeeds.
+func (cs *CronService) AddJobWithPayload(
+	name string,
+	schedule CronSchedule,
+	payload CronPayload,
+	enabled ...bool,
+) (*CronJob, error) {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 
+	if cs.store == nil {
+		cs.store = &CronStore{Version: 1, Jobs: []CronJob{}}
+	}
+	if payload.Kind == "" {
+		payload.Kind = "agent_turn"
+	}
+
+	enabledValue := true
+	if len(enabled) > 0 {
+		enabledValue = enabled[0]
+	}
 	now := time.Now().UnixMilli()
-
-	// One-time tasks (at) should be deleted after execution
-	deleteAfterRun := (schedule.Kind == "at")
-
 	job := CronJob{
 		ID:       generateID(),
 		Name:     name,
-		Enabled:  true,
+		Enabled:  enabledValue,
 		Schedule: schedule,
-		Payload: CronPayload{
-			Kind:    "agent_turn",
-			Message: message,
-			Channel: channel,
-			To:      to,
-		},
+		Payload:  payload,
 		State: CronJobState{
 			NextRunAtMS: cs.nextRunAt(&schedule, now),
 		},
 		CreatedAtMS:    now,
 		UpdatedAtMS:    now,
-		DeleteAfterRun: deleteAfterRun,
+		DeleteAfterRun: schedule.Kind == "at",
 	}
 
-	cs.store.Jobs = append(cs.store.Jobs, job)
-	if err := cs.saveStoreUnsafe(); err != nil {
+	stored := cloneCronJob(job)
+	next := cs.cloneStoreLocked()
+	next.Jobs = append(next.Jobs, stored)
+
+	if err := cs.saveStoreSnapshotLocked(next); err != nil {
 		return nil, err
 	}
 
+	cs.store = next
+	cs.updateStoreBaselineLocked()
 	cs.notify()
 
-	return &job, nil
+	result := cloneCronJob(stored)
+	return &result, nil
+}
+
+func (cs *CronService) cloneStoreLocked() *CronStore {
+	version := 1
+	if cs.store != nil && cs.store.Version != 0 {
+		version = cs.store.Version
+	}
+	next := &CronStore{Version: version, Jobs: []CronJob{}}
+	if cs.store != nil {
+		next.Jobs = make([]CronJob, len(cs.store.Jobs))
+		for i := range cs.store.Jobs {
+			next.Jobs[i] = cloneCronJob(cs.store.Jobs[i])
+		}
+	}
+	return next
+}
+
+func (cs *CronService) saveStoreSnapshotLocked(store *CronStore) error {
+	data, err := json.MarshalIndent(store, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := fileutil.WriteFileAtomic(cs.storePath, data, 0o600); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (cs *CronService) GetJob(jobID string) (*CronJob, bool) {
@@ -619,6 +670,9 @@ func (cs *CronService) UpdateJob(job *CronJob) error {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 
+	if cs.store == nil {
+		return fmt.Errorf("job not found")
+	}
 	for i := range cs.store.Jobs {
 		if cs.store.Jobs[i].ID == job.ID {
 			previous := cs.store.Jobs[i]
@@ -632,11 +686,17 @@ func (cs *CronService) UpdateJob(job *CronJob) error {
 			} else {
 				updated.State.NextRunAtMS = nil
 			}
-			cs.store.Jobs[i] = updated
 
+			next := cs.cloneStoreLocked()
+			next.Jobs[i] = updated
+			if err := cs.saveStoreSnapshotLocked(next); err != nil {
+				return err
+			}
+
+			cs.store = next
+			cs.updateStoreBaselineLocked()
 			cs.notify()
-
-			return cs.saveStoreUnsafe()
+			return nil
 		}
 	}
 	return fmt.Errorf("job not found")

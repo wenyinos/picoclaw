@@ -966,8 +966,14 @@ func (t *WriteFileTool) Execute(ctx context.Context, args map[string]any) *ToolR
 
 	overwrite, _ := args["overwrite"].(bool)
 
-	if !overwrite {
-		if _, err := t.fs.Open(path); err == nil {
+	var err error
+	if overwrite {
+		err = t.fs.WriteFile(path, []byte(content))
+	} else {
+		err = t.fs.WriteFileNoReplace(path, []byte(content))
+	}
+	if err != nil {
+		if !overwrite && errors.Is(err, fs.ErrExist) {
 			if phrase := t.altToolsPhrase(); phrase != "" {
 				return ErrorResult(
 					fmt.Sprintf(
@@ -984,9 +990,6 @@ func (t *WriteFileTool) Execute(ctx context.Context, args map[string]any) *ToolR
 				),
 			)
 		}
-	}
-
-	if err := t.fs.WriteFile(path, []byte(content)); err != nil {
 		return ErrorResult(err.Error())
 	}
 
@@ -1056,6 +1059,7 @@ func formatDirEntries(entries []os.DirEntry) *ToolResult {
 type fileSystem interface {
 	ReadFile(path string) ([]byte, error)
 	WriteFile(path string, data []byte) error
+	WriteFileNoReplace(path string, data []byte) error
 	ReadDir(path string) ([]os.DirEntry, error)
 	Open(path string) (fs.File, error)
 }
@@ -1085,6 +1089,10 @@ func (h *hostFs) WriteFile(path string, data []byte) error {
 	// Use unified atomic write utility with explicit sync for flash storage reliability.
 	// Using 0o600 (owner read/write only) for secure default permissions.
 	return fileutil.WriteFileAtomic(path, data, 0o600)
+}
+
+func (h *hostFs) WriteFileNoReplace(path string, data []byte) error {
+	return fileutil.WriteFileAtomicNoReplace(path, data, 0o600)
 }
 
 func (h *hostFs) Open(path string) (fs.File, error) {
@@ -1149,6 +1157,41 @@ func (r *sandboxFs) ReadFile(path string) ([]byte, error) {
 	return content, err
 }
 
+func writeTempInRoot(root *os.Root, data []byte) (string, error) {
+	// Use atomic write pattern with explicit sync for flash storage reliability.
+	// Using 0o600 (owner read/write only) for secure default permissions.
+	tmpRelPath := fmt.Sprintf(".tmp-%d-%d", os.Getpid(), time.Now().UnixNano())
+	tmpFile, err := root.OpenFile(tmpRelPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		root.Remove(tmpRelPath)
+		return "", fmt.Errorf("failed to open temp file: %w", err)
+	}
+	if _, err := tmpFile.Write(data); err != nil {
+		_ = tmpFile.Close()
+		root.Remove(tmpRelPath)
+		return "", fmt.Errorf("failed to write temp file: %w", err)
+	}
+	// CRITICAL: Force sync to storage medium before publishing.
+	// This ensures data is physically written to disk, not just cached.
+	if err := tmpFile.Sync(); err != nil {
+		_ = tmpFile.Close()
+		root.Remove(tmpRelPath)
+		return "", fmt.Errorf("failed to sync temp file: %w", err)
+	}
+	if err := tmpFile.Close(); err != nil {
+		root.Remove(tmpRelPath)
+		return "", fmt.Errorf("failed to close temp file: %w", err)
+	}
+	return tmpRelPath, nil
+}
+
+func syncRootDir(root *os.Root) {
+	if dirFile, err := root.Open("."); err == nil {
+		_ = dirFile.Sync()
+		_ = dirFile.Close()
+	}
+}
+
 func (r *sandboxFs) WriteFile(path string, data []byte) error {
 	return r.execute(path, func(root *os.Root, relPath string) error {
 		dir := filepath.Dir(relPath)
@@ -1158,46 +1201,76 @@ func (r *sandboxFs) WriteFile(path string, data []byte) error {
 			}
 		}
 
-		// Use atomic write pattern with explicit sync for flash storage reliability.
-		// Using 0o600 (owner read/write only) for secure default permissions.
-		tmpRelPath := fmt.Sprintf(".tmp-%d-%d", os.Getpid(), time.Now().UnixNano())
-
-		tmpFile, err := root.OpenFile(tmpRelPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		tmpRelPath, err := writeTempInRoot(root, data)
 		if err != nil {
-			root.Remove(tmpRelPath)
-			return fmt.Errorf("failed to open temp file: %w", err)
+			return err
 		}
-
-		if _, err := tmpFile.Write(data); err != nil {
-			_ = tmpFile.Close()
-			root.Remove(tmpRelPath)
-			return fmt.Errorf("failed to write temp file: %w", err)
-		}
-
-		// CRITICAL: Force sync to storage medium before rename.
-		// This ensures data is physically written to disk, not just cached.
-		if err := tmpFile.Sync(); err != nil {
-			_ = tmpFile.Close()
-			root.Remove(tmpRelPath)
-			return fmt.Errorf("failed to sync temp file: %w", err)
-		}
-
-		if err := tmpFile.Close(); err != nil {
-			root.Remove(tmpRelPath)
-			return fmt.Errorf("failed to close temp file: %w", err)
-		}
-
 		if err := root.Rename(tmpRelPath, relPath); err != nil {
 			root.Remove(tmpRelPath)
 			return fmt.Errorf("failed to rename temp file over target: %w", err)
 		}
+		syncRootDir(root)
+		return nil
+	})
+}
 
-		// Sync directory to ensure rename is durable
-		if dirFile, err := root.Open("."); err == nil {
-			_ = dirFile.Sync()
-			_ = dirFile.Close()
+func (r *sandboxFs) WriteFileNoReplace(path string, data []byte) error {
+	return r.execute(path, func(root *os.Root, relPath string) error {
+		dir := filepath.Dir(relPath)
+		if dir != "." && dir != "/" {
+			if err := root.MkdirAll(dir, 0o755); err != nil {
+				return fmt.Errorf("failed to create parent directories: %w", err)
+			}
 		}
 
+		tmpRelPath, err := writeTempInRoot(root, data)
+		if err != nil {
+			return err
+		}
+		defer root.Remove(tmpRelPath)
+
+		linkErr := root.Link(tmpRelPath, relPath)
+		if linkErr == nil {
+			syncRootDir(root)
+			return nil
+		}
+		if errors.Is(linkErr, fs.ErrExist) {
+			return fmt.Errorf("target file already exists: %w", linkErr)
+		}
+
+		outFile, openErr := root.OpenFile(relPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if openErr != nil {
+			if errors.Is(openErr, fs.ErrExist) {
+				return fmt.Errorf("target file already exists: %w", openErr)
+			}
+			return fmt.Errorf(
+				"failed to create target file without replace: %w (link error: %v)",
+				openErr,
+				linkErr,
+			)
+		}
+		created := true
+		cleanup := func() {
+			if created {
+				_ = outFile.Close()
+				root.Remove(relPath)
+			}
+		}
+		if _, err := outFile.Write(data); err != nil {
+			cleanup()
+			return fmt.Errorf("failed to write target file: %w", err)
+		}
+		if err := outFile.Sync(); err != nil {
+			cleanup()
+			return fmt.Errorf("failed to sync target file: %w", err)
+		}
+		if err := outFile.Close(); err != nil {
+			_ = root.Remove(relPath)
+			created = false
+			return fmt.Errorf("failed to close target file: %w", err)
+		}
+		created = false
+		syncRootDir(root)
 		return nil
 	})
 }
@@ -1259,6 +1332,13 @@ func (w *whitelistFs) WriteFile(path string, data []byte) error {
 		return w.host.WriteFile(path, data)
 	}
 	return w.sandbox.WriteFile(path, data)
+}
+
+func (w *whitelistFs) WriteFileNoReplace(path string, data []byte) error {
+	if w.matches(path) {
+		return w.host.WriteFileNoReplace(path, data)
+	}
+	return w.sandbox.WriteFileNoReplace(path, data)
 }
 
 func (w *whitelistFs) ReadDir(path string) ([]os.DirEntry, error) {

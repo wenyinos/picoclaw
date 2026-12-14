@@ -42,10 +42,10 @@ var httpClient = &http.Client{Timeout: 2 * time.Minute}
 var officialReleasePublicKey string
 
 const (
-	officialReleaseOwner          = "sipeed"
+	officialReleaseOwner          = "wenyinos"
 	officialReleaseRepo           = "picoclaw"
-	officialReleaseDownloadPrefix = "/sipeed/picoclaw/releases/download/"
-	officialReleaseAPIPrefix      = "/repos/sipeed/picoclaw/"
+	officialReleaseDownloadPrefix = "/wenyinos/picoclaw/releases/download/"
+	officialReleaseAPIPrefix      = "/repos/wenyinos/picoclaw/"
 )
 
 var officialReleaseHosts = map[string]struct{}{
@@ -412,7 +412,7 @@ func GetReleaseAPIURL(owner string) string {
 	)
 }
 
-// GetProdReleaseAPIURL returns the production release API URL (upstream).
+// GetProdReleaseAPIURL returns the production release API URL.
 func GetProdReleaseAPIURL() string {
 	return GetReleaseAPIURL(officialReleaseOwner)
 }

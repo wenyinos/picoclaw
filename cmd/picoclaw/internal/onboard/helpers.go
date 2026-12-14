@@ -1,10 +1,12 @@
 package onboard
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
 	"golang.org/x/term"
 
@@ -12,9 +14,10 @@ import (
 	"github.com/sipeed/picoclaw/cmd/picoclaw/internal/cliui"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/credential"
+	"github.com/sipeed/picoclaw/pkg/fileutil"
 )
 
-func onboard(encrypt bool) {
+func onboard(encrypt bool, resetWorkspace bool) {
 	configPath := internal.GetConfigPath()
 
 	configExists := false
@@ -78,7 +81,16 @@ func onboard(encrypt bool) {
 	}
 
 	workspace := cfg.WorkspacePath()
-	createWorkspaceTemplates(workspace)
+	if resetWorkspace {
+		backupDir, err := resetWorkspaceTemplates(workspace)
+		if err != nil {
+			fmt.Printf("Error resetting workspace templates: %v\n", err)
+		} else if backupDir != "" {
+			fmt.Printf("Workspace templates reset. Previous files backed up to %s\n", backupDir)
+		}
+	} else {
+		createWorkspaceTemplates(workspace)
+	}
 
 	cliui.PrintOnboardComplete(internal.Logo, encrypt, configPath)
 }
@@ -146,51 +158,159 @@ func createWorkspaceTemplates(workspace string) {
 }
 
 func copyEmbeddedToTarget(targetDir string) error {
-	// Ensure target directory exists
-	if err := os.MkdirAll(targetDir, 0o755); err != nil {
-		return fmt.Errorf("Failed to create target directory: %w", err)
-	}
+	_, err := copyEmbeddedTemplates(targetDir, false)
+	return err
+}
 
-	// Walk through all files in embed.FS
+func resetWorkspaceTemplates(targetDir string) (string, error) {
+	return copyEmbeddedTemplates(targetDir, true)
+}
+
+type embeddedTemplateFile struct {
+	relPath string
+	data    []byte
+}
+
+func collectEmbeddedTemplates() ([]embeddedTemplateFile, error) {
+	var files []embeddedTemplateFile
 	err := fs.WalkDir(embeddedFiles, "workspace", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-
-		// Skip directories
 		if d.IsDir() {
 			return nil
 		}
-
-		// Read embedded file
+		relPath, err := filepath.Rel("workspace", path)
+		if err != nil {
+			return fmt.Errorf("Failed to get relative path for %s: %v", path, err)
+		}
+		relPath = filepath.ToSlash(relPath)
+		if relPath == "AGENTS.md" || relPath == "IDENTITY.md" {
+			return nil
+		}
 		data, err := embeddedFiles.ReadFile(path)
 		if err != nil {
 			return fmt.Errorf("Failed to read embedded file %s: %w", path, err)
 		}
-
-		new_path, err := filepath.Rel("workspace", path)
-		if err != nil {
-			return fmt.Errorf("Failed to get relative path for %s: %v\n", path, err)
-		}
-		if new_path == "AGENTS.md" || new_path == "IDENTITY.md" {
-			return nil
-		}
-
-		// Build target file path
-		targetPath := filepath.Join(targetDir, new_path)
-
-		// Ensure target file's directory exists
-		if err := os.MkdirAll(filepath.Dir(targetPath), 0o755); err != nil {
-			return fmt.Errorf("Failed to create directory %s: %w", filepath.Dir(targetPath), err)
-		}
-
-		// Write file
-		if err := os.WriteFile(targetPath, data, 0o644); err != nil {
-			return fmt.Errorf("Failed to write file %s: %w", targetPath, err)
-		}
-
+		files = append(files, embeddedTemplateFile{relPath: relPath, data: data})
 		return nil
 	})
+	return files, err
+}
 
-	return err
+func copyEmbeddedTemplates(targetDir string, reset bool) (string, error) {
+	if err := os.MkdirAll(targetDir, 0o755); err != nil {
+		return "", fmt.Errorf("Failed to create target directory: %w", err)
+	}
+
+	files, err := collectEmbeddedTemplates()
+	if err != nil {
+		return "", err
+	}
+
+	legacyAgentsPath := filepath.Join(targetDir, "AGENTS.md")
+	_, legacyStatErr := os.Stat(legacyAgentsPath)
+	hasLegacyAgents := legacyStatErr == nil
+	if legacyStatErr != nil && !os.IsNotExist(legacyStatErr) {
+		return "", fmt.Errorf("Failed to inspect legacy AGENTS.md: %w", legacyStatErr)
+	}
+
+	backupDir := ""
+	backupExisting := func(srcPath string) error {
+		info, statErr := os.Stat(srcPath)
+		if statErr != nil {
+			if os.IsNotExist(statErr) {
+				return nil
+			}
+			return statErr
+		}
+		if info.IsDir() {
+			return nil
+		}
+		if backupDir == "" {
+			backupDir = filepath.Join(targetDir, fmt.Sprintf(".onboard-backup-%d", time.Now().UnixNano()))
+			if err := os.MkdirAll(backupDir, 0o700); err != nil {
+				backupDir = ""
+				return err
+			}
+		}
+		relPath, err := filepath.Rel(targetDir, srcPath)
+		if err != nil {
+			return err
+		}
+		destPath := filepath.Join(backupDir, relPath)
+		if err := os.MkdirAll(filepath.Dir(destPath), 0o700); err != nil {
+			return err
+		}
+		data, err := os.ReadFile(srcPath)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(destPath, data, info.Mode().Perm())
+	}
+
+	if reset {
+		if hasLegacyAgents {
+			if err := backupExisting(legacyAgentsPath); err != nil {
+				return backupDir, fmt.Errorf("Failed to back up %s: %w", legacyAgentsPath, err)
+			}
+		}
+		identityPath := filepath.Join(targetDir, "IDENTITY.md")
+		if _, statErr := os.Stat(identityPath); statErr == nil {
+			if err := backupExisting(identityPath); err != nil {
+				return backupDir, fmt.Errorf("Failed to back up %s: %w", identityPath, err)
+			}
+		}
+	}
+
+	for _, file := range files {
+		// Keep an existing legacy AGENTS.md definition active unless an
+		// explicit reset was requested.
+		if !reset && file.relPath == "AGENT.md" && hasLegacyAgents {
+			continue
+		}
+		targetPath := filepath.Join(targetDir, filepath.FromSlash(file.relPath))
+		if err := os.MkdirAll(filepath.Dir(targetPath), 0o755); err != nil {
+			return backupDir, fmt.Errorf("Failed to create directory %s: %w", filepath.Dir(targetPath), err)
+		}
+		if reset {
+			if err := backupExisting(targetPath); err != nil {
+				return backupDir, fmt.Errorf("Failed to back up %s: %w", targetPath, err)
+			}
+			if err := fileutil.WriteFileAtomic(targetPath, file.data, 0o644); err != nil {
+				return backupDir, fmt.Errorf("Failed to write file %s: %w", targetPath, err)
+			}
+			continue
+		}
+		if err := writeNewTemplateFile(targetPath, file.data); err != nil {
+			if errors.Is(err, fs.ErrExist) {
+				continue
+			}
+			return backupDir, fmt.Errorf("Failed to write file %s: %w", targetPath, err)
+		}
+	}
+
+	return backupDir, nil
+}
+
+func writeNewTemplateFile(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	created := true
+	defer func() {
+		if created {
+			_ = f.Close()
+			_ = os.Remove(path)
+		}
+	}()
+	if _, err := f.Write(data); err != nil {
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	created = false
+	return nil
 }

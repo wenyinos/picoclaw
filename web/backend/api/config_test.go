@@ -2,11 +2,14 @@ package api
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/sipeed/picoclaw/pkg/config"
@@ -1637,5 +1640,145 @@ func TestHandlePatchConfig_DingTalkReplyFormatValidation(t *testing.T) {
 	}
 	if settings.ReplyFormat != "text" || !settings.CardMenu {
 		t.Fatalf("settings = %+v", settings)
+	}
+}
+
+func writeRawConfigForTest(t *testing.T, configPath string, cfg *config.Config) {
+	t.Helper()
+	data, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatalf("marshal config: %v", err)
+	}
+	if err := os.WriteFile(configPath, data, 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+}
+
+func patchConfigForTest(t *testing.T, h *Handler, mux *http.ServeMux, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPatch, "/api/config", bytes.NewBufferString(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestHandlePatchConfig_PreservesCustomSessionDimensions(t *testing.T) {
+	configPath, cleanup := setupOAuthTestEnv(t)
+	defer cleanup()
+
+	cfg := config.DefaultConfig()
+	cfg.Session.DmScope = ""
+	cfg.Session.Dimensions = []string{"chat", "topic"}
+	writeRawConfigForTest(t, configPath, cfg)
+
+	h := NewHandler(configPath)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	rec := patchConfigForTest(t, h, mux, `{"agents":{"defaults":{"max_tokens":4321}}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
+	}
+	updated, err := config.LoadConfig(configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if updated.Session.DmScope != "" || strings.Join(updated.Session.Dimensions, ",") != "chat,topic" {
+		t.Fatalf("session = %+v, want custom dimensions preserved", updated.Session)
+	}
+
+	rec = patchConfigForTest(t, h, mux, `{"session":{"dm_scope":"per-peer"}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
+	}
+	updated, err = config.LoadConfig(configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if updated.Session.DmScope != "per-peer" || strings.Join(updated.Session.Dimensions, ",") != "sender" {
+		t.Fatalf("session after preset switch = %+v", updated.Session)
+	}
+}
+
+func TestHandlePatchConfig_RejectsInvalidDmScope(t *testing.T) {
+	configPath, cleanup := setupOAuthTestEnv(t)
+	defer cleanup()
+	h := NewHandler(configPath)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+	rec := patchConfigForTest(t, h, mux, `{"session":{"dm_scope":"bogus"}}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400, body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestHandlePatchConfig_TemperatureNullClearsAndZeroIsExplicit(t *testing.T) {
+	configPath, cleanup := setupOAuthTestEnv(t)
+	defer cleanup()
+
+	cfg := config.DefaultConfig()
+	temp := 0.7
+	cfg.Agents.Defaults.Temperature = &temp
+	writeRawConfigForTest(t, configPath, cfg)
+
+	h := NewHandler(configPath)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	rec := patchConfigForTest(t, h, mux, `{"agents":{"defaults":{"temperature":null}}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
+	}
+	updated, err := config.LoadConfig(configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if updated.Agents.Defaults.Temperature != nil {
+		t.Fatalf("temperature = %v, want nil", *updated.Agents.Defaults.Temperature)
+	}
+
+	rec = patchConfigForTest(t, h, mux, `{"agents":{"defaults":{"temperature":0}}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
+	}
+	updated, err = config.LoadConfig(configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if updated.Agents.Defaults.Temperature == nil || *updated.Agents.Defaults.Temperature != 0 {
+		t.Fatalf("temperature = %v, want explicit 0", updated.Agents.Defaults.Temperature)
+	}
+}
+
+func TestHandlePatchConfigConcurrentWritersDoNotLoseEdits(t *testing.T) {
+	configPath, cleanup := setupOAuthTestEnv(t)
+	defer cleanup()
+	h := NewHandler(configPath)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(2)
+		go func(i int) {
+			defer wg.Done()
+			body := fmt.Sprintf(`{"agents":{"defaults":{"max_tokens":%d}}}`, 1000+i)
+			_ = patchConfigForTest(t, h, mux, body)
+		}(i)
+		go func(i int) {
+			defer wg.Done()
+			body := fmt.Sprintf(`{"agents":{"defaults":{"max_tool_iterations":%d}}}`, 50+i)
+			_ = patchConfigForTest(t, h, mux, body)
+		}(i)
+	}
+	wg.Wait()
+	cfg, err := config.LoadConfig(configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if cfg.Agents.Defaults.MaxTokens < 1000 || cfg.Agents.Defaults.MaxToolIterations < 50 {
+		t.Fatalf("lost concurrent edit: max_tokens=%d max_tool_iterations=%d",
+			cfg.Agents.Defaults.MaxTokens, cfg.Agents.Defaults.MaxToolIterations)
 	}
 }
