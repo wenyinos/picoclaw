@@ -444,7 +444,7 @@
 | 4 | `fd105b5f` | MOD-01..05、MED-01..07：流式终态截断、跨源重定向、父超时冷却、MCP 关闭竞态、Codex CLI 终态；图片像素前置限制、ASR 约束、真正 MP3 校验、MediaStore 竞态、TTS 下载守卫、仅清理 MP3、错误脱敏；配置写锁与双文件原子发布底层 |
 | 5 | `df0d20dc` | CFG-01..06、TOOL-01..03、CLI-01：配置维度/草稿/温度/锁与重载代次/候选切换、Cron 单次提交、ZIP 预算与原子发布、文件 no-replace 原子写、onboard 不覆盖 |
 | 6 | `f4d2814f` | UI-01..05、I18N-01、REL-01..06、DOC-01..02：修复预览 guard、Instructions revision、聊天切换代次、Cron 调度保留、历史分页；五语言补全与校验脚本；发布工作流参数隔离/草稿校验/TOS/Docker/MaixCam 安装器/站点断链；Echo 与 Cron 中文参考 |
-| 6.1 | `4ef4833f` | UI-04 补强：Dashboard 编辑保留 `tz`，Cron `next_run` 使用调度时区计算 |
+| 6.1 | `4ef4833f`、`1f38063f` | UI-04 补强：Dashboard 编辑保留 `tz`，Cron `next_run` 使用调度时区计算；UI-05 补强：过期分页请求清理加载状态 |
 | 7 | 文档同步提交 | 仓库 `docs/**`、`CHANGELOG.md`、根 `README.md`/`AGENTS.md`、站点中英镜像与本记录 |
 
 ### 验证记录
