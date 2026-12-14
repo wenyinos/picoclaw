@@ -29,7 +29,7 @@ PicoClaw 是一个自托管的个人 AI 助手/虚拟伴侣运行时：Go 核心
 
 | 层 | 技术 |
 |---|---|
-| 后端 | 最低工具链以 `go.mod` 为准，当前 Go 1.27.4；Cobra CLI、modernc.org/sqlite（默认无 CGO） |
+| 后端 | 最低工具链以 `go.mod` 为准，当前 Go 1.27.5；Cobra CLI、modernc.org/sqlite（默认无 CGO） |
 | 存储 | SQLite（WAL）、JSONL 会话、独立遗忘账本 |
 | 前端 | React 19、TypeScript、Vite、Tailwind、Radix UI；Node/pnpm 以 `web/frontend/package.json` 为准 |
 | 渠道 | 微信 / QQ / pico / WebSocket / Discord 等适配器 |

@@ -10,6 +10,10 @@ linters:
     - dupword
     - err113
     - exhaustruct
+    - exhaustruct_v5
+    - canonicalheader
+    - copyloopvar
+    - dogsled
     - funcorder
     - gochecknoglobals
     - gosmopolitan  # Project legitimately uses CJK text in tests (FTS5, token counting)
