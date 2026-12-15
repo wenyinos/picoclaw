@@ -210,8 +210,9 @@ jobs:
             exit 1
           fi
           asset_names=$(jq -r '.assets[].name' <<<"$release_json")
-          if ! grep -qx 'checksums.txt' <<<"$asset_names"; then
-            echo "::error::Draft release is missing checksums.txt."
+          checksum_name=$(jq -r '.assets[].name | select(test("checksums\\.txt$"))' <<<"$release_json" | head -n 1)
+          if [ -z "$checksum_name" ]; then
+            echo "::error::Draft release is missing a checksums file."
             exit 1
           fi
           if ! grep -Eq '\.(tar\.gz|zip)$' <<<"$asset_names"; then
@@ -220,7 +221,7 @@ jobs:
           fi
           verify_dir=$(mktemp -d)
           trap 'rm -rf "$verify_dir"' EXIT
-          asset_url=$(jq -r '.assets[] | select(.name == "checksums.txt") | .url' <<<"$release_json" | head -n 1)
+          asset_url=$(jq -r --arg name "$checksum_name" '.assets[] | select(.name == $name) | .url' <<<"$release_json" | head -n 1)
           curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" \
             "$asset_url" -o "$verify_dir/checksums.txt"
           if [ ! -s "$verify_dir/checksums.txt" ]; then

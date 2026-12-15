@@ -64,12 +64,13 @@ jobs:
             --pattern "*.zip" \
             --pattern "*.rpm" \
             --pattern "*.deb" \
-            --pattern "checksums.txt"
-          if [ ! -s artifacts/checksums.txt ]; then
-            echo "::error::Release checksums.txt is missing."
+            --pattern "*checksums.txt"
+          checksum_file=$(find artifacts -maxdepth 1 -type f -name '*checksums.txt' | head -n 1)
+          if [ -z "$checksum_file" ] || [ ! -s "$checksum_file" ]; then
+            echo "::error::Release checksums file is missing."
             exit 1
           fi
-          (cd artifacts && sha256sum --ignore-missing -c checksums.txt)
+          (cd artifacts && sha256sum --ignore-missing -c "$(basename "$checksum_file")")
           if ! find artifacts -maxdepth 1 -type f ! -name checksums.txt | grep -q .; then
             echo "::error::No release assets downloaded."
             exit 1
