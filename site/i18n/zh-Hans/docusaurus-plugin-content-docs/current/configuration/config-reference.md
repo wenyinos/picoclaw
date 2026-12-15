@@ -478,7 +478,7 @@ PicoClaw 支持专用的 `.security.yml` 文件来存储敏感凭证（API 密�
 
 ### 配置写入安全
 
-Dashboard/API/CLI 的配置写入通过跨进程锁串行化。`config.json` 与 `.security.yml` 先写入临时 `0600` 文件，再成对发布；若第二次发布失败，会恢复旧的配置对，避免元数据与密钥落在不同代次。并发迁移/修改会被重试或拒绝，不会静默覆盖较新的编辑。停用 MCP 服务器时，其 `headers` 与 `env` 仍可编辑保存；URL/命令校验只在该服务器启用时生效。
+Dashboard/API/CLI 的配置写入在独立 `config-write` 命名空间内通过跨进程锁串行化，锁目录位于配置文件同目录（默认是 `PICOCLAW_HOME/.locks`），因此保存设置不会与运行中 Gateway 持有的共享数据锁冲突。`config.json` 与 `.security.yml` 先备份为 `.bak-*`，再通过原子 rename 成对发布；若第二次发布失败，会恢复旧的配置对，避免元数据与密钥落在不同代次。`LoadConfig` 获取共享读锁，读者不会看到文件缺失或混合代次。并发迁移/修改会被重试或拒绝，不会静默覆盖较新的编辑。停用 MCP 服务器时，其 `headers` 与 `env` 仍可编辑保存；URL/命令校验只在该服务器启用时生效。
 
 关于 `.security.yml` 的字段路径、映射规则和完整示例，请参考[`.security.yml 配置参考`](./security-reference.md)。
 

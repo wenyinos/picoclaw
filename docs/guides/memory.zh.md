@@ -319,7 +319,7 @@ picoclaw memory cancel-restore [--full]
 
 不带 `--yes` 时只做校验预览；`--apply` 可立即应用记忆或整机还原，但必须先停止所有 PicoClaw 进程（包括 gateway）。
 
-`PICOCLAW_HOME/.locks` 下的跨进程锁使用操作系统建议锁，按规范化资源路径（home、workspace、数据库与备份目录）建立锁键。Gateway 启动、快照创建、暂存、取消以及记忆/整机还原共用同一组锁：共享锁允许备份与运行中的 gateway 并存，替换操作使用独占锁。锁文件在持锁期间不会被删除，不要手工删除 `.locks` 下的条目。
+`PICOCLAW_HOME/.locks` 下的跨进程锁使用操作系统建议锁，按规范化资源路径（home、workspace、数据库与备份目录）建立锁键。Gateway 启动、快照创建、暂存、取消以及记忆/整机还原共用同一组锁：共享锁允许备份与运行中的 gateway 并存，替换操作使用独占锁。锁文件在持锁期间不会被删除，不要手工删除 `.locks` 下的条目。配置写入在配置文件同目录的 `.locks`（默认 `PICOCLAW_HOME/.locks`）中使用独立 `config-write` 命名空间，`LoadConfig` 获取共享读锁；Cron 对 `<workspace>/cron/jobs.json` 的修改使用 `<workspace>/cron/.locks` 下的跨进程锁串行化。
 
 ### 清理租约与修复预览
 

@@ -5,7 +5,11 @@ title: 更新日志
 
 # 更新日志
 
-## 1.1.5 —— 当前稳定版
+## 1.1.6 —— 当前稳定版
+
+1.1.6 修复配置与 Cron 的跨进程并发问题，主库 Schema v4、配置 Schema v3 保持不变。配置写入使用独立 `config-write` 锁命名空间，Dashboard/CLI 在 Gateway 持有长期共享数据锁时也能正常保存配置；配置写锁位于配置文件同目录，`LoadConfig` 获取共享读锁；`config.json` 与 `.security.yml` 先备份再原子 rename 覆盖并支持失败回滚，避免文件缺失或混合代次读取。Cron `jobs.json` 的读改写通过 `<workspace>/cron/.locks` 跨进程锁在 Gateway、Dashboard 与 CLI 间串行化，并在合并前重新加载磁盘最新状态。
+
+## 1.1.5 —— 上一稳定版
 
 1.1.5 是 2026-12 代码审查后的安全与可靠性整改版本（66 项 P1/P2/P3）。新增/加强记忆备份配对证明与严格账本还原、清理租约 fencing、渠道认证与投递终态、Dashboard 首次设置令牌与服务端会话、仅校验严格 SHA-256 的官方来源更新器（不要求发布者签名）、配置原子写入与候选式热重载、前端竞态修复、五语言补全，以及发布/Docker/安装器加固。主库 Schema 保持 v4、配置 Schema 保持 v3，旧配置可加载。
 

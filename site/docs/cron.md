@@ -154,7 +154,10 @@ The running gateway reloads the file through its existing watcher, so dashboard
 changes take effect without restarting it. Creation and update persist the complete
 job once (atomic file write with the full payload) and only publish to the in-memory
 store/scheduler after the save succeeds; a failed save leaves the previous state and
-emits no notification or executable partial job.
+emits no notification or executable partial job. All `CronService` mutations take a
+cross-process lock under `<workspace>/cron/.locks` and reload the latest disk state
+before merging, so the gateway, dashboard and CLI cannot overwrite each other's job
+edits or run status.
 
 When a job was created from a group chat, the cron tool stores the bare chat ID
 together with `payload.chat_type`. QQ targets are normalized by removing

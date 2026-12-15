@@ -1,5 +1,17 @@
 # 变更日志
 
+## v1.1.6
+
+1.1.6 是配置保存与定时任务的跨进程并发修复版本。主库 Schema 保持 v4、配置 Schema 保持 v3，旧 `config.json` 保持兼容；不需要数据库迁移。完整说明见 [1.1.6 发布说明](docs/releases/v1.1.6.md)。
+
+### 修复
+
+- 配置写锁改用独立命名空间 `config-write:<canonical path>`，不再与运行中 Gateway 持有的 `config.json` 共享数据锁冲突；修复 Dashboard/CLI 在 Gateway 运行时保存任意配置等待 15 秒后返回 `config: acquire write lock: resourcelock: resource busy` 的问题。
+- 配置写锁目录改为配置文件同目录的 `.locks`（默认仍在 `PICOCLAW_HOME/.locks`），避免 `PICOCLAW_HOME`/`-home` 不一致导致跨进程锁目录不统一；整机还原与配置写入协调同一写锁，全量备份快照配置对期间持有配置共享读锁。
+- `config.json` 与 `.security.yml` 发布改为先复制 `.bak-*` 备份再原子 rename 覆盖，第二次 rename 失败回滚第一份，消除旧文件先移走造成的文件缺失窗口；`LoadConfig` 获取共享配置读锁，避免读取到混合代次的配置对。
+- `CronService` 为 `<workspace>/cron/jobs.json` 的创建、更新、删除、启停、到点重置与执行结果写回增加跨进程文件锁（`<workspace>/cron/.locks`），持锁后重新从磁盘加载最新任务再合并修改；修复 Gateway、Dashboard 与 CLI 并发操作时互相覆盖任务或运行状态的问题。
+- 整机归档排除 `workspace/cron/.locks/`。
+
 ## v1.1.5
 
 1.1.5 是基于 `d165d3e1` 代码审查的 66 项（P1/P2/P3）安全与可靠性整改版本。主库 Schema 保持 v4、配置 Schema 保持 v3，未新增已发布配置字段的删除项，旧 `config.json` 保持兼容；不需要数据库迁移。完整说明见 [1.1.5 发布说明](docs/releases/v1.1.5.md)。

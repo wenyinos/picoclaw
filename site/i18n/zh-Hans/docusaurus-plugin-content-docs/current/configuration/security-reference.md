@@ -236,6 +236,8 @@ skills:
 - 将 `.security.yml` 添加到 `.gitignore`
 - 限制权限（`chmod 600 ~/.picoclaw/.security.yml`）
 - 在 `config.json` 保留可共享结构，在 `.security.yml` 放真实凭证
-- Dashboard/API/CLI 写入配置时通过跨进程锁串行化。`config.json` 与 `.security.yml`
-  先写入临时 `0600` 文件，再成对发布；第二次发布失败时会恢复旧的配置对，避免元数据
-  与密钥错配。并发编辑或迁移会重试或拒绝，而不是静默覆盖较新的值。
+- Dashboard/API/CLI 写入配置时在独立 `config-write` 命名空间内通过跨进程锁串行化，
+  锁目录位于配置文件同目录（默认 `PICOCLAW_HOME/.locks`），运行中 Gateway 的共享数据锁
+  不会阻塞保存。`config.json` 与 `.security.yml` 先备份为 `.bak-*` 再通过原子 rename 成对
+  发布；第二次发布失败时会恢复旧的配置对，避免元数据与密钥错配。`LoadConfig` 获取共享读锁，
+  读者不会看到文件缺失或混合代次。并发编辑或迁移会重试或拒绝，而不是静默覆盖较新的值。

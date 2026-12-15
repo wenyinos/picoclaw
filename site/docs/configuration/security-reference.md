@@ -236,8 +236,11 @@ skills:
 - Add `.security.yml` to `.gitignore`
 - Restrict permissions (`chmod 600 ~/.picoclaw/.security.yml`)
 - Prefer `.security.yml` for real credentials, keep `config.json` shareable
-- Dashboard/API/CLI writers serialize through a cross-process lock. `config.json` and
-  `.security.yml` are staged as temporary `0600` files and published together; if the
-  second publish fails, the previous pair is restored so metadata and secrets never
-  diverge. Concurrent edits or migrations are retried or rejected instead of silently
-  overwriting newer values.
+- Dashboard/API/CLI writers serialize through a cross-process lock in a dedicated
+  `config-write` namespace, with the lock directory beside the config file (normally
+  `PICOCLAW_HOME/.locks`), so a running gateway's shared data lock does not block saves.
+  `config.json` and `.security.yml` are backed up as `.bak-*` and published together
+  with atomic rename-over; if the second publish fails, the previous pair is restored so
+  metadata and secrets never diverge. `LoadConfig` takes a shared read lock so readers
+  never observe a missing file or mixed generations. Concurrent edits or migrations are
+  retried or rejected instead of silently overwriting newer values.

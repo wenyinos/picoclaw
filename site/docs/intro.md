@@ -11,9 +11,9 @@ PicoClaw is a self-hosted personal AI assistant written in Go. It runs on a lapt
 home server or a small board, connects to the chat apps you already use, executes
 tools, and keeps a workspace you own.
 
-This documentation follows the **`wenyinos/picoclaw` fork** at release **1.1.5**. The
+This documentation follows the **`wenyinos/picoclaw` fork** at release **1.1.6**. The
 upstream project is [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw). The fork's
-0.7–1.1.5 version numbers are an independent release line and do not correspond to
+0.7–1.1.6 version numbers are an independent release line and do not correspond to
 upstream tags; upstream's latest release is v0.3.1.
 
 `dsh-im` refers to the IM channel plugin for DeepSeek Harness (DSH), an external
@@ -22,7 +22,7 @@ target; dsh-im is not a PicoClaw runtime dependency.
 
 ## Why this fork
 
-The 0.7–1.1.5 lines turn the memory V4 foundation into a governed, fail-closed memory
+The 0.7–1.1.6 lines turn the memory V4 foundation into a governed, fail-closed memory
 system and add the dsh-im IM capability surface:
 
 | Area | What you get |
@@ -35,6 +35,10 @@ system and add the dsh-im IM capability surface:
 | 🖥️ **Companion dashboard** | `/memory` provides overview, search, review, relationship/persona editing, settings, Database maintenance and the 0.7.26 upgrade wizard. |
 | 📦 **Portable workspace** | Relative paths, `memory.db` + `forget-ledger.db` as a pair, no machine-specific absolute paths. |
 | 💾 **Backup and migration** | Verified memory archives and full-installation archives with queued restores, rollback copies and post-restore health. |
+
+## What's new in 1.1.6
+
+1.1.6 fixes cross-process configuration and Cron concurrency. Config writes use a dedicated `config-write` lock namespace and a lock directory beside the config file, so saving settings from the dashboard or CLI works while the gateway is running; `LoadConfig` takes a shared read lock and `config.json`/`.security.yml` are published with copy-backup plus atomic rename-over and rollback. Cron `CronService` mutations of `<workspace>/cron/jobs.json` serialize across the gateway, dashboard and CLI through a cross-process lock (under `<workspace>/cron/.locks`) and reload the latest disk state before merging. Schema v4 and config schema v3 are unchanged; no migration is required.
 
 ## What's new in 1.1.5
 

@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '1.1.5',
+    value: '1.1.6',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -35,30 +35,30 @@ const releaseHighlights = [
   {
     number: '01',
     titleId: 'release.backup-verified.title',
-    title: 'Strict backup and restore proof',
+    title: 'Config saves work beside the gateway',
     bodyId: 'release.backup-verified.body',
-    body: 'Backups snapshot the memory database and forget ledger at one logical point with pairing proof; restores validate ledger identity, obligations and health before replacing files and roll back on failure.',
+    body: 'Config writers use a separate config-write lock namespace, so dashboard and CLI saves no longer conflict with the long-lived shared data lock held by a running gateway. Full backups and restores coordinate the same lock.',
   },
   {
     number: '02',
     titleId: 'release.full-migration.title',
-    title: 'Safer channels and delivery outcomes',
+    title: 'Consistent config pairs',
     bodyId: 'release.full-migration.body',
-    body: 'WeComApp requires encrypted callbacks, MaixCam uses per-device HMAC authentication, MQTT validates TLS by default, Email checks aligned authentication results, and delivery outcomes distinguish confirmed, partial, failed and unknown.',
+    body: 'config.json and .security.yml are backed up and published with atomic rename-over, with rollback if the second publish fails. LoadConfig takes a shared read lock so readers never see a missing file or a mixed generation.',
   },
   {
     number: '03',
     titleId: 'release.restore-safety.title',
-    title: 'Setup-token sessions and checksum updates',
+    title: 'Cron jobs lock across processes',
     bodyId: 'release.restore-safety.body',
-    body: 'Dashboard first-time setup uses a one-time local token and server-side sessions; the updater tracks the official repository and stable/nightly channels with strict SHA-256 checks and no publisher-signature setup.',
+    body: 'Gateway, dashboard and CLI serialize jobs.json read-modify-write through a cross-process lock under workspace/cron/.locks, reloading the latest disk state before merging so task edits and run status are not overwritten.',
   },
   {
     number: '04',
     titleId: 'release.backup-policy.title',
-    title: 'Hardened media, config and frontend',
+    title: 'Same schemas, no migration',
     bodyId: 'release.backup-policy.body',
-    body: 'Image pixel budgets, TTS audio destination guards and MP3 validation, atomic config writes with candidate reload, Cron timezone preservation, frontend race fixes and five-language coverage complete the hardening pass.',
+    body: 'Memory schema v4 and config schema v3 remain unchanged and existing config.json files load as-is. Full backups exclude runtime Cron lock files, and the updater keeps official-source SHA-256 checks without publisher signatures.',
   },
 ];
 
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 1.1.5: security and reliability hardening with strict memory restore proof, safer channels, setup-token sessions, checksum-verified updates, media safeguards and frontend fixes."
+      description="PicoClaw 1.1.6: cross-process config and Cron concurrency fixes — config saves work beside a running gateway, config pairs stay consistent, and Cron jobs.json updates serialize safely. Schema v4 and config schema v3 unchanged."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v1.1.5 · Current stable</Translate>
+            <Translate id="homepage.badge">v1.1.6 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,15 +251,15 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 1.1.5</Translate>
+                <Translate id="release.title">New in 1.1.6</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  1.1.5 is the security and reliability hardening release:
-                  strict memory backup/restore proof, safer channel
-                  authentication, setup-token sessions, checksum-verified
-                  updates, media/config safeguards and release hardening.
-                  Schema v4 and config schema v3 are unchanged.
+                  1.1.6 fixes cross-process configuration and Cron concurrency:
+                  config saves work while the gateway is running, config.json
+                  and .security.yml publish and read as a consistent pair, and
+                  Cron jobs.json updates serialize across the gateway, dashboard
+                  and CLI. Schema v4 and config schema v3 are unchanged.
                 </Translate>
               </p>
             </div>
@@ -366,7 +366,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 1.1.5 release. The upstream project is sipeed/picoclaw.
+                the 1.1.6 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

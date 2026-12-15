@@ -5,7 +5,11 @@ title: Changelog
 
 # Changelog
 
-## 1.1.5 — current stable
+## 1.1.6 — current stable
+
+1.1.6 fixes cross-process configuration and Cron concurrency without changing schema v4 or config schema v3. Config writers now use a separate `config-write` lock namespace so dashboard/CLI saves work while the gateway holds its long-lived shared data lock; config writes take an exclusive lock beside the config file, while `LoadConfig` takes a shared read lock. `config.json` and `.security.yml` are backed up before atomic rename-over publishing with rollback, avoiding missing-file or mixed-generation reads. Cron `jobs.json` read-modify-write operations serialize across gateway, dashboard and CLI through a cross-process lock under `<workspace>/cron/.locks` and reload fresh disk state before merging changes.
+
+## 1.1.5 — previous stable
 
 1.1.5 is the security and reliability hardening release from the 2026-12 code review (66 P1/P2/P3 items). It adds strict memory backup pairing proof and ledger restore validation, cleanup lease fencing, channel authentication and delivery outcomes, Dashboard setup token/server sessions, official-source checksum-verified updater without publisher signatures, config atomic writes and candidate reload, frontend race fixes, five-language parity, and release/Docker/installer hardening. Main schema remains v4 and config schema v3; existing configs load.
 

@@ -317,7 +317,7 @@ picoclaw memory cancel-restore [--full]
 
 Without `--yes`, `restore` only verifies and prints the preview. `--apply` applies the queued memory or full restore immediately and requires all PicoClaw processes (including the gateway) to be stopped.
 
-Cross-process locks under `PICOCLAW_HOME/.locks` use OS advisory locks keyed by canonical resource paths (home, workspace, database and backup directories). Gateway startup, snapshot creation, staging, cancellation, and memory/full restore all take the same lock set; shared locks allow backup beside a running gateway, while replacement takes exclusive locks. Lock files are never deleted while held. Do not remove `.locks` entries manually.
+Cross-process locks under `PICOCLAW_HOME/.locks` use OS advisory locks keyed by canonical resource paths (home, workspace, database and backup directories). Gateway startup, snapshot creation, staging, cancellation, and memory/full restore all take the same lock set; shared locks allow backup beside a running gateway, while replacement takes exclusive locks. Lock files are never deleted while held. Do not remove `.locks` entries manually. Config writers use a separate `config-write` namespace in the `.locks` directory beside the config file (normally `PICOCLAW_HOME/.locks`), and `LoadConfig` takes a shared read lock; Cron serializes `<workspace>/cron/jobs.json` mutations with a cross-process lock under `<workspace>/cron/.locks`.
 
 ### Cleanup leases and repair previews
 
