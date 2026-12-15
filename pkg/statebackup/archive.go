@@ -160,6 +160,7 @@ func collectSources(ctx context.Context, opts BackupOptions, tmpRoot string) ([]
 		"logs/", "cache/", "runtime-user-env/", "backups/",
 		"workspace/memory/backups/", "workspace/media/", "workspace/logs/",
 		"workspace/.cache/", "workspace/.git/", "workspace/node_modules/",
+		"workspace/cron/.locks/",
 		"workspace/memory/restore-pending.json", "workspace/memory/restore-pending.json.tmp-*",
 		"workspace/memory/last-restore.json", "workspace/memory/.backup.lock",
 		"workspace/memory/*.bak-*", "workspace/memory/*.backup-*",
@@ -238,6 +239,36 @@ func collectSources(ctx context.Context, opts BackupOptions, tmpRoot string) ([]
 		return nil, nil, nil, fmt.Errorf("statebackup: memory database and forget ledger must be archived together")
 	}
 	snapshotted := map[string]bool{}
+	configRels := map[string]bool{"home/config.json": true, "home/.security.yml": true}
+	hasConfigSource := false
+	for _, src := range sources {
+		if configRels[src.rel] {
+			hasConfigSource = true
+			break
+		}
+	}
+	if hasConfigSource {
+		configLock, err := config.AcquireConfigReadLock(ctx, opts.ConfigPath, 5*time.Second)
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("statebackup: lock config for snapshot: %w", err)
+		}
+		for _, src := range sources {
+			if !configRels[src.rel] {
+				continue
+			}
+			dst := filepath.Join(tmpRoot, filepath.FromSlash(src.rel))
+			if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+				configLock.Release()
+				return nil, nil, nil, err
+			}
+			if err := copyFile(src.path, dst, 0o600); err != nil {
+				configLock.Release()
+				return nil, nil, nil, fmt.Errorf("statebackup: copy %s: %w", src.rel, err)
+			}
+			snapshotted[src.rel] = true
+		}
+		configLock.Release()
+	}
 	var pairProof *memstore.MemoryPairProof
 	if memoryRel != "" {
 		dstMemory := filepath.Join(tmpRoot, filepath.FromSlash(memoryRel))

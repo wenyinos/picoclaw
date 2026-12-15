@@ -189,6 +189,7 @@ func isExcluded(rel string, extra []string) bool {
 		"logs/", "cache/", "runtime-user-env/", "backups/",
 		"workspace/memory/backups/", "workspace/media/", "workspace/logs/",
 		"workspace/.cache/", "workspace/.git/", "workspace/node_modules/",
+		"workspace/cron/.locks/",
 	} {
 		if rel == strings.TrimSuffix(prefix, "/") || strings.HasPrefix(rel, prefix) {
 			return true

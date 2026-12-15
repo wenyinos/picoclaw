@@ -322,8 +322,17 @@ func TestStartGatewayLocked_UsesReloadedConfigForBootSignature(t *testing.T) {
 		if cmd != nil && cmd.Process != nil {
 			_ = cmd.Process.Kill()
 		}
-		if cmd != nil {
-			_ = cmd.Wait()
+		// startGatewayLocked owns cmd.Wait in a background goroutine; wait for
+		// it to reap the process instead of calling Wait a second time.
+		deadline := time.Now().Add(2 * time.Second)
+		for cmd != nil && time.Now().Before(deadline) {
+			gateway.mu.Lock()
+			stillCurrent := gateway.cmd == cmd
+			gateway.mu.Unlock()
+			if !stillCurrent {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
 		}
 	})
 

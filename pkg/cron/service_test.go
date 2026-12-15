@@ -42,14 +42,15 @@ func int64Ptr(v int64) *int64 {
 	return &v
 }
 
-func setupService(handler JobHandler) (*CronService, string) {
-	tmpFile := fmt.Sprintf("test_cron_%d.json", time.Now().UnixNano())
+func setupService(t *testing.T, handler JobHandler) (*CronService, string) {
+	t.Helper()
+	tmpFile := filepath.Join(t.TempDir(), "cron", "jobs.json")
 	cs := NewCronService(tmpFile, handler)
 	return cs, tmpFile
 }
 
 func TestCronService_CRUD(t *testing.T) {
-	cs, path := setupService(nil)
+	cs, path := setupService(t, nil)
 	defer os.Remove(path)
 
 	// Test AddJob
@@ -85,7 +86,7 @@ func TestCronService_CRUD(t *testing.T) {
 }
 
 func TestCronService_GetJobReturnsCopy(t *testing.T) {
-	cs, path := setupService(nil)
+	cs, path := setupService(t, nil)
 	defer os.Remove(path)
 
 	everyMS := int64(60_000)
@@ -127,7 +128,7 @@ func TestCronService_GetJobReturnsCopy(t *testing.T) {
 }
 
 func TestCronService_UpdateJobRecomputesNextRunOnScheduleOrEnabledChange(t *testing.T) {
-	cs, path := setupService(nil)
+	cs, path := setupService(t, nil)
 	defer os.Remove(path)
 
 	at := time.Now().Add(time.Hour).UnixMilli()
@@ -177,7 +178,7 @@ func TestCronService_UpdateJobRecomputesNextRunOnScheduleOrEnabledChange(t *test
 }
 
 func TestCronService_UpdateJobPreservesRunStateOnPayloadOnlyChange(t *testing.T) {
-	cs, path := setupService(nil)
+	cs, path := setupService(t, nil)
 	defer os.Remove(path)
 
 	everyMS := int64(60_000)
@@ -216,7 +217,7 @@ func TestCronService_UpdateJobPreservesRunStateOnPayloadOnlyChange(t *testing.T)
 
 // 2. Test Cron Expression Calculation Logic
 func TestCronService_ComputeNextRun(t *testing.T) {
-	cs, path := setupService(nil)
+	cs, path := setupService(t, nil)
 	defer os.Remove(path)
 
 	now := time.Date(2024, 1, 1, 12, 0, 0, 0, time.UTC).UnixMilli()
@@ -255,7 +256,7 @@ func TestCronService_ExecutionFlow(t *testing.T) {
 		return "ok", nil
 	}
 
-	cs, path := setupService(handler)
+	cs, path := setupService(t, handler)
 	defer os.Remove(path)
 
 	// Start the service
@@ -293,8 +294,7 @@ func TestCronService_ExecutionFlow(t *testing.T) {
 }
 
 func TestCronService_PersistenceIntegrity(t *testing.T) {
-	tmpFile := "persist_test.json"
-	defer os.Remove(tmpFile)
+	tmpFile := filepath.Join(t.TempDir(), "cron", "jobs.json")
 
 	// write a job and persist
 	cs1 := NewCronService(tmpFile, nil)
@@ -327,7 +327,7 @@ func TestCronService_PersistenceIntegrity(t *testing.T) {
 }
 
 func TestCronService_ConcurrentAccess(t *testing.T) {
-	cs, path := setupService(nil)
+	cs, path := setupService(t, nil)
 	defer os.Remove(path)
 
 	cs.Start()
@@ -366,6 +366,102 @@ func TestCronService_ConcurrentAccess(t *testing.T) {
 	}
 
 	wg.Wait()
+}
+
+func TestCronService_MutationsMergeAcrossServiceInstances(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cron", "jobs.json")
+	first := NewCronService(path, nil)
+	second := NewCronService(path, nil)
+	everyMS := int64(60_000)
+
+	jobA, err := first.AddJob("A", CronSchedule{Kind: "every", EveryMS: &everyMS}, "a", "cli", "direct")
+	if err != nil {
+		t.Fatalf("first AddJob failed: %v", err)
+	}
+	jobB, err := second.AddJob("B", CronSchedule{Kind: "every", EveryMS: &everyMS}, "b", "cli", "direct")
+	if err != nil {
+		t.Fatalf("second AddJob failed: %v", err)
+	}
+
+	loaded := NewCronService(path, nil)
+	jobs := loaded.ListJobs(true)
+	if len(jobs) != 2 {
+		t.Fatalf("jobs after concurrent service adds = %d, want 2: %+v", len(jobs), jobs)
+	}
+	seen := map[string]bool{}
+	for _, job := range jobs {
+		seen[job.ID] = true
+	}
+	if !seen[jobA.ID] || !seen[jobB.ID] {
+		t.Fatalf("missing jobs after cross-service adds: %+v", seen)
+	}
+
+	// A service that loaded before B existed must still preserve B when it
+	// mutates its own job.
+	stale := NewCronService(path, nil)
+	jobA.Name = "A-updated"
+	if err := stale.UpdateJob(jobA); err != nil {
+		t.Fatalf("stale UpdateJob failed: %v", err)
+	}
+	loaded = NewCronService(path, nil)
+	if len(loaded.ListJobs(true)) != 2 {
+		t.Fatalf("stale update lost a concurrent job: %+v", loaded.ListJobs(true))
+	}
+	if got, ok := loaded.GetJob(jobA.ID); !ok || got.Name != "A-updated" {
+		t.Fatalf("updated job = %+v, ok=%v", got, ok)
+	}
+	if _, ok := loaded.GetJob(jobB.ID); !ok {
+		t.Fatal("concurrent job B disappeared after stale update")
+	}
+}
+
+func TestCronService_ConcurrentAddsAcrossServicesDoNotLoseJobs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cron", "jobs.json")
+	seed := NewCronService(path, nil)
+	everyMS := int64(60_000)
+	if _, err := seed.AddJob(
+		"seed",
+		CronSchedule{Kind: "every", EveryMS: &everyMS},
+		"seed",
+		"cli",
+		"direct",
+	); err != nil {
+		t.Fatalf("seed AddJob failed: %v", err)
+	}
+
+	const services = 4
+	const perService = 8
+	var wg sync.WaitGroup
+	errs := make(chan error, services*perService)
+	for i := range services {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			cs := NewCronService(path, nil)
+			for j := range perService {
+				_, err := cs.AddJob(
+					fmt.Sprintf("job-%d-%d", id, j),
+					CronSchedule{Kind: "every", EveryMS: &everyMS},
+					"msg",
+					"cli",
+					"direct",
+				)
+				if err != nil {
+					errs <- err
+					return
+				}
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("concurrent AddJob failed: %v", err)
+	}
+	loaded := NewCronService(path, nil)
+	if got, want := len(loaded.ListJobs(true)), 1+services*perService; got != want {
+		t.Fatalf("jobs after concurrent adds = %d, want %d", got, want)
+	}
 }
 
 func TestCronService_ReloadPicksUpExternalJobs(t *testing.T) {

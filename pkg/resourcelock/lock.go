@@ -37,6 +37,13 @@ func NamedSpec(name string, mode Mode) Spec {
 	return Spec{Key: "name:" + name, Mode: mode}
 }
 
+// ScopedPathSpec returns a path lock in an isolated namespace. It lets a
+// writer mutex serialize peers without contending with long-lived shared data
+// locks held on the same path by a running gateway or backup.
+func ScopedPathSpec(scope, path string, mode Mode) Spec {
+	return Spec{Key: scope + ":" + canonicalPath(path), Mode: mode}
+}
+
 // LockDir returns the stable lock directory for a PicoClaw home.
 func LockDir(home string) string {
 	if strings.TrimSpace(home) == "" {

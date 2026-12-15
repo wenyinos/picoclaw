@@ -15,19 +15,55 @@ import (
 	"github.com/sipeed/picoclaw/pkg/resourcelock"
 )
 
-// WithConfigWriteLock serializes all writers of a config file (and its paired
-// .security.yml) across processes. Callers may perform load, validation and
-// save inside fn; recursive SaveConfig calls from fn are not expected.
-func WithConfigWriteLock(ctx context.Context, path string, fn func() error) error {
+const configWriteLockScope = "config-write"
+
+// ConfigWriteLockSpec returns the namespaced lock spec used to serialize
+// config writers. It is intentionally separate from PathSpec(path, ...) shared
+// data locks held by a running gateway/backup.
+func ConfigWriteLockSpec(path string, mode resourcelock.Mode) resourcelock.Spec {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		abs = path
 	}
-	lockDir := resourcelock.LockDir(resourcelock.DefaultHome())
-	handle, err := resourcelock.Acquire(ctx, lockDir, 15*time.Second,
-		resourcelock.PathSpec(abs, resourcelock.Exclusive))
+	return resourcelock.ScopedPathSpec(configWriteLockScope, abs, mode)
+}
+
+// AcquireConfigLock acquires the config writer lock in the requested mode
+// using the canonical PicoClaw lock directory.
+func AcquireConfigLock(
+	ctx context.Context,
+	path string,
+	mode resourcelock.Mode,
+	timeout time.Duration,
+) (*resourcelock.Handle, error) {
+	abs, err := filepath.Abs(path)
 	if err != nil {
-		return fmt.Errorf("config: acquire write lock: %w", err)
+		abs = path
+	}
+	// Keep the lock beside the config pair so every process resolving the
+	// same config path shares one lock directory even when PICOCLAW_HOME or
+	// -home differs.
+	lockDir := resourcelock.LockDir(filepath.Dir(abs))
+	handle, err := resourcelock.Acquire(ctx, lockDir, timeout, ConfigWriteLockSpec(path, mode))
+	if err != nil {
+		return nil, fmt.Errorf("config: acquire write lock: %w", err)
+	}
+	return handle, nil
+}
+
+// AcquireConfigReadLock takes a short shared writer lock so snapshot code can
+// read config.json and .security.yml without observing a mid-save pair.
+func AcquireConfigReadLock(ctx context.Context, path string, timeout time.Duration) (*resourcelock.Handle, error) {
+	return AcquireConfigLock(ctx, path, resourcelock.Shared, timeout)
+}
+
+// WithConfigWriteLock serializes all writers of a config file (and its paired
+// .security.yml) across processes. Callers may perform load, validation and
+// save inside fn; recursive SaveConfig calls from fn are not expected.
+func WithConfigWriteLock(ctx context.Context, path string, fn func() error) error {
+	handle, err := AcquireConfigLock(ctx, path, resourcelock.Exclusive, 15*time.Second)
+	if err != nil {
+		return err
 	}
 	defer handle.Release()
 	return fn()
@@ -169,14 +205,32 @@ func writeConfigPair(path string, securityData, configData []byte) error {
 		_ = os.Remove(secTmp)
 	}
 
+	// Keep the committed files in place while publishing the new pair. Renaming
+	// the old targets away first would create a visible missing-file window and
+	// a half-published security/config generation for concurrent readers.
+	backupCopy := func(src, dst string) error {
+		data, err := os.ReadFile(src)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(dst, data, 0o600)
+	}
 	cfgBak := path + ".bak-" + tag
 	secBak := secPath + ".bak-" + tag
 	cfgExisted := false
 	secExisted := false
+	cleanupBackups := func() {
+		if cfgExisted {
+			_ = os.Remove(cfgBak)
+		}
+		if secExisted {
+			_ = os.Remove(secBak)
+		}
+	}
 	if _, statErr := os.Stat(path); statErr == nil {
-		if err := renameConfigFile(path, cfgBak); err != nil {
+		if err := backupCopy(path, cfgBak); err != nil {
 			cleanupTemps()
-			return fmt.Errorf("config: stage current config: %w", err)
+			return fmt.Errorf("config: backup current config: %w", err)
 		}
 		cfgExisted = true
 	} else if !os.IsNotExist(statErr) {
@@ -184,50 +238,37 @@ func writeConfigPair(path string, securityData, configData []byte) error {
 		return statErr
 	}
 	if _, statErr := os.Stat(secPath); statErr == nil {
-		if err := renameConfigFile(secPath, secBak); err != nil {
-			if cfgExisted {
-				_ = renameConfigFile(cfgBak, path)
-			}
+		if err := backupCopy(secPath, secBak); err != nil {
+			cleanupBackups()
 			cleanupTemps()
-			return fmt.Errorf("config: stage current security config: %w", err)
+			return fmt.Errorf("config: backup current security config: %w", err)
 		}
 		secExisted = true
 	} else if !os.IsNotExist(statErr) {
-		if cfgExisted {
-			_ = renameConfigFile(cfgBak, path)
-		}
+		cleanupBackups()
 		cleanupTemps()
 		return statErr
 	}
 
-	restoreOld := func() {
+	if err := renameConfigFile(secTmp, secPath); err != nil {
+		cleanupBackups()
+		cleanupTemps()
+		return fmt.Errorf("config: publish security config: %w", err)
+	}
+	if err := renameConfigFile(cfgTmp, path); err != nil {
 		if secExisted {
 			_ = renameConfigFile(secBak, secPath)
 		} else {
 			_ = os.Remove(secPath)
 		}
-		if cfgExisted {
-			_ = renameConfigFile(cfgBak, path)
-		} else {
+		if !cfgExisted {
 			_ = os.Remove(path)
 		}
+		cleanupBackups()
 		cleanupTemps()
-	}
-
-	if err := renameConfigFile(secTmp, secPath); err != nil {
-		restoreOld()
-		return fmt.Errorf("config: publish security config: %w", err)
-	}
-	if err := renameConfigFile(cfgTmp, path); err != nil {
-		restoreOld()
 		return fmt.Errorf("config: publish config: %w", err)
 	}
-	if cfgExisted {
-		_ = os.Remove(cfgBak)
-	}
-	if secExisted {
-		_ = os.Remove(secBak)
-	}
+	cleanupBackups()
 	syncDir(dir)
 	return nil
 }

@@ -2038,6 +2038,52 @@ func (c *MCPConfig) GetMaxInlineTextChars() int {
 }
 
 func LoadConfig(path string) (*Config, error) {
+	var migratedCfg *Config
+	cfg, err := loadConfigWithLock(path, &migratedCfg, true)
+	if err != nil {
+		return nil, err
+	}
+	if migratedCfg != nil {
+		_ = SaveConfig(path, migratedCfg)
+	}
+	return cfg, nil
+}
+
+// LoadConfigUnlocked is for callers that already hold the exclusive config
+// write lock (for example full-install restore validation). It must not be
+// used by general readers.
+func LoadConfigUnlocked(path string) (*Config, error) {
+	var migratedCfg *Config
+	cfg, err := loadConfigWithLock(path, &migratedCfg, false)
+	if err != nil {
+		return nil, err
+	}
+	if migratedCfg != nil {
+		_ = saveConfigWithoutLock(path, migratedCfg)
+	}
+	return cfg, nil
+}
+
+func loadConfigWithLock(path string, migratedCfg **Config, takeReadLock bool) (*Config, error) {
+	if takeReadLock {
+		takeLock := false
+		if _, statErr := os.Stat(path); statErr == nil {
+			takeLock = true
+		} else if os.IsNotExist(statErr) {
+			// The config file may be temporarily absent during a full restore
+			// publish; if its directory exists, still coordinate with writers.
+			if _, dirErr := os.Stat(filepath.Dir(path)); dirErr == nil {
+				takeLock = true
+			}
+		}
+		if takeLock {
+			handle, lockErr := AcquireConfigReadLock(context.Background(), path, 5*time.Second)
+			if lockErr != nil {
+				return nil, lockErr
+			}
+			defer handle.Release()
+		}
+	}
 	updateResolver(filepath.Dir(path))
 
 	data, err := os.ReadFile(path)
@@ -2123,9 +2169,7 @@ func LoadConfig(path string) (*Config, error) {
 			return nil, err
 		}
 
-		defer func(cfg *Config) {
-			_ = SaveConfig(path, cfg)
-		}(cfg)
+		*migratedCfg = cfg
 	case 1:
 		// V1→V3 migration: rename channels→channel_list, infer Enabled, migrate channel configs
 		logger.InfoF(
@@ -2177,9 +2221,7 @@ func LoadConfig(path string) (*Config, error) {
 			return nil, err
 		}
 
-		defer func(cfg *Config) {
-			_ = SaveConfig(path, cfg)
-		}(cfg)
+		*migratedCfg = cfg
 		logger.InfoF(
 			"config migrate success",
 			map[string]any{"from": versionInfo.Version, "to": CurrentVersion},
@@ -2229,9 +2271,7 @@ func LoadConfig(path string) (*Config, error) {
 			return nil, err
 		}
 
-		defer func(cfg *Config) {
-			_ = SaveConfig(path, cfg)
-		}(cfg)
+		*migratedCfg = cfg
 		logger.InfoF(
 			"config migrate success",
 			map[string]any{"from": versionInfo.Version, "to": CurrentVersion},

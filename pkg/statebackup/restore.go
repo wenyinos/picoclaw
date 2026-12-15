@@ -193,6 +193,11 @@ func ApplyPendingFullRestore(ctx context.Context, home, configPath string) (Rest
 		return RestoreReport{}, fmt.Errorf("statebackup: another full backup or restore is running: %w", err)
 	}
 	defer restoreDataLock.Release()
+	configWriteLock, err := config.AcquireConfigLock(ctx, configPath, resourcelock.Exclusive, restoreLockWait)
+	if err != nil {
+		return RestoreReport{}, fmt.Errorf("statebackup: wait for config writer before restore: %w", err)
+	}
+	defer configWriteLock.Release()
 	removeApplyTempDirs(home)
 	staged := filepath.Join(home, filepath.Base(pending.Archive))
 	if filepath.Base(pending.Archive) != pending.Archive || pending.Archive != stagedName {
@@ -251,7 +256,7 @@ func ApplyPendingFullRestore(ctx context.Context, home, configPath string) (Rest
 		}
 		return RestoreReport{}, err
 	}
-	cfg, err := config.LoadConfig(configPath)
+	cfg, err := config.LoadConfigUnlocked(configPath)
 	if err != nil {
 		restoreErr := fmt.Errorf("statebackup: restored config is invalid: %w", err)
 		if rbErr := rollbackFull(home, configPath, targetWorkspace, rollbackDir, installed); rbErr != nil {

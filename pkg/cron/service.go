@@ -1,11 +1,13 @@
 package cron
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/fileutil"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/resourcelock"
 )
 
 type CronSchedule struct {
@@ -80,6 +83,51 @@ type CronService struct {
 
 const storeReloadInterval = 500 * time.Millisecond
 
+const storeLockTimeout = 5 * time.Second
+
+func (cs *CronService) lockStore() (*resourcelock.Handle, error) {
+	if strings.TrimSpace(cs.storePath) == "" {
+		return nil, nil
+	}
+	lockDir := filepath.Join(filepath.Dir(cs.storePath), ".locks")
+	handle, err := resourcelock.Acquire(
+		context.Background(),
+		lockDir,
+		storeLockTimeout,
+		resourcelock.PathSpec(cs.storePath, resourcelock.Exclusive),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("lock cron store: %w", err)
+	}
+	return handle, nil
+}
+
+// reloadStoreForWriteLocked refreshes the in-memory store from disk while the
+// cross-process store lock is held. All mutating operations use it so a
+// service with a stale snapshot does not overwrite jobs changed by another
+// process.
+func (cs *CronService) reloadStoreForWriteLocked() error {
+	if strings.TrimSpace(cs.storePath) == "" {
+		return nil
+	}
+	data, err := os.ReadFile(cs.storePath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	var next CronStore
+	if err := json.Unmarshal(data, &next); err != nil {
+		return err
+	}
+	if next.Jobs == nil {
+		next.Jobs = []CronJob{}
+	}
+	cs.store = &next
+	return nil
+}
+
 func NewCronService(storePath string, onJob JobHandler) *CronService {
 	cs := &CronService{
 		storePath: storePath,
@@ -99,6 +147,12 @@ func (cs *CronService) Start() error {
 	if cs.running {
 		return nil
 	}
+
+	lock, err := cs.lockStore()
+	if err != nil {
+		return err
+	}
+	defer lock.Release()
 
 	if err := cs.loadStore(); err != nil {
 		return fmt.Errorf("failed to load store: %w", err)
@@ -204,6 +258,19 @@ func (cs *CronService) checkJobs() {
 		return
 	}
 
+	lock, err := cs.lockStore()
+	if err != nil {
+		logger.ErrorCF("cron", "Failed to lock store", map[string]any{"error": err.Error()})
+		cs.mu.Unlock()
+		return
+	}
+	defer lock.Release()
+	if err := cs.reloadStoreForWriteLocked(); err != nil {
+		logger.ErrorCF("cron", "Failed to reload store", map[string]any{"error": err.Error()})
+		cs.mu.Unlock()
+		return
+	}
+
 	now := time.Now().UnixMilli()
 	var dueJobIDs []string
 
@@ -230,6 +297,7 @@ func (cs *CronService) checkJobs() {
 		logger.ErrorCF("cron", "Failed to save store", map[string]any{"error": err.Error()})
 	}
 
+	lock.Release()
 	cs.mu.Unlock()
 
 	// Execute jobs outside lock.
@@ -275,9 +343,21 @@ func (cs *CronService) executeJobByID(jobID string) {
 
 	execDuration := time.Now().UnixMilli() - startTime
 
-	// Now acquire lock to update state
+	// Now acquire the in-process and cross-process locks to merge the result
+	// into the latest on-disk store.
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
+
+	lock, lockErr := cs.lockStore()
+	if lockErr != nil {
+		logger.ErrorCF("cron", "Failed to lock store", map[string]any{"job_id": jobID, "error": lockErr.Error()})
+		return
+	}
+	defer lock.Release()
+	if reloadErr := cs.reloadStoreForWriteLocked(); reloadErr != nil {
+		logger.ErrorCF("cron", "Failed to reload store", map[string]any{"job_id": jobID, "error": reloadErr.Error()})
+		return
+	}
 
 	var job *CronJob
 	for i := range cs.store.Jobs {
@@ -597,6 +677,15 @@ func (cs *CronService) AddJobWithPayload(
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 
+	lock, err := cs.lockStore()
+	if err != nil {
+		return nil, err
+	}
+	defer lock.Release()
+	if err := cs.reloadStoreForWriteLocked(); err != nil {
+		return nil, fmt.Errorf("load cron store: %w", err)
+	}
+
 	if cs.store == nil {
 		cs.store = &CronStore{Version: 1, Jobs: []CronJob{}}
 	}
@@ -682,6 +771,15 @@ func (cs *CronService) UpdateJob(job *CronJob) error {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 
+	lock, err := cs.lockStore()
+	if err != nil {
+		return err
+	}
+	defer lock.Release()
+	if err := cs.reloadStoreForWriteLocked(); err != nil {
+		return fmt.Errorf("load cron store: %w", err)
+	}
+
 	if cs.store == nil {
 		return fmt.Errorf("job not found")
 	}
@@ -690,6 +788,11 @@ func (cs *CronService) UpdateJob(job *CronJob) error {
 			previous := cs.store.Jobs[i]
 			updated := cloneCronJob(*job)
 			now := time.Now().UnixMilli()
+			updated.CreatedAtMS = previous.CreatedAtMS
+			if updated.UpdatedAtMS != previous.UpdatedAtMS {
+				// Preserve state written by a newer execution or another process.
+				updated.State = previous.State
+			}
 			updated.UpdatedAtMS = now
 			if updated.Enabled {
 				if previous.Enabled != updated.Enabled || !sameSchedule(previous.Schedule, updated.Schedule) {
@@ -754,6 +857,16 @@ func (cs *CronService) RemoveJob(jobID string) bool {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 
+	lock, err := cs.lockStore()
+	if err != nil {
+		logger.ErrorCF("cron", "Failed to lock store after remove", map[string]any{"error": err.Error()})
+		return false
+	}
+	defer lock.Release()
+	if err := cs.reloadStoreForWriteLocked(); err != nil {
+		logger.ErrorCF("cron", "Failed to reload store after remove", map[string]any{"error": err.Error()})
+		return false
+	}
 	return cs.removeJobUnsafe(jobID)
 }
 
@@ -782,6 +895,17 @@ func (cs *CronService) removeJobUnsafe(jobID string) bool {
 func (cs *CronService) EnableJob(jobID string, enabled bool) *CronJob {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
+
+	lock, err := cs.lockStore()
+	if err != nil {
+		logger.ErrorCF("cron", "Failed to lock store after enable", map[string]any{"error": err.Error()})
+		return nil
+	}
+	defer lock.Release()
+	if err := cs.reloadStoreForWriteLocked(); err != nil {
+		logger.ErrorCF("cron", "Failed to reload store after enable", map[string]any{"error": err.Error()})
+		return nil
+	}
 
 	for i := range cs.store.Jobs {
 		job := &cs.store.Jobs[i]
