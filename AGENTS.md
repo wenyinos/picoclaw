@@ -226,10 +226,10 @@ pnpm run format
 
 - 读取许可 ≠ 外发许可。每次实际 Provider 调用（主调用、fallback、重试、流式）都必须按策略检查；未授权返回不可重试的 `ErrMemoryEgressDenied`（`memory egress denied`），不得静默改投或复用旧上下文。
 - 当前配置入口是 `memory.allowed_chat_recipients`：匹配不区分大小写的 `provider` 或 `provider/model`，空列表是兼容放行，**不是已经实现严格默认拒绝**；也不等同于数据库 processing grant 或 endpoint 级授权。
-- `budget_tokens=0` 不是关闭记忆的可靠方式：上下文装配会回落到默认固定预算，而现有 egress 检查又以正预算为条件。需要停用时使用明确的 enabled/权限控制并核对运行时是否生效。
+- `budget_tokens=0` 不能用来关闭记忆：配置归一化会把 `memory.budget_tokens <= 0` 回退为默认 1200，固定块预算 `BudgetTokens*50/100 <= 0` 时再回退 600；检索块在扣除固定块后预算 `<= 0` 时返回空，但固定块仍会注入。发送点 egress 对会话派生内容（提示词包含 `PromptSlotMemory`/`PromptSlotSummary` 槽或摘要非空）不受 `memory.enabled=false` 与预算短路影响，`memory.allowed_chat_recipients` 非空时必须通过 allow-list；空列表仍是兼容放行。需要停用记忆时使用显式 enabled/权限控制并核对运行时是否生效。
 - **预算边界契约：** 固定块（persona/relationship/profile/boundary）先取总预算的 50%，基础内容再限制为固定块的 70%；boundary 参与固定块预算裁剪，但第一条核心规则即使超限也保留。`FixedUsage.BaseTokens/BoundaryTokens/TotalTokens/BoundaryCut/OverflowTokens/CoreOverflow` 必须真实赋值，不能用字段存在代替最终装配与账单一致性。
 - 0.9.15 起三项原“未接线”能力已实现但**全部默认关闭**：LLM 抽取（`llm_extraction_enabled`）、语义检索（`semantic_retrieval_enabled` + `embedding_model`，文本外发到所选 Provider）、主动联系（`proactive_recall_enabled`）。默认阶段摘要仍为本地规则；外部摘要与完整 `MemoryUseManifest` 仍未接线；0.9.33 起 MMR 已接入检索后处理。接入类能力必须保持独立用途/接收方许可、成本上限与故障降级，不得默认外发历史；语义检索必须继续按可用性降级回四通道词面/时间检索。
-- 主动联系（0.9.15）：heartbeat 每轮最多注入一条候选，优先级为承诺到期 → 计划候选 → 语气问候 → 静默问候；四类触发器共享每日上限（本地自然日）与 topic 冷却。发送前必须默认关闭、重检目标/授权/限频；群聊/公开渠道整体跳过；投递状态 fail-closed（sent/cancelled/delivery_unknown/failed）；到期只生成提醒候选，不自动判违约。
+- 主动联系（0.9.15）：heartbeat 每轮最多注入一条候选，优先级为承诺到期 → 计划候选 → 语气问候 → 静默问候；四类触发器共享每日上限（本地自然日）与 topic 冷却。发送前必须默认关闭、重检目标/授权/限频；群聊/公开渠道整体跳过；投递状态 fail-closed，且不同层枚举需区分：recall 状态机为 `sent/delivery_unknown/failed/cancelled`（`ProactiveSilent` 映射 `cancelled`、`ProactiveUnknown` 映射 `delivery_unknown`），proactive `DeliveryReceipt.Outcome` 为 `sent/partial/unknown/failed`，渠道同步发送 `DeliveryState` 为 `confirmed/partial/failed/unknown`（仅 `confirmed` 算成功）；到期只生成提醒候选，不自动判违约。
 
 ### 4.7 语音合成
 
@@ -281,7 +281,7 @@ pnpm run format
 - 整机归档排除 `logs`、`cache`、`runtime-user-env`、`workspace/media`、`workspace/memory/backups`、`.git`、`node_modules` 与嵌套备份；所有 `.db` 必须用 `VACUUM INTO` 生成快照，不能复制运行中的 WAL 文件。
 - 归档目录 0700、文件 0600；整机归档含明文密钥，不提供加密，不得写入日志、提交仓库或发到外部。
 - 备份保留数由 `memory.backup_retention` 控制（1–20，默认 2）；自动备份由 `backup_auto_enabled`/`backup_interval_hours` 控制，默认关闭且只备份记忆库。
-- 跨进程锁必须覆盖创建、暂存和启动前应用；锁文件不得被手工删除（存活操作每 30 秒刷新心跳，五分钟无心跳的崩溃遗留可清理）。创建后必须回读归档并校验 SHA-256/SQLite 完整性；WAL checkpoint 持续 busy 必须在结果中警告。
+- 跨进程锁必须覆盖创建、暂存和启动前应用；锁文件不得被手工删除。`pkg/resourcelock` 使用 OS 文件锁（Unix `flock`、Windows `LockFileEx`），进程退出自动释放，没有心跳刷新或过期清理；清理任务的租约独立于文件锁（2 分钟租约、执行期间每 30 秒续租）。目前仅支持 `flock`/`LockFileEx` 的平台提供跨进程互斥，其他平台的兜底实现为 no-op，不能视为跨进程锁保证。创建后必须回读归档并校验 SHA-256/SQLite 完整性；WAL checkpoint 持续 busy 必须在结果中警告。
 - 还原采用排队 + 启动前应用。记忆还原在打开 Store 前应用；整机还原必须在读取配置前由 launcher 应用，或停止所有进程后由 CLI `restore --full --yes --apply` 应用；记忆还原可用 CLI `restore --yes --apply`；只重启 gateway 不够。任何进程仍打开数据库时禁止替换文件。
 - 当前文件先移动到 `pre-restore-*`/`pre-full-restore-*`，安装、配置加载、v3 迁移或账本校验失败必须回滚。比当前遗忘账本旧的记忆归档必须拒绝；账本身份不同只允许空 workspace 迁移。
 - 模型工具只可创建/列出记忆备份并预览还原，不能创建整机归档、不能确认还原；整机与还原的 owner 入口只允许仪表盘或带 `--yes` 的 CLI。
@@ -313,7 +313,7 @@ Dashboard 前端支持 **5 种 UI 语言**：`en`、`zh`、`pt-BR`、`bn-IN`、`
 
 ### 5.3 工具库卡片同步（强制）
 
-新增或删除模型工具时，必须同步 `web/backend/api/tools.go` 的 `toolCatalog`、`ToolsConfig` 的 `tools.<name>.enabled`、`IsToolEnabled`、`applyToolState` 与 `computeConfigSignature`，确保后台「工具」页出现可启停卡片。只注册到 Agent、只写提示词或只补文档都不算完成；没有卡片和启停状态的工具不得交付。
+新增或删除模型工具时，必须同步 `web/backend/api/tools.go` 的 `toolCatalog`、`ToolsConfig` 的 `tools.<name>.enabled`、`IsToolEnabled`、`applyToolState` 与 `computeConfigSignature`，确保后台「工具」页出现可启停卡片。只注册到 Agent、只写提示词或只补文档都不算完成；没有卡片和启停状态的工具不得交付。MCP 发现类工具 `tool_search_tool_regex`/`tool_search_tool_bm25` 是显式例外：`IsToolEnabled` 没有单独分支（落到默认 `true`），状态由 `resolveDiscoveryToolSupport` 计算，启停与作用域映射到 `Tools.MCP.Discovery.UseRegex`/`UseBM25` 及 `Tools.MCP.Enabled`/`Discovery.Enabled`。
 
 ---
 
@@ -414,7 +414,7 @@ Release workflow 是构建/发布流程，不替代测试门禁。普通 main pu
 
 ## 11. 海报与文案规范
 
-用于把版本内容整理成小红书等技术分享物料。产物放在 `/home/zemi/MyWork/redNote/<主题目录>/`，不提交进代码仓库。
+用于把版本内容整理成小红书等技术分享物料。产物放在仓库外的本地物料目录（例如 `~/MyWork/redNote/<主题目录>/`），不提交进代码仓库。
 
 ### 11.1 主题与内容
 
