@@ -1,5 +1,5 @@
 import { IconRefresh } from "@tabler/icons-react"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 import { getModels } from "@/api/models"
@@ -258,7 +258,7 @@ function GovernanceTab({
     Record<string, MemorySummaryVersion[]>
   >({})
 
-  const load = async () => {
+  const load = useCallback(async () => {
     const [h, r, p, j, d, c, cl] = await Promise.all([
       memoryApi.ledgerHealth(),
       memoryApi.recovery(),
@@ -277,11 +277,11 @@ function GovernanceTab({
     setDomains(d.domains)
     setCommitments(c.commitments)
     setClusters(cl.clusters)
-  }
+  }, [])
 
   useEffect(() => {
     load().catch((e: Error) => onError(e.message))
-  }, [])
+  }, [load, onError])
 
   const requeue = async (job: MemoryJob) => {
     if (
@@ -732,16 +732,18 @@ function OverviewTab({ onError }: { onError: (v: string) => void }) {
   const [overview, setOverview] = useState<MemoryOverview | null>(null)
   const [relationship, setRelationship] = useState<RelationshipValue[]>([])
 
-  const load = () => {
+  const load = useCallback(() => {
     Promise.all([memoryApi.overview(), memoryApi.relationship()])
       .then(([o, r]) => {
         setOverview(o)
         setRelationship(r.values || [])
       })
       .catch((e: Error) => onError(e.message))
-  }
+  }, [onError])
 
-  useEffect(load, [])
+  useEffect(() => {
+    load()
+  }, [load])
 
   const cards = useMemo(
     () => [
@@ -837,6 +839,42 @@ function EntriesTab({
   const [facet, setFacet] = useState("")
   const listRef = useRef<HTMLDivElement>(null)
 
+  const loadPage = useCallback(
+    (
+      nextPage: number,
+      filters: { query: string; realm: string; layer: string; status: string },
+      scroll: boolean,
+    ) => {
+      const targetPage = Math.max(1, nextPage)
+      const params: Record<string, string> = {
+        limit: String(PAGE_SIZE + 1),
+        offset: String((targetPage - 1) * PAGE_SIZE),
+      }
+      if (filters.query) params.q = filters.query
+      if (filters.realm) params.realm = filters.realm
+      if (filters.layer) params.layer = filters.layer
+      if (filters.status) params.status = filters.status
+
+      setLoading(true)
+      memoryApi
+        .entries(params)
+        .then((r) => {
+          const list = r.entries || []
+          setEntries(list.slice(0, PAGE_SIZE))
+          setHasMore(list.length > PAGE_SIZE)
+          setPage(targetPage)
+          if (scroll) {
+            requestAnimationFrame(() =>
+              listRef.current?.scrollIntoView({ block: "start" }),
+            )
+          }
+        })
+        .catch((e: Error) => onError(e.message))
+        .finally(() => setLoading(false))
+    },
+    [onError],
+  )
+
   const load = (
     nextPage = page,
     filters: { query: string; realm: string; layer: string; status: string } = {
@@ -847,37 +885,12 @@ function EntriesTab({
     },
     scroll = nextPage !== page,
   ) => {
-    const targetPage = Math.max(1, nextPage)
-    const params: Record<string, string> = {
-      limit: String(PAGE_SIZE + 1),
-      offset: String((targetPage - 1) * PAGE_SIZE),
-    }
-    if (filters.query) params.q = filters.query
-    if (filters.realm) params.realm = filters.realm
-    if (filters.layer) params.layer = filters.layer
-    if (filters.status) params.status = filters.status
-
-    setLoading(true)
-    memoryApi
-      .entries(params)
-      .then((r) => {
-        const list = r.entries || []
-        setEntries(list.slice(0, PAGE_SIZE))
-        setHasMore(list.length > PAGE_SIZE)
-        setPage(targetPage)
-        if (scroll) {
-          requestAnimationFrame(() =>
-            listRef.current?.scrollIntoView({ block: "start" }),
-          )
-        }
-      })
-      .catch((e: Error) => onError(e.message))
-      .finally(() => setLoading(false))
+    loadPage(nextPage, filters, scroll)
   }
 
   useEffect(() => {
-    load(1)
-  }, [])
+    loadPage(1, { query: "", realm: "", layer: "", status: "" }, false)
+  }, [loadPage])
 
   const select = (e: MemoryEntry) => {
     setSelected(e)
@@ -1158,15 +1171,18 @@ function ReviewTab({
   const mt = useMemoryT()
   const [entries, setEntries] = useState<MemoryEntry[]>([])
 
-  const load = () =>
-    memoryApi
-      .review("pending")
-      .then((r) => setEntries(r.entries || []))
-      .catch((e: Error) => onError(e.message))
+  const load = useCallback(
+    () =>
+      memoryApi
+        .review("pending")
+        .then((r) => setEntries(r.entries || []))
+        .catch((e: Error) => onError(e.message)),
+    [onError],
+  )
 
   useEffect(() => {
     void load()
-  }, [])
+  }, [load])
 
   const resolve = (id: string, action: string) =>
     memoryApi
@@ -1283,7 +1299,7 @@ function RelationshipTab({
   const [mood, setMood] = useState<CompanionMoodState | null>(null)
   const [evidence, setEvidence] = useState<RelationshipEvidence | null>(null)
 
-  const load = () => {
+  const load = useCallback(() => {
     memoryApi
       .relationship()
       .then((r) => {
@@ -1327,9 +1343,11 @@ function RelationshipTab({
         }
       })
       .catch((e: Error) => onError(e.message))
-  }
+  }, [onError])
 
-  useEffect(load, [])
+  useEffect(() => {
+    load()
+  }, [load])
 
   const updateStage = (action: Promise<unknown>) => {
     action
@@ -1582,14 +1600,16 @@ function MigrationTab({
   const [report, setReport] = useState<MemoryMigrationReport | null>(null)
   const [loading, setLoading] = useState(false)
 
-  const load = () => {
+  const load = useCallback(() => {
     memoryApi
       .migrationStatus()
       .then(setStatus)
       .catch((e: Error) => onError(e.message))
-  }
+  }, [onError])
 
-  useEffect(load, [])
+  useEffect(() => {
+    load()
+  }, [load])
 
   const applyMigration = () => {
     if (!window.confirm(mt("migration.confirm"))) {
@@ -1808,24 +1828,24 @@ function RepairTab({
   } | null>(null)
   const [loading, setLoading] = useState(false)
 
-  const loadOverview = () => {
+  const loadOverview = useCallback(() => {
     memoryApi
       .overview()
       .then(setOverview)
       .catch((e: Error) => onError(e.message))
-  }
+  }, [onError])
 
-  const loadUpgradePreview = () => {
+  const loadUpgradePreview = useCallback(() => {
     memoryApi
       .upgradePreview()
       .then(setUpgradePreview)
       .catch((e: Error) => onError(e.message))
-  }
+  }, [onError])
 
   useEffect(() => {
     loadOverview()
     loadUpgradePreview()
-  }, [])
+  }, [loadOverview, loadUpgradePreview])
 
   const applyUpgrade = () => {
     if (!upgradePreview?.can_complete) return
@@ -2270,30 +2290,41 @@ function SettingsTab({
   const [restoreMigrate, setRestoreMigrate] = useState(false)
   const [backupScope, setBackupScope] = useState<"memory" | "full">("memory")
 
-  const reloadBackups = () =>
-    memoryApi
-      .backups()
-      .then((res) => {
-        setBackups(res.backups)
-        setRestoreStatus(res.restore)
-        setFullBackups(res.full_backups ?? [])
-        setFullRestoreStatus(res.full_restore ?? null)
-        setLastRestore(res.last_restore ?? null)
-        setLastFullRestore(res.last_full_restore ?? null)
-      })
-      .catch((e: Error) => onError(e.message))
+  const reloadBackups = useCallback(
+    () =>
+      memoryApi
+        .backups()
+        .then((res) => {
+          setBackups(res.backups)
+          setRestoreStatus(res.restore)
+          setFullBackups(res.full_backups ?? [])
+          setFullRestoreStatus(res.full_restore ?? null)
+          setLastRestore(res.last_restore ?? null)
+          setLastFullRestore(res.last_full_restore ?? null)
+        })
+        .catch((e: Error) => onError(e.message)),
+    [onError],
+  )
 
-  const reloadMigrationStatus = () =>
-    memoryApi
-      .migrationStatus()
-      .then((status) => setPendingMigrations(status.optional_migrations ?? []))
-      .catch(() => setPendingMigrations([]))
+  const reloadMigrationStatus = useCallback(
+    () =>
+      memoryApi
+        .migrationStatus()
+        .then((status) =>
+          setPendingMigrations(status.optional_migrations ?? []),
+        )
+        .catch(() => setPendingMigrations([])),
+    [],
+  )
 
-  const reloadDomains = () =>
-    memoryApi
-      .domains()
-      .then((res) => setDomains(res.domains))
-      .catch(() => setDomains([]))
+  const reloadDomains = useCallback(
+    () =>
+      memoryApi
+        .domains()
+        .then((res) => setDomains(res.domains))
+        .catch(() => setDomains([])),
+    [],
+  )
 
   useEffect(() => {
     memoryApi
@@ -2308,7 +2339,7 @@ function SettingsTab({
     reloadDomains()
     reloadMigrationStatus()
     reloadBackups()
-  }, [])
+  }, [onError, reloadBackups, reloadDomains, reloadMigrationStatus])
 
   if (!settings)
     return (
