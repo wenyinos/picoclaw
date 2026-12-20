@@ -185,7 +185,6 @@ export function QqForm({
         </CardContent>
       </Card>
 
-
       <Card className="shadow-sm">
         <CardContent className="divide-border/60 divide-y px-6 py-0 [&>div]:py-5">
           <ChannelArrayListField

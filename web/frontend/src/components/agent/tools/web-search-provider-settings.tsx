@@ -92,7 +92,10 @@ function ProviderCard({
           "pages.agent.tools.web_search.access_secret_placeholder",
           "Enter Access Secret...",
         )
-      : t("pages.agent.tools.web_search.api_key_placeholder", "Enter API key..."),
+      : t(
+          "pages.agent.tools.web_search.api_key_placeholder",
+          "Enter API key...",
+        ),
   )
 
   const updateSettings = (

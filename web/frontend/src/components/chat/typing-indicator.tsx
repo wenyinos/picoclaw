@@ -23,13 +23,13 @@ export function TypingIndicator() {
     <div className="flex w-full flex-col gap-1.5">
       <div className="bg-card border-border/50 inline-flex w-fit max-w-xs flex-col gap-3 rounded-xl border px-5 py-4">
         <div className="flex items-center gap-1.5">
-          <span className="size-2 animate-bounce rounded-full bg-primary/70 [animation-delay:-0.3s]" />
-          <span className="size-2 animate-bounce rounded-full bg-primary/70 [animation-delay:-0.15s]" />
-          <span className="size-2 animate-bounce rounded-full bg-primary/70" />
+          <span className="bg-primary/70 size-2 animate-bounce rounded-full [animation-delay:-0.3s]" />
+          <span className="bg-primary/70 size-2 animate-bounce rounded-full [animation-delay:-0.15s]" />
+          <span className="bg-primary/70 size-2 animate-bounce rounded-full" />
         </div>
 
         <div className="bg-muted relative h-1 w-36 overflow-hidden rounded-full">
-          <div className="absolute inset-0 animate-[shimmer_2s_infinite] rounded-full bg-gradient-to-r from-primary/60 via-primary/80 to-primary/60 bg-[length:200%_100%]" />
+          <div className="from-primary/60 via-primary/80 to-primary/60 absolute inset-0 animate-[shimmer_2s_infinite] rounded-full bg-gradient-to-r bg-[length:200%_100%]" />
         </div>
 
         <p

@@ -355,7 +355,6 @@ export function WeixinForm({
           </Field>
         </CardContent>
       </Card>
-
     </div>
   )
 }

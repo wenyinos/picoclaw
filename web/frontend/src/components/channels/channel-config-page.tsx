@@ -26,8 +26,8 @@ import {
   isSecretField,
 } from "@/components/channels/channel-config-fields"
 import { getChannelDisplayName } from "@/components/channels/channel-display-name"
-import { DiscordForm } from "@/components/channels/channel-forms/discord-form"
 import { DingTalkForm } from "@/components/channels/channel-forms/dingtalk-form"
+import { DiscordForm } from "@/components/channels/channel-forms/discord-form"
 import { FeishuForm } from "@/components/channels/channel-forms/feishu-form"
 import { GenericForm } from "@/components/channels/channel-forms/generic-form"
 import { MqttForm } from "@/components/channels/channel-forms/mqtt-form"
@@ -927,7 +927,10 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
                   <Input
                     value={channelAlias}
                     onChange={(e) => handleChange("alias", e.target.value)}
-                    placeholder={t("channels.page.aliasPlaceholder", "e.g. Support bot")}
+                    placeholder={t(
+                      "channels.page.aliasPlaceholder",
+                      "e.g. Support bot",
+                    )}
                     maxLength={64}
                   />
                 </div>
@@ -949,7 +952,10 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="__default__">
-                        {t("channels.page.agentBindingDefault", "Default routing")}
+                        {t(
+                          "channels.page.agentBindingDefault",
+                          "Default routing",
+                        )}
                       </SelectItem>
                       {agentIDs.map((id) => (
                         <SelectItem key={id} value={id}>

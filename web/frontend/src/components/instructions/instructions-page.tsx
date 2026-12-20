@@ -3,9 +3,9 @@ import { useEffect, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 import {
+  INSTRUCTIONS_LIMITS,
   type InstructionPreset,
   type InstructionsDocument,
-  INSTRUCTIONS_LIMITS,
   fetchInstructions,
   saveInstructions,
 } from "@/api/instructions"

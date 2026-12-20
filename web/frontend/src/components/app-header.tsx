@@ -45,7 +45,11 @@ import { useTheme } from "@/hooks/use-theme.ts"
 export function AppHeader() {
   const { i18n, t } = useTranslation()
   const docsHomeUrl = React.useMemo(() => {
-    const language = (i18n.resolvedLanguage ?? i18n.language ?? "").toLowerCase()
+    const language = (
+      i18n.resolvedLanguage ??
+      i18n.language ??
+      ""
+    ).toLowerCase()
     return language.startsWith("zh")
       ? "https://wenyinos.github.io/picoclaw/zh-Hans/docs/"
       : "https://wenyinos.github.io/picoclaw/docs/"

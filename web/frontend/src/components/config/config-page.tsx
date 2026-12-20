@@ -314,8 +314,7 @@ export function ConfigPage() {
         const dmScope = form.dmScope.trim()
         const dmScopeDirty =
           form.dmScopeMode !== baseline.dmScopeMode ||
-          (form.dmScopeMode === "preset" &&
-            dmScope !== baseline.dmScope.trim())
+          (form.dmScopeMode === "preset" && dmScope !== baseline.dmScope.trim())
 
         if (!workspace) {
           throw new Error("Workspace path is required.")

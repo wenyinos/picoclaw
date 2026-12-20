@@ -30,7 +30,6 @@ import {
   type MemoryRepairTarget,
   type MemoryRestoreStatus,
   type MemorySettings,
-  type RestoreReport,
   type MemorySummaryVersion,
   type MemoryUpgradePreview,
   type MemoryUpgradeReport,
@@ -39,6 +38,7 @@ import {
   type RelationshipStageCandidate,
   type RelationshipStageValue,
   type RelationshipValue,
+  type RestoreReport,
   memoryApi,
 } from "@/lib/memory-api"
 import { showSaveSuccessOrRestartToast } from "@/lib/restart-required"
@@ -285,9 +285,7 @@ function GovernanceTab({
 
   const requeue = async (job: MemoryJob) => {
     if (
-      !window.confirm(
-        mt("governance.requeueConfirm", { jobID: job.job_id }),
-      )
+      !window.confirm(mt("governance.requeueConfirm", { jobID: job.job_id }))
     ) {
       return
     }
@@ -391,9 +389,7 @@ function GovernanceTab({
           </p>
         ) : (
           <div className="flex flex-col gap-2 text-sm">
-            <p className="text-amber-600">
-              {mt("governance.recoveryBlocked")}
-            </p>
+            <p className="text-amber-600">{mt("governance.recoveryBlocked")}</p>
             <div className="text-muted-foreground text-xs break-all">
               {recovery.issues?.join(" · ") || mt("common.unknownIssue")}
             </div>
@@ -422,15 +418,11 @@ function GovernanceTab({
               </span>
               <span>
                 {mt("governance.schema")}:{" "}
-                {recovery.schema_ready
-                  ? mt("common.ok")
-                  : mt("common.blocked")}
+                {recovery.schema_ready ? mt("common.ok") : mt("common.blocked")}
               </span>
               <span>
                 {mt("governance.ledger")}:{" "}
-                {recovery.ledger_ready
-                  ? mt("common.ok")
-                  : mt("common.blocked")}
+                {recovery.ledger_ready ? mt("common.ok") : mt("common.blocked")}
               </span>
             </div>
           </div>
@@ -607,11 +599,16 @@ function GovernanceTab({
                 </div>
                 {jobReceipts[job.job_id] && (
                   <div className="text-muted-foreground mt-1 flex flex-wrap gap-2 text-xs">
-                    {Object.entries(jobReceipts[job.job_id]).map(([state, count]) => (
-                      <span key={state} className="rounded border px-1.5 py-0.5">
-                        {state}: {count}
-                      </span>
-                    ))}
+                    {Object.entries(jobReceipts[job.job_id]).map(
+                      ([state, count]) => (
+                        <span
+                          key={state}
+                          className="rounded border px-1.5 py-0.5"
+                        >
+                          {state}: {count}
+                        </span>
+                      ),
+                    )}
                   </div>
                 )}
                 {["blocked", "cancelled", "failed"].includes(job.state) && (
@@ -1007,9 +1004,7 @@ function EntriesTab({
                     className="text-muted-foreground p-4 text-center"
                     colSpan={4}
                   >
-                    {loading
-                      ? mt("common.loading")
-                      : mt("entries.noMatches")}
+                    {loading ? mt("common.loading") : mt("entries.noMatches")}
                   </td>
                 </tr>
               )}
@@ -1226,9 +1221,7 @@ function ReviewTab({
         </div>
       ))}
       {entries.length === 0 && (
-        <p className="text-muted-foreground text-sm">
-          {mt("review.empty")}
-        </p>
+        <p className="text-muted-foreground text-sm">{mt("review.empty")}</p>
       )}
     </div>
   )
@@ -1284,8 +1277,9 @@ function RelationshipTab({
   const [personaDomain, setPersonaDomain] = useState("")
   const [domains, setDomains] = useState<MemoryDomain[]>([])
   const [stage, setStage] = useState<RelationshipStageValue | null>(null)
-  const [candidate, setCandidate] =
-    useState<RelationshipStageCandidate | null>(null)
+  const [candidate, setCandidate] = useState<RelationshipStageCandidate | null>(
+    null,
+  )
   const [mood, setMood] = useState<CompanionMoodState | null>(null)
   const [evidence, setEvidence] = useState<RelationshipEvidence | null>(null)
 
@@ -1306,9 +1300,7 @@ function RelationshipTab({
             byKey.get("relationship_stage_candidate"),
           ),
         )
-        setMood(
-          parseRelationshipJSON<CompanionMoodState>(byKey.get("ai_mood")),
-        )
+        setMood(parseRelationshipJSON<CompanionMoodState>(byKey.get("ai_mood")))
         setEvidence(
           parseRelationshipJSON<RelationshipEvidence>(
             byKey.get("relationship_evidence"),
@@ -1432,9 +1424,7 @@ function RelationshipTab({
         </div>
       </div>
       <div className="flex flex-col gap-3 rounded-lg border p-4">
-        <h2 className="text-sm font-semibold">
-          {mt("relationship.title")}
-        </h2>
+        <h2 className="text-sm font-semibold">{mt("relationship.title")}</h2>
         <ul className="flex flex-col gap-2 text-sm">
           {userValues.map((v) => (
             <li key={v.key} className="flex justify-between border-b pb-1">
@@ -1530,9 +1520,7 @@ function RelationshipTab({
             value={personaDomain}
             onChange={(e) => setPersonaDomain(e.target.value)}
           >
-            <option value="">
-              {mt("relationship.personaDomainDefault")}
-            </option>
+            <option value="">{mt("relationship.personaDomainDefault")}</option>
             {domains.map((d) => (
               <option key={d.domain_id} value={d.domain_id}>
                 {d.domain_id}
@@ -1604,9 +1592,7 @@ function MigrationTab({
   useEffect(load, [])
 
   const applyMigration = () => {
-    if (
-      !window.confirm(mt("migration.confirm"))
-    ) {
+    if (!window.confirm(mt("migration.confirm"))) {
       return
     }
     setLoading(true)
@@ -1642,7 +1628,10 @@ function MigrationTab({
     },
     { label: mt("overview.totalEntries"), value: status?.total ?? 0 },
     { label: mt("overview.active"), value: status?.active ?? 0 },
-    { label: mt("migration.emptyPredicate"), value: status?.empty_predicate ?? 0 },
+    {
+      label: mt("migration.emptyPredicate"),
+      value: status?.empty_predicate ?? 0,
+    },
     {
       label: mt("migration.emptyRelationshipFacet"),
       value: status?.empty_relationship_facet ?? 0,
@@ -1666,9 +1655,7 @@ function MigrationTab({
   return (
     <div className="flex flex-col gap-4">
       <div className="rounded-lg border p-4">
-        <h2 className="text-sm font-semibold">
-          {mt("migration.title")}
-        </h2>
+        <h2 className="text-sm font-semibold">{mt("migration.title")}</h2>
         <p className="text-muted-foreground mt-1 text-sm">
           {mt("migration.description")}
         </p>
@@ -1682,9 +1669,7 @@ function MigrationTab({
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <Button onClick={applyMigration} disabled={loading}>
-            {loading
-              ? mt("migration.migrating")
-              : mt("migration.apply")}
+            {loading ? mt("migration.migrating") : mt("migration.apply")}
           </Button>
           {status &&
             !status.needs_migration &&
@@ -1781,9 +1766,7 @@ function MigrationTab({
       )}
 
       <div className="rounded-lg border p-4">
-        <h3 className="text-sm font-semibold">
-          {mt("migration.postTitle")}
-        </h3>
+        <h3 className="text-sm font-semibold">{mt("migration.postTitle")}</h3>
         <ul className="text-muted-foreground mt-2 list-disc space-y-1 pl-5 text-sm">
           <li>{mt("migration.post1")}</li>
           <li>{mt("migration.post2")}</li>
@@ -1938,9 +1921,7 @@ function RepairTab({
         setResult(r)
         setPreview(null)
         setPreviewFilter(null)
-        onNotice(
-          mt("repair.done", { updated: r.updated, backup: r.backup }),
-        )
+        onNotice(mt("repair.done", { updated: r.updated, backup: r.backup }))
         loadOverview()
       })
       .catch((e: Error) => onError(e.message))
@@ -1961,9 +1942,7 @@ function RepairTab({
   return (
     <div className="flex flex-col gap-4">
       <div className="rounded-lg border p-4">
-        <h2 className="text-sm font-semibold">
-          {mt("repair.upgradeTitle")}
-        </h2>
+        <h2 className="text-sm font-semibold">{mt("repair.upgradeTitle")}</h2>
         <p className="text-muted-foreground mt-1 text-sm">
           {mt("repair.upgradeDescription")}
         </p>
@@ -2004,7 +1983,10 @@ function RepairTab({
                   <span className="text-muted-foreground">{index + 1}.</span>
                   <span>
                     <strong>{step.title}</strong>
-                    <span className="text-muted-foreground"> — {step.detail}</span>
+                    <span className="text-muted-foreground">
+                      {" "}
+                      — {step.detail}
+                    </span>
                   </span>
                 </div>
               ))}
@@ -2052,7 +2034,9 @@ function RepairTab({
             {upgradeReport.restart_required && (
               <div className="mt-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-amber-700">
                 {mt("repair.restartRequired")}
-                <code className="ml-1">systemctl --user restart picoclaw picoclaw-launcher</code>
+                <code className="ml-1">
+                  systemctl --user restart picoclaw picoclaw-launcher
+                </code>
               </div>
             )}
             {upgradeReport.residual_risk && (
@@ -2081,9 +2065,7 @@ function RepairTab({
 
       <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
         <div className="rounded-lg border p-4">
-          <h3 className="text-sm font-semibold">
-            {mt("repair.filterTitle")}
-          </h3>
+          <h3 className="text-sm font-semibold">{mt("repair.filterTitle")}</h3>
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
             <select
               className="h-9 rounded-md border bg-transparent px-2 text-sm"
@@ -2192,9 +2174,7 @@ function RepairTab({
         </div>
 
         <div className="rounded-lg border p-4">
-          <h3 className="text-sm font-semibold">
-            {mt("repair.targetTitle")}
-          </h3>
+          <h3 className="text-sm font-semibold">{mt("repair.targetTitle")}</h3>
           <div className="mt-3 flex flex-col gap-2">
             <label className="text-muted-foreground text-xs">
               realm
@@ -2279,9 +2259,8 @@ function SettingsTab({
   const [saving, setSaving] = useState(false)
   const [backups, setBackups] = useState<MemoryBackupInfo[]>([])
   const [fullBackups, setFullBackups] = useState<MemoryBackupInfo[]>([])
-  const [restoreStatus, setRestoreStatus] = useState<MemoryRestoreStatus | null>(
-    null,
-  )
+  const [restoreStatus, setRestoreStatus] =
+    useState<MemoryRestoreStatus | null>(null)
   const [fullRestoreStatus, setFullRestoreStatus] =
     useState<FullRestoreStatus | null>(null)
   const [lastRestore, setLastRestore] = useState<RestoreReport | null>(null)
@@ -2333,9 +2312,7 @@ function SettingsTab({
 
   if (!settings)
     return (
-      <p className="text-muted-foreground text-sm">
-        {mt("common.loading")}
-      </p>
+      <p className="text-muted-foreground text-sm">{mt("common.loading")}</p>
     )
 
   const update = <K extends keyof MemorySettings>(
@@ -2476,8 +2453,7 @@ function SettingsTab({
   const activeBackups = backupScope === "memory" ? backups : fullBackups
   const activeRestore =
     backupScope === "memory" ? restoreStatus : fullRestoreStatus
-  const activeLast =
-    backupScope === "memory" ? lastRestore : lastFullRestore
+  const activeLast = backupScope === "memory" ? lastRestore : lastFullRestore
 
   return (
     <div className="flex max-w-2xl flex-col gap-4">
@@ -2578,9 +2554,7 @@ function SettingsTab({
                   type="checkbox"
                   checked={enabled}
                   onChange={(e) => {
-                    const prev = settings.boundary_proposal_channels ?? [
-                      "pico",
-                    ]
+                    const prev = settings.boundary_proposal_channels ?? ["pico"]
                     update(
                       "boundary_proposal_channels",
                       e.target.checked
@@ -2618,9 +2592,7 @@ function SettingsTab({
           <input
             type="checkbox"
             checked={settings.llm_extraction_enabled ?? false}
-            onChange={(e) =>
-              update("llm_extraction_enabled", e.target.checked)
-            }
+            onChange={(e) => update("llm_extraction_enabled", e.target.checked)}
           />
         </label>
         <label className="mt-2 block">
@@ -2652,9 +2624,7 @@ function SettingsTab({
             placeholder={mt("settings.domainIdPlaceholder")}
             onChange={(e) => setNewDomain(e.target.value)}
           />
-          <Button onClick={createDomain}>
-            {mt("settings.domainCreate")}
-          </Button>
+          <Button onClick={createDomain}>{mt("settings.domainCreate")}</Button>
         </div>
         <p className="text-muted-foreground mb-2 text-xs">
           {mt("settings.domainList")}:{" "}
@@ -2678,9 +2648,7 @@ function SettingsTab({
             <select
               className="border-input bg-background h-9 rounded-md border px-2 text-sm"
               value={route.domain_id}
-              onChange={(e) =>
-                patchRoute(index, "domain_id", e.target.value)
-              }
+              onChange={(e) => patchRoute(index, "domain_id", e.target.value)}
             >
               <option value="">{mt("settings.domainIdPlaceholder")}</option>
               {domains.map((d) => (
@@ -2859,9 +2827,7 @@ function SettingsTab({
         </label>
       </div>
       <div className="rounded-lg border p-3 text-sm">
-        <div className="mb-1 font-medium">
-          {mt("settings.companionTitle")}
-        </div>
+        <div className="mb-1 font-medium">{mt("settings.companionTitle")}</div>
         <p className="text-muted-foreground mb-2 text-xs">
           {mt("settings.companionHint")}
         </p>
@@ -2870,9 +2836,7 @@ function SettingsTab({
           <input
             type="checkbox"
             checked={settings.companion_mood_enabled ?? false}
-            onChange={(e) =>
-              update("companion_mood_enabled", e.target.checked)
-            }
+            onChange={(e) => update("companion_mood_enabled", e.target.checked)}
           />
         </label>
         <label className="mt-2 block">
@@ -2883,10 +2847,7 @@ function SettingsTab({
             max={72}
             value={settings.companion_mood_half_life_hours ?? 12}
             onChange={(e) =>
-              update(
-                "companion_mood_half_life_hours",
-                Number(e.target.value),
-              )
+              update("companion_mood_half_life_hours", Number(e.target.value))
             }
             className="mt-1"
           />
@@ -2913,9 +2874,7 @@ function SettingsTab({
       <Button onClick={saveSettings} disabled={saving}>
         {saving ? mt("settings.saving") : mt("settings.save")}
       </Button>
-      <p className="text-muted-foreground text-xs">
-        {mt("settings.saveHint")}
-      </p>
+      <p className="text-muted-foreground text-xs">{mt("settings.saveHint")}</p>
 
       <div className="rounded-lg border p-3 text-sm">
         <div className="mb-1 font-medium">{mt("settings.backupTitle")}</div>
@@ -2974,9 +2933,7 @@ function SettingsTab({
             <input
               type="checkbox"
               checked={settings.backup_auto_enabled ?? false}
-              onChange={(e) =>
-                update("backup_auto_enabled", e.target.checked)
-              }
+              onChange={(e) => update("backup_auto_enabled", e.target.checked)}
             />
           </label>
         </div>
@@ -3016,7 +2973,10 @@ function SettingsTab({
             </div>
             <div className="text-muted-foreground mt-1">
               {activeRestore.requested_at || "-"} ·{" "}
-              {Math.max(1, Math.round((activeRestore.archive_size ?? 0) / 1024))}{" "}
+              {Math.max(
+                1,
+                Math.round((activeRestore.archive_size ?? 0) / 1024),
+              )}{" "}
               KB
               {activeRestore.sha256
                 ? ` · sha256 ${activeRestore.sha256.slice(0, 12)}…`
@@ -3058,10 +3018,7 @@ function SettingsTab({
             </p>
           )}
           {activeBackups.map((backup) => (
-            <div
-              key={backup.name}
-              className="rounded-md border p-2 text-xs"
-            >
+            <div key={backup.name} className="rounded-md border p-2 text-xs">
               <div className="font-mono break-all">{backup.name}</div>
               <div className="text-muted-foreground mt-1">
                 {backup.created_at || "-"} ·{" "}

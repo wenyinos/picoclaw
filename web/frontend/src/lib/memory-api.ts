@@ -767,8 +767,7 @@ export const memoryApi = {
       method: "POST",
       body: JSON.stringify({ confirm: true }),
     }),
-  recovery: () =>
-    request<MemoryRecoveryStatus>("/api/memory/recovery"),
+  recovery: () => request<MemoryRecoveryStatus>("/api/memory/recovery"),
   plans: (status = "pending") =>
     request<{ plans: MemoryChangePlan[] }>(
       `/api/memory/plans?status=${status}`,
