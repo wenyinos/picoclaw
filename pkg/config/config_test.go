@@ -3338,6 +3338,42 @@ func TestLoadConfig_LegacyWithoutCompanionFields(t *testing.T) {
 	assert.Equal(t, 12, cfg.Memory.CompanionMoodHalfLifeHours)
 }
 
+func TestLoadConfig_LegacyWithoutBoundaryProposalChannels(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.json")
+	raw := `{
+		"version": 3,
+		"memory": {
+			"enabled": true,
+			"db_path": "memory/memory.db",
+			"budget_tokens": 1200,
+			"auto_extract": true,
+			"inject_fictional": false,
+			"review_required": true
+		}
+	}`
+	if err := os.WriteFile(configPath, []byte(raw), 0o644); err != nil {
+		t.Fatalf("WriteFile(configPath): %v", err)
+	}
+	cfg, err := LoadConfig(configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig() error: %v", err)
+	}
+	assert.Equal(t, []string{"pico"}, cfg.EffectiveBoundaryProposalChannels())
+
+	cfg.Memory.BoundaryProposalChannels = []string{}
+	assert.Empty(t, cfg.EffectiveBoundaryProposalChannels(),
+		"an explicit empty list must disable boundary proposals")
+}
+
+func TestEffectiveBoundaryProposalChannelsOnlyAdmitsPico(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Memory.BoundaryProposalChannels = []string{"pico", "qq", "web1"}
+	cfg.Channels["qq"] = &Channel{Type: "qq"}
+	cfg.Channels["web1"] = &Channel{Type: "pico"}
+	assert.Equal(t, []string{"pico", "web1"}, cfg.EffectiveBoundaryProposalChannels())
+}
+
 func TestLoadConfig_LegacyPrivateChannelsStillLoads(t *testing.T) {
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.json")

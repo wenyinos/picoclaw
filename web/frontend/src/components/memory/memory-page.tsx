@@ -100,6 +100,23 @@ function badge(value: string) {
   )
 }
 
+function isBoundaryPlan(plan: MemoryChangePlan) {
+  return plan.action === "boundary_add" || plan.action === "boundary_correct"
+}
+
+function boundaryPlanDetails(plan: MemoryChangePlan) {
+  try {
+    const parsed = JSON.parse(plan.payload || "{}") as Record<string, unknown>
+    return {
+      text: typeof parsed.text === "string" ? parsed.text : "",
+      targetText:
+        typeof parsed.target_text === "string" ? parsed.target_text : "",
+    }
+  } catch {
+    return { text: "", targetText: "" }
+  }
+}
+
 export function MemoryPage() {
   const mt = useMemoryT()
   const [tab, setTab] = useState<Tab>("overview")
@@ -293,6 +310,20 @@ function GovernanceTab({
     }
   }
 
+  const reject = async (id: string) => {
+    if (!window.confirm(mt("governance.rejectConfirm", { id }))) return
+    try {
+      await memoryApi.rejectPlan(id)
+      onNotice(mt("governance.planRejected", { id }))
+      await load()
+    } catch (e) {
+      onError((e as Error).message)
+    }
+  }
+
+  const boundaryPlans = plans.filter(isBoundaryPlan)
+  const otherPlans = plans.filter((p) => !isBoundaryPlan(p))
+
   const replay = async () => {
     try {
       const preview = await memoryApi.replayForgetPreview()
@@ -445,15 +476,79 @@ function GovernanceTab({
 
       <section className="rounded-lg border p-4">
         <h2 className="mb-3 text-sm font-semibold">
+          {mt("governance.boundaryPlansTitle")}
+        </h2>
+        <p className="text-muted-foreground mb-3 text-xs">
+          {mt("governance.boundaryPlansHint")}
+        </p>
+        {boundaryPlans.length === 0 ? (
+          <p className="text-muted-foreground text-sm">
+            {mt("governance.noBoundaryPlans")}
+          </p>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {boundaryPlans.map((p) => {
+              const details = boundaryPlanDetails(p)
+              return (
+                <div key={p.plan_id} className="rounded-md border p-3 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="truncate">
+                        {p.action === "boundary_add"
+                          ? mt("governance.boundaryAdd")
+                          : mt("governance.boundaryCorrect")}
+                        {p.target_id ? ` → ${p.target_id}` : ""}
+                      </div>
+                      <div className="text-muted-foreground text-xs">
+                        {mt("governance.expectedRevision", {
+                          revision: p.expected_revision,
+                          date: fmtDate(p.expires_at),
+                        })}
+                      </div>
+                    </div>
+                    <div className="flex gap-2">
+                      <Button size="sm" onClick={() => approve(p.plan_id)}>
+                        {mt("governance.approveExecute")}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => reject(p.plan_id)}
+                      >
+                        {mt("governance.rejectPlan")}
+                      </Button>
+                    </div>
+                  </div>
+                  {details.targetText && (
+                    <p className="text-muted-foreground mt-2 text-xs whitespace-pre-wrap">
+                      {mt("governance.boundaryTargetText", {
+                        text: details.targetText,
+                      })}
+                    </p>
+                  )}
+                  <p className="mt-2 text-sm whitespace-pre-wrap">
+                    {mt("governance.boundaryProposedText", {
+                      text: details.text || "-",
+                    })}
+                  </p>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </section>
+
+      <section className="rounded-lg border p-4">
+        <h2 className="mb-3 text-sm font-semibold">
           {mt("governance.plansTitle")}
         </h2>
-        {plans.length === 0 ? (
+        {otherPlans.length === 0 ? (
           <p className="text-muted-foreground text-sm">
             {mt("governance.noPlans")}
           </p>
         ) : (
           <div className="flex flex-col gap-2">
-            {plans.map((p) => (
+            {otherPlans.map((p) => (
               <div
                 key={p.plan_id}
                 className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-2 text-sm"
@@ -2453,6 +2548,44 @@ function SettingsTab({
                       e.target.checked
                         ? prev.filter((v) => v !== ch)
                         : [...prev, ch],
+                    )
+                  }}
+                />
+                <span>{ch}</span>
+              </label>
+            )
+          })}
+        </div>
+      </div>
+      <div className="rounded-lg border p-3 text-sm">
+        <div className="mb-1 font-medium">
+          {mt("settings.boundaryProposalChannels")}
+        </div>
+        <p className="text-muted-foreground mb-2 text-xs">
+          {mt("settings.boundaryProposalChannelsHint")}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {(settings.available_web_channels ?? ["pico"]).map((ch) => {
+            const enabled = (
+              settings.boundary_proposal_channels ?? ["pico"]
+            ).includes(ch)
+            return (
+              <label
+                key={ch}
+                className="flex items-center gap-1.5 rounded-md border px-3 py-1.5"
+              >
+                <input
+                  type="checkbox"
+                  checked={enabled}
+                  onChange={(e) => {
+                    const prev = settings.boundary_proposal_channels ?? [
+                      "pico",
+                    ]
+                    update(
+                      "boundary_proposal_channels",
+                      e.target.checked
+                        ? [...prev, ch]
+                        : prev.filter((v) => v !== ch),
                     )
                   }}
                 />

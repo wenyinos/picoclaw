@@ -22,6 +22,25 @@ import (
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
+// channelTypeForTurn resolves the trusted adapter type for the current
+// channel instance. The runtime name (config key) may differ from the type, so
+// memory policy must use this value rather than matching on the name alone.
+func channelTypeForTurn(cfg *config.Config, channelName string) string {
+	name := strings.TrimSpace(channelName)
+	if cfg == nil {
+		return ""
+	}
+	if bc := cfg.Channels.Get(name); bc != nil {
+		return strings.ToLower(strings.TrimSpace(bc.Type))
+	}
+	// The launcher may create the built-in pico channel lazily; its runtime
+	// name is stable even before the channel entry is materialized.
+	if strings.EqualFold(name, "pico") {
+		return "pico"
+	}
+	return ""
+}
+
 // logSafeDigest returns a short fingerprint for debug logs without copying
 // memory text or tool arguments into log files.
 func logSafeDigest(s string) string {

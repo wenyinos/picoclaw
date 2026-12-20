@@ -165,6 +165,7 @@ func NewAgentInstance(
 		toolsRegistry.Register(tools.NewMemoryTool(workspace, cfg.Memory.DBPath, cfg.Memory.ReviewRequired).
 			WithBackupRetention(cfg.Memory.EffectiveBackupRetention()).
 			WithChannels(cfg.Memory.PrivateChannelExclusions, cfg.Memory.InjectFictional).
+			WithBoundaryProposalChannels(cfg.EffectiveBoundaryProposalChannels()).
 			WithRetrievalGuardrails(
 				cfg.Memory.EffectiveSemanticMinSimilarity(),
 				cfg.Memory.EffectiveRetrievalMinScore()).

@@ -99,6 +99,13 @@ type MemoryConfig struct {
 	AllowedChatRecipients []string      `json:"allowed_chat_recipients,omitempty"`
 	AllowToolForwarding   bool          `json:"allow_tool_forwarding,omitempty"`
 
+	// BoundaryProposalChannels is the allow-list of web chat channel names
+	// whose model-originated boundary changes are recorded as pending plans.
+	// Only channels whose configured type is pico can be proposed from. A nil
+	// value keeps the default ["pico"]; an explicit empty list disables the
+	// proposal path.
+	BoundaryProposalChannels []string `json:"boundary_proposal_channels"`
+
 	// Companion state (0.9.22+). All opt-in and off by default: an old config
 	// file keeps the previous behaviour, with no extra writes or prompt blocks.
 	CompanionMoodEnabled       bool `json:"companion_mood_enabled,omitempty"`
@@ -179,6 +186,42 @@ func (c MemoryConfig) EffectiveProactiveSilenceHours() int {
 		return 72
 	}
 	return c.ProactiveSilenceHours
+}
+
+// EffectiveBoundaryProposalChannels resolves the configured web-chat allow-list.
+// A nil value keeps the historical default of the built-in pico channel; an
+// explicit empty slice disables boundary proposals. Only channel instances
+// whose configured type is pico are returned, so an IM adapter cannot be
+// admitted merely by naming it "pico".
+func (c *Config) EffectiveBoundaryProposalChannels() []string {
+	if c == nil {
+		return nil
+	}
+	names := c.Memory.BoundaryProposalChannels
+	if names == nil {
+		names = []string{ChannelPico}
+	}
+	out := make([]string, 0, len(names))
+	seen := make(map[string]bool, len(names))
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		bc := c.Channels.Get(name)
+		if bc == nil {
+			// The built-in pico channel may be created lazily by the launcher.
+			if strings.EqualFold(name, ChannelPico) {
+				out = append(out, name)
+			}
+			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(bc.Type), ChannelPico) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // DomainRoute maps one channel (optionally one chat) to a memory domain.

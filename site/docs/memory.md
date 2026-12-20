@@ -48,6 +48,7 @@ For a portable workspace:
     "private_channel_exclusions": [],
     "inject_fictional": false,
     "review_required": true,
+    "boundary_proposal_channels": ["pico"],
     "episodic_retention_days": 365,
     "semantic_retrieval_enabled": false,
     "embedding_model": "",
@@ -67,6 +68,7 @@ defaults.
 | `budget_tokens` | `1200` | Total injection budget. The fixed block normally receives 50%; base content is capped at 70% of that fixed block. The first core boundary may overflow the fixed allocation. |
 | `auto_extract` | `true` | Runs rule-based extraction after a turn. Group and public chats are skipped. |
 | `review_required` | `true` | Uncertain memories wait in `pending_review` and are not injected until approved. |
+| `boundary_proposal_channels` | `["pico"]` | Pico-type web chat instances that may create model boundary proposals. Explicit `[]` disables; IM channel types are ignored. Proposals remain pending until the owner approves them in the memory dashboard. |
 | `private_channel_exclusions` | `[]` | Every channel reads `audience=private` memories by default; list the channels to opt out. |
 | `inject_fictional` | `false` | Whether role-play memories may enter real conversations. |
 | `episodic_retention_days` | `365` | Retention for episodic entries. `0` keeps them. |
@@ -275,7 +277,12 @@ Entries and personas are isolated by `domain_id`; relationship state currently s
   `forget`. A content change creates a new version and keeps the old evidence.
 - Models keep a controlled allowlist: `add`, `search`, `inspect`, non-core `correct`,
   legacy capsule and `forget` preview. Confirmation, archive/restore, relationship
-  updates and every force, pinned or boundary change are owner-only.
+  updates and every force or pinned change are owner-only. Boundary changes are the
+  exception: from an allowed Pico-type web chat in `boundary_proposal_channels`, a
+  model may create a pending `boundary_add` / `boundary_correct` plan. The plan
+  does not affect live memory or prompts until an authenticated owner approves it in
+  the memory dashboard; IM channels cannot create proposals and models, IM and CLI
+  cannot approve them.
 - Passwords, verification codes, API keys, private keys and common credential formats
   are rejected at `Store.Add`, not at one caller.
 - Every owner write records the host actor, request ID, reason code and policy

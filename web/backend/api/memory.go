@@ -50,6 +50,7 @@ func (h *Handler) registerMemoryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/memory/origins/{id}/unavailable", h.handleMemoryOriginUnavailable)
 	mux.HandleFunc("GET /api/memory/plans", h.handleMemoryPlans)
 	mux.HandleFunc("POST /api/memory/plans/{id}/approve", h.handleMemoryApprovePlan)
+	mux.HandleFunc("POST /api/memory/plans/{id}/reject", h.handleMemoryRejectPlan)
 	mux.HandleFunc("GET /api/memory/review", h.handleMemoryReview)
 	mux.HandleFunc("POST /api/memory/review/{id}/resolve", h.handleMemoryResolveReview)
 	mux.HandleFunc("GET /api/memory/relationship", h.handleMemoryRelationship)
@@ -828,6 +829,26 @@ func (h *Handler) handleMemoryApprovePlan(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, plan)
 }
 
+func (h *Handler) handleMemoryRejectPlan(w http.ResponseWriter, r *http.Request) {
+	store, cfg, err := h.memoryStore()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	svc := memstore.NewMemoryService(store, memoryConfigFrom(cfg))
+	mc := memstore.MemoryContext{
+		DomainID: memstore.DomainLegacyUnassigned,
+		ChatKind: memstore.ChatKindAdmin,
+		Purpose:  "dashboard",
+	}
+	plan, err := svc.RejectChangePlan(r.Context(), mc, r.PathValue("id"), "dashboard")
+	if err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, plan)
+}
+
 // memoryConfigFrom converts the loaded app config into a memstore config.
 func memoryConfigFrom(cfg *config.Config) memstore.Config {
 	return memstore.Config{
@@ -846,6 +867,7 @@ func memoryConfigFrom(cfg *config.Config) memstore.Config {
 		RelationshipStageEnabled:   cfg.Memory.RelationshipStageEnabled,
 		NarrativeEnabled:           cfg.Memory.NarrativeEnabled,
 		BackupRetention:            cfg.Memory.EffectiveBackupRetention(),
+		BoundaryProposalChannels:   cfg.EffectiveBoundaryProposalChannels(),
 	}
 }
 
@@ -1101,6 +1123,26 @@ func availableChannelNames(cfg *config.Config) []string {
 	return names
 }
 
+// availableWebChannelNames lists only channel instances whose configured type
+// is pico. Boundary proposals are intentionally restricted to these web chat
+// channels; IM adapters are never offered in the dashboard picker.
+func availableWebChannelNames(cfg *config.Config) []string {
+	names := []string{}
+	for name, bc := range cfg.Channels {
+		if bc == nil || !strings.EqualFold(strings.TrimSpace(bc.Type), config.ChannelPico) {
+			continue
+		}
+		if name = strings.TrimSpace(name); name != "" {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	if len(names) == 0 {
+		names = []string{config.ChannelPico}
+	}
+	return names
+}
+
 func (h *Handler) handleMemorySettings(w http.ResponseWriter, r *http.Request) {
 	_, cfg, err := h.memoryStore()
 	if err != nil {
@@ -1109,8 +1151,9 @@ func (h *Handler) handleMemorySettings(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, struct {
 		config.MemoryConfig
-		AvailableChannels []string `json:"available_channels"`
-	}{cfg.Memory, availableChannelNames(cfg)})
+		AvailableChannels    []string `json:"available_channels"`
+		AvailableWebChannels []string `json:"available_web_channels"`
+	}{cfg.Memory, availableChannelNames(cfg), availableWebChannelNames(cfg)})
 }
 
 func (h *Handler) handleMemoryUpdateSettings(w http.ResponseWriter, r *http.Request) {
@@ -1129,9 +1172,11 @@ func (h *Handler) handleMemoryUpdateSettings(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	// available_channels is computed by handleMemorySettings. Clients that
-	// round-trip the whole GET response must not trip strict decoding.
+	// available_channels and available_web_channels are computed by
+	// handleMemorySettings. Clients that round-trip the whole GET response must
+	// not trip strict decoding.
 	delete(patch, "available_channels")
+	delete(patch, "available_web_channels")
 
 	var body config.MemoryConfig
 	var badRequestErr error

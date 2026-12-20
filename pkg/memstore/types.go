@@ -6,6 +6,7 @@
 package memstore
 
 import (
+	"strings"
 	"sync"
 	"time"
 )
@@ -117,6 +118,9 @@ type Config struct {
 	NarrativeEnabled           bool
 	// BackupRetention is the number of memory archives to keep. Zero uses 2.
 	BackupRetention int
+	// BoundaryProposalChannels is the trusted allow-list of web chat channel
+	// names that may create model-originated boundary change proposals.
+	BoundaryProposalChannels []string
 }
 
 const (
@@ -146,6 +150,24 @@ func (c Config) EffectiveRetrievalMinScore() float64 {
 	return c.RetrievalMinScore
 }
 
+// AllowsBoundaryProposalChannel reports whether the trusted channel context is
+// a web chat channel explicitly admitted by the owner's allow-list.
+func (c Config) AllowsBoundaryProposalChannel(channel, channelType string) bool {
+	if !strings.EqualFold(strings.TrimSpace(channelType), WebChatChannelType) {
+		return false
+	}
+	channel = strings.TrimSpace(channel)
+	if channel == "" {
+		return false
+	}
+	for _, allowed := range c.BoundaryProposalChannels {
+		if strings.EqualFold(strings.TrimSpace(allowed), channel) {
+			return true
+		}
+	}
+	return false
+}
+
 // DefaultConfig mirrors config defaults for callers without a config file.
 func DefaultConfig(workspace string) Config {
 	return Config{
@@ -160,6 +182,7 @@ func DefaultConfig(workspace string) Config {
 		RetrievalMinScore:          DefaultRetrievalMinScore,
 		CompanionMoodHalfLifeHours: 12,
 		BackupRetention:            2,
+		BoundaryProposalChannels:   []string{WebChatChannelType},
 	}
 }
 

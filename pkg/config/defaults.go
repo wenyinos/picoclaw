@@ -545,6 +545,7 @@ func DefaultConfig() *Config {
 			CompanionMoodHalfLifeHours: 12,
 			BackupRetention:            2,
 			BackupIntervalHours:        24,
+			BoundaryProposalChannels:   []string{ChannelPico},
 		},
 		ProactiveDelivery: ProactiveDeliveryConfig{
 			Enabled: false,

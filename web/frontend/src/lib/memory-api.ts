@@ -218,11 +218,16 @@ export interface MemoryJob {
 export interface MemoryChangePlan {
   plan_id: string
   action: string
+  target_kind?: string
   target_id: string
   expected_revision: number
+  params_digest?: string
+  payload?: string
   status: string
+  approved_by?: string
   expires_at: number
   created_at: number
+  executed_at?: number
 }
 
 export interface MemoryOverview {
@@ -371,6 +376,8 @@ export interface MemorySettings {
   private_channel_exclusions?: string[]
   private_channels?: string[]
   available_channels?: string[]
+  available_web_channels?: string[]
+  boundary_proposal_channels?: string[]
   inject_fictional: boolean
   review_required: boolean
   episodic_retention_days?: number
@@ -768,6 +775,10 @@ export const memoryApi = {
     ),
   approvePlan: (id: string) =>
     request<MemoryChangePlan>(`/api/memory/plans/${id}/approve`, {
+      method: "POST",
+    }),
+  rejectPlan: (id: string) =>
+    request<MemoryChangePlan>(`/api/memory/plans/${id}/reject`, {
       method: "POST",
     }),
 }

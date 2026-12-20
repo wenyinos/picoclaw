@@ -34,6 +34,7 @@ workspace/
   "private_channel_exclusions": [],
   "inject_fictional": false,
   "review_required": true,
+  "boundary_proposal_channels": ["pico"],
   "episodic_retention_days": 365,
   "proactive_recall_enabled": false,
   "proactive_silence_hours": 72,
@@ -62,6 +63,7 @@ workspace/
 - `auto_extract`：每轮结束后抽取候选记忆；群聊/公开会话不参与抽取。
 - `llm_extraction_enabled`（默认关闭）：开启后用模型做抽取，失败自动降级规则抽取；`extract_model` 指定 `model_list` 中的模型名，留空时回退轻量模型（`routing.light_model`）再回退主模型。模型输出按非可信数据处理：`layer` 只允许 `profile`/`episodic`，数值裁剪到 `[0,1]`；`review_required` 开启时全部候选进入待审核。抽取 prompt 版本记录在 `sources.prompt_version`（`extraction_prompt_v1`），抽取模型记录在 `sources.extraction_model`。
 - `review_required`：新抽取的未知领域记忆进入待审核队列，不进入提示词。
+- `boundary_proposal_channels`：允许发起模型 boundary 提案的 Web 聊天渠道名，只接受 Pico 类型实例；字段缺失时默认 `["pico"]`，显式空列表禁用该能力。即使 IM 实例名称被列入，也会因渠道类型不是 Pico 而被忽略。提案在记忆后台批准前不会写入实际记忆，也不会进入提示词。
 - `private_channel_exclusions`（0.7.3）：默认所有渠道都能读取 `audience=private` 的记忆；把不想读取的渠道加进排除列表即可，设置页提供默认全选的复选框。旧字段 `private_channels` 已废弃且不再读取。群聊/公开会话无论配置如何始终不可见（0.7.10 起提示词与工具路径同样强制执行）。
 - `inject_fictional`：是否把角色扮演/虚构记忆注入真实对话，默认关闭。
 - `allowed_chat_recipients`：非空时，每次实际 Provider 调用（主调用、fallback、重试、流式）都检查 `provider` 或 `provider/model`；未列入返回不可重试的 `memory egress denied`。空列表是兼容放行，不是严格默认拒绝。
@@ -200,7 +202,7 @@ store 层按 `domain_id` 隔离条目与 persona；关系状态当前只支持 `
 
 `memory` 工具的 search 默认查全部 layer，支持 `realm` / `layer` / `predicate` / `facet` / `status` 过滤与 `limit`（1–50，默认 20，越界钳制）。0.7 起它使用真实请求渠道，与注入共用同一套可见性规则：`audience=private` 的记忆对所有未排除的渠道可见（`private_channel_exclusions`），群聊/公开会话永远不可见。群聊/公开会话还只允许 `realm=real`：显式请求 `fictional/work` 返回 `ErrRealmNotAllowed`，低层 Store 也在 SQL 中以 `e.realm='real'` 交集强制。提示词注入使用更窄的检索路径：只取 active 的 relationship / episodic / procedural，按相关性过滤，并继续执行 audience / 渠道 / fictional 隔离。relationship 条目单次最多注入 2 条，避免长关系设定挤掉事件和流程。
 
-0.7.20 起，模型只保留 `add / search / inspect / 非核心 correct / legacy capsule / forget 预览` 白名单，全部经过 `MemoryService` 并携带可信 domain / channel / chat kind。`confirm`、归档/恢复、所有关系状态写入，以及任何 force/pinned/boundary 变更都只能由 owner 在 dashboard 或 CLI 执行；模型不能创建执行计划。密码、验证码、API Key、私钥在 `Store.Add` 层直接拒绝，工具、API、自动抽取和导入都不能绕过；英文 `password/passwd/bearer/常见 token 格式` 同样拦截。
+0.7.20 起，模型只保留 `add / search / inspect / 非核心 correct / legacy capsule / forget 预览` 白名单，全部经过 `MemoryService` 并携带可信 domain / channel / channel type / chat kind。`confirm`、归档/恢复、所有关系状态写入，以及任何 force/pinned 变更都只能由 owner 在 dashboard 或 CLI 执行；模型不能创建可执行计划。boundary 是唯一例外：来自 `memory.boundary_proposal_channels`（仅 Pico 类型 web chat，默认 `["pico"]`）的模型请求可以生成 pending `boundary_add` / `boundary_correct` 计划；计划在 owner 于记忆后台批准前不会写入实际记忆，也不会进入提示词。IM 渠道不能创建这类提案，模型、IM 和 CLI 都不能批准。密码、验证码、API Key、私钥在 `Store.Add` 层直接拒绝，工具、API、自动抽取和导入都不能绕过；英文 `password/passwd/bearer/常见 token 格式` 同样拦截。
 
 FTS/LIKE 的 status/domain/realm/audience 过滤进入 SQL 后再应用候选上限；不可见记录不会先占满 100 条候选、再把合法记忆挤掉。
 
@@ -335,6 +337,7 @@ picoclaw memory cancel-restore [--full]
 - 数据库维护 → 迁移：查看 schema 版本、空 predicate、relationship 数量、pinned 核心、关系边、FTS 行数与 tokenizer，并一键备份迁移；当前按钮执行 v3 → v4。
 - 记忆库：服务端分页（每页 100 条）、搜索、筛选、编辑、归档、恢复；表格固定列宽，详情面板独立滚动。
 - 审核：确认真实记忆 / 标记虚构 / 标记工作 / 忽略。
+- 治理：查看来自允许 Web 聊天的 `boundary_add` / `boundary_correct` 待审批提案，核对正文、realm、importance 后批准或拒绝；提案不会提前进入提示词。
 - 关系与人格：称呼、阶段、纪念日、边界、人设版本；人设可设置 realm / audience / scope。
 - 设置：预算、自动抽取、私有渠道；旧 workspace 导入只提供 CLI 命令说明，不在页面读取宿主机路径。
 - 数据库维护 → 修复：按 realm / layer / status / audience / 关键词预览并批量迁移。预览返回筛选指纹、数量和 revision；apply 必须携带这三个值，预览过期时返回 409。执行前自动用 SQLite `VACUUM INTO` 备份。

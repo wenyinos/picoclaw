@@ -15,6 +15,14 @@ import (
 // to perform owner-only governance work.
 var ErrOwnerApprovalRequired = errors.New("memstore: owner approval is required for this action")
 
+// ErrBoundaryProposalChannel is returned when a model tries to change a
+// boundary rule from a channel that is not in the owner's web-chat allow-list.
+var ErrBoundaryProposalChannel = errors.New("memstore: boundary changes can only be proposed from an allowed web chat channel")
+
+// ErrBoundaryProposalRequired is returned when a caller tries to change a
+// boundary rule through the direct chat write path instead of a proposal.
+var ErrBoundaryProposalRequired = errors.New("memstore: boundary changes require a web-chat proposal approved in the dashboard")
+
 // ErrRealmNotAllowed is returned when a caller asks for a realm that the
 // trusted chat context cannot read. The realm argument may narrow visibility,
 // never widen it.
@@ -105,6 +113,16 @@ func (svc *MemoryService) Add(ctx context.Context, mc MemoryContext, in AddInput
 	mc, err := svc.authorizeWrite(ctx, mc, in.Sensitivity)
 	if err != nil {
 		return &AddResult{Action: "blocked_policy"}, err
+	}
+	// A model can otherwise remove a boundary rule indirectly by superseding
+	// it with an ordinary memory. Boundary replacements must go through the
+	// proposal path even when the new row's layer is not boundary.
+	if mc.Purpose == PurposeChat && strings.TrimSpace(in.SupersedesID) != "" {
+		if target, err := svc.store.Get(ctx, in.SupersedesID); err == nil &&
+			target.Layer == LayerBoundary &&
+			(target.DomainID == "" || target.DomainID == mc.DomainID) {
+			return &AddResult{Action: "blocked_policy"}, ErrBoundaryProposalRequired
+		}
 	}
 	return svc.store.Add(ctx, in)
 }
@@ -393,8 +411,179 @@ func (svc *MemoryService) requireTarget(ctx context.Context, mc MemoryContext, i
 	return nil
 }
 
-// ChangePlan is a one-shot previewed governance action. The model may create
-// a plan; only an owner-approved plan executes (FR-05).
+// boundaryProposalPayload is the persisted representation of a model-originated
+// boundary change. It intentionally carries no governance fields such as Force,
+// PinnedCore, status or source confirmations; those are supplied only by the
+// owner approval path.
+type boundaryProposalPayload struct {
+	DomainID        string  `json:"domain_id"`
+	Channel         string  `json:"channel"`
+	SessionKey      string  `json:"session_key,omitempty"`
+	OriginEventID   string  `json:"origin_event_id,omitempty"`
+	TargetText      string  `json:"target_text,omitempty"`
+	Text            string  `json:"text"`
+	Realm           string  `json:"realm,omitempty"`
+	Layer           string  `json:"layer,omitempty"`
+	Subject         string  `json:"subject,omitempty"`
+	Predicate       string  `json:"predicate,omitempty"`
+	Facet           string  `json:"facet,omitempty"`
+	Value           string  `json:"value,omitempty"`
+	Audience        string  `json:"audience,omitempty"`
+	Importance      float64 `json:"importance,omitempty"`
+	EmotionalWeight float64 `json:"emotional_weight,omitempty"`
+	Valence         float64 `json:"valence,omitempty"`
+	SupersedesID    string  `json:"supersedes_id,omitempty"`
+}
+
+func (p boundaryProposalPayload) addInput() AddInput {
+	return AddInput{
+		Text: p.Text, Realm: p.Realm, Layer: p.Layer, Scope: "",
+		Audience: p.Audience, Subject: p.Subject, Predicate: p.Predicate,
+		Facet: p.Facet, Value: p.Value, Importance: p.Importance,
+		EmotionalWeight: p.EmotionalWeight, Valence: p.Valence,
+		SupersedesID: p.SupersedesID,
+		SessionKey:   p.SessionKey, EvidenceText: p.Text,
+		EvidenceRootType: "jsonl.tool_text",
+		OriginEventID:    p.OriginEventID, OriginRevision: 1,
+		Sensitivity: SensitivityForText(p.Text),
+	}
+}
+
+// ProposeBoundaryChange records a model-originated boundary add or correction
+// as a pending change plan. The actual write happens only after dashboard
+// approval; direct chat writes remain blocked in Add/Correct.
+func (svc *MemoryService) ProposeBoundaryChange(ctx context.Context, mc MemoryContext, targetID string, in AddInput) (*ChangePlan, error) {
+	mc = mc.Normalize()
+	if mc.Purpose != PurposeChat || mc.ChatKind != ChatKindPrivate {
+		return nil, ErrBoundaryProposalChannel
+	}
+	if !svc.cfg.AllowsBoundaryProposalChannel(mc.Channel, mc.ChannelType) {
+		return nil, ErrBoundaryProposalChannel
+	}
+	if strings.TrimSpace(in.Text) == "" {
+		return nil, fmt.Errorf("memstore: empty text")
+	}
+	if SensitivityForText(in.Text) == SensitivitySecret {
+		return nil, fmt.Errorf("memstore: credentials and secrets are never stored in long-term memory")
+	}
+	if _, err := svc.authorizeWrite(ctx, mc, SensitivityForText(in.Text)); err != nil {
+		return nil, err
+	}
+
+	in.DomainID = mc.DomainID
+	in.Layer = LayerBoundary
+	in.Force = false
+	in.ForceStatus = ""
+	in.PinnedCore = false
+	in.SourceConfirmed = false
+	in.BypassForgetTombstone = false
+	in.ConfirmationEventID = ""
+	in.EvidenceRoot = ""
+	in.EvidenceRootType = ""
+
+	targetText := ""
+	expectedRevision := int64(0)
+	targetKind := "entry_new"
+	action := "boundary_add"
+	if strings.TrimSpace(targetID) != "" {
+		target, err := svc.store.Get(ctx, targetID)
+		if err != nil {
+			return nil, fmt.Errorf("memstore: target not found")
+		}
+		if target.DomainID != "" && target.DomainID != mc.DomainID {
+			return nil, fmt.Errorf("memstore: target not found")
+		}
+		targetText = target.Text
+		expectedRevision = target.RowRevision
+		targetKind = "entry"
+		action = "boundary_correct"
+		in.SupersedesID = targetID
+		// A correction inherits the target's audience; the model cannot widen
+		// or narrow an existing boundary through a proposal.
+		in.Audience = target.Audience
+	} else {
+		// New boundary rules are private until the owner explicitly changes
+		// their audience through the dashboard.
+		in.Audience = "private"
+	}
+
+	prop := boundaryProposalPayload{
+		DomainID:        mc.DomainID,
+		Channel:         mc.Channel,
+		SessionKey:      mc.SessionKey,
+		OriginEventID:   in.OriginEventID,
+		TargetText:      targetText,
+		Text:            in.Text,
+		Realm:           in.Realm,
+		Layer:           LayerBoundary,
+		Subject:         in.Subject,
+		Predicate:       in.Predicate,
+		Facet:           in.Facet,
+		Value:           in.Value,
+		Audience:        in.Audience,
+		Importance:      in.Importance,
+		EmotionalWeight: in.EmotionalWeight,
+		Valence:         in.Valence,
+		SupersedesID:    in.SupersedesID,
+	}
+	raw, err := json.Marshal(prop)
+	if err != nil {
+		return nil, err
+	}
+	return svc.insertChangePlan(ctx, action, targetKind, targetID, expectedRevision, raw, 24*time.Hour)
+}
+
+// insertChangePlan persists one pending plan. Callers must have validated the
+// action-specific policy and authorization.
+func (svc *MemoryService) insertChangePlan(ctx context.Context, action, targetKind, targetID string, expectedRevision int64, raw []byte, ttl time.Duration) (*ChangePlan, error) {
+	if ttl <= 0 {
+		ttl = 10 * time.Minute
+	}
+	now := svc.store.now()
+	plan := &ChangePlan{
+		PlanID:           "plan_" + randomUUID()[:12],
+		Action:           action,
+		TargetKind:       targetKind,
+		TargetID:         targetID,
+		ExpectedRevision: expectedRevision,
+		ParamsDigest:     ContentHash(Normalize(string(raw))),
+		Payload:          string(raw),
+		Status:           "pending",
+		ExpiresAt:        now + ttl.Milliseconds(),
+		CreatedAt:        now,
+	}
+	svc.store.mu.Lock()
+	defer svc.store.mu.Unlock()
+	_, err := svc.store.db.ExecContext(ctx,
+		`INSERT INTO memory_change_plans
+		 (plan_id,action,target_kind,target_id,expected_revision,params_digest,payload,
+		  status,expires_at,created_at)
+		 VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		plan.PlanID, plan.Action, plan.TargetKind, plan.TargetID, plan.ExpectedRevision,
+		plan.ParamsDigest, plan.Payload, plan.Status, plan.ExpiresAt, plan.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+	if err := svc.store.bumpRevisionLocked(ctx); err != nil {
+		return nil, err
+	}
+	return plan, nil
+}
+
+func changePlanDomain(payload string) string {
+	var meta struct {
+		DomainID string `json:"domain_id"`
+	}
+	if err := json.Unmarshal([]byte(payload), &meta); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(meta.DomainID)
+}
+
+// ChangePlan is a one-shot previewed governance action. Owner plans are
+// created through CreateChangePlan; model-originated boundary changes are
+// created through ProposeBoundaryChange. Only an owner-approved plan executes
+// (FR-05).
 type ChangePlan struct {
 	PlanID           string `json:"plan_id"`
 	Action           string `json:"action"`
@@ -477,35 +666,7 @@ func (svc *MemoryService) CreateChangePlan(ctx context.Context, mc MemoryContext
 			return nil, err
 		}
 	}
-	now := svc.store.now()
-	plan := &ChangePlan{
-		PlanID:           "plan_" + randomUUID()[:12],
-		Action:           action,
-		TargetKind:       targetKind,
-		TargetID:         targetID,
-		ExpectedRevision: expectedRevision,
-		ParamsDigest:     ContentHash(Normalize(string(raw))),
-		Payload:          string(raw),
-		Status:           "pending",
-		ExpiresAt:        now + 10*60*1000,
-		CreatedAt:        now,
-	}
-	svc.store.mu.Lock()
-	defer svc.store.mu.Unlock()
-	_, err = svc.store.db.ExecContext(ctx,
-		`INSERT INTO memory_change_plans
-		 (plan_id,action,target_kind,target_id,expected_revision,params_digest,payload,
-		  status,expires_at,created_at)
-		 VALUES(?,?,?,?,?,?,?,?,?,?)`,
-		plan.PlanID, plan.Action, plan.TargetKind, plan.TargetID, plan.ExpectedRevision,
-		plan.ParamsDigest, plan.Payload, plan.Status, plan.ExpiresAt, plan.CreatedAt)
-	if err != nil {
-		return nil, err
-	}
-	if err := svc.store.bumpRevisionLocked(ctx); err != nil {
-		return nil, err
-	}
-	return plan, nil
+	return svc.insertChangePlan(ctx, action, targetKind, targetID, expectedRevision, raw, 10*time.Minute)
 }
 
 // GetChangePlan loads one plan.
@@ -555,7 +716,12 @@ func (svc *MemoryService) ApproveChangePlan(ctx context.Context, mc MemoryContex
 			`UPDATE memory_change_plans SET status='expired', payload='' WHERE plan_id=?`, planID)
 		return nil, fmt.Errorf("memstore: plan %q expired; create a new preview", planID)
 	}
-	if p.Action != "set_relationship" {
+	if p.Action == "boundary_add" || p.Action == "boundary_correct" {
+		if domainID := changePlanDomain(p.Payload); domainID != "" {
+			mc.DomainID = domainID
+		}
+	}
+	if p.Action != "set_relationship" && p.Action != "boundary_add" {
 		target, err := svc.store.Get(ctx, p.TargetID)
 		if err != nil {
 			return nil, fmt.Errorf("memstore: target no longer exists")
@@ -592,6 +758,49 @@ func (svc *MemoryService) ApproveChangePlan(ctx context.Context, mc MemoryContex
 		}
 	case "confirm":
 		if err := svc.store.Confirm(ctx, p.TargetID, "plan approval"); err != nil {
+			svc.markPlanFailed(ctx, planID, err)
+			return nil, err
+		}
+	case "boundary_add":
+		var prop boundaryProposalPayload
+		if err := json.Unmarshal([]byte(p.Payload), &prop); err != nil {
+			svc.markPlanFailed(ctx, planID, err)
+			return nil, err
+		}
+		in := prop.addInput()
+		if in.DomainID == "" {
+			in.DomainID = mc.DomainID
+		}
+		in.Layer = LayerBoundary
+		in.SourceType = SourceManual
+		in.SourceConfirmed = true
+		res, err := svc.store.Add(ctx, in)
+		if err != nil {
+			svc.markPlanFailed(ctx, planID, err)
+			return nil, err
+		}
+		if res.Action == "blocked_forget" {
+			err := fmt.Errorf("memstore: boundary proposal targets forgotten content")
+			svc.markPlanFailed(ctx, planID, err)
+			return nil, err
+		}
+	case "boundary_correct":
+		var prop boundaryProposalPayload
+		if err := json.Unmarshal([]byte(p.Payload), &prop); err != nil {
+			svc.markPlanFailed(ctx, planID, err)
+			return nil, err
+		}
+		in := prop.addInput()
+		in.Layer = LayerBoundary
+		in.SourceType = SourceManual
+		in.SourceConfirmed = true
+		res, err := svc.store.Correct(ctx, p.TargetID, in)
+		if err != nil {
+			svc.markPlanFailed(ctx, planID, err)
+			return nil, err
+		}
+		if res.Action == "blocked_forget" {
+			err := fmt.Errorf("memstore: boundary proposal targets forgotten content")
 			svc.markPlanFailed(ctx, planID, err)
 			return nil, err
 		}
@@ -640,6 +849,30 @@ func (svc *MemoryService) ApproveChangePlan(ctx context.Context, mc MemoryContex
 	_, err = svc.store.db.ExecContext(ctx,
 		`UPDATE memory_change_plans SET status='executed', approved_by=?, executed_at=?,
 		 payload='' WHERE plan_id=?`, approver, now, planID)
+	svc.store.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return svc.GetChangePlan(ctx, planID)
+}
+
+// RejectChangePlan discards a pending plan without executing it.
+func (svc *MemoryService) RejectChangePlan(ctx context.Context, mc MemoryContext, planID, approver string) (*ChangePlan, error) {
+	mc = mc.Normalize()
+	if mc.ChatKind != ChatKindAdmin {
+		return nil, fmt.Errorf("memstore: plan rejection requires the dashboard/admin context")
+	}
+	p, err := svc.GetChangePlan(ctx, planID)
+	if err != nil {
+		return nil, err
+	}
+	if p.Status != "pending" {
+		return nil, fmt.Errorf("memstore: plan %q is %s, not pending", planID, p.Status)
+	}
+	svc.store.mu.Lock()
+	_, err = svc.store.db.ExecContext(ctx,
+		`UPDATE memory_change_plans SET status='rejected', approved_by=?, payload=''
+		 WHERE plan_id=? AND status='pending'`, approver, planID)
 	svc.store.mu.Unlock()
 	if err != nil {
 		return nil, err

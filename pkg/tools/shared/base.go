@@ -45,6 +45,7 @@ type toolCtxKey struct{ name string }
 
 var (
 	ctxKeyChannel          = &toolCtxKey{"channel"}
+	ctxKeyChannelType      = &toolCtxKey{"channelType"}
 	ctxKeyChatID           = &toolCtxKey{"chatID"}
 	ctxKeyChatKind         = &toolCtxKey{"chatKind"}
 	ctxKeyDomainID         = &toolCtxKey{"domainID"}
@@ -68,6 +69,21 @@ func WithToolContext(ctx context.Context, channel, chatID string) context.Contex
 // callers keep their defaults.
 func WithToolChatKind(ctx context.Context, chatKind string) context.Context {
 	return context.WithValue(ctx, ctxKeyChatKind, chatKind)
+}
+
+// WithToolChannelType returns a child context carrying the trusted adapter
+// type (for example "pico"). The model cannot supply or override it.
+func WithToolChannelType(ctx context.Context, channelType string) context.Context {
+	return context.WithValue(ctx, ctxKeyChannelType, channelType)
+}
+
+// ToolChannelType extracts the trusted adapter type from ctx, or "" if unset.
+func ToolChannelType(ctx context.Context) string {
+	v, ok := ctx.Value(ctxKeyChannelType).(string)
+	if !ok {
+		return ""
+	}
+	return v
 }
 
 // WithToolDomainContext returns a child context carrying the host-routed

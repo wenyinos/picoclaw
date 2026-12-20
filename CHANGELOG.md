@@ -1,5 +1,11 @@
 # 变更日志
 
+## 未发布
+
+### 记忆
+
+- 新增 Web 渠道 boundary 提案审批：模型只能从 `memory.boundary_proposal_channels` 中配置的 Pico 类型 Web 聊天实例发起 `boundary_add` / `boundary_correct` 提案，提案先写入 `memory_change_plans`（pending，24 小时后过期），不改变实际记忆、不进入提示词；Owner 在记忆页手动批准后才执行，也可拒绝。IM 渠道、模型、IM/CLI 均不能批准；`supersedes_id` 指向 boundary 也改走提案，堵住间接删除 boundary 的旁路。无数据库 Schema 变更。
+
 ## v1.1.6
 
 1.1.6 是配置保存与定时任务的跨进程并发修复版本。主库 Schema 保持 v4、配置 Schema 保持 v3，旧 `config.json` 保持兼容；不需要数据库迁移。完整说明见 [1.1.6 发布说明](docs/releases/v1.1.6.md)。

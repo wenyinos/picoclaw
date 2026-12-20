@@ -57,6 +57,14 @@ func WithToolChatKind(ctx context.Context, chatKind string) context.Context {
 	return toolshared.WithToolChatKind(ctx, chatKind)
 }
 
+func WithToolChannelType(ctx context.Context, channelType string) context.Context {
+	return toolshared.WithToolChannelType(ctx, channelType)
+}
+
+func ToolChannelType(ctx context.Context) string {
+	return toolshared.ToolChannelType(ctx)
+}
+
 func WithToolDomainContext(ctx context.Context, domainID string) context.Context {
 	return toolshared.WithToolDomainContext(ctx, domainID)
 }

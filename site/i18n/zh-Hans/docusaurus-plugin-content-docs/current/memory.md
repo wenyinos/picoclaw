@@ -42,6 +42,7 @@ workspace/
     "private_channel_exclusions": [],
     "inject_fictional": false,
     "review_required": true,
+    "boundary_proposal_channels": ["pico"],
     "episodic_retention_days": 365,
     "semantic_retrieval_enabled": false,
     "embedding_model": "",
@@ -60,6 +61,7 @@ workspace/
 | `budget_tokens` | `1200` | 总注入预算。固定块正常分配 50%；基础内容最多占固定块的 70%。首条核心 boundary 可以溢出固定分配。 |
 | `auto_extract` | `true` | 每轮结束后运行规则抽取。群聊与公开会话跳过。 |
 | `review_required` | `true` | 不确定的记忆进入 `pending_review`，复核前不注入。 |
+| `boundary_proposal_channels` | `["pico"]` | 允许生成模型 boundary 提案的 Pico 类型 Web 聊天实例；显式 `[]` 禁用，IM 渠道类型会被忽略。提案在 owner 于记忆后台批准前保持 pending。 |
 | `private_channel_exclusions` | `[]` | 默认所有渠道可读 `audience=private` 记忆；列出要排除的渠道。 |
 | `inject_fictional` | `false` | 角色扮演记忆是否可进入真实对话。 |
 | `episodic_retention_days` | `365` | episodic 条目的保留天数。`0` 表示保留。 |
@@ -189,7 +191,7 @@ Prompt 注入使用更窄的检索路径：active 的 relationship、episodic、
 
 - 人工复核队列在 `/memory` → Review。不确定的记忆停在 `pending_review`，不注入。
 - 治理动作包括 `inspect`、`confirm`、`correct`、`archive`、`restore`、`forget`。正文变更创建新版本并保留旧证据。
-- 模型只保留受控白名单：`add`、`search`、`inspect`、非核心 `correct`、legacy capsule、`forget` 预览。确认、归档/恢复、关系更新以及任何 force、pinned、boundary 变更都是 owner-only。
+- 模型只保留受控白名单：`add`、`search`、`inspect`、非核心 `correct`、legacy capsule、`forget` 预览。确认、归档/恢复、关系更新以及任何 force、pinned 变更都是 owner-only。boundary 变更是例外：来自 `boundary_proposal_channels` 中允许的 Pico 类型 Web 聊天时，模型可以生成 pending `boundary_add` / `boundary_correct` 计划；计划在 owner 于记忆后台批准前不会影响实际记忆或提示词，IM 渠道不能创建提案，模型、IM 与 CLI 都不能批准。
 - 密码、验证码、API Key、私钥与常见凭证格式在 `Store.Add` 层拒绝，而不是只在一个调用方拒绝。
 - 每次 owner 写入记录宿主 actor、request ID、reason code 与 policy revision。模型提供的 `force` 或 `confirmed` 标志不构成批准。
 

@@ -192,11 +192,11 @@ pnpm run format
 - 去重身份按域隔离：唯一索引 `(domain_id, content_hash) WHERE status='active'`；模板折叠、近重合并、自动标量替换都限定同一 `domain_id`，不得跨域合并。
 - 正文变更必须走 `Correct`（新版本 + 保留旧证据）；调用侧对 `Update` 只开放元数据白名单，不能假定底层已完全禁止正文更新。`pinned_core` 的正文/受众/作用域/状态变更需要可信批准；模型自报 `force` 不构成批准。
 - 用户确认必须绑定批准事件；不得用 `confidence >= 0.95` 或模型自述冒充确认。
-- 模型工具只能预览永久遗忘，不能自批；审批计划带 `expected_revision`，变更后必须报冲突。确认、核心修改、遗忘的可信 actor/批准事件来自宿主，不能使用模型生成的 `Force`、`ForceStatus`、`BypassForgetTombstone` 或 confirmed 标志替代。
+- 模型工具只能预览永久遗忘，不能自批；审批计划带 `expected_revision`，变更后必须报冲突。确认、核心修改、遗忘的可信 actor/批准事件来自宿主，不能使用模型生成的 `Force`、`ForceStatus`、`BypassForgetTombstone` 或 confirmed 标志替代。boundary 变更的唯一例外是 Web 提案：只在 `memory.boundary_proposal_channels`（仅 Pico 类型 web chat，默认 `["pico"]`）中生成 pending `boundary_add`/`boundary_correct` 计划，必须由 owner 在 Dashboard 批准或拒绝，不能直接写 `entries`；`supersedes_id` 指向 boundary 也走同一提案路径。
 - 渠道/chat/session/scope 必须从 `pkg/tools/shared` 的请求级上下文取得；查询或工具参数只能缩小权限。不要把管理查询 `Get/List/SearchEntries` 当成普通请求的自动鉴权入口。
 - **来源事件必须由宿主生成。** 入站自动抽取（`pipeline_finalize.go`）和 `memory` 工具（`pkg/tools/memory.go`）用 `BuildOriginEventID` 生成稳定 `origin_event_id`，模型不能提供或覆盖。同一事实来自多条消息时保留多个 `sources`；`MarkOriginUnavailable` 只把来源标记不可用并重算支持度，没有其他来源的 entry 置为 `evidence_status=unsupported`、`freshness=stale`，不删除事实。
 - **LLM 抽取（0.9.15，默认关闭）。** `llm_extraction_enabled` 打开后由 agent 侧调用模型产出结构化候选，必须与规则路径共用同一写入治理（去重、证据原文、origin event、audience=private）：`layer` 白名单仅 `profile`/`episodic`，数值裁剪 `[0,1]`，`review_required` 时全部候选进 pending，`SourceLLMInferred` + `sources.extraction_model/prompt_version` 记录溯源；调用或解析失败必须降级规则路径并写 `llm_fallback_rules` 回执，不得让 LLM 失败吞掉本轮抽取。规则闸（纯情绪短句、疑似台词/设定稿）必须在模型调用之前执行。
-- **owner 写入口统一审计。** review/persona/审批等 owner 动作经 `MemoryService` 携带宿主 actor、request ID 与 reason code；不得在 API 层直接调用 Store 绕过审计。模型仍不能自批、创建可执行计划或修改 force/pinned/boundary。
+- **owner 写入口统一审计。** review/persona/审批等 owner 动作经 `MemoryService` 携带宿主 actor、request ID 与 reason code；不得在 API 层直接调用 Store 绕过审计。模型仍不能自批、创建可执行计划或直接修改 force/pinned；boundary 只能按上一条的 Web 提案路径进入 pending 审批。
 - **旧 workspace 导入只允许 CLI。** HTTP `POST /api/memory/import` 固定返回 410；导入内容默认 `private`、`pending`、`legacy_unassigned`，由 owner 复核后再提升，不得由模型触发或读取宿主机任意路径。
 
 ### 4.4 遗忘与账本

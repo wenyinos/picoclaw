@@ -12,14 +12,15 @@ import (
 
 // MemoryTool lets the model save and recall long-term memories.
 type MemoryTool struct {
-	workspace         string
-	dbPath            string
-	reviewRequired    bool
-	privateExclusions []string
-	injectFictional   bool
-	semanticMin       float64
-	retrievalMin      float64
-	backupRetention   int
+	workspace                string
+	dbPath                   string
+	reviewRequired           bool
+	privateExclusions        []string
+	injectFictional          bool
+	semanticMin              float64
+	retrievalMin             float64
+	backupRetention          int
+	boundaryProposalChannels []string
 	// queryVector is the optional semantic query resolver. nil keeps the tool
 	// on the lexical/temporal channels.
 	queryVector func(ctx context.Context, query string) ([]float32, string, bool)
@@ -60,6 +61,13 @@ func (t *MemoryTool) WithBackupRetention(retention int) *MemoryTool {
 	return t
 }
 
+// WithBoundaryProposalChannels sets the owner's web-chat allow-list for
+// model-originated boundary change proposals.
+func (t *MemoryTool) WithBoundaryProposalChannels(channels []string) *MemoryTool {
+	t.boundaryProposalChannels = append([]string(nil), channels...)
+	return t
+}
+
 func (t *MemoryTool) Name() string { return "memory" }
 
 func (t *MemoryTool) Description() string {
@@ -68,6 +76,7 @@ func (t *MemoryTool) Description() string {
 		"action=correct (id + text, non-core only), action=forget (id, preview only), " +
 		"action=load_capsule (preset=t0|t0_compact or cluster_id), " +
 		"action=backup (private chat only), action=list_backups, action=restore_backup (preview only). " +
+		"Boundary add/correct from an allowed web chat creates a pending proposal; approve it in the dashboard. " +
 		"Confirmation, archive/restore, backup restore and relationship state updates require owner approval in the dashboard."
 }
 
@@ -195,11 +204,12 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 		domainID = memstore.DomainLegacyUnassigned
 	}
 	mc := memstore.MemoryContext{
-		DomainID:   domainID,
-		ChatKind:   toolshared.ToolChatKind(ctx),
-		Channel:    toolshared.ToolChannel(ctx),
-		SessionKey: toolshared.ToolSessionKey(ctx),
-		Purpose:    "chat",
+		DomainID:    domainID,
+		ChatKind:    toolshared.ToolChatKind(ctx),
+		Channel:     toolshared.ToolChannel(ctx),
+		ChannelType: toolshared.ToolChannelType(ctx),
+		SessionKey:  toolshared.ToolSessionKey(ctx),
+		Purpose:     "chat",
 	}
 	svc := memstore.NewMemoryService(store, memstore.Config{
 		Enabled:                    true,
@@ -209,6 +219,7 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 		SemanticMinSimilarity:      t.semanticMin,
 		RetrievalMinScore:          t.retrievalMin,
 		CompanionMoodHalfLifeHours: 12,
+		BoundaryProposalChannels:   append([]string(nil), t.boundaryProposalChannels...),
 	})
 	recordOrigin := func(action, text string) (string, error) {
 		nativeID := toolshared.ToolMessageID(ctx)
@@ -250,6 +261,30 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 		originID, err := recordOrigin("add", text)
 		if err != nil {
 			return ErrorResult(fmt.Sprintf("memory source unavailable: %v", err))
+		}
+		proposalTargetID := ""
+		if strings.TrimSpace(supersedesID) != "" {
+			if target, getErr := svc.Get(ctx, mc, supersedesID); getErr == nil && target.Layer == memstore.LayerBoundary {
+				proposalTargetID = supersedesID
+			}
+		}
+		if strings.EqualFold(strings.TrimSpace(layer), memstore.LayerBoundary) || proposalTargetID != "" {
+			plan, proposalErr := svc.ProposeBoundaryChange(ctx, mc, proposalTargetID, memstore.AddInput{
+				Text: text, Realm: realm, Layer: layer, Importance: importance,
+				Subject: subject, Predicate: predicate, Facet: facet, Value: value,
+				SupersedesID: supersedesID, EmotionalWeight: emotionalWeight, Valence: valence,
+				Audience: "private", SourceType: memstore.SourceInferred, EvidenceText: text,
+				SessionKey: mc.SessionKey, EvidenceRootType: "jsonl.tool_text",
+				OriginEventID: originID, OriginRevision: 1,
+				DomainID:    mc.DomainID,
+				Sensitivity: memstore.SensitivityForText(text),
+			})
+			if proposalErr != nil {
+				return ErrorResult(fmt.Sprintf("memory boundary proposal failed: %v", proposalErr))
+			}
+			return SilentResult(fmt.Sprintf(
+				"boundary change proposed (plan %s); approve it in the dashboard memory page.",
+				plan.PlanID))
 		}
 		res, err := svc.Add(ctx, mc, memstore.AddInput{
 			Text: text, Realm: realm, Layer: layer, Importance: importance,
@@ -372,6 +407,22 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 		originID, err := recordOrigin("correct", text)
 		if err != nil {
 			return ErrorResult(fmt.Sprintf("memory source unavailable: %v", err))
+		}
+		if target, getErr := svc.Get(ctx, mc, id); getErr == nil &&
+			(target.Layer == memstore.LayerBoundary ||
+				strings.EqualFold(strings.TrimSpace(layer), memstore.LayerBoundary)) {
+			plan, proposalErr := svc.ProposeBoundaryChange(ctx, mc, id, memstore.AddInput{
+				Text: text, Realm: realm, Layer: layer, Predicate: predicate, Facet: facet,
+				Value: value, SourceType: memstore.SourceInferred, EvidenceText: text,
+				SessionKey: mc.SessionKey, EvidenceRootType: "jsonl.tool_text",
+				OriginEventID: originID, OriginRevision: 1,
+			})
+			if proposalErr != nil {
+				return ErrorResult(fmt.Sprintf("memory boundary proposal failed: %v", proposalErr))
+			}
+			return SilentResult(fmt.Sprintf(
+				"boundary change proposed (plan %s); approve it in the dashboard memory page.",
+				plan.PlanID))
 		}
 		res, err := svc.Correct(ctx, mc, id, memstore.AddInput{
 			Text: text, Realm: realm, Layer: layer, Predicate: predicate, Facet: facet,

@@ -34,6 +34,7 @@ workspace/
   "private_channel_exclusions": [],
   "inject_fictional": false,
   "review_required": true,
+  "boundary_proposal_channels": ["pico"],
   "episodic_retention_days": 365,
   "proactive_recall_enabled": false,
   "proactive_silence_hours": 72,
@@ -62,6 +63,7 @@ workspace/
 - `auto_extract`: run extraction after each turn. Group/public chats are skipped: shared conversation never enters the personal profile.
 - `llm_extraction_enabled` (off by default): use the model for extraction with automatic fallback to rule extraction on failure. `extract_model` names a `model_list` entry; when empty it falls back to the light model (`routing.light_model`) and then the primary model. Model output is untrusted: `layer` is limited to `profile`/`episodic`, numbers are clamped to `[0,1]`, and with `review_required` every candidate waits for review. The prompt version is recorded in `sources.prompt_version` (`extraction_prompt_v1`) and the model in `sources.extraction_model`.
 - `review_required`: uncertain memories enter `pending_review` and are not injected.
+- `boundary_proposal_channels`: web chat channel names (Pico-type instances only) that may create model boundary proposals. Defaults to `["pico"]` when the field is absent; an explicit empty list disables the path. IM channel types are ignored even when their instance name is listed. Proposals remain pending and do not enter prompts until approved in the memory dashboard.
 - `private_channel_exclusions` (0.7.3): every channel reads `audience=private` memories by default; add the channels you want to opt out. The settings page renders this as checkboxes, checked by default. The old `private_channels` field is no longer read. Group/public chats stay invisible regardless of this setting; since 0.7.10 the prompt and tool paths enforce this as well.
 - `inject_fictional`: whether role-play memories may enter real conversations (off by default).
 - `allowed_chat_recipients`: when non-empty, every actual provider call (primary, fallback, retry, streaming) must match a listed `provider` or `provider/model`; otherwise it returns the non-retryable `memory egress denied`. An empty list is compatibility mode, not strict default-deny.
@@ -200,7 +202,7 @@ Writes are processed in order:
 
 The `memory` tool's search covers all layers by default and supports `realm` / `layer` / `predicate` / `facet` / `status` filters. Since 0.7 it uses the real request channel and the same visibility rules as injection: private memories are visible in every channel that is not excluded (`private_channel_exclusions`), and never in group/public chats. Group/public chats also accept only `realm=real`: an explicit `fictional/work` request returns `ErrRealmNotAllowed`, and the low-level Store enforces the same intersection with `e.realm='real'` in SQL. Prompt injection uses a narrower retrieval path: active relationship/episodic/procedural only, relevance-filtered, with audience, channel, and fictional isolation still applied. At most two relationship entries are injected per turn so long relationship notes cannot crowd out events and procedures.
 
-Since 0.7.20, models have a controlled allowlist: `add / search / inspect / non-core correct / legacy capsule / forget preview`. `confirm`, archive/restore, all relationship writes, and every force/pinned/boundary change are owner-only in the dashboard or CLI; models cannot create execution plans. All actions pass through `MemoryService` with the trusted domain, channel and chat kind. Passwords, verification codes, API keys, private keys and common English credential formats are rejected at the `Store.Add` layer. FTS/LIKE apply status/domain/realm/audience and TTL filters in SQL before the candidate limit.
+Since 0.7.20, models have a controlled allowlist: `add / search / inspect / non-core correct / legacy capsule / forget preview`. `confirm`, archive/restore, all relationship writes, and every force/pinned change are owner-only in the dashboard or CLI; models cannot create executable plans. Boundary changes are the exception: when the request comes from an allowed Pico-type web chat in `memory.boundary_proposal_channels` (default `["pico"]`), the model may create a pending `boundary_add` / `boundary_correct` plan. The plan does not affect live memory or prompts until an authenticated owner approves it in the memory dashboard; IM channels cannot create these proposals and neither models nor IM/CLI can approve them. All actions pass through `MemoryService` with the trusted domain, channel, channel type and chat kind. Passwords, verification codes, API keys, private keys and common English credential formats are rejected at the `Store.Add` layer. FTS/LIKE apply status/domain/realm/audience and TTL filters in SQL before the candidate limit.
 
 Both paths share the hybrid candidate set:
 
@@ -333,6 +335,7 @@ Open `/memory` in the launcher:
 - Database maintenance → Migration: schema version, empty predicates, relationship count, pinned core, relation edges, FTS rows and tokenizer, one-click backup and migration. The button performs v3 → v4.
 - Memory library: server-side pagination (100 per page), search, filter, edit, archive, restore; fixed table columns and an independently scrollable detail panel.
 - Review: confirm real, mark fictional, mark work, ignore.
+- Governance: review pending `boundary_add` / `boundary_correct` proposals from allowed web chats, inspect the text, realm and importance, then approve or reject; pending proposals never enter prompts.
 - Relationship and persona: names, stage, anniversaries, boundaries, persona versions; persona realm / audience / scope.
 - Settings: budget, auto-extraction, private channels; legacy workspace import is shown as a CLI command only and the page never reads host paths.
 - Database maintenance → Repair: preview and bulk-reclassify by realm / layer / status / audience / keyword. The preview returns the filter fingerprint, count and revision; apply requires all three and returns 409 when the preview is stale. A SQLite `VACUUM INTO` backup is created before applying.

@@ -358,6 +358,13 @@ paths:
       responses:
         "200": {description: Plan executed}
         "409": {$ref: "#/components/responses/Conflict"}
+  /memory/plans/{id}/reject:
+    parameters: [{$ref: "#/components/parameters/Id"}]
+    post:
+      summary: Reject a pending plan without executing it
+      responses:
+        "200": {description: Plan rejected}
+        "409": {$ref: "#/components/responses/Conflict"}
   /memory/review:
     get:
       summary: List review candidates

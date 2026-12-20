@@ -19,6 +19,10 @@ const (
 	ChatKindAdmin   = "admin"
 )
 
+// WebChatChannelType is the trusted adapter type allowed to originate
+// model-driven boundary change proposals.
+const WebChatChannelType = "pico"
+
 // Processing purposes bound by memory_processing_grants.
 const (
 	PurposeChat        = "chat"
@@ -37,6 +41,7 @@ type MemoryContext struct {
 	OwnerPrincipalID string `json:"owner_principal_id,omitempty"`
 	ActorID          string `json:"actor_id,omitempty"` // canonical platform:id
 	Channel          string `json:"channel,omitempty"`
+	ChannelType      string `json:"channel_type,omitempty"`
 	ChatKind         string `json:"chat_kind,omitempty"`
 	SessionKey       string `json:"session_key,omitempty"`
 	Purpose          string `json:"purpose,omitempty"`
