@@ -9,8 +9,8 @@ slug: /
 
 PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记本、家庭服务器或小板上，接入你常用的聊天应用，执行工具，并维护一个属于你的 workspace。
 
-本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.1.6** 版本。上游项目为
-[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。本 fork 的 0.7–1.1.6
+本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.1.7** 版本。上游项目为
+[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。本 fork 的 0.7–1.1.7
 版本号属于独立发布线，与上游 tag 不对应；上游最新 release 为 v0.3.1。
 
 `dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目。1.0.0 以其
@@ -18,7 +18,7 @@ PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记
 
 ## 这个分支的重点
 
-0.7–1.1.6 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统，并补齐 dsh-im 的
+0.7–1.1.7 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统，并补齐 dsh-im 的
 IM 能力面：
 
 | 领域 | 能力 |
@@ -31,6 +31,10 @@ IM 能力面：
 | 🖥️ **陪伴控制台** | `/memory` 提供总览、搜索、复核、关系/人设编辑、设置、数据库维护以及 0.7.26 升级向导。 |
 | 📦 **可迁移 workspace** | 相对路径、成对迁移 `memory.db` + `forget-ledger.db`，不写入机器相关绝对路径。 |
 | 💾 **备份与迁移** | 经过校验的记忆/整机归档，排队还原、回滚副本与恢复后健康检查。 |
+
+## 1.1.7 新特性
+
+1.1.7 新增 owner 审批的 Web 渠道 boundary 提案。模型只能从 `memory.boundary_proposal_channels`（默认 `["pico"]`）中配置的 Pico 类型 Web 聊天生成 `boundary_add` / `boundary_correct` 计划；计划以 pending 状态写入 `memory_change_plans`，不会进入提示词，必须在记忆后台由 owner 批准或拒绝。批准时重新校验 payload digest 与目标 `row_revision`；`supersedes_id` 指向 boundary 也走提案。IM 渠道、模型与 CLI 都不能批准。本次还修复 `CronService` 在 `Start` 后立即 `Stop` 时可能永久阻塞的竞态。主库 Schema v4、配置 Schema v3 不变，无需迁移。
 
 ## 1.1.6 新特性
 

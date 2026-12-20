@@ -1,10 +1,35 @@
 # 变更日志
 
-## 未发布
+## v1.1.7
 
-### 记忆
+1.1.7 是长期记忆 boundary 变更审批版本。主库 Schema 保持 v4、配置 Schema 保持 v3，旧 `config.json` 保持兼容；不需要数据库迁移。完整说明见 [1.1.7 发布说明](docs/releases/v1.1.7.md)。
+
+### 新增
 
 - 新增 Web 渠道 boundary 提案审批：模型只能从 `memory.boundary_proposal_channels` 中配置的 Pico 类型 Web 聊天实例发起 `boundary_add` / `boundary_correct` 提案，提案先写入 `memory_change_plans`（pending，24 小时后过期），不改变实际记忆、不进入提示词；Owner 在记忆页手动批准后才执行，也可拒绝。IM 渠道、模型、IM/CLI 均不能批准；`supersedes_id` 指向 boundary 也改走提案，堵住间接删除 boundary 的旁路。无数据库 Schema 变更。
+- 记忆设置页新增「边界提案渠道」复选框；新增 `/api/memory/plans/{id}/reject`，前端五语言补齐。
+
+### 修复
+
+- `supersedes_id` 指向 boundary 时不再允许普通 chat 写入，改为 pending 提案；直接 boundary add/correct 仍保持 chat 拒绝。
+- 修复 `CronService` 在 `Start` 后立即 `Stop` 时可能永久阻塞的竞态：启动 goroutine 在创建时捕获 `stopChan`，避免读取被 `Stop` 置空的字段；新增 `TestCronServiceStopImmediatelyAfterStart` 回归测试。
+
+### 工程维护
+
+- 全量 Prettier 格式化 `web/frontend`。
+- 清理 `memory-page.tsx` 的 8 个 `react-hooks/exhaustive-deps` warning；加载函数改为 `useCallback` 并补齐依赖，保持原有挂载加载与手动刷新行为。
+- 修复 `send_image` 集成测试的临时目录清理竞态：测试等待后台候选下载/清理完成后再释放 workspace，不改运行时行为。
+
+### 升级
+
+- 主库 Schema 保持 v4、配置 Schema 保持 v3，无需数据库迁移；旧 `config.json` 可直接加载。
+- `memory.boundary_proposal_channels` 缺省时等价于 `["pico"]`；显式 `[]` 可禁用 boundary 提案。只有 Pico 类型 Web 聊天实例符合条件。
+
+### 已知边界
+
+- 本次只开放 boundary 的 `add` / `correct` 提案；`archive`、`restore`、永久 `forget` 等仍无模型提案入口。
+- 审批只通过 Dashboard 完成，没有 CLI 审批命令；审批 UI 只支持批准/拒绝，不支持审批时改正文。
+- Boundary 提案在批准前不参与提示词或检索；批准后的规则仍是不可信内容，不会授予工具、网络或权限能力。
 
 ## v1.1.6
 

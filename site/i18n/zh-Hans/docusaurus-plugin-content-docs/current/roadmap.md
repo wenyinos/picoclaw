@@ -5,7 +5,14 @@ title: 路线图与边界
 
 # 路线图与边界
 
-本页区分 1.1.6 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 起的记忆能力全部为 opt-in、默认关闭。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；其 5.13.0 渠道能力面是对齐目标，不是运行时依赖。
+本页区分 1.1.7 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 起的记忆能力全部为 opt-in、默认关闭。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；其 5.13.0 渠道能力面是对齐目标，不是运行时依赖。
+
+## 1.1.7 已交付
+
+- **Web 渠道 boundary 提案**：模型只能从 `memory.boundary_proposal_channels`（默认 `["pico"]`）中配置的 Pico 类型 Web 聊天生成 pending `boundary_add` / `boundary_correct` 计划；pending 计划不会进入提示词。
+- **Owner 批准**：记忆「治理与运行」显示目标、当前/提案正文、realm、importance 与过期时间；批准时重新校验 payload digest 与目标 `row_revision`，拒绝则丢弃计划。模型、IM 与 CLI 不能批准。
+- **封闭 supersedes 旁路**：`supersedes_id` 指向 boundary 也走提案路径。
+- 主库 Schema v4、配置 Schema v3 保持不变，无需迁移；包含前端全量 Prettier 与 React hooks 告警清理。
 
 ## 1.1.6 已交付
 

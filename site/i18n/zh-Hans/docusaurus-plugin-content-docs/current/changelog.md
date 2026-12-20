@@ -5,7 +5,11 @@ title: 更新日志
 
 # 更新日志
 
-## 1.1.6 —— 当前稳定版
+## 1.1.7 —— 当前稳定版
+
+1.1.7 新增 owner 审批的 Web 渠道 boundary 提案，主库 Schema v4、配置 Schema v3 保持不变。模型只能从 `memory.boundary_proposal_channels`（默认 `["pico"]`）中配置的 Pico 类型 Web 聊天发起 `boundary_add` / `boundary_correct`；计划以 pending 状态写入 `memory_change_plans`，在记忆后台由 owner 批准前不会进入提示词。批准时重新校验 payload digest 与目标 `row_revision`；拒绝会丢弃计划；`supersedes_id` 指向 boundary 也走提案。IM 渠道、模型与 CLI 不能批准。本次还修复 `CronService` 在 `Start` 后立即 `Stop` 时可能永久阻塞的竞态并增加回归测试，同时包含前端全量 Prettier 与记忆页 React hooks 告警清理。
+
+## 1.1.6 —— 上一稳定版
 
 1.1.6 修复配置与 Cron 的跨进程并发问题，主库 Schema v4、配置 Schema v3 保持不变。配置写入使用独立 `config-write` 锁命名空间，Dashboard/CLI 在 Gateway 持有长期共享数据锁时也能正常保存配置；配置写锁位于配置文件同目录，`LoadConfig` 获取共享读锁；`config.json` 与 `.security.yml` 先备份再原子 rename 覆盖并支持失败回滚，避免文件缺失或混合代次读取。Cron `jobs.json` 的读改写通过 `<workspace>/cron/.locks` 跨进程锁在 Gateway、Dashboard 与 CLI 间串行化，并在合并前重新加载磁盘最新状态。
 

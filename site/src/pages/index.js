@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '1.1.6',
+    value: '1.1.7',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -35,30 +35,30 @@ const releaseHighlights = [
   {
     number: '01',
     titleId: 'release.backup-verified.title',
-    title: 'Config saves work beside the gateway',
+    title: 'Web-chat boundary proposals',
     bodyId: 'release.backup-verified.body',
-    body: 'Config writers use a separate config-write lock namespace, so dashboard and CLI saves no longer conflict with the long-lived shared data lock held by a running gateway. Full backups and restores coordinate the same lock.',
+    body: 'Models may propose boundary_add or boundary_correct only from Pico-type Web chats in memory.boundary_proposal_channels. Proposals remain pending and never enter prompts before approval.',
   },
   {
     number: '02',
     titleId: 'release.full-migration.title',
-    title: 'Consistent config pairs',
+    title: 'Owner approval in the dashboard',
     bodyId: 'release.full-migration.body',
-    body: 'config.json and .security.yml are backed up and published with atomic rename-over, with rollback if the second publish fails. LoadConfig takes a shared read lock so readers never see a missing file or a mixed generation.',
+    body: 'The memory Governance tab shows the target, current and proposed text, realm, importance and expiry. Approval rechecks the payload digest and row revision; rejection discards the plan.',
   },
   {
     number: '03',
     titleId: 'release.restore-safety.title',
-    title: 'Cron jobs lock across processes',
+    title: 'IM and model approval closed',
     bodyId: 'release.restore-safety.body',
-    body: 'Gateway, dashboard and CLI serialize jobs.json read-modify-write through a cross-process lock under workspace/cron/.locks, reloading the latest disk state before merging so task edits and run status are not overwritten.',
+    body: 'IM channel types are ineligible even when their names are listed. Models, IM and CLI cannot approve; a supersedes_id aimed at a boundary rule also goes through the proposal path.',
   },
   {
     number: '04',
     titleId: 'release.backup-policy.title',
     title: 'Same schemas, no migration',
     bodyId: 'release.backup-policy.body',
-    body: 'Memory schema v4 and config schema v3 remain unchanged and existing config.json files load as-is. Full backups exclude runtime Cron lock files, and the updater keeps official-source SHA-256 checks without publisher signatures.',
+    body: 'Memory schema v4 and config schema v3 remain unchanged. boundary_proposal_channels defaults to ["pico"], old config.json files load as-is, and full Prettier plus hooks cleanup are included.',
   },
 ];
 
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 1.1.6: cross-process config and Cron concurrency fixes — config saves work beside a running gateway, config pairs stay consistent, and Cron jobs.json updates serialize safely. Schema v4 and config schema v3 unchanged."
+      description="PicoClaw 1.1.7: owner-approved Web-chat boundary proposals — Pico-type allow-list, pending dashboard review, and no IM/model approval. Schema v4 and config schema v3 unchanged."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v1.1.6 · Current stable</Translate>
+            <Translate id="homepage.badge">v1.1.7 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,15 +251,16 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 1.1.6</Translate>
+                <Translate id="release.title">New in 1.1.7</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  1.1.6 fixes cross-process configuration and Cron concurrency:
-                  config saves work while the gateway is running, config.json
-                  and .security.yml publish and read as a consistent pair, and
-                  Cron jobs.json updates serialize across the gateway, dashboard
-                  and CLI. Schema v4 and config schema v3 are unchanged.
+                  1.1.7 adds owner-approved Web-chat boundary proposals:
+                  models may propose boundary_add or boundary_correct only from
+                  configured Pico-type Web chats, pending plans stay out of
+                  prompts until approved in the memory dashboard, and
+                  supersedes_id can no longer remove boundary rules without
+                  approval. Schema v4 and config schema v3 are unchanged.
                 </Translate>
               </p>
             </div>
@@ -366,7 +367,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 1.1.6 release. The upstream project is sipeed/picoclaw.
+                the 1.1.7 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

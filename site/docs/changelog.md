@@ -5,7 +5,11 @@ title: Changelog
 
 # Changelog
 
-## 1.1.6 — current stable
+## 1.1.7 — current stable
+
+1.1.7 adds owner-approved Web-chat boundary proposals without changing schema v4 or config schema v3. Models may create `boundary_add` / `boundary_correct` plans only from Pico-type Web chats in `memory.boundary_proposal_channels` (default `["pico"]`); plans stay pending in `memory_change_plans` and never enter prompts until an authenticated owner approves them in the memory dashboard. Approval rechecks the payload digest and target row revision, rejection discards the plan, and `supersedes_id` targeting a boundary rule also goes through the proposal path. IM channels, models and the CLI cannot approve. It also fixes a Cron `Start`/`Stop` race where an immediate stop could leave the run loop blocked, adds a regression test, and includes a full frontend Prettier pass plus cleanup of the memory page's React hooks dependency warnings.
+
+## 1.1.6 — previous stable
 
 1.1.6 fixes cross-process configuration and Cron concurrency without changing schema v4 or config schema v3. Config writers now use a separate `config-write` lock namespace so dashboard/CLI saves work while the gateway holds its long-lived shared data lock; config writes take an exclusive lock beside the config file, while `LoadConfig` takes a shared read lock. `config.json` and `.security.yml` are backed up before atomic rename-over publishing with rollback, avoiding missing-file or mixed-generation reads. Cron `jobs.json` read-modify-write operations serialize across gateway, dashboard and CLI through a cross-process lock under `<workspace>/cron/.locks` and reload fresh disk state before merging changes.
 

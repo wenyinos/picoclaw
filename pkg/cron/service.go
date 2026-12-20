@@ -163,7 +163,8 @@ func (cs *CronService) Start() error {
 		return fmt.Errorf("failed to save store: %w", err)
 	}
 
-	cs.stopChan = make(chan struct{})
+	stopChan := make(chan struct{})
+	cs.stopChan = stopChan
 	cs.watchStop = make(chan struct{})
 	if cs.wakeChan == nil {
 		cs.wakeChan = make(chan struct{})
@@ -172,7 +173,10 @@ func (cs *CronService) Start() error {
 	cs.runWG.Add(1)
 	go func() {
 		defer cs.runWG.Done()
-		cs.runLoop(cs.stopChan)
+		// Capture the channel before the goroutine starts. Reading
+		// cs.stopChan inside the goroutine races with Stop setting it to nil
+		// and can leave runLoop blocked forever.
+		cs.runLoop(stopChan)
 	}()
 	cs.watchWG.Add(1)
 	go cs.runWatcher(cs.watchStop)

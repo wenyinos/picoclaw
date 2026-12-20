@@ -771,6 +771,25 @@ func TestCronService_UpdateJobSaveFailureKeepsOldStateAndDoesNotNotify(t *testin
 	assertNoWakeNotification(t, cs)
 }
 
+func TestCronServiceStopImmediatelyAfterStart(t *testing.T) {
+	for i := 0; i < 100; i++ {
+		cs, _ := setupService(t, nil)
+		if err := cs.Start(); err != nil {
+			t.Fatalf("Start failed: %v", err)
+		}
+		done := make(chan struct{})
+		go func() {
+			cs.Stop()
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatal("Stop blocked after immediate Start")
+		}
+	}
+}
+
 func TestComputeNextRunUsesScheduleTimezone(t *testing.T) {
 	cs := NewCronService("", nil)
 	// 2026-01-01 00:00:00 UTC; 09:00 in Asia/Shanghai is 01:00 UTC.

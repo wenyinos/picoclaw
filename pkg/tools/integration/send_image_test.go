@@ -45,7 +45,35 @@ func newSendImageTestTool(t *testing.T, workspace string, maxSize int) (*SendIma
 		t.Fatalf("NewSendImageTool: %v", err)
 	}
 	tool.allowPrivate = true
+	// The tool returns after the first successful download and lets a
+	// background goroutine drain/remove the remaining candidates. Wait for
+	// that activity to settle before t.TempDir removes the workspace.
+	t.Cleanup(func() { waitForSendImageCacheSettled(t, workspace) })
 	return tool, store
+}
+
+func waitForSendImageCacheSettled(t *testing.T, workspace string) {
+	t.Helper()
+	deadline := time.Now().Add(12 * time.Second)
+	lastCount := -1
+	quietSince := time.Now()
+	for {
+		files, err := filepath.Glob(filepath.Join(media.WorkspaceMediaDir(workspace), media.ImageCachePrefix+"*"))
+		if err != nil {
+			return
+		}
+		if len(files) != lastCount {
+			lastCount = len(files)
+			quietSince = time.Now()
+		}
+		if time.Since(quietSince) >= 300*time.Millisecond {
+			return
+		}
+		if time.Now().After(deadline) {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 func waitForCacheFiles(t *testing.T, workspace string, want int) {

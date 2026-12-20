@@ -5,11 +5,18 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 1.1.6 from what is explicitly not wired. A
+This page separates what is shipped in 1.1.7 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
 capability added since 0.9.15 is opt-in and off by default. `dsh-im` is the IM channel
 plugin for DeepSeek Harness (DSH), an external project; its 5.13.0 channel surface is
 the parity target, not a runtime dependency.
+
+## Shipped in 1.1.7
+
+- **Web-chat boundary proposals**: models may create pending `boundary_add` / `boundary_correct` plans only from Pico-type Web chats listed in `memory.boundary_proposal_channels` (default `["pico"]`). Pending plans never enter prompts.
+- **Owner approval**: the memory Governance tab shows target, current/proposed text, realm, importance and expiry. Approval rechecks payload digest and target `row_revision`; rejection discards the plan. Models, IM channels and the CLI cannot approve.
+- **Closed supersedes bypass**: `supersedes_id` aimed at a boundary entry also goes through the proposal path.
+- Schema v4 and config schema v3 remain unchanged; no migration is required. Full frontend Prettier and React hooks warning cleanup are included.
 
 ## Shipped in 1.1.6
 
