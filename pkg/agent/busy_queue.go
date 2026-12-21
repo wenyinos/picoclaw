@@ -17,7 +17,6 @@ import (
 	"github.com/sipeed/picoclaw/pkg/commands"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
-	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
 const (
@@ -252,13 +251,6 @@ func (q *busyQueue) releaseClaim(id string) {
 	delete(q.inflight, id)
 }
 
-func (q *busyQueue) len(sessionKey string) int {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	q.ensureLoadedLocked()
-	return len(q.items[sessionKey])
-}
-
 // clear is a test/maintenance helper. Normal restore/drain paths never call
 // it: they only ack individual IDs so concurrently queued messages survive.
 func (q *busyQueue) clear() {
@@ -435,16 +427,4 @@ func isBusyQueueEligible(content string) bool {
 		return false
 	}
 	return true
-}
-
-// steerMessageBySession injects one explicit user instruction into the active
-// turn for a session. Used by the /steer command and exposed for tests.
-func (al *AgentLoop) steerMessageBySession(sessionKey, agentID, content string) error {
-	if al == nil {
-		return nil
-	}
-	return al.enqueueSteeringMessage(sessionKey, agentID, providers.Message{
-		Role:    "user",
-		Content: content,
-	})
 }

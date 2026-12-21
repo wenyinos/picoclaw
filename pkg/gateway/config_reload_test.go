@@ -73,7 +73,16 @@ func TestConfigWatcherObservesLatestConfigAndSecurityChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	state.markApplied(sig)
-	time.Sleep(30 * time.Millisecond)
+	// Drain any stale signal queued between waitReloadSignal and markApplied.
+	for {
+		select {
+		case <-ch:
+		default:
+			goto drained
+		}
+	}
+drained:
+	time.Sleep(40 * time.Millisecond)
 	select {
 	case <-ch:
 		t.Fatal("watcher signalled after applied generation was acknowledged")

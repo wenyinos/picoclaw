@@ -246,7 +246,7 @@ func (al *AgentLoop) tryHandleApprovalText(msg bus.InboundMessage) bool {
 		return false
 	}
 	text := strings.ToLower(strings.TrimSpace(msg.Content))
-	approved := false
+	var approved bool
 	switch text {
 	case "批准", "同意", "yes", "approve", "ok":
 		approved = true

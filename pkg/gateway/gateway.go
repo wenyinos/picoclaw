@@ -1243,45 +1243,6 @@ func buildProactiveService(cm *channels.Manager, cfg *config.Config) (*proactive
 	return service, nil
 }
 
-func refreshProactiveRuntime(s *services, al *agent.AgentLoop, cfg *config.Config) {
-	if s == nil || s.ChannelManager == nil || cfg == nil {
-		return
-	}
-	needBuild := s.Proactive == nil
-	if s.Proactive != nil {
-		wantedPath := proactive.ResolveTargetsPath(cfg.ProactiveDelivery, cfg.WorkspacePath())
-		if filepath.Clean(s.Proactive.Registry().Path()) != filepath.Clean(wantedPath) {
-			needBuild = true
-		}
-	}
-	if needBuild {
-		service, err := buildProactiveService(s.ChannelManager, cfg)
-		if err != nil {
-			logger.WarnCF("proactive", "failed to rebuild proactive service", map[string]any{"error": err.Error()})
-			return
-		}
-		s.Proactive = service
-		allowHTTP := cfg.ProactiveDelivery.Enabled && cfg.ProactiveDelivery.AllowHTTP
-		authorize := proactiveAuthorize(s.authToken)
-		s.ProactiveHTTP = proactive.NewHTTPHandler(service, authorize, allowHTTP)
-		s.ProactiveTargetsHTTP = proactive.NewTargetsHTTPHandler(service.Registry(), authorize, allowHTTP)
-		s.ChannelManager.RegisterHTTPHandler("/api/proactive/send", s.ProactiveHTTP)
-		s.ChannelManager.RegisterHTTPHandler("/api/proactive/targets", s.ProactiveTargetsHTTP)
-		al.SetProactiveSync(proactive.NewSessionSyncFromConfig(service, cfg.ProactiveDelivery))
-		return
-	}
-	s.Proactive.SetEnabled(cfg.ProactiveDelivery.Enabled)
-	registerProactiveBots(s.Proactive, s.ChannelManager)
-	allowHTTP := cfg.ProactiveDelivery.Enabled && cfg.ProactiveDelivery.AllowHTTP
-	if s.ProactiveHTTP != nil {
-		s.ProactiveHTTP.SetEnabled(allowHTTP)
-	}
-	if s.ProactiveTargetsHTTP != nil {
-		s.ProactiveTargetsHTTP.SetEnabled(allowHTTP)
-	}
-	al.UpdateProactiveSyncConfig(cfg.ProactiveDelivery)
-}
-
 func createHeartbeatHandler(agentLoop *agent.AgentLoop) heartbeat.HeartbeatMetaHandler {
 	return func(prompt string, dest heartbeat.Destination) *tools.ToolResult {
 		response, err := agentLoop.ProcessHeartbeatWithDestination(

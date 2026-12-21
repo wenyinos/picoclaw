@@ -38,6 +38,7 @@ func TestLoadFromCorruptFileReturnsError(t *testing.T) {
 }
 
 func TestSaveToRoundTrip(t *testing.T) {
+	t.Setenv("PICOCLAW_HOME", t.TempDir())
 	path := filepath.Join(t.TempDir(), "instructions.json")
 	want := File{
 		Enabled: true,
@@ -227,6 +228,7 @@ func manyPresets(count int) []Preset {
 }
 
 func TestSaveToWithRevisionRejectsStaleOrMissingRevision(t *testing.T) {
+	t.Setenv("PICOCLAW_HOME", t.TempDir())
 	path := filepath.Join(t.TempDir(), "instructions.json")
 	file := File{Enabled: false, Active: "", Presets: []Preset{}}
 	if err := SaveToWithRevision(path, file, "missing"); err != nil {

@@ -143,6 +143,10 @@ func (s *Store) RecoveryStatus(ctx context.Context) (RecoveryStatus, error) {
 				status.BlockedIntents += count
 			}
 		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return status, err
+		}
 		if err := rows.Close(); err != nil {
 			return status, err
 		}
@@ -194,6 +198,10 @@ func (s *Store) RecoveryStatus(ctx context.Context) (RecoveryStatus, error) {
 			case JobLegacyClosed:
 				status.LegacyClosed += count
 			}
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return status, err
 		}
 		if err := rows.Close(); err != nil {
 			return status, err

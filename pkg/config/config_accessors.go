@@ -313,10 +313,6 @@ func loadCurrentConfigWithRaw(path string, data []byte, raw any) (*Config, error
 	return finalizeLoadedConfigWithRaw(cfg, data, raw)
 }
 
-func finalizeLoadedConfig(cfg *Config, data []byte) (*Config, error) {
-	return finalizeLoadedConfigWithRaw(cfg, data, nil)
-}
-
 func finalizeLoadedConfigWithRaw(cfg *Config, data []byte, raw any) (*Config, error) {
 	if rawObj, ok := raw.(map[string]any); ok {
 		if _, hasBindings := rawObj["bindings"]; hasBindings {

@@ -175,14 +175,3 @@ func (s *Service) sendNotification(ev *events.DeviceEvent) {
 		"to":     platform,
 	})
 }
-
-func parseLastChannel(lastChannel string) (platform, userID string) {
-	if lastChannel == "" {
-		return "", ""
-	}
-	parts := strings.SplitN(lastChannel, ":", 2)
-	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-		return "", ""
-	}
-	return parts[0], parts[1]
-}

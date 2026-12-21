@@ -154,15 +154,6 @@ func (q *weixinOutboundQueue) length(chatID string) int {
 	return len(q.items[chatID])
 }
 
-func (q *weixinOutboundQueue) requeueFront(chatID string, item queuedWeixinOutbound) {
-	if q == nil {
-		return
-	}
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	q.items[chatID] = append([]queuedWeixinOutbound{item}, q.items[chatID]...)
-}
-
 func (c *WeixinChannel) enqueueOutbound(chatID string, items ...queuedWeixinOutbound) {
 	if c.outboundQueue == nil {
 		return

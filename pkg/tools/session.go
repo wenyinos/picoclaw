@@ -111,7 +111,6 @@ type ProcessSession struct {
 	stdoutReader    io.ReadCloser
 	stderrReader    io.ReadCloser
 	outputBuffer    *limitedBuffer
-	outputTruncated bool
 	ptyMaster       *os.File
 
 	// ptyKeyMode tracks arrow key encoding mode (CSI vs SS3)

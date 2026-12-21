@@ -200,12 +200,8 @@ func TestPrepareModelImagePreservesOpaqueColorsOnDownscale(t *testing.T) {
 			if err := png.Encode(&raw, img); err != nil {
 				t.Fatal(err)
 			}
-			// Force downscale/re-encode to JPEG.
-			maxBytes := int64(raw.Len() - 1)
-			if maxBytes <= 1024 {
-				maxBytes = 1024
-			}
 			// Ensure source exceeds maxBytes by using a smaller budget if PNG compressed tightly.
+			var maxBytes int64
 			if int64(raw.Len()) <= 50000 {
 				maxBytes = int64(raw.Len() - 1)
 			} else {

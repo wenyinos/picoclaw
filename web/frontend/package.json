@@ -15,7 +15,8 @@
     "check:i18n": "node scripts/check-i18n.mjs",
     "preview": "vite preview",
     "format": "prettier --check .",
-    "check": "prettier --write . && eslint --fix"
+    "check": "prettier --write . && eslint --fix",
+    "test": "node --experimental-strip-types --import ./tests/register-alias.mjs --test \"tests/**/*.test.ts\""
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.8",

@@ -285,6 +285,7 @@ func TestMemoryToolSearchAcceptsLimit(t *testing.T) {
 }
 
 func TestMemoryToolBackupActions(t *testing.T) {
+	t.Setenv("PICOCLAW_HOME", t.TempDir())
 	workspace := t.TempDir()
 	tool := NewMemoryTool(workspace, "memory/memory.db", false)
 	privateCtx := toolshared.WithToolChatKind(

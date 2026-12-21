@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/sipeed/picoclaw/pkg/config"
@@ -117,7 +118,7 @@ func TestToolCatalogAndSignatureIncludeLoadImageAndToggles(t *testing.T) {
 		if !ok {
 			t.Fatalf("GET /api/tools missing %s card", name)
 		}
-		if bytes.Contains([]byte(item.Description), []byte("private chats only")) {
+		if strings.Contains(item.Description, "private chats only") {
 			t.Fatalf("%s description should not claim private chats only: %q", name, item.Description)
 		}
 	}

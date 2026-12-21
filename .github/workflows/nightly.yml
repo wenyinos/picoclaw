@@ -23,6 +23,8 @@ jobs:
 
       - name: Compute version
         id: version
+        env:
+          REPOSITORY: ${{ github.repository }}
         run: |
           DATE=$(date -u +%Y%m%d)
           SHA=$(git rev-parse --short=8 HEAD)
@@ -33,9 +35,9 @@ jobs:
             VERSION="${BASE_VERSION}-nightly.${DATE}.${SHA}"
           fi
 
-          COMPARE_URL="https://github.com/${{ github.repository }}/commits/main"
+          COMPARE_URL="https://github.com/${REPOSITORY}/commits/main"
           if [ -n "$BASE_VERSION" ] && [ "$BASE_VERSION" != "v0.0.0" ]; then
-            COMPARE_URL="https://github.com/${{ github.repository }}/compare/${BASE_VERSION}...main"
+            COMPARE_URL="https://github.com/${REPOSITORY}/compare/${BASE_VERSION}...main"
           fi
 
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
@@ -64,7 +66,9 @@ jobs:
         run: sudo apt-get install -y zip
 
       - name: Create local tag for GoReleaser
-        run: git tag "${{ steps.version.outputs.version }}"
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: git tag "$VERSION"
 
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v7
@@ -89,8 +93,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
+          CHANGELOG: ${{ steps.version.outputs.changelog }}
+          TARGET_SHA: ${{ github.sha }}
         run: |
-          CHANGELOG='${{ steps.version.outputs.changelog }}'
           NOTES=$(cat <<EOF
           Nightly build for **${VERSION}**
 
@@ -123,7 +128,7 @@ jobs:
           gh release create nightly \
             --title "Nightly Build" \
             --notes "$NOTES" \
-            --target "${{ github.sha }}" \
+            --target "$TARGET_SHA" \
             --prerelease \
             --latest=false \
             "${ASSETS[@]}"

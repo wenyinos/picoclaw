@@ -80,9 +80,9 @@ func TestInstructionsAPI_FirstSaveCreatesFile(t *testing.T) {
 	}
 
 	var initial struct {
-		Enabled bool `json:"enabled"`
-		Active  string
-		Presets []any `json:"presets"`
+		Enabled bool   `json:"enabled"`
+		Active  string `json:"active"`
+		Presets []any  `json:"presets"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &initial); err != nil {
 		t.Fatalf("decode GET body: %v", err)

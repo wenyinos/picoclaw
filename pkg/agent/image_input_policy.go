@@ -59,22 +59,6 @@ type imageBudget struct {
 	pixels int64
 }
 
-// prepare reads, validates and optionally compresses one image for the model.
-func (p imageInputPolicy) prepare(
-	localPath, mime string,
-	info os.FileInfo,
-	hardLimit int,
-) ([]byte, string, bool) {
-	if !p.enabled {
-		return nil, "", true
-	}
-	data, outMime, _, err := p.prepareWithBudget(localPath, mime, info, hardLimit, nil)
-	if err != nil {
-		return nil, "", false
-	}
-	return data, outMime, true
-}
-
 // prepareWithBudget validates source bytes, header dimensions and the
 // cumulative pixel budget before reading/decoding the full image.
 func (p imageInputPolicy) prepareWithBudget(

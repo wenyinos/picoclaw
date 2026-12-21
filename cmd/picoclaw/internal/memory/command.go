@@ -97,7 +97,7 @@ func newBackupCommand() *cobra.Command {
 				}
 				return encodeJSON(cmd, info)
 			}
-			store, cfg, err := openStore()
+			store, _, err := openStore()
 			if err != nil {
 				return err
 			}

@@ -546,7 +546,7 @@ func extractArchive(ctx context.Context, path, dstDir string) (Manifest, error) 
 		if hdr.Size > maxArchiveTotalBytes-totalExpanded {
 			return Manifest{}, fmt.Errorf("statebackup: archive expanded size exceeds the limit")
 		}
-		limit := int64(maxEntrySize)
+		limit := maxEntrySize
 		if name == manifestName {
 			limit = maxManifestSize
 		} else if name == "home/config.json" {

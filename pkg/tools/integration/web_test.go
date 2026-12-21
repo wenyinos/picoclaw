@@ -661,9 +661,10 @@ func TestWebTool_WebFetch_PrivateHostAllowedForTests(t *testing.T) {
 }
 
 func TestWebTool_WebFetch_AllowsLoopbackProxy(t *testing.T) {
+	const targetURL = "http://93.184.216.34/proxied"
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.String() != "http://example.com/proxied" {
-			t.Fatalf("proxy received URL %q, want %q", r.URL.String(), "http://example.com/proxied")
+		if r.URL.String() != targetURL {
+			t.Fatalf("proxy received URL %q, want %q", r.URL.String(), targetURL)
 		}
 		w.Header().Set("Content-Type", "text/plain")
 		w.WriteHeader(http.StatusOK)
@@ -677,7 +678,7 @@ func TestWebTool_WebFetch_AllowsLoopbackProxy(t *testing.T) {
 	}
 
 	result := tool.Execute(context.Background(), map[string]any{
-		"url": "http://example.com/proxied",
+		"url": targetURL,
 	})
 	if result.IsError {
 		t.Fatalf("expected success through loopback proxy, got %q", result.ForLLM)
@@ -1382,21 +1383,6 @@ func TestResolveWebSearchProviderName_FallsBackFromUnknownProvider(t *testing.T)
 	if got != "serpapi" {
 		t.Fatalf("ResolveWebSearchProviderName() = %q, want serpapi", got)
 	}
-}
-
-type stubSearchProvider struct {
-	result string
-	calls  []string
-}
-
-func (p *stubSearchProvider) Search(
-	_ context.Context,
-	query string,
-	_ int,
-	_ string,
-) (string, error) {
-	p.calls = append(p.calls, query)
-	return p.result, nil
 }
 
 type roundTripFunc func(req *http.Request) (*http.Response, error)

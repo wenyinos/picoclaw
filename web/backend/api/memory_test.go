@@ -541,6 +541,7 @@ func TestMemoryEmbeddingBackfill_ChunkTableMissingDoesNotRun(t *testing.T) {
 }
 
 func TestMemoryAPI_BackupAndRestoreQueue(t *testing.T) {
+	t.Setenv("PICOCLAW_HOME", t.TempDir())
 	h, _ := newMemoryTestHandler(t)
 	mux := http.NewServeMux()
 	h.registerMemoryRoutes(mux)

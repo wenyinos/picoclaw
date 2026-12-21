@@ -8,7 +8,6 @@ package memstore
 import (
 	"strings"
 	"sync"
-	"time"
 )
 
 // Realm separates what is true about the user from role-play material.
@@ -368,63 +367,63 @@ type FixedUsage struct {
 
 // AddInput is the input to Store.Add.
 type AddInput struct {
-	Text            string
-	Realm           string
-	Layer           string
-	Scope           string
-	Audience        string
-	Subject         string
-	Predicate       string
-	Facet           string
-	Value           string
-	Importance      float64
-	EmotionalWeight float64
-	Valence         float64
-	Confidence      float64
-	ExpiresAt       *int64
-	EventAt         *int64
-	TemplateKey     string
-	ForceStatus     string
-	SupersedesID    string
-	SourceType      string
-	SourceID        string
-	SessionKey      string
-	Attributes      map[string]any
+	Text            string         `json:"Text"`
+	Realm           string         `json:"Realm"`
+	Layer           string         `json:"Layer"`
+	Scope           string         `json:"Scope"`
+	Audience        string         `json:"Audience"`
+	Subject         string         `json:"Subject"`
+	Predicate       string         `json:"Predicate"`
+	Facet           string         `json:"Facet"`
+	Value           string         `json:"Value"`
+	Importance      float64        `json:"Importance"`
+	EmotionalWeight float64        `json:"EmotionalWeight"`
+	Valence         float64        `json:"Valence"`
+	Confidence      float64        `json:"Confidence"`
+	ExpiresAt       *int64         `json:"ExpiresAt"`
+	EventAt         *int64         `json:"EventAt"`
+	TemplateKey     string         `json:"TemplateKey"`
+	ForceStatus     string         `json:"ForceStatus"`
+	SupersedesID    string         `json:"SupersedesID"`
+	SourceType      string         `json:"SourceType"`
+	SourceID        string         `json:"SourceID"`
+	SessionKey      string         `json:"SessionKey"`
+	Attributes      map[string]any `json:"Attributes"`
 
-	EventTimePrecision    string
-	EventTimezone         string
-	EventTimeSource       string
-	ValidFrom             *int64
-	ValidTo               *int64
-	PinnedCore            bool
-	EvidenceText          string
-	ModelID               string
-	PromptVersion         string
-	ConversationID        string
-	MessageID             *int64
-	SourceConfirmed       bool
-	BypassForgetTombstone bool
+	EventTimePrecision    string `json:"EventTimePrecision"`
+	EventTimezone         string `json:"EventTimezone"`
+	EventTimeSource       string `json:"EventTimeSource"`
+	ValidFrom             *int64 `json:"ValidFrom"`
+	ValidTo               *int64 `json:"ValidTo"`
+	PinnedCore            bool   `json:"PinnedCore"`
+	EvidenceText          string `json:"EvidenceText"`
+	ModelID               string `json:"ModelID"`
+	PromptVersion         string `json:"PromptVersion"`
+	ConversationID        string `json:"ConversationID"`
+	MessageID             *int64 `json:"MessageID"`
+	SourceConfirmed       bool   `json:"SourceConfirmed"`
+	BypassForgetTombstone bool   `json:"BypassForgetTombstone"`
 	// Force allows Correct to replace a pinned_core entry. Automatic
 	// extraction never sets it.
-	Force bool
+	Force bool `json:"Force"`
 
 	// Schema v4 fields. DomainID is the permission partition; an empty value
 	// falls back to DomainLegacyUnassigned so unclaimed data stays isolated.
-	DomainID            string
-	EventStart          *int64
-	EventEnd            *int64
-	Sensitivity         string
-	Qualifiers          string
-	EvidenceStatus      string
-	Freshness           string
-	OriginEventID       string
-	OriginRevision      int64
-	ConfirmationEventID string
-	EvidenceRoot        string
+	DomainID            string `json:"DomainID"`
+	EventStart          *int64 `json:"EventStart"`
+	EventEnd            *int64 `json:"EventEnd"`
+	Sensitivity         string `json:"Sensitivity"`
+	Qualifiers          string `json:"Qualifiers"`
+	EvidenceStatus      string `json:"EvidenceStatus"`
+	Freshness           string `json:"Freshness"`
+	OriginEventID       string `json:"OriginEventID"`
+	OriginRevision      int64  `json:"OriginRevision"`
+	ConfirmationEventID string `json:"ConfirmationEventID"`
+	EvidenceRoot        string `json:"EvidenceRoot"`
 	// EvidenceRootType is an internal host-derived locator kind
 	// (jsonl.content, jsonl.reasoning, jsonl.tool_text, seahorse.text...).
 	// Public DTOs never accept it.
-	EvidenceRootType string
+	EvidenceRootType string `json:"EvidenceRootType"`
 }
 
 // AddResult reports how a write was resolved.
@@ -595,5 +594,3 @@ func normalizeHalfLifeHours(hours int) int {
 	}
 	return hours
 }
-
-func millis(t time.Time) int64 { return t.UnixMilli() }

@@ -291,7 +291,7 @@ func (s *Store) retrieveCandidates(ctx context.Context, opts SearchOptions, admi
 	scored := make([]scoredEntry, 0, len(byID))
 	for _, e := range byID {
 		anchor := anchorBoost(e, queryNorm)
-		score := 0.0
+		var score float64
 		if queryNorm == "" {
 			score = e.Importance*0.6 + recencyScore(entryTime(e), now)*0.2 + e.EmotionalWeight*0.2
 		} else {

@@ -1310,6 +1310,7 @@ func TestCronTool_ExecuteJobSkipsWhenMessageToolAlreadySent(t *testing.T) {
 }
 
 func TestCronTool_ExecuteJobRunsCommand(t *testing.T) {
+	t.Setenv("PICOCLAW_HOME", t.TempDir())
 	tool := newTestCronToolWithConfig(t, config.DefaultConfig())
 	job := &cron.CronJob{}
 	job.Payload.Channel = "cli"

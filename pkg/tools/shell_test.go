@@ -338,6 +338,7 @@ func TestShellTool_RemoteChannelBlockedByDefault(t *testing.T) {
 
 // TestShellTool_InternalChannelAllowed verifies exec is allowed for internal channels
 func TestShellTool_InternalChannelAllowed(t *testing.T) {
+	t.Setenv("PICOCLAW_HOME", t.TempDir())
 	cfg := &config.Config{}
 	cfg.Tools.Exec.EnableDenyPatterns = true
 	cfg.Tools.Exec.AllowRemote = false
@@ -378,6 +379,7 @@ func TestShellTool_EmptyChannelBlockedWhenNotAllowRemote(t *testing.T) {
 
 // TestShellTool_AllowRemoteBypassesChannelCheck verifies allowRemote=true permits any channel
 func TestShellTool_AllowRemoteBypassesChannelCheck(t *testing.T) {
+	t.Setenv("PICOCLAW_HOME", t.TempDir())
 	cfg := &config.Config{}
 	cfg.Tools.Exec.EnableDenyPatterns = true
 	cfg.Tools.Exec.AllowRemote = true

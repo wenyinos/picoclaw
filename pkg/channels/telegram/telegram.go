@@ -1189,13 +1189,13 @@ func (c *TelegramChannel) handleMessages(ctx context.Context, messages []*telego
 
 	// check allowlist to avoid downloading attachments for rejected users
 	isPrivateChat := message.Chat.Type == "private"
-	allowed := true
+	var allowed bool
 	switch {
 	case c.bc == nil:
 		// Tests and embedded uses may omit channel config; keep the base gate.
 		allowed = c.IsAllowedSender(sender)
 	case c.tgCfg != nil:
-		scopedAllowFrom := c.bc.AllowFrom
+		var scopedAllowFrom config.FlexibleStringSlice
 		if isPrivateChat {
 			scopedAllowFrom = telegramEffectiveAllowFrom(c.tgCfg.DMAllowFrom, c.bc.AllowFrom)
 		} else {

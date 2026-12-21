@@ -124,6 +124,42 @@ func TestConcurrentSensitiveDataReplacer(t *testing.T) {
 	wg.Wait()
 }
 
+func TestSensitiveDataReplacer_ValueCopyIsolated(t *testing.T) {
+	orig := *DefaultConfig()
+	orig.ModelList = SecureModelList{
+		{
+			ModelName: "m1",
+			Model:     "openai/gpt-4o",
+			APIKeys:   SecureStrings{NewSecureString("orig-secret-111")},
+		},
+	}
+
+	assert.Equal(t, "k=[FILTERED]", orig.SensitiveDataReplacer().Replace("k=orig-secret-111"))
+
+	copied := orig
+	copied.ModelList = SecureModelList{
+		{
+			ModelName: "m1",
+			Model:     "openai/gpt-4o",
+			APIKeys:   SecureStrings{NewSecureString("copy-secret-222")},
+		},
+	}
+
+	assert.Equal(t, "k=[FILTERED]", orig.SensitiveDataReplacer().Replace("k=orig-secret-111"))
+	assert.Equal(t, "k=copy-secret-222", orig.SensitiveDataReplacer().Replace("k=copy-secret-222"))
+
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			assert.Equal(t, "k=[FILTERED]", copied.SensitiveDataReplacer().Replace("k=copy-secret-222"))
+			assert.Equal(t, "k=orig-secret-111", copied.SensitiveDataReplacer().Replace("k=orig-secret-111"))
+		}()
+	}
+	wg.Wait()
+}
+
 func TestConcurrentSaveConfigAndReadModelList(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")

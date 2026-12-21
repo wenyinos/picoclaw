@@ -72,14 +72,27 @@ jobs:
       - name: Run go generate
         run: go generate ./...
 
-      - name: Fetch lint baseline
-        run: git fetch --no-tags origin main:refs/remotes/origin/main
+      - name: Resolve lint baseline
+        id: lint-base
+        shell: bash
+        run: |
+          set -euo pipefail
+          PREV_TAG=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || git rev-list --max-parents=0 HEAD)
+          echo "prev_tag=${PREV_TAG}" >> "$GITHUB_OUTPUT"
 
       - name: Golangci Lint
         uses: golangci/golangci-lint-action@v9
         with:
           version: v2.16.0
-          args: --build-tags=stdjson,goolm --new-from-rev=origin/main
+          args: --build-tags=stdjson,goolm --new-from-rev=${{ steps.lint-base.outputs.prev_tag }}
+
+      - name: Full-repo Go static checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          go vet -tags stdjson,goolm ./...
+          golangci-lint run --no-config --build-tags=stdjson,goolm --default=none \
+            --enable=rowserrcheck,ineffassign,wastedassign,unused,nosprintfhostport,unconvert,musttag,nolintlint ./...
 
       - name: Govulncheck
         env:
@@ -91,6 +104,16 @@ jobs:
       - name: Run full Go tests
         run: go test -tags stdjson,goolm ./... -count=1
 
+      - name: Run race tests on core packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp_home="$(mktemp -d)"
+          trap 'rm -rf "$tmp_home"' EXIT
+          PICOCLAW_HOME="$tmp_home" CGO_ENABLED=1 go test -race -tags stdjson,goolm -count=1 -timeout=420s \
+            ./pkg/memstore ./pkg/statebackup ./pkg/memory ./pkg/grouphistory \
+            ./pkg/cron ./pkg/config ./pkg/gateway ./web/backend/api
+
       - name: Install frontend dependencies
         working-directory: web/frontend
         run: pnpm install --frozen-lockfile
@@ -98,6 +121,18 @@ jobs:
       - name: Frontend lint
         working-directory: web/frontend
         run: pnpm run lint
+
+      - name: Frontend format check
+        working-directory: web/frontend
+        run: pnpm run format
+
+      - name: Frontend unit tests
+        working-directory: web/frontend
+        run: pnpm run test
+
+      - name: Frontend security audit
+        working-directory: web/frontend
+        run: pnpm audit --audit-level=high
 
       - name: Frontend i18n check
         working-directory: web/frontend

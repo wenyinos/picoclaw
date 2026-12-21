@@ -45,7 +45,7 @@ RUN make build VERSION="${VERSION}" GIT_COMMIT="${GIT_COMMIT}" BUILD_TIME="${BUI
 # Mirror ldflags from web/Makefile to inject version metadata
 RUN CONFIG_PKG=github.com/sipeed/picoclaw/pkg/config && \
     GO_VERSION=$(go env GOVERSION) && \
-    CGO_ENABLED=0 go build -v -tags stdjson \
+    CGO_ENABLED=0 go build -v -tags stdjson,goolm \
       -ldflags "-X ${CONFIG_PKG}.Version=${VERSION} -X ${CONFIG_PKG}.GitCommit=${GIT_COMMIT} -X ${CONFIG_PKG}.BuildTime=${BUILD_TIME} -X ${CONFIG_PKG}.GoVersion=${GO_VERSION} -s -w" \
       -o build/picoclaw-launcher ./web/backend/
 

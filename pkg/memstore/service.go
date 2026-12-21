@@ -845,11 +845,22 @@ func (svc *MemoryService) ApproveChangePlan(ctx context.Context, mc MemoryContex
 			return nil, err
 		}
 	case "set_relationship":
-		var u RelationshipUpdate
-		if err := json.Unmarshal([]byte(p.Payload), &u); err != nil {
+		var rawUpdate struct {
+			Key           string  `json:"Key"`
+			Value         string  `json:"Value"`
+			Confidence    float64 `json:"Confidence"`
+			ExpiresAt     *int64  `json:"ExpiresAt"`
+			DomainID      string  `json:"DomainID"`
+			Realm         string  `json:"Realm"`
+			Audience      string  `json:"Audience"`
+			SourceEventID string  `json:"SourceEventID"`
+			ClearExpiry   bool    `json:"ClearExpiry"`
+		}
+		if err := json.Unmarshal([]byte(p.Payload), &rawUpdate); err != nil {
 			svc.markPlanFailed(ctx, planID, err)
 			return nil, err
 		}
+		u := RelationshipUpdate(rawUpdate)
 		if strings.TrimSpace(u.Key) == "" {
 			u.Key = p.TargetID
 		}

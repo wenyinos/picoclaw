@@ -1,11 +1,11 @@
-.PHONY: dev dev-frontend dev-backend build build-frontend build-dev-picoclaw test lint clean \
+.PHONY: dev dev-frontend dev-backend build build-frontend build-dev-picoclaw test lint fix clean \
 	build-android-arm64 build-android-bundle
 
 # Go variables
 GO?=go
 WEB_GO?=$(GO)
 CGO_ENABLED?=0
-GO_BUILD_TAGS?=stdjson
+GO_BUILD_TAGS?=stdjson,goolm
 GOFLAGS?=-v -tags $(GO_BUILD_TAGS)
 GOCACHE?=$(abspath ../.cache/go-build)
 GOMODCACHE?=$(abspath ../.cache/go-mod)
@@ -190,12 +190,16 @@ endif
 
 # Run all tests
 test:
-	cd $(BACKEND_DIR) && ${WEB_GO} test ./...
-	cd $(FRONTEND_DIR) && pnpm lint
+	cd $(BACKEND_DIR) && ${WEB_GO} test -tags $(GO_BUILD_TAGS) ./...
+	cd $(FRONTEND_DIR) && pnpm run lint && pnpm run test
 
-# Lint and format
+# Lint and format (read-only)
 lint:
-	cd $(BACKEND_DIR) && ${WEB_GO} vet ./...
+	cd $(BACKEND_DIR) && ${WEB_GO} vet -tags $(GO_BUILD_TAGS) ./...
+	cd $(FRONTEND_DIR) && pnpm run lint && pnpm run format && pnpm run check:i18n
+
+# Auto-fix frontend lint and formatting
+fix:
 	cd $(FRONTEND_DIR) && pnpm check
 
 # Clean build artifacts

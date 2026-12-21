@@ -215,6 +215,11 @@ func openForgetLedger(path string, allowCreate bool) (*ForgetLedger, error) {
 		}
 		existingColumns[name] = true
 	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		_ = db.Close()
+		return nil, fmt.Errorf("memstore: ledger column iterate: %w", err)
+	}
 	if err := rows.Close(); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -311,15 +316,6 @@ func (l *ForgetLedger) loadOrCreateIdentity(allowCreate bool) error {
 	}
 	l.uuid, l.keyID, l.key = newUUID, newKeyID, newKey
 	return nil
-}
-
-func (l *ForgetLedger) meta(key string) (string, error) {
-	var v string
-	err := l.db.QueryRow(`SELECT value FROM ledger_meta WHERE key=?`, key).Scan(&v)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return v, err
 }
 
 // Close flushes WAL and closes the ledger.

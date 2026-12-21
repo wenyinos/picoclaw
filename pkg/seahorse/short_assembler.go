@@ -330,49 +330,6 @@ func messageHasToolUse(msg *Message) bool {
 	return false
 }
 
-// resolveItem loads the full message or summary for a context item.
-func (a *Assembler) resolveItem(ctx context.Context, item ContextItem) (resolvedItem, error) {
-	if item.ItemType == "message" {
-		msg, err := a.store.GetMessageByID(ctx, item.MessageID)
-		if err != nil {
-			return resolvedItem{}, err
-		}
-		tokens := item.TokenCount
-		if tokens == 0 {
-			tokens = msg.TokenCount
-		}
-		return resolvedItem{
-			ordinal:    item.Ordinal,
-			itemType:   "message",
-			message:    msg,
-			tokenCount: tokens,
-		}, nil
-	}
-
-	if item.ItemType == "summary" {
-		sum, err := a.store.GetSummary(ctx, item.SummaryID)
-		if err != nil {
-			return resolvedItem{}, err
-		}
-		tokens := item.TokenCount
-		if tokens == 0 {
-			tokens = sum.TokenCount
-		}
-		return resolvedItem{
-			ordinal:    item.Ordinal,
-			itemType:   "summary",
-			summary:    sum,
-			tokenCount: tokens,
-		}, nil
-	}
-
-	return resolvedItem{
-		ordinal:    item.Ordinal,
-		itemType:   item.ItemType,
-		tokenCount: item.TokenCount,
-	}, nil
-}
-
 // FormatSummaryXML formats a summary as XML for LLM context.
 // This is exported so context managers can format summaries consistently.
 func FormatSummaryXML(s *Summary, parentIDs []string) string {

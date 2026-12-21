@@ -16,7 +16,6 @@ import (
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/commands"
 	"github.com/sipeed/picoclaw/pkg/config"
-	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/session"
 	"github.com/sipeed/picoclaw/pkg/utils"
@@ -698,26 +697,6 @@ func (al *AgentLoop) waitForActiveRequests(ctx context.Context, timeout time.Dur
 	return al.activeReqCount == 0
 }
 
-func (al *AgentLoop) closeReloadedProvider(ctx context.Context, provider providers.StatefulProvider) {
-	waitCtx := ctx
-	if waitCtx == nil {
-		waitCtx = context.Background()
-	}
-
-	drained := al.waitForActiveRequests(waitCtx, providerReloadGracePeriod)
-	if !drained {
-		fields := map[string]any{"grace_period": providerReloadGracePeriod.String()}
-		if err := waitCtx.Err(); err != nil {
-			fields["error"] = err.Error()
-			logger.WarnCF("agent", "Provider reload interrupted while waiting for in-flight requests", fields)
-		} else {
-			logger.WarnCF("agent", "Provider reload grace period expired with in-flight requests still running", fields)
-		}
-	}
-
-	provider.Close()
-}
-
 func makePendingTurnID(sessionKey string, seq uint64) string {
 	return pendingTurnPrefix + sessionKey + "-" + fmt.Sprintf("%d", seq)
 }
@@ -762,16 +741,4 @@ func filterClientWebSearch(tools []providers.ToolDefinition) []providers.ToolDef
 		result = append(result, t)
 	}
 	return result
-}
-
-func extractProvider(registry *AgentRegistry) (providers.LLMProvider, bool) {
-	if registry == nil {
-		return nil, false
-	}
-	// Get any agent to access the provider
-	defaultAgent := registry.GetDefaultAgent()
-	if defaultAgent == nil {
-		return nil, false
-	}
-	return defaultAgent.Provider, true
 }

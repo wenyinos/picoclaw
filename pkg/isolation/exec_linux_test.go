@@ -3,6 +3,7 @@
 package isolation
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -132,11 +133,17 @@ func TestStartExec_StrictWorkspaceWrite(t *testing.T) {
 	}
 	cmd := exec.Command("sh", "-c", "printf ok > out.txt")
 	cmd.Dir = workspace
+	var stderrBuf bytes.Buffer
+	cmd.Stderr = &stderrBuf
 	if err := StartExec(cmd, ExecStartOptions{Workspace: workspace, Mode: "required"}); err != nil {
 		t.Fatalf("StartExec() error = %v", err)
 	}
 	if err := cmd.Wait(); err != nil {
-		t.Fatalf("cmd.Wait() error = %v", err)
+		stderr := stderrBuf.String()
+		if strings.Contains(stderr, "bwrap: Creating new namespace failed") {
+			t.Skipf("user namespace unavailable for bwrap: %s", strings.TrimSpace(stderr))
+		}
+		t.Fatalf("cmd.Wait() error = %v (stderr=%s)", err, strings.TrimSpace(stderr))
 	}
 	if data, err := os.ReadFile(filepath.Join(workspace, "out.txt")); err != nil || string(data) != "ok" {
 		t.Fatalf("out.txt = %q, err=%v", data, err)
@@ -162,11 +169,21 @@ func TestStartExec_RootConfigReadOnly(t *testing.T) {
 	}
 	cmd := exec.Command("sh", "-c", "printf modified > ../config.json")
 	cmd.Dir = workspace
+	var stderrBuf bytes.Buffer
+	cmd.Stderr = &stderrBuf
 	if err := StartExec(cmd, ExecStartOptions{Workspace: workspace, Mode: "required"}); err != nil {
 		t.Fatalf("StartExec() error = %v", err)
 	}
-	if err := cmd.Wait(); err == nil {
+	err := cmd.Wait()
+	stderr := stderrBuf.String()
+	if err != nil && strings.Contains(stderr, "bwrap: Creating new namespace failed") {
+		t.Skipf("user namespace unavailable for bwrap: %s", strings.TrimSpace(stderr))
+	}
+	if err == nil {
 		t.Fatal("writing root config unexpectedly succeeded")
+	}
+	if strings.Contains(stderr, "bwrap:") {
+		t.Fatalf("command failed due to bwrap error instead of read-only config: %s", strings.TrimSpace(stderr))
 	}
 	if data, _ := os.ReadFile(configPath); string(data) != "secret" {
 		t.Fatalf("config was modified: %q", data)

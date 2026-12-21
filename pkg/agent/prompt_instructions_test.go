@@ -18,6 +18,7 @@ func writeInstructionsFile(t *testing.T, path string, file instructions.File) {
 }
 
 func TestLoadBootstrapFilesIncludesActiveInstructions(t *testing.T) {
+	t.Setenv("PICOCLAW_HOME", t.TempDir())
 	path := filepath.Join(t.TempDir(), "instructions.json")
 	writeInstructionsFile(t, path, instructions.File{
 		Enabled: true,
@@ -39,6 +40,7 @@ func TestLoadBootstrapFilesIncludesActiveInstructions(t *testing.T) {
 }
 
 func TestLoadBootstrapFilesSkipsDisabledInstructions(t *testing.T) {
+	t.Setenv("PICOCLAW_HOME", t.TempDir())
 	path := filepath.Join(t.TempDir(), "instructions.json")
 	writeInstructionsFile(t, path, instructions.File{
 		Enabled: false,
@@ -91,6 +93,7 @@ func TestLoadBootstrapFilesSurvivesCorruptInstructions(t *testing.T) {
 // instructions file must participate in mtime-based invalidation or a WebUI edit
 // would never reach a running agent.
 func TestInstructionChangeInvalidatesCachedPrompt(t *testing.T) {
+	t.Setenv("PICOCLAW_HOME", t.TempDir())
 	path := filepath.Join(t.TempDir(), "instructions.json")
 	write := func(prompt string) {
 		writeInstructionsFile(t, path, instructions.File{

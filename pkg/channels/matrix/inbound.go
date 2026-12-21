@@ -201,7 +201,7 @@ func (c *MatrixChannel) handleRoomEvent(ctx context.Context, roomID string, even
 		chatID += threadSuffix + threadRoot
 	}
 
-	body := ""
+	var body string
 	var mediaPaths []string
 	switch content.MsgType {
 	case "m.text", "m.notice":

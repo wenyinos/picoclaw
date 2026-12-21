@@ -41,9 +41,6 @@ type Config struct {
 	ProactiveDelivery ProactiveDeliveryConfig `json:"proactive_delivery,omitempty" yaml:"-"`
 	// BuildInfo contains build-time version information
 	BuildInfo BuildInfo `json:"build_info,omitempty" yaml:"-"`
-
-	// cache for sensitive values and compiled regex (computed once, lock-free reads)
-	sensitiveCache atomic.Pointer[strings.Replacer]
 }
 
 // configPersistView is a shallow serialization projection of Config without

@@ -2,6 +2,30 @@ package whatsapp
 
 import "testing"
 
+func TestParseWhatsAppMode(t *testing.T) {
+	cases := []struct {
+		name  string
+		input string
+		want  whatsappAccessMode
+	}{
+		{"empty defaults to self", "", whatsappModeSelf},
+		{"whitespace defaults to self", "   ", whatsappModeSelf},
+		{"unknown defaults to self", "invalid", whatsappModeSelf},
+		{"self explicit", "self", whatsappModeSelf},
+		{"contacts", "contacts", whatsappModeContacts},
+		{"contacts trimmed and uppercase", "  CONTACTS ", whatsappModeContacts},
+		{"open", "open", whatsappModeOpen},
+		{"open mixed case", "Open", whatsappModeOpen},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := parseWhatsAppMode(tc.input); got != tc.want {
+				t.Fatalf("parseWhatsAppMode(%q) = %q, want %q", tc.input, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestIsWhatsAppSelfChat(t *testing.T) {
 	cases := []struct {
 		name   string

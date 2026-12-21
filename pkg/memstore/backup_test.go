@@ -179,6 +179,7 @@ func TestRequestRestoreRejectsStaleLedger(t *testing.T) {
 }
 
 func TestRestoreV3ArchiveRequiresMigrate(t *testing.T) {
+	t.Setenv("PICOCLAW_HOME", t.TempDir())
 	workspace := t.TempDir()
 	dbPath := "memory/memory.db"
 	resolved := ResolveDBPath(workspace, dbPath)

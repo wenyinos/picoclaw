@@ -276,11 +276,7 @@ func (c *IMessageChannel) Start(ctx context.Context) error {
 
 // Stop shuts down polling and the bridge process. It is safe to call more than
 // once.
-func (c *IMessageChannel) Stop(ctx context.Context) error {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-
+func (c *IMessageChannel) Stop(_ context.Context) error {
 	c.mu.Lock()
 	if !c.started || c.stopping {
 		c.mu.Unlock()

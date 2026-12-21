@@ -26,10 +26,6 @@ const (
 	eventC2CMsgReject       = dto.EventType("C2C_MSG_REJECT")
 	eventGroupMsgReceive    = dto.EventType("GROUP_MSG_RECEIVE")
 	eventGroupMsgReject     = dto.EventType("GROUP_MSG_REJECT")
-
-	// qqIntentGroupMemberEvent is GROUP_MEMBER_EVENT (1<<24), missing from
-	// botgo's intent constants.
-	qqIntentGroupMemberEvent dto.Intent = 1 << 24
 )
 
 // qqMessageAuthor is the author object used by group and C2C message events.

@@ -1125,14 +1125,6 @@ func (c *OneBotChannel) isDuplicate(messageID string) bool {
 	return false
 }
 
-func truncate(s string, n int) string {
-	runes := []rune(s)
-	if len(runes) <= n {
-		return s
-	}
-	return string(runes[:n]) + "..."
-}
-
 // Capabilities declares real media, file, image and voice delivery.
 func (c *OneBotChannel) Capabilities() channels.CapabilitySet {
 	return channels.CapabilitySet{

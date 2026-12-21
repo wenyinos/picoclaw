@@ -14,6 +14,8 @@ import (
 
 func TestGetConfigPath(t *testing.T) {
 	t.Setenv("HOME", "/tmp/home")
+	t.Setenv(config.EnvHome, "")
+	t.Setenv("PICOCLAW_CONFIG", "")
 
 	got := GetConfigPath()
 	want := filepath.Join("/tmp/home", ".picoclaw", "config.json")

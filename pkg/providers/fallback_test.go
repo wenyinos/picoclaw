@@ -734,13 +734,13 @@ func TestFallbackExhaustedError_Message(t *testing.T) {
 	}
 }
 
-type testNonFallbackErr struct {
+type testNonFallbackError struct {
 	sentinel error
 }
 
-func (e testNonFallbackErr) Error() string     { return e.sentinel.Error() }
-func (e testNonFallbackErr) Unwrap() error     { return e.sentinel }
-func (e testNonFallbackErr) NonFallback() bool { return true }
+func (e testNonFallbackError) Error() string     { return e.sentinel.Error() }
+func (e testNonFallbackError) Unwrap() error     { return e.sentinel }
+func (e testNonFallbackError) NonFallback() bool { return true }
 
 func TestImageFallback_NonFallbackErrorAbortsImmediately(t *testing.T) {
 	fc := NewFallbackChain(NewCooldownTracker(), nil)
@@ -755,7 +755,7 @@ func TestImageFallback_NonFallbackErrorAbortsImmediately(t *testing.T) {
 		candidates,
 		func(_ context.Context, _ FallbackCandidate) (*LLMResponse, error) {
 			calls++
-			return nil, testNonFallbackErr{sentinel: sentinel}
+			return nil, testNonFallbackError{sentinel: sentinel}
 		},
 	)
 	if !errors.Is(err, sentinel) {
@@ -780,7 +780,7 @@ func TestExecuteCandidate_NonFallbackErrorAbortsImmediately(t *testing.T) {
 		candidates,
 		func(_ context.Context, _ FallbackCandidate) (*LLMResponse, error) {
 			calls++
-			return nil, testNonFallbackErr{sentinel: sentinel}
+			return nil, testNonFallbackError{sentinel: sentinel}
 		},
 	)
 	if !errors.Is(err, sentinel) {

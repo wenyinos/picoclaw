@@ -206,7 +206,7 @@ func ApplyPendingRestore(ctx context.Context, workspace, dbPath string) (Restore
 	if err != nil {
 		return RestoreReport{}, err
 	}
-	ledgerReplaced := false
+	var ledgerReplaced bool
 	unverifiedReplacement := false
 	if pending.AllowUnverifiedLedger {
 		ledgerReplaced = true

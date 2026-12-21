@@ -141,6 +141,12 @@ func (c *IMessageChannel) attachmentRefs(ctx context.Context, messageRowID int64
 		}
 		refs = append(refs, ref)
 	}
+	if err := rows.Err(); err != nil {
+		logger.DebugCF("imessage", "Failed to iterate chat.db attachments", map[string]any{
+			"message_row": messageRowID,
+			"error":       err.Error(),
+		})
+	}
 	return refs
 }
 

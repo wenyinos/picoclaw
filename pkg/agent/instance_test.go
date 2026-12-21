@@ -305,6 +305,7 @@ func TestNewAgentInstance_PreservesConfigIdentityForExplicitProviderModelRef(t *
 }
 
 func TestNewAgentInstance_AllowsMediaTempDirForReadListAndExec(t *testing.T) {
+	t.Setenv("PICOCLAW_HOME", t.TempDir())
 	workspace := t.TempDir()
 	mediaDir := media.TempDir()
 	if err := os.MkdirAll(mediaDir, 0o700); err != nil {

@@ -152,17 +152,6 @@ func acquireFullOperationLock(ctx context.Context, home, configPath, workspace, 
 	return handle, nil
 }
 
-func acquireFullRestoreBaseLock(ctx context.Context, home string, timeout time.Duration) (*resourcelock.Handle, error) {
-	handle, err := resourcelock.Acquire(ctx, fullLockDir(home), timeout,
-		resourcelock.PathSpec(home, resourcelock.Exclusive),
-		resourcelock.PathSpec(filepath.Join(home, backupDirName), resourcelock.Exclusive),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("statebackup: another full backup or restore is running: %w", err)
-	}
-	return handle, nil
-}
-
 func backupDirFor(home string) string { return filepath.Join(home, backupDirName) }
 
 func normalizeRetention(n int) int {

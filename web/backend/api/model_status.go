@@ -565,23 +565,6 @@ func apiRootFromAPIBase(raw string) (string, error) {
 	return (&url.URL{Scheme: u.Scheme, Host: u.Host}).String(), nil
 }
 
-func hostPortFromAPIBase(raw string) (string, error) {
-	u, err := parseAPIBase(raw)
-	if err != nil {
-		return "", err
-	}
-
-	if port := u.Port(); port != "" {
-		return u.Host, nil
-	}
-	switch strings.ToLower(u.Scheme) {
-	case "https":
-		return net.JoinHostPort(u.Hostname(), "443"), nil
-	default:
-		return net.JoinHostPort(u.Hostname(), "80"), nil
-	}
-}
-
 func parseAPIBase(raw string) (*url.URL, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {

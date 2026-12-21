@@ -11,7 +11,10 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
+	"sync"
+	"weak"
 
 	"gopkg.in/yaml.v3"
 
@@ -225,20 +228,27 @@ func saveSecurityConfig(securityPath string, sec *Config) error {
 	return fileutil.WriteFileAtomic(securityPath, data, 0o600)
 }
 
+var sensitiveReplacerCache sync.Map // map[weak.Pointer[Config]]*strings.Replacer
+
 // SensitiveDataReplacer returns the strings.Replacer for filtering sensitive data.
-// It uses an atomic pointer cache so concurrent readers are lock-free and race-free.
+// It uses a weak-pointer cache with runtime.AddCleanup so Config remains safe to
+// copy by value, concurrent readers stay lock-free, and entries are reclaimed on GC.
 func (sec *Config) SensitiveDataReplacer() *strings.Replacer {
 	if sec == nil {
 		return strings.NewReplacer()
 	}
-	if r := sec.sensitiveCache.Load(); r != nil {
-		return r
+	key := weak.Make(sec)
+	if r, ok := sensitiveReplacerCache.Load(key); ok {
+		return r.(*strings.Replacer)
 	}
 	r := sec.buildSensitiveDataReplacer()
-	if sec.sensitiveCache.CompareAndSwap(nil, r) {
-		return r
+	actual, loaded := sensitiveReplacerCache.LoadOrStore(key, r)
+	if !loaded {
+		runtime.AddCleanup(sec, func(k weak.Pointer[Config]) {
+			sensitiveReplacerCache.Delete(k)
+		}, key)
 	}
-	return sec.sensitiveCache.Load()
+	return actual.(*strings.Replacer)
 }
 
 func (sec *Config) buildSensitiveDataReplacer() *strings.Replacer {

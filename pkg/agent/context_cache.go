@@ -39,7 +39,11 @@ func (cb *ContextBuilder) InvalidateCache() {
 // workspace: it contributes a section to the same prompt part, so a WebUI edit
 // must invalidate the cache exactly like an edited AGENT.md would.
 func (cb *ContextBuilder) sourcePaths() []string {
-	paths := candidateTrackedPaths(cb.workspace)
+	var def AgentContextDefinition
+	if _, err := os.Stat(filepath.Join(cb.workspace, string(AgentDefinitionSourceAgent))); err == nil {
+		def.Source = AgentDefinitionSourceAgent
+	}
+	paths := def.trackedPaths(cb.workspace)
 	paths = append(paths, cb.instructionsPath)
 	return uniquePaths(paths)
 }

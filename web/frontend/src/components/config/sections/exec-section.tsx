@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 
-import { launcherFetch } from "@/api/http"
+import { requestJson } from "@/api/http"
 import type { CoreConfigForm } from "@/components/config/form-model"
 import {
   ConfigSectionCard,
@@ -15,6 +15,13 @@ import { Textarea } from "@/components/ui/textarea"
 interface ExecSectionProps {
   form: CoreConfigForm
   onFieldChange: UpdateCoreField
+}
+
+interface TestCommandPatternsResponse {
+  allowed: boolean
+  blocked: boolean
+  matched_whitelist?: string | null
+  matched_blacklist?: string | null
 }
 
 export function ExecSection({ form, onFieldChange }: ExecSectionProps) {
@@ -47,16 +54,17 @@ export function ExecSection({ form, onFieldChange }: ExecSectionProps) {
 
     setIsLoading(true)
     try {
-      const res = await launcherFetch("/api/config/test-command-patterns", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          allow_patterns: allowPatterns,
-          deny_patterns: denyPatterns,
-          command: testCommand,
-        }),
-      })
-      const data = await res.json()
+      const data = await requestJson<TestCommandPatternsResponse>(
+        "/api/config/test-command-patterns",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            allow_patterns: allowPatterns,
+            deny_patterns: denyPatterns,
+            command: testCommand,
+          }),
+        },
+      )
       setTestResult({
         allowed: data.allowed,
         blocked: data.blocked,
