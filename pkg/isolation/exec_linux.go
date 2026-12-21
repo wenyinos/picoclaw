@@ -127,7 +127,7 @@ func prepareExecPlatform(cmd *exec.Cmd, opts ExecStartOptions) error {
 	}
 
 	args, err := buildStrictLinuxBwrapArgs(
-		originalPath, resolvedPath, originalArgs, execDir, plan, opts.AllowNetwork,
+		root, originalPath, resolvedPath, originalArgs, execDir, plan, opts.AllowNetwork,
 	)
 	if err != nil {
 		return err
@@ -152,7 +152,7 @@ func mountPlanCovers(plan []MountRule, path string) bool {
 }
 
 func buildStrictLinuxBwrapArgs(
-	originalPath, resolvedPath string,
+	root, originalPath, resolvedPath string,
 	originalArgs []string,
 	execDir string,
 	plan []MountRule,
@@ -171,12 +171,23 @@ func buildStrictLinuxBwrapArgs(
 	if !allowNetwork {
 		args = append(args, "--unshare-net")
 	}
+	cleanRoot := filepath.Clean(root)
+	isolateRoot := false
+	if filepath.IsAbs(cleanRoot) && cleanRoot != "/" {
+		isolateRoot = !mountPlanCovers(plan, cleanRoot)
+	}
+	if isolateRoot {
+		args = append(args, "--tmpfs", cleanRoot)
+	}
 	for _, rule := range plan {
 		flag, err := linuxBindFlag(rule)
 		if err != nil {
 			return nil, err
 		}
 		args = append(args, flag, rule.Source, rule.Target)
+	}
+	if isolateRoot {
+		args = append(args, "--remount-ro", cleanRoot)
 	}
 	if execDir != "" {
 		args = append(args, "--chdir", execDir)

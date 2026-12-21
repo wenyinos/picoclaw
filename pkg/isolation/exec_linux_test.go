@@ -90,22 +90,56 @@ func TestStrictLinuxBwrapArgs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	args, err := buildStrictLinuxBwrapArgs("/bin/sh", "/bin/sh", []string{"sh", "-c", "true"}, workspace, plan, false)
+	args, err := buildStrictLinuxBwrapArgs(
+		root, "/bin/sh", "/bin/sh", []string{"sh", "-c", "true"}, workspace, plan, false,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	joined := strings.Join(args, " ")
-	for _, want := range []string{"--unshare-pid", "--unshare-net", "--cap-drop ALL", "--new-session", "--die-with-parent"} {
+	for _, want := range []string{
+		"--unshare-pid",
+		"--unshare-net",
+		"--cap-drop ALL",
+		"--new-session",
+		"--die-with-parent",
+		"--tmpfs " + root,
+		"--remount-ro " + root,
+	} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("bwrap args missing %q: %s", want, joined)
 		}
 	}
-	args, err = buildStrictLinuxBwrapArgs("/bin/sh", "/bin/sh", []string{"sh", "-c", "true"}, workspace, plan, true)
+	tmpfsIdx := strings.Index(joined, "--tmpfs "+root)
+	wsBindIdx := strings.Index(joined, "--bind "+workspace+" "+workspace)
+	remountIdx := strings.Index(joined, "--remount-ro "+root)
+	if tmpfsIdx < 0 || wsBindIdx <= tmpfsIdx || remountIdx <= wsBindIdx {
+		t.Fatalf(
+			"unexpected mount order (tmpfs=%d, workspace=%d, remount=%d): %s",
+			tmpfsIdx, wsBindIdx, remountIdx, joined,
+		)
+	}
+	args, err = buildStrictLinuxBwrapArgs(
+		root, "/bin/sh", "/bin/sh", []string{"sh", "-c", "true"}, workspace, plan, true,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(strings.Join(args, " "), "--unshare-net") {
 		t.Fatalf("network-enabled args still contain --unshare-net: %v", args)
+	}
+	coveredPlan, err := BuildStrictLinuxMountPlan(root, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	coveredArgs, err := buildStrictLinuxBwrapArgs(
+		root, "/bin/sh", "/bin/sh", []string{"sh", "-c", "true"}, root, coveredPlan, true,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.Join(coveredArgs, " "), "--remount-ro "+root) {
+		t.Fatalf("covered root must not be remounted read-only: %v", coveredArgs)
 	}
 }
 
@@ -167,6 +201,30 @@ func TestStartExec_RootConfigReadOnly(t *testing.T) {
 	if err := os.WriteFile(configPath, []byte("secret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	securityPath := filepath.Join(root, ".security.yml")
+	if err := os.WriteFile(securityPath, []byte("token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	readCmd := exec.Command("sh", "-c", "cat ../config.json ../.security.yml")
+	readCmd.Dir = workspace
+	var readStderr bytes.Buffer
+	readCmd.Stderr = &readStderr
+	if err := StartExec(readCmd, ExecStartOptions{Workspace: workspace, Mode: "required"}); err != nil {
+		t.Fatalf("StartExec(read) error = %v", err)
+	}
+	readErr := readCmd.Wait()
+	readErrText := strings.TrimSpace(readStderr.String())
+	if readErr != nil && strings.Contains(readErrText, "bwrap: Creating new namespace failed") {
+		t.Skipf("user namespace unavailable for bwrap: %s", readErrText)
+	}
+	if readErr == nil {
+		t.Fatal("reading root config unexpectedly succeeded")
+	}
+	if strings.Contains(readErrText, "bwrap:") {
+		t.Fatalf("read failed due to bwrap error: %s", readErrText)
+	}
+
 	cmd := exec.Command("sh", "-c", "printf modified > ../config.json")
 	cmd.Dir = workspace
 	var stderrBuf bytes.Buffer
@@ -185,7 +243,10 @@ func TestStartExec_RootConfigReadOnly(t *testing.T) {
 	if strings.Contains(stderr, "bwrap:") {
 		t.Fatalf("command failed due to bwrap error instead of read-only config: %s", strings.TrimSpace(stderr))
 	}
-	if data, _ := os.ReadFile(configPath); string(data) != "secret" {
-		t.Fatalf("config was modified: %q", data)
+	if data, readCfgErr := os.ReadFile(configPath); readCfgErr != nil || string(data) != "secret" {
+		t.Fatalf("config was modified: %q (err=%v)", data, readCfgErr)
+	}
+	if data, readSecErr := os.ReadFile(securityPath); readSecErr != nil || string(data) != "token" {
+		t.Fatalf("security file was modified: %q (err=%v)", data, readSecErr)
 	}
 }
