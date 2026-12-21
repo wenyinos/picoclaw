@@ -9,7 +9,7 @@ title: 路线图与边界
 
 ## 1.2.0 已交付
 
-- **安全与并发加固**：多 Bot 脱敏、CSRF/CSWSH 与 IPAllowlist 顺序、`ExecTool` 鉴权/进程组超时、代理 DNS SSRF、Seahorse 摘要 DAG 修复、Memory API 统一治理、死锁/闭通道 panic 清零与 `resourcelock` fail-closed。
+- **安全与并发加固**：多 Bot 脱敏、IPAllowlist 顺序、`ExecTool` 鉴权/进程组超时、代理 DNS SSRF、Seahorse 摘要 DAG 修复、Memory API 统一治理、死锁/闭通道 panic 清零与 `resourcelock` fail-closed。
 - **性能与体积优化**：零分配向量余弦扫描、`applyMMR` 降阶、`LoadConfig` 单次解析、`ContextBuilder` 热路径去 YAML；前端 5 语言动态懒加载与精简高亮，入口主包 `956.26 kB` → `561.73 kB`（gzip `173.26 kB`，降幅约 41%）。
 - **架构拆分与五语言一致**：19 个超千行 Go 文件同包拆分为 61 个内聚模块；前端大页面模块化拆分、`window.confirm` 清零、共享 `<LanguageSwitcher />` 与 `check-i18n.mjs` 静态校验（5 语言 1,442 keys）。
 - **严格门禁与原生单测**：`go vet` 0 告警（消除 7 处 `copylocks`），高价值 `golangci-lint` 清零并启用 `ineffassign`。CI 补齐 `-race`/格式/审计/发布硬门禁，并新增 `pkg/tokenizer` 与零新依赖 Node 原生前端纯逻辑单测（34 用例）。

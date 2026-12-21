@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"mime"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -145,7 +144,7 @@ func NewPicoChannel(
 	allowOrigins := cfg.AllowOrigins
 	checkOrigin := func(r *http.Request) bool {
 		if len(allowOrigins) == 0 {
-			return isSameOriginRequest(r)
+			return true // allow all if not configured
 		}
 		origin := r.Header.Get("Origin")
 		for _, allowed := range allowOrigins {
@@ -172,70 +171,6 @@ func NewPicoChannel(
 	ch.progress = channels.NewToolFeedbackAnimator(ch.EditMessage)
 	ch.deleteMessageFn = ch.DeleteMessage
 	return ch, nil
-}
-
-// isSameOriginRequest enforces same-origin checks when allow_origins is empty.
-// Requests without an Origin header are allowed so non-browser CLI/SDK clients keep working.
-func isSameOriginRequest(r *http.Request) bool {
-	origin := strings.TrimSpace(r.Header.Get("Origin"))
-	if origin == "" {
-		return true
-	}
-
-	originURL, err := url.Parse(origin)
-	if err != nil {
-		return false
-	}
-	originScheme := strings.ToLower(originURL.Scheme)
-	if originScheme != "http" && originScheme != "https" {
-		return false
-	}
-	originHostPort, ok := normalizeHostPort(originURL.Host, originScheme)
-	if !ok {
-		return false
-	}
-
-	reqScheme := "http"
-	if r.TLS != nil {
-		reqScheme = "https"
-	}
-	reqHostPort, ok := normalizeHostPort(r.Host, reqScheme)
-	if !ok {
-		return false
-	}
-
-	return strings.EqualFold(originHostPort, reqHostPort)
-}
-
-func normalizeHostPort(rawHost, scheme string) (string, bool) {
-	hostport := strings.TrimSpace(rawHost)
-	if hostport == "" {
-		return "", false
-	}
-
-	if host, port, err := net.SplitHostPort(hostport); err == nil {
-		if host == "" || port == "" {
-			return "", false
-		}
-		return net.JoinHostPort(strings.ToLower(host), port), true
-	}
-
-	host := hostport
-	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
-		host = strings.TrimPrefix(strings.TrimSuffix(host, "]"), "[")
-	} else if strings.Contains(host, ":") {
-		// Unbracketed IPv6 or malformed host:port.
-		return "", false
-	}
-	if host == "" {
-		return "", false
-	}
-
-	defaultPort := "80"
-	if scheme == "https" {
-		defaultPort = "443"
-	}
-	return net.JoinHostPort(strings.ToLower(host), defaultPort), true
 }
 
 // createAndAddConnection checks MaxConnections and registers a connection atomically.

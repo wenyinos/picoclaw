@@ -43,8 +43,8 @@ verification while keeping memory schema **v4** and config schema **v3** unchang
 No database migration is required, existing `config.json` files load directly, and no
 published JSON config fields were removed or renamed.
 
-- **Security & concurrency hardening** — multi-bot redaction, CSRF/CSWSH and
-  `IPAllowlist` ordering, `ExecTool` auth and process-group timeouts, proxy DNS SSRF
+- **Security & concurrency hardening** — multi-bot redaction, `IPAllowlist`
+  ordering, `ExecTool` auth and process-group timeouts, proxy DNS SSRF
   protection, Seahorse summary DAG fixes, unified Memory API governance, zero
   deadlocks/closed-channel panics, and fail-closed `resourcelock`.
 - **Performance & smaller bundle** — zero-allocation vector cosine scanning,

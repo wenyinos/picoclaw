@@ -6,7 +6,7 @@
 
 ### 安全与治理加固
 
-- 多 Bot 实例密钥脱敏重构（基于 `bc.GetDecoded()`）。全局同源/CSRF/CSWSH 中间件并将 `IPAllowlist` 外移。Dashboard 认证库 `0600`、setup 限流与 `generateSecureToken` fail-closed。
+- 多 Bot 实例密钥脱敏重构（基于 `bc.GetDecoded()`）。将 `IPAllowlist` 外移。Dashboard 认证库 `0600`、setup 限流与 `generateSecureToken` fail-closed。
 - 全仓日志脱敏与会话目录/文件 `0700`/`0600`。`ExecTool` 多行/目标路径/会话归属校验与超时杀进程组。`ToolRegistry.Clone` 保留 `chatPolicy`。`SkillInstaller`、`RunProgramTool` 与 `bwrap` 挂载收紧。
 - 代理模式 DNS SSRF 校验。Seahorse 遗忘摘要 DAG 方向修复。Memory API 统一走 `MemoryService`。Egress 绕过闭环与 `openai_compat`/`azure` 重定向校验。
 - 前端 `<a href>` 与 `SafeMarkdown` XSS 防护加固，`memory-api.ts` 接入 `launcherFetch`。

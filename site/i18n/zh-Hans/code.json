@@ -677,7 +677,7 @@
     "message": "安全与并发加固"
   },
   "release.backup-verified.body": {
-    "message": "安全与治理方面补齐多 Bot 脱敏、CSRF/CSWSH 与 IPAllowlist 顺序、`ExecTool` 鉴权和进程组超时、代理 DNS SSRF、Seahorse 摘要 DAG 修复及 Memory API 统一治理。并发与锁方面清零死锁和闭通道 panic，并将 `resourcelock` 改为 fail-closed。"
+    "message": "安全与治理方面补齐多 Bot 脱敏、IPAllowlist 顺序、`ExecTool` 鉴权和进程组超时、代理 DNS SSRF、Seahorse 摘要 DAG 修复及 Memory API 统一治理。并发与锁方面清零死锁和闭通道 panic，并将 `resourcelock` 改为 fail-closed。"
   },
   "release.full-migration.title": {
     "message": "性能与体积优化"

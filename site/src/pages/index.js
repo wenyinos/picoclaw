@@ -37,7 +37,7 @@ const releaseHighlights = [
     titleId: 'release.backup-verified.title',
     title: 'Security & concurrency hardening',
     bodyId: 'release.backup-verified.body',
-    body: 'Multi-bot redaction, CSRF/CSWSH and IPAllowlist ordering, ExecTool auth and process-group timeouts, proxy DNS SSRF protection, Seahorse summary DAG fixes, unified Memory API governance, zero deadlocks/closed-channel panics, and fail-closed resourcelock.',
+    body: 'Multi-bot redaction, IPAllowlist ordering, ExecTool auth and process-group timeouts, proxy DNS SSRF protection, Seahorse summary DAG fixes, unified Memory API governance, zero deadlocks/closed-channel panics, and fail-closed resourcelock.',
   },
   {
     number: '02',
