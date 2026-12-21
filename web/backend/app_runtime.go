@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"sync"
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/logger"
@@ -35,30 +37,40 @@ func shutdownApp() {
 	}
 
 	if len(servers) > 0 {
+		var wg sync.WaitGroup
 		for _, srv := range servers {
 			if srv == nil {
 				continue
 			}
 
-			// Disable keep-alive to allow graceful shutdown
-			srv.SetKeepAlivesEnabled(false)
+			wg.Add(1)
+			go func(s *http.Server) {
+				defer wg.Done()
 
-			ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-			err := srv.Shutdown(ctx)
-			cancel()
+				// Disable keep-alive to allow graceful shutdown
+				s.SetKeepAlivesEnabled(false)
 
-			if err != nil {
-				// Context deadline exceeded is expected if there are active connections
-				// This is not necessarily an error, so log it at info level
-				if errors.Is(err, context.DeadlineExceeded) {
-					logger.Infof("Server shutdown timeout after %v, forcing close", shutdownTimeout)
+				ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+				err := s.Shutdown(ctx)
+				cancel()
+
+				if err != nil {
+					// Context deadline exceeded is expected if there are active connections
+					// This is not necessarily an error, so log it at info level
+					if errors.Is(err, context.DeadlineExceeded) {
+						logger.Infof("Server shutdown timeout after %v, forcing close", shutdownTimeout)
+						if closeErr := s.Close(); closeErr != nil && !errors.Is(closeErr, http.ErrServerClosed) {
+							logger.Errorf("Server force close error: %v", closeErr)
+						}
+					} else {
+						logger.Errorf("Server shutdown error: %v", err)
+					}
 				} else {
-					logger.Errorf("Server shutdown error: %v", err)
+					logger.Infof("Server shutdown completed successfully")
 				}
-			} else {
-				logger.Infof("Server shutdown completed successfully")
-			}
+			}(srv)
 		}
+		wg.Wait()
 	}
 }
 

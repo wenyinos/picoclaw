@@ -22,6 +22,8 @@ import (
 	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
+const mqttOpTimeout = 15 * time.Second
+
 // mqttPayload is the JSON payload for both inbound and outbound messages.
 type mqttPayload struct {
 	Text string `json:"text"`
@@ -221,7 +223,14 @@ func (c *MQTTChannel) subscribe(client pahomqtt.Client) error {
 	token := client.Subscribe(topic, c.qos, func(_ pahomqtt.Client, msg pahomqtt.Message) {
 		c.handleInbound(msg)
 	})
-	token.Wait()
+	if !token.WaitTimeout(mqttOpTimeout) {
+		err := fmt.Errorf("mqtt subscribe timed out after %s", mqttOpTimeout)
+		logger.ErrorCF("mqtt", "Failed to subscribe", map[string]any{
+			"topic": topic,
+			"error": err.Error(),
+		})
+		return err
+	}
 	if err := token.Error(); err != nil {
 		logger.ErrorCF("mqtt", "Failed to subscribe", map[string]any{
 			"topic": topic,
@@ -305,7 +314,9 @@ func (c *MQTTChannel) Send(_ context.Context, msg bus.OutboundMessage) ([]string
 	}
 
 	token := c.client.Publish(topic, c.qos, false, data)
-	token.Wait()
+	if !token.WaitTimeout(mqttOpTimeout) {
+		return nil, fmt.Errorf("mqtt: publish timed out after %s", mqttOpTimeout)
+	}
 	if err := token.Error(); err != nil {
 		return nil, fmt.Errorf("mqtt: publish failed: %w", err)
 	}

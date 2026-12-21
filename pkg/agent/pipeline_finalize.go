@@ -79,14 +79,16 @@ func (p *Pipeline) Finalize(
 	}
 
 	if !ts.opts.NoHistory && ts.opts.EnableSummary {
-		al.contextManager.Compact(
-			turnCtx,
-			&CompactRequest{
-				SessionKey: ts.sessionKey,
-				Reason:     ContextCompressReasonSummarize,
-				Budget:     ts.agent.ContextWindow,
-			},
-		)
+		if cm := al.getContextManager(); cm != nil {
+			cm.Compact(
+				turnCtx,
+				&CompactRequest{
+					SessionKey: ts.sessionKey,
+					Reason:     ContextCompressReasonSummarize,
+					Budget:     ts.agent.ContextWindow,
+				},
+			)
+		}
 	}
 
 	// Extract durable memories after the response path; failures never affect

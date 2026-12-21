@@ -96,11 +96,14 @@ func (c *PicoClientChannel) dial() error {
 
 	connCtx, connCancel := context.WithCancel(c.ctx)
 
+	ws.SetReadLimit(picoMaxWSReadBytes)
+
 	pc := &picoConn{
-		id:        uuid.New().String(),
-		conn:      ws,
-		sessionID: c.config.SessionID,
-		cancel:    connCancel,
+		id:           uuid.New().String(),
+		conn:         ws,
+		sessionID:    c.config.SessionID,
+		writeTimeout: picoDefaultWriteTimeout,
+		cancel:       connCancel,
 	}
 	if pc.sessionID == "" {
 		pc.sessionID = uuid.New().String()
@@ -160,6 +163,7 @@ func (c *PicoClientChannel) readLoop(connCtx context.Context, pc *picoConn) {
 		readTimeout = 60 * time.Second
 	}
 
+	pc.conn.SetReadLimit(picoMaxWSReadBytes)
 	_ = pc.conn.SetReadDeadline(time.Now().Add(readTimeout))
 	pc.conn.SetPongHandler(func(string) error {
 		return pc.conn.SetReadDeadline(time.Now().Add(readTimeout))
@@ -215,6 +219,7 @@ func (c *PicoClientChannel) pingLoop(connCtx context.Context, pc *picoConn, inte
 				return
 			}
 			pc.writeMu.Lock()
+			pc.setWriteDeadline()
 			err := pc.conn.WriteMessage(websocket.PingMessage, nil)
 			pc.writeMu.Unlock()
 			if err != nil {

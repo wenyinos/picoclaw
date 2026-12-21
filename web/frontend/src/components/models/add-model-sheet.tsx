@@ -145,8 +145,20 @@ export function AddModelSheet({
       setModelValidation(null)
       setFetchedModels([])
       setCatalogModels([])
+    } else if (debounceRef.current) {
+      clearTimeout(debounceRef.current)
+      debounceRef.current = undefined
     }
   }, [open])
+
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current) {
+        clearTimeout(debounceRef.current)
+        debounceRef.current = undefined
+      }
+    }
+  }, [])
 
   // Load catalog models when provider or apiBase changes
   useEffect(() => {

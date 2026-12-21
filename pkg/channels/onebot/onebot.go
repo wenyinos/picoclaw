@@ -21,6 +21,11 @@ import (
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
+const (
+	onebotMaxWSReadBytes = 16 << 20 // 16 MiB
+	onebotWriteTimeout   = 10 * time.Second
+)
+
 type OneBotChannel struct {
 	*channels.BaseChannel
 	config        *config.OneBotSettings
@@ -201,6 +206,7 @@ func (c *OneBotChannel) connect() error {
 		return err
 	}
 
+	conn.SetReadLimit(onebotMaxWSReadBytes)
 	conn.SetPongHandler(func(appData string) error {
 		_ = conn.SetReadDeadline(time.Now().Add(60 * time.Second))
 		return nil
@@ -227,7 +233,9 @@ func (c *OneBotChannel) pinger(conn *websocket.Conn) {
 			return
 		case <-ticker.C:
 			c.writeMu.Lock()
+			_ = conn.SetWriteDeadline(time.Now().Add(onebotWriteTimeout))
 			err := conn.WriteMessage(websocket.PingMessage, nil)
+			_ = conn.SetWriteDeadline(time.Time{})
 			c.writeMu.Unlock()
 			if err != nil {
 				logger.DebugCF("onebot", "Ping write failed, stopping pinger", map[string]any{

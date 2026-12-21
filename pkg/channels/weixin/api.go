@@ -20,7 +20,20 @@ const (
 	weixinIlinkAppID     = "bot"
 	// 2.1.1 encoded as 0x00MMNNPP => 0x00020101 => 131329
 	weixinClientVersion = 131329
+	// weixinAPIResponseMaxBytes bounds API response bodies to prevent OOM.
+	weixinAPIResponseMaxBytes = 16 << 20 // 16 MiB
 )
+
+func readAPIResponseBody(r io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, weixinAPIResponseMaxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > weixinAPIResponseMaxBytes {
+		return nil, fmt.Errorf("response body exceeds %d bytes", weixinAPIResponseMaxBytes)
+	}
+	return data, nil
+}
 
 type ApiClient struct {
 	BaseURL    string
@@ -104,7 +117,7 @@ func (c *ApiClient) post(ctx context.Context, endpoint string, body any, respons
 	}
 	defer resp.Body.Close()
 
-	respBody, err := io.ReadAll(resp.Body)
+	respBody, err := readAPIResponseBody(resp.Body)
 	if err != nil {
 		return fmt.Errorf("failed to read response body: %w", err)
 	}
@@ -197,7 +210,7 @@ func (c *ApiClient) getQR(ctx context.Context, endpoint string, query map[string
 	}
 	defer resp.Body.Close()
 
-	respBody, err := io.ReadAll(resp.Body)
+	respBody, err := readAPIResponseBody(resp.Body)
 	if err != nil {
 		return err
 	}

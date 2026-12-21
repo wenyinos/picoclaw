@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
@@ -16,9 +17,15 @@ const memoryAutoBackupCheckInterval = 30 * time.Minute
 // startMemoryAutoBackup runs an opt-in periodic backup loop. The loop reloads
 // config each tick so enabling/disabling or changing the interval in the
 // dashboard takes effect without restarting the gateway.
-func startMemoryAutoBackup(configPath string) func() {
-	ctx, cancel := context.WithCancel(context.Background())
+func startMemoryAutoBackup(parent context.Context, configPath string) func() {
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
+	var wg sync.WaitGroup
+	wg.Add(1)
 	go func() {
+		defer wg.Done()
 		timer := time.NewTimer(time.Minute)
 		defer timer.Stop()
 		ticker := time.NewTicker(memoryAutoBackupCheckInterval)
@@ -28,16 +35,32 @@ func startMemoryAutoBackup(configPath string) func() {
 			case <-ctx.Done():
 				return
 			case <-timer.C:
-				runMemoryAutoBackupOnce(configPath)
+				runMemoryAutoBackupOnceWithContext(ctx, configPath)
 			case <-ticker.C:
-				runMemoryAutoBackupOnce(configPath)
+				runMemoryAutoBackupOnceWithContext(ctx, configPath)
 			}
 		}
 	}()
-	return cancel
+	var stopOnce sync.Once
+	return func() {
+		stopOnce.Do(func() {
+			cancel()
+			wg.Wait()
+		})
+	}
 }
 
 func runMemoryAutoBackupOnce(configPath string) {
+	runMemoryAutoBackupOnceWithContext(context.Background(), configPath)
+}
+
+func runMemoryAutoBackupOnceWithContext(ctx context.Context, configPath string) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
+		return
+	}
 	cfg, err := config.LoadConfig(configPath)
 	if err != nil {
 		logger.WarnCF("memory", "automatic memory backup skipped: config unavailable", map[string]any{"error": err.Error()})
@@ -77,7 +100,10 @@ func runMemoryAutoBackupOnce(configPath string) {
 		logger.WarnCF("memory", "automatic memory backup failed to open store", map[string]any{"error": err.Error()})
 		return
 	}
-	info, err := store.CreateBackup(context.Background())
+	defer func() {
+		_ = store.Close()
+	}()
+	info, err := store.CreateBackup(ctx)
 	if err != nil {
 		logger.WarnCF("memory", "automatic memory backup failed", map[string]any{"error": err.Error()})
 		return

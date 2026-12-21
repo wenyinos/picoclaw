@@ -209,6 +209,8 @@ type ServerConnection struct {
 type Manager struct {
 	servers          map[string]*ServerConnection
 	runtimeEvents    runtimeevents.Bus
+	baseCtx          context.Context
+	baseCancel       context.CancelFunc
 	mu               sync.RWMutex
 	closed           atomic.Bool    // changed from bool to atomic.Bool to avoid TOCTOU race
 	wg               sync.WaitGroup // tracks in-flight CallTool calls
@@ -243,8 +245,11 @@ type ServerEventPayload struct {
 
 // NewManager creates a new MCP manager
 func NewManager(opts ...ManagerOption) *Manager {
+	baseCtx, baseCancel := context.WithCancel(context.Background())
 	m := &Manager{
-		servers: make(map[string]*ServerConnection),
+		servers:    make(map[string]*ServerConnection),
+		baseCtx:    baseCtx,
+		baseCancel: baseCancel,
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -252,6 +257,15 @@ func NewManager(opts ...ManagerOption) *Manager {
 		}
 	}
 	return m
+}
+
+func (m *Manager) ensureBaseContext() context.Context {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.baseCtx == nil {
+		m.baseCtx, m.baseCancel = context.WithCancel(context.Background())
+	}
+	return m.baseCtx
 }
 
 // LoadFromConfig loads MCP servers from configuration
@@ -376,8 +390,12 @@ func (m *Manager) ConnectServer(
 	name string,
 	cfg config.MCPServerConfig,
 ) error {
+	if ctx != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
 	m.publishServerEvent(runtimeevents.KindMCPServerConnecting, name, cfg, 0, nil)
-	conn, err := connectServerFunc(ctx, name, cfg)
+	connCtx := m.ensureBaseContext()
+	conn, err := connectServerFunc(connCtx, name, cfg)
 	if err != nil {
 		m.publishServerEvent(runtimeevents.KindMCPServerFailed, name, cfg, 0, err)
 		return err
@@ -491,10 +509,15 @@ func connectServer(
 		// Use a map to ensure config variables override file variables
 		envMap := make(map[string]string)
 
-		// Start with parent process environment
+		// Start with parent process environment, filtering out sensitive keys so
+		// host credentials do not leak to arbitrary MCP subprocesses.
 		for _, e := range cmd.Environ() {
 			if idx := strings.Index(e, "="); idx > 0 {
-				envMap[e[:idx]] = e[idx+1:]
+				key := e[:idx]
+				if isSensitiveEnvKey(key) {
+					continue
+				}
+				envMap[key] = e[idx+1:]
 			}
 		}
 
@@ -710,7 +733,11 @@ func (m *Manager) reconnectServer(
 		return currentConn, nil
 	}
 
-	freshConn, err := connectServerFunc(ctx, serverName, staleConn.Config)
+	if ctx != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	connCtx := m.ensureBaseContext()
+	freshConn, err := connectServerFunc(connCtx, serverName, staleConn.Config)
 	if err != nil {
 		return nil, err
 	}
@@ -774,24 +801,57 @@ func (m *Manager) CloseWithContext(ctx context.Context) error {
 	m.inflightMu.Unlock()
 	m.mu.Unlock()
 
+	var waitErr error
 	if idleCh != nil {
 		select {
 		case <-idleCh:
 		case <-ctx.Done():
-			return fmt.Errorf("%w: %w", ErrCloseTimeout, ctx.Err())
+			waitErr = fmt.Errorf("%w: %w", ErrCloseTimeout, ctx.Err())
 		}
 	}
 
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	cancel := m.baseCancel
+	m.baseCancel = nil
+	servers := m.servers
+	m.servers = make(map[string]*ServerConnection)
+	m.mu.Unlock()
+
+	if cancel != nil {
+		cancel()
+	}
 
 	logger.InfoCF("mcp", "Closing all MCP server connections",
 		map[string]any{
-			"count": len(m.servers),
+			"count": len(servers),
 		})
 
+	if waitErr != nil {
+		// In-flight CallTool calls did not finish before ctx deadline. baseCtx has
+		// already been cancelled to terminate underlying subprocesses/transports;
+		// close sessions asynchronously so a blocked transport cannot deadlock Close.
+		for name, conn := range servers {
+			if conn == nil || conn.Session == nil {
+				continue
+			}
+			go func(serverName string, session *mcp.ClientSession) {
+				if err := session.Close(); err != nil {
+					logger.ErrorCF("mcp", "Failed to force-close server connection after timeout",
+						map[string]any{
+							"server": serverName,
+							"error":  err.Error(),
+						})
+				}
+			}(name, conn.Session)
+		}
+		return waitErr
+	}
+
 	var errs []error
-	for name, conn := range m.servers {
+	for name, conn := range servers {
+		if conn == nil || conn.Session == nil {
+			continue
+		}
 		if err := conn.Session.Close(); err != nil {
 			logger.ErrorCF("mcp", "Failed to close server connection",
 				map[string]any{
@@ -802,13 +862,77 @@ func (m *Manager) CloseWithContext(ctx context.Context) error {
 		}
 	}
 
-	m.servers = make(map[string]*ServerConnection)
-
 	if len(errs) > 0 {
 		return fmt.Errorf("failed to close %d server(s): %w", len(errs), errors.Join(errs...))
 	}
 
 	return nil
+}
+
+func isSensitiveEnvKey(key string) bool {
+	upper := strings.ToUpper(strings.TrimSpace(key))
+	if upper == "" {
+		return false
+	}
+	sensitiveSubstrings := []string{
+		"API_KEY",
+		"APIKEY",
+		"SECRET",
+		"TOKEN",
+		"PASSWORD",
+		"PASSWD",
+		"PRIVATE_KEY",
+		"CREDENTIAL",
+		"ACCESS_KEY",
+		"COOKIE",
+		"SIGNING_KEY",
+		"MASTER_KEY",
+		"ENCRYPTION_KEY",
+		"BEARER",
+		"AUTH",
+	}
+	for _, sub := range sensitiveSubstrings {
+		if strings.Contains(upper, sub) {
+			return true
+		}
+	}
+	sensitivePrefixes := []string{
+		"AWS_",
+		"OPENAI_",
+		"ANTHROPIC_",
+		"GEMINI_",
+		"GOOGLE_API",
+		"DEEPSEEK_",
+		"OPENROUTER_",
+		"QWEN_",
+		"DASHSCOPE_",
+		"ZHIPU_",
+		"MOONSHOT_",
+		"MINIMAX_",
+		"VOLC_",
+		"ARK_",
+		"TAVILY_",
+		"BRAVE_",
+		"PERPLEXITY_",
+		"ZHIHU_",
+		"TELEGRAM_",
+		"DISCORD_",
+		"SLACK_",
+		"FEISHU_",
+		"LARK_",
+		"DINGTALK_",
+		"WEIXIN_",
+		"WECHAT_",
+		"QQ_",
+		"MATRIX_",
+		"WHATSAPP_",
+	}
+	for _, prefix := range sensitivePrefixes {
+		if strings.HasPrefix(upper, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *Manager) beginInflightCall() {

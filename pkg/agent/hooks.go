@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
@@ -195,9 +196,9 @@ func (r *ToolResultHookResponse) Clone() *ToolResultHookResponse {
 
 type HookManager struct {
 	runtimeEvents      runtimeevents.EventChannel
-	observerTimeout    time.Duration
-	interceptorTimeout time.Duration
-	approvalTimeout    time.Duration
+	observerTimeout    atomic.Int64
+	interceptorTimeout atomic.Int64
+	approvalTimeout    atomic.Int64
 
 	mu      sync.RWMutex
 	hooks   map[string]HookRegistration
@@ -210,13 +211,13 @@ type HookManager struct {
 
 func NewHookManager(runtimeEvents runtimeevents.EventChannel) *HookManager {
 	hm := &HookManager{
-		runtimeEvents:      runtimeEvents,
-		observerTimeout:    defaultHookObserverTimeout,
-		interceptorTimeout: defaultHookInterceptorTimeout,
-		approvalTimeout:    defaultHookApprovalTimeout,
-		hooks:              make(map[string]HookRegistration),
-		runtimeDone:        make(chan struct{}),
+		runtimeEvents: runtimeEvents,
+		hooks:         make(map[string]HookRegistration),
+		runtimeDone:   make(chan struct{}),
 	}
+	hm.observerTimeout.Store(int64(defaultHookObserverTimeout))
+	hm.interceptorTimeout.Store(int64(defaultHookInterceptorTimeout))
+	hm.approvalTimeout.Store(int64(defaultHookApprovalTimeout))
 
 	if runtimeEvents != nil {
 		sub, ch, err := runtimeEvents.SubscribeChan(context.Background(), runtimeevents.SubscribeOptions{
@@ -262,13 +263,13 @@ func (hm *HookManager) ConfigureTimeouts(observer, interceptor, approval time.Du
 		return
 	}
 	if observer > 0 {
-		hm.observerTimeout = observer
+		hm.observerTimeout.Store(int64(observer))
 	}
 	if interceptor > 0 {
-		hm.interceptorTimeout = interceptor
+		hm.interceptorTimeout.Store(int64(interceptor))
 	}
 	if approval > 0 {
-		hm.approvalTimeout = approval
+		hm.approvalTimeout.Store(int64(approval))
 	}
 }
 
@@ -603,7 +604,8 @@ func (hm *HookManager) runRuntimeObserver(
 	observer RuntimeEventObserver,
 	evt runtimeevents.Event,
 ) {
-	ctx, cancel := context.WithTimeout(context.Background(), hm.observerTimeout)
+	observerTimeout := time.Duration(hm.observerTimeout.Load())
+	ctx, cancel := context.WithTimeout(context.Background(), observerTimeout)
 	defer cancel()
 
 	done := make(chan error, 1)
@@ -624,7 +626,7 @@ func (hm *HookManager) runRuntimeObserver(
 		logger.WarnCF("hooks", "Runtime event observer timed out", map[string]any{
 			"hook":       name,
 			"event":      evt.Kind.String(),
-			"timeout_ms": hm.observerTimeout.Milliseconds(),
+			"timeout_ms": observerTimeout.Milliseconds(),
 		})
 	}
 }
@@ -637,7 +639,7 @@ func (hm *HookManager) callBeforeLLM(
 ) (*LLMHookRequest, HookDecision, bool) {
 	return runInterceptorHook(
 		parent,
-		hm.interceptorTimeout,
+		time.Duration(hm.interceptorTimeout.Load()),
 		name,
 		"before_llm",
 		func(ctx context.Context) (*LLMHookRequest, HookDecision, error) {
@@ -654,7 +656,7 @@ func (hm *HookManager) callAfterLLM(
 ) (*LLMHookResponse, HookDecision, bool) {
 	return runInterceptorHook(
 		parent,
-		hm.interceptorTimeout,
+		time.Duration(hm.interceptorTimeout.Load()),
 		name,
 		"after_llm",
 		func(ctx context.Context) (*LLMHookResponse, HookDecision, error) {
@@ -671,7 +673,7 @@ func (hm *HookManager) callBeforeTool(
 ) (*ToolCallHookRequest, HookDecision, bool) {
 	return runInterceptorHook(
 		parent,
-		hm.interceptorTimeout,
+		time.Duration(hm.interceptorTimeout.Load()),
 		name,
 		"before_tool",
 		func(ctx context.Context) (*ToolCallHookRequest, HookDecision, error) {
@@ -688,7 +690,7 @@ func (hm *HookManager) callAfterTool(
 ) (*ToolResultHookResponse, HookDecision, bool) {
 	return runInterceptorHook(
 		parent,
-		hm.interceptorTimeout,
+		time.Duration(hm.interceptorTimeout.Load()),
 		name,
 		"after_tool",
 		func(ctx context.Context) (*ToolResultHookResponse, HookDecision, error) {
@@ -705,7 +707,7 @@ func (hm *HookManager) callApproveTool(
 ) (ApprovalDecision, bool) {
 	return runApprovalHook(
 		parent,
-		hm.approvalTimeout,
+		time.Duration(hm.approvalTimeout.Load()),
 		name,
 		"approve_tool",
 		func(ctx context.Context) (ApprovalDecision, error) {

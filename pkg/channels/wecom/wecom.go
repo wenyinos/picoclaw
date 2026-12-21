@@ -38,6 +38,8 @@ const (
 	wecomRouteTTL             = 30 * time.Minute
 	wecomMediaTimeout         = 30 * time.Second
 	wecomRecentMessageMax     = 1000
+	wecomMaxWSReadBytes       = 16 << 20 // 16 MiB
+	wecomWriteTimeout         = 10 * time.Second
 )
 
 type WeComChannel struct {
@@ -377,6 +379,7 @@ func (c *WeComChannel) runConnection() error {
 	if err != nil {
 		return fmt.Errorf("%w: %v", channels.ErrTemporary, err)
 	}
+	conn.SetReadLimit(wecomMaxWSReadBytes)
 
 	c.connMu.Lock()
 	c.conn = conn
@@ -859,7 +862,9 @@ func (c *WeComChannel) writeAndWaitAck(
 		return wecomEnvelope{}, fmt.Errorf("%w: %v", channels.ErrSendFailed, err)
 	}
 	c.connMu.Lock()
+	_ = conn.SetWriteDeadline(time.Now().Add(wecomWriteTimeout))
 	err = conn.WriteMessage(websocket.TextMessage, data)
+	_ = conn.SetWriteDeadline(time.Time{})
 	c.connMu.Unlock()
 	if err != nil {
 		return wecomEnvelope{}, fmt.Errorf("%w: %v", channels.ErrTemporary, err)

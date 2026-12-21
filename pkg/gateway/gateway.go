@@ -290,7 +290,10 @@ func Run(debug bool, homePath, configPath string, allowEmptyStartup bool) (runEr
 	runningServices.HealthServer.SetReady(true)
 	publishGatewayEvent(agentLoop, runtimeevents.KindGatewayReady, startedAt, nil)
 	closeListeners = false
-	stopMemoryAutoBackup := startMemoryAutoBackup(configPath)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	stopMemoryAutoBackup := startMemoryAutoBackup(ctx, configPath)
 	defer stopMemoryAutoBackup()
 
 	// Setup manual reload channel for /reload endpoint
@@ -317,9 +320,6 @@ func Run(debug bool, homePath, configPath string, allowEmptyStartup bool) (runEr
 	}
 	fmt.Println("Press Ctrl+C to stop")
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
 	go agentLoop.Run(ctx)
 
 	reloadState := newConfigReloadState(configPath)
@@ -338,6 +338,8 @@ func Run(debug bool, homePath, configPath string, allowEmptyStartup bool) (runEr
 		select {
 		case <-sigChan:
 			logger.Info("Shutting down...")
+			cancel()
+			stopMemoryAutoBackup()
 			shutdownGateway(runningServices, agentLoop, provider, msgBus, true)
 			return nil
 		case <-configReloadChan:
@@ -720,18 +722,23 @@ func shutdownGateway(
 ) {
 	publishGatewayEvent(agentLoop, runtimeevents.KindGatewayShutdown, time.Time{}, nil)
 
-	if cp, ok := provider.(providers.StatefulProvider); ok && fullShutdown {
-		cp.Close()
-	}
-
 	stopAndCleanupServices(runningServices, gracefulShutdownTimeout, false)
+
+	if agentLoop != nil {
+		agentLoop.Stop()
+	}
 
 	if fullShutdown && msgBus != nil {
 		msgBus.Close()
 	}
 
-	agentLoop.Stop()
-	agentLoop.Close()
+	if agentLoop != nil {
+		agentLoop.Close()
+	}
+
+	if cp, ok := provider.(providers.StatefulProvider); ok && fullShutdown {
+		cp.Close()
+	}
 
 	logger.Info("✓ Gateway stopped")
 }
@@ -895,20 +902,47 @@ func handleConfigReload(
 		return fmt.Errorf("current agent config is unavailable")
 	}
 
-	// Create and start the complete candidate set before touching the live
-	// generation. Failures at any pre-commit step leave the old provider,
-	// agent config, channels and auxiliary services untouched.
+	// Prepare the full candidate set before touching the live generation.
+	// Failures during preparation leave the old generation untouched.
 	cand, err := prepareReloadCandidate(al, msgBus, newCfg, allowEmptyStartup, runningServices)
 	if err != nil {
 		return err
 	}
+
+	// Stop the old Cron and Heartbeat services before starting the new
+	// generation so overlapping instances never duplicate scheduled triggers
+	// or leak background goroutines.
+	var stoppedOldHeartbeat, stoppedOldCron bool
+	if runningServices.HeartbeatService != nil {
+		runningServices.HeartbeatService.Stop()
+		stoppedOldHeartbeat = true
+	}
+	if runningServices.CronService != nil {
+		runningServices.CronService.Stop()
+		stoppedOldCron = true
+	}
+	restartOldSchedulers := func() {
+		if stoppedOldCron && runningServices.CronService != nil {
+			if restartErr := runningServices.CronService.Start(); restartErr != nil {
+				logger.Errorf("  ⚠ Failed to restart previous cron service: %v", restartErr)
+			}
+		}
+		if stoppedOldHeartbeat && runningServices.HeartbeatService != nil {
+			if restartErr := runningServices.HeartbeatService.Start(); restartErr != nil {
+				logger.Errorf("  ⚠ Failed to restart previous heartbeat service: %v", restartErr)
+			}
+		}
+	}
+
 	if err = cand.start(ctx); err != nil {
 		cand.cleanup()
+		restartOldSchedulers()
 		return fmt.Errorf("error starting reload candidates: %w", err)
 	}
 
 	if err = runningServices.ChannelManager.Reload(ctx, newCfg); err != nil {
 		cand.cleanup()
+		restartOldSchedulers()
 		return fmt.Errorf("error reload channels: %w", err)
 	}
 
@@ -918,9 +952,11 @@ func handleConfigReload(
 		if rollbackErr := runningServices.ChannelManager.Reload(ctx, oldCfg); rollbackErr != nil {
 			logger.Errorf("  ⚠ Failed to restore previous channels: %v", rollbackErr)
 			cand.cleanup()
+			restartOldSchedulers()
 			return fmt.Errorf("error reloading agent loop: %w (channel rollback failed: %v)", err, rollbackErr)
 		}
 		cand.cleanup()
+		restartOldSchedulers()
 		return fmt.Errorf("error reloading agent loop: %w", err)
 	}
 
@@ -928,19 +964,13 @@ func handleConfigReload(
 	*providerRef = cand.provider
 	cand.provider = nil
 
-	// Retire the old service generation only after the new one is live.
+	// Retire remaining services from the old generation after the new one is live.
 	if runningServices.VoiceAgentCancel != nil {
 		runningServices.VoiceAgentCancel()
 		runningServices.VoiceAgentCancel = nil
 	}
 	if runningServices.DeviceService != nil {
 		runningServices.DeviceService.Stop()
-	}
-	if runningServices.HeartbeatService != nil {
-		runningServices.HeartbeatService.Stop()
-	}
-	if runningServices.CronService != nil {
-		runningServices.CronService.Stop()
 	}
 	if fms, ok := runningServices.MediaStore.(*media.FileMediaStore); ok {
 		fms.Stop()

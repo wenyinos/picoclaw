@@ -28,6 +28,11 @@ import (
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
+const (
+	picoMaxWSReadBytes      = 32 << 20 // 32 MiB
+	picoDefaultWriteTimeout = 10 * time.Second
+)
+
 // picoConn represents a single WebSocket connection.
 type picoConn struct {
 	id           string
@@ -88,9 +93,11 @@ func (pc *picoConn) writeJSON(v any) error {
 // setWriteDeadline bounds a single frame write so a stalled client cannot
 // block the agent worker indefinitely. Callers must hold writeMu.
 func (pc *picoConn) setWriteDeadline() {
-	if pc.writeTimeout > 0 {
-		_ = pc.conn.SetWriteDeadline(time.Now().Add(pc.writeTimeout))
+	timeout := pc.writeTimeout
+	if timeout <= 0 {
+		timeout = picoDefaultWriteTimeout
 	}
+	_ = pc.conn.SetWriteDeadline(time.Now().Add(timeout))
 }
 
 // close closes the connection.
@@ -247,7 +254,10 @@ func (c *PicoChannel) createAndAddConnection(conn *websocket.Conn, sessionID str
 
 	writeTimeout := time.Duration(c.config.WriteTimeout) * time.Second
 	if writeTimeout <= 0 {
-		writeTimeout = 10 * time.Second
+		writeTimeout = picoDefaultWriteTimeout
+	}
+	if conn != nil {
+		conn.SetReadLimit(picoMaxWSReadBytes)
 	}
 	pc := &picoConn{
 		id:           connID,
@@ -1209,6 +1219,7 @@ func (c *PicoChannel) readLoop(pc *picoConn) {
 		readTimeout = 60 * time.Second
 	}
 
+	pc.conn.SetReadLimit(picoMaxWSReadBytes)
 	_ = pc.conn.SetReadDeadline(time.Now().Add(readTimeout))
 	pc.conn.SetPongHandler(func(appData string) error {
 		_ = pc.conn.SetReadDeadline(time.Now().Add(readTimeout))

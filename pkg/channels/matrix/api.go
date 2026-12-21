@@ -93,7 +93,18 @@ func (c *MatrixChannel) ensureLoggedIn(ctx context.Context) error {
 	return nil
 }
 
+func (c *MatrixChannel) syncClient() *http.Client {
+	if c.syncHTTPClient != nil {
+		return c.syncHTTPClient
+	}
+	return c.httpClient
+}
+
 func (c *MatrixChannel) doJSON(ctx context.Context, method, path string, body, out any) error {
+	return c.doJSONWithClient(ctx, c.httpClient, method, path, body, out)
+}
+
+func (c *MatrixChannel) doJSONWithClient(ctx context.Context, client *http.Client, method, path string, body, out any) error {
 	var reader io.Reader
 	if body != nil {
 		payload, err := json.Marshal(body)
@@ -115,7 +126,7 @@ func (c *MatrixChannel) doJSON(ctx context.Context, method, path string, body, o
 		req.Header.Set("Authorization", "Bearer "+c.accessToken)
 	}
 
-	resp, err := c.httpClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("matrix: %s %s: %w", method, path, err)
 	}
@@ -192,7 +203,7 @@ func (c *MatrixChannel) syncOnce(ctx context.Context) error {
 		path += "&since=" + url.QueryEscape(since)
 	}
 	var resp syncResponse
-	if err := c.doJSON(ctx, http.MethodGet, path, nil, &resp); err != nil {
+	if err := c.doJSONWithClient(ctx, c.syncClient(), http.MethodGet, path, nil, &resp); err != nil {
 		return err
 	}
 	return c.handleSyncResponse(ctx, &resp)

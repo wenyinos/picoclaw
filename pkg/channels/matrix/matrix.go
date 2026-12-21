@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
@@ -30,6 +31,7 @@ const (
 	threadSuffix = ":thread:"
 
 	defaultMaxAttachmentBytes int64 = 50 << 20
+	defaultAPITimeout               = 30 * time.Second
 )
 
 // matrixE2EE is the optional encryption backend. It is implemented only in
@@ -59,9 +61,10 @@ type MatrixChannel struct {
 	userID        string
 	accessToken   string
 	deviceID      string
-	workspace     string
-	httpClient    *http.Client
-	syncStorePath string
+	workspace      string
+	httpClient     *http.Client
+	syncHTTPClient *http.Client
+	syncStorePath  string
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -126,9 +129,10 @@ func NewMatrixChannel(
 		homeserver:    homeserver,
 		userID:        strings.TrimSpace(cfg.UserID),
 		accessToken:   strings.TrimSpace(cfg.AccessToken.String()),
-		deviceID:      strings.TrimSpace(cfg.DeviceID),
-		httpClient:    &http.Client{Timeout: 0},
-		syncStorePath: resolveSyncStorePath(cfg),
+		deviceID:       strings.TrimSpace(cfg.DeviceID),
+		httpClient:     &http.Client{Timeout: defaultAPITimeout},
+		syncHTTPClient: &http.Client{Timeout: 0},
+		syncStorePath:  resolveSyncStorePath(cfg),
 		directRooms:   map[string]bool{},
 		joinedCount:   map[string]int{},
 		sentEvents:    map[string]struct{}{},

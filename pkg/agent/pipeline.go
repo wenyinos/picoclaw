@@ -29,7 +29,7 @@ func NewPipeline(al *AgentLoop) *Pipeline {
 	return &Pipeline{
 		Bus:            al.bus,
 		Cfg:            al.GetConfig(),
-		ContextManager: al.contextManager,
+		ContextManager: al.getContextManager(),
 		Hooks:          al.hooks,
 		Fallback:       al.fallback,
 		ChannelManager: al.channelManager,

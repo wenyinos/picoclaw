@@ -13,6 +13,7 @@ import {
 import { Link } from "@tanstack/react-router"
 import * as React from "react"
 import { useTranslation } from "react-i18next"
+import { toast } from "sonner"
 
 import { postLauncherDashboardLogout } from "@/api/launcher-auth"
 import {
@@ -82,8 +83,26 @@ export function AppHeader() {
   const [showLogoutDialog, setShowLogoutDialog] = React.useState(false)
 
   const handleLogout = async () => {
-    await postLauncherDashboardLogout()
-    globalThis.location.assign("/launcher-login")
+    try {
+      const ok = await postLauncherDashboardLogout()
+      if (!ok) {
+        toast.error(
+          t("header.logout.failed", {
+            defaultValue: "Failed to sign out. Please try again.",
+          }),
+        )
+        return
+      }
+      globalThis.location.assign("/launcher-login")
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : t("header.logout.failed", {
+              defaultValue: "Failed to sign out. Please try again.",
+            }),
+      )
+    }
   }
 
   const handleGatewayToggle = () => {

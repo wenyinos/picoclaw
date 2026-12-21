@@ -31,11 +31,17 @@ import (
 	"github.com/sipeed/picoclaw/web/backend/utils"
 )
 
+// gatewayLifecycleMu serializes gateway start, stop, restart, and auto-start
+// transitions across concurrent callers without holding gateway.mu across
+// blocking process waits or config operations.
+var gatewayLifecycleMu sync.Mutex
+
 // gateway holds the state for the managed gateway process.
 var gateway = struct {
 	mu                  sync.Mutex
 	cmd                 *exec.Cmd
-	owned               bool // true if we started the process, false if we attached to an existing one
+	done                chan struct{} // closed after pipes reach EOF and cmd.Wait returns (owned processes only)
+	owned               bool          // true if we started the process, false if we attached to an existing one
 	bootDefaultModel    string
 	bootConfigSignature string
 	runtimeStatus       string
@@ -315,6 +321,9 @@ func (h *Handler) registerGatewayRoutes(mux *http.ServeMux) {
 // TryAutoStartGateway checks whether gateway start preconditions are met and
 // starts it when possible. Intended to be called by the backend at startup.
 func (h *Handler) TryAutoStartGateway() {
+	gatewayLifecycleMu.Lock()
+	defer gatewayLifecycleMu.Unlock()
+
 	// Check PID file first to detect an already-running gateway.
 	pidData := h.sanitizeGatewayPidData(ppid.ReadPidFileWithCheck(globalConfigDir()), nil)
 	if pidData != nil {
@@ -973,6 +982,7 @@ func attachToGatewayProcessLocked(pid int, cfg *config.Config) error {
 	}
 
 	gateway.cmd = &exec.Cmd{Process: process}
+	gateway.done = nil
 	gateway.owned = false // We didn't start this process
 	setGatewayRuntimeStatusLocked("running")
 
@@ -999,6 +1009,7 @@ func gatewayStatusWithoutHealthLocked() string {
 		// running state once the tracked process exits.
 		if !isCmdProcessAliveLocked(gateway.cmd) {
 			gateway.cmd = nil
+			gateway.done = nil
 			gateway.owned = false
 			gateway.bootDefaultModel = ""
 			gateway.bootConfigSignature = ""
@@ -1034,6 +1045,9 @@ func waitForGatewayProcessExit(cmd *exec.Cmd, timeout time.Duration) bool {
 // is properly terminated. It only stops processes that were started by this handler,
 // not processes that were attached to from existing instances.
 func (h *Handler) StopGateway() {
+	gatewayLifecycleMu.Lock()
+	defer gatewayLifecycleMu.Unlock()
+
 	gateway.mu.Lock()
 	defer gateway.mu.Unlock()
 
@@ -1080,6 +1094,7 @@ func stopGatewayLocked() (int, error) {
 
 	logger.InfoC("gateway", fmt.Sprintf("Sent stop signal to gateway (PID: %d)", pid))
 	gateway.cmd = nil
+	gateway.done = nil
 	gateway.owned = false
 	gateway.bootDefaultModel = ""
 	gateway.pidData = nil
@@ -1122,9 +1137,31 @@ func (h *Handler) applyPendingMemoryRestore() error {
 	return nil
 }
 
-func stopGatewayProcessForRestart(cmd *exec.Cmd) error {
+func waitForGatewayProcessExitWithDone(cmd *exec.Cmd, done <-chan struct{}, timeout time.Duration) bool {
+	if cmd == nil || cmd.Process == nil {
+		return true
+	}
+	if done != nil {
+		timer := time.NewTimer(timeout)
+		defer timer.Stop()
+		select {
+		case <-done:
+			return true
+		case <-timer.C:
+			return !isCmdProcessAliveLocked(cmd)
+		}
+	}
+	return waitForGatewayProcessExit(cmd, timeout)
+}
+
+func stopGatewayProcessForRestart(cmd *exec.Cmd, done ...<-chan struct{}) error {
 	if cmd == nil || cmd.Process == nil || !isCmdProcessAliveLocked(cmd) {
 		return nil
+	}
+
+	var doneCh <-chan struct{}
+	if len(done) > 0 {
+		doneCh = done[0]
 	}
 
 	var stopErr error
@@ -1137,7 +1174,7 @@ func stopGatewayProcessForRestart(cmd *exec.Cmd) error {
 		return fmt.Errorf("failed to stop existing gateway: %w", stopErr)
 	}
 
-	if waitForGatewayProcessExit(cmd, gatewayRestartGracePeriod) {
+	if waitForGatewayProcessExitWithDone(cmd, doneCh, gatewayRestartGracePeriod) {
 		return nil
 	}
 
@@ -1146,7 +1183,7 @@ func stopGatewayProcessForRestart(cmd *exec.Cmd) error {
 		if killErr != nil && isCmdProcessAliveLocked(cmd) {
 			return fmt.Errorf("failed to force-stop existing gateway: %w", killErr)
 		}
-		if waitForGatewayProcessExit(cmd, gatewayRestartForceKillWindow) {
+		if waitForGatewayProcessExitWithDone(cmd, doneCh, gatewayRestartForceKillWindow) {
 			return nil
 		}
 	}
@@ -1212,7 +1249,9 @@ func (h *Handler) startGatewayLocked(initialStatus string, existingPid int) (int
 		return 0, fmt.Errorf("failed to start gateway: %w", err)
 	}
 
+	done := make(chan struct{})
 	gateway.cmd = cmd
+	gateway.done = done
 	gateway.owned = true // We started this process
 	gateway.bootDefaultModel = defaultModelName
 	gateway.bootConfigSignature = computeConfigSignature(cfg)
@@ -1220,12 +1259,23 @@ func (h *Handler) startGatewayLocked(initialStatus string, existingPid int) (int
 	pid = cmd.Process.Pid
 	logger.InfoC("gateway", fmt.Sprintf("Started picoclaw gateway (PID: %d) from %s", pid, execPath))
 
-	// Capture stdout/stderr in background
-	go scanPipe(stdoutPipe, gateway.logs)
-	go scanPipe(stderrPipe, gateway.logs)
+	// Capture stdout/stderr in background and wait for EOF before cmd.Wait to
+	// avoid truncating trailing output or racing with pipe closure.
+	var pipeWG sync.WaitGroup
+	pipeWG.Add(2)
+	go func() {
+		defer pipeWG.Done()
+		scanPipe(stdoutPipe, gateway.logs)
+	}()
+	go func() {
+		defer pipeWG.Done()
+		scanPipe(stderrPipe, gateway.logs)
+	}()
 
 	// Wait for exit in background and clean up
 	go func() {
+		defer close(done)
+		pipeWG.Wait()
 		if err := cmd.Wait(); err != nil {
 			logger.ErrorC("gateway", fmt.Sprintf("Gateway process exited: %v", err))
 		} else {
@@ -1235,6 +1285,7 @@ func (h *Handler) startGatewayLocked(initialStatus string, existingPid int) (int
 		gateway.mu.Lock()
 		if gateway.cmd == cmd {
 			gateway.cmd = nil
+			gateway.done = nil
 			gateway.bootDefaultModel = ""
 			gateway.bootConfigSignature = ""
 			if gateway.runtimeStatus != "restarting" {
@@ -1261,16 +1312,7 @@ func (h *Handler) startGatewayLocked(initialStatus string, existingPid int) (int
 				gateway.mu.Lock()
 				if gateway.cmd == cmd {
 					gateway.pidData = pd
-					var picoCfg config.PicoSettings
-					if bc := cfg.Channels.GetByType(config.ChannelPico); bc != nil {
-						decoded, err := bc.GetDecoded()
-						if err == nil && decoded != nil {
-							if p, ok := decoded.(*config.PicoSettings); ok {
-								picoCfg = *p
-							}
-						}
-					}
-					gateway.picoToken = picoCfg.Token.String()
+					refreshPicoTokensLocked(h.configPath)
 					setGatewayRuntimeStatusLocked("running")
 				}
 				gateway.mu.Unlock()
@@ -1306,6 +1348,9 @@ func (h *Handler) startGatewayLocked(initialStatus string, existingPid int) (int
 //
 //	POST /api/gateway/start
 func (h *Handler) handleGatewayStart(w http.ResponseWriter, r *http.Request) {
+	gatewayLifecycleMu.Lock()
+	defer gatewayLifecycleMu.Unlock()
+
 	// Check PID file first to detect an already-running gateway.
 	pidData := h.sanitizeGatewayPidData(ppid.ReadPidFileWithCheck(globalConfigDir()), nil)
 	if pidData != nil {
@@ -1404,6 +1449,9 @@ func (h *Handler) handleGatewayStart(w http.ResponseWriter, r *http.Request) {
 //
 //	POST /api/gateway/stop
 func (h *Handler) handleGatewayStop(w http.ResponseWriter, r *http.Request) {
+	gatewayLifecycleMu.Lock()
+	defer gatewayLifecycleMu.Unlock()
+
 	gateway.mu.Lock()
 	defer gateway.mu.Unlock()
 
@@ -1432,6 +1480,9 @@ func (h *Handler) handleGatewayStop(w http.ResponseWriter, r *http.Request) {
 // that stops the current gateway (if running) and starts a new one.
 // Returns the PID of the new gateway process or an error.
 func (h *Handler) RestartGateway() (int, error) {
+	gatewayLifecycleMu.Lock()
+	defer gatewayLifecycleMu.Unlock()
+
 	ready, reason, err := h.gatewayStartReady()
 	if err != nil {
 		return 0, fmt.Errorf("failed to validate gateway start conditions: %w", err)
@@ -1442,6 +1493,7 @@ func (h *Handler) RestartGateway() (int, error) {
 
 	gateway.mu.Lock()
 	previousCmd := gateway.cmd
+	previousDone := gateway.done
 	previousOwned := gateway.owned
 	setGatewayRuntimeStatusLocked("restarting")
 	gateway.mu.Unlock()
@@ -1458,13 +1510,14 @@ func (h *Handler) RestartGateway() (int, error) {
 		}
 	}
 
-	if err = stopGatewayProcessForRestart(previousCmd); err != nil {
+	if err = stopGatewayProcessForRestart(previousCmd, previousDone); err != nil {
 		gateway.mu.Lock()
 		if gateway.cmd == previousCmd {
 			if isCmdProcessAliveLocked(previousCmd) {
 				setGatewayRuntimeStatusLocked("running")
 			} else {
 				gateway.cmd = nil
+				gateway.done = nil
 				gateway.bootDefaultModel = ""
 				setGatewayRuntimeStatusLocked("error")
 			}
@@ -1477,6 +1530,7 @@ func (h *Handler) RestartGateway() (int, error) {
 		gateway.mu.Lock()
 		if gateway.cmd == previousCmd {
 			gateway.cmd = nil
+			gateway.done = nil
 			gateway.bootDefaultModel = ""
 		}
 		setGatewayRuntimeStatusLocked("error")
@@ -1493,6 +1547,7 @@ func (h *Handler) RestartGateway() (int, error) {
 	gateway.mu.Lock()
 	if gateway.cmd == previousCmd {
 		gateway.cmd = nil
+		gateway.done = nil
 		gateway.bootDefaultModel = ""
 	}
 	if changed {
@@ -1501,6 +1556,7 @@ func (h *Handler) RestartGateway() (int, error) {
 	pid, err := h.startGatewayLocked("restarting", 0)
 	if err != nil {
 		gateway.cmd = nil
+		gateway.done = nil
 		gateway.bootDefaultModel = ""
 		setGatewayRuntimeStatusLocked("error")
 	}

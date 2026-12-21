@@ -111,6 +111,7 @@ func resetGatewayTestState(t *testing.T) {
 
 		gateway.mu.Lock()
 		gateway.cmd = nil
+		gateway.done = nil
 		gateway.pidData = nil
 		gateway.owned = false
 		gateway.bootDefaultModel = ""
@@ -2571,4 +2572,124 @@ func TestComputeConfigSignature_SendTTSAndSerialToggleWithoutChatScopeChange(t *
 	if computeConfigSignature(serialCfg) == baseSig {
 		t.Fatal("toggling Tools.Serial.Enabled without changing ChatScope must change computeConfigSignature")
 	}
+}
+
+func TestStartGatewayLocked_WaitsForPipesAndClosesDone(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("sh script differs on Windows")
+	}
+
+	h := newGatewayStartTestHandler(t)
+	gatewayExecCommand = func(_ string, _ ...string) *exec.Cmd {
+		return exec.Command("sh", "-c", "echo stdout-final-line; echo stderr-final-line >&2")
+	}
+
+	gateway.mu.Lock()
+	pid, err := h.startGatewayLocked("starting", 0)
+	done := gateway.done
+	gateway.mu.Unlock()
+	if err != nil {
+		t.Fatalf("startGatewayLocked() error = %v", err)
+	}
+	if pid <= 0 {
+		t.Fatalf("startGatewayLocked() pid = %d, want > 0", pid)
+	}
+	if done == nil {
+		t.Fatal("expected gateway.done channel to be initialized for owned process")
+	}
+
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for gateway.done to close")
+	}
+
+	lines, _, _ := gateway.logs.LinesSince(0)
+	joined := strings.Join(lines, "\n")
+	if !strings.Contains(joined, "stdout-final-line") {
+		t.Fatalf("expected stdout-final-line in logs, got %q", joined)
+	}
+	if !strings.Contains(joined, "stderr-final-line") {
+		t.Fatalf("expected stderr-final-line in logs, got %q", joined)
+	}
+
+	gateway.mu.Lock()
+	cmd := gateway.cmd
+	doneAfter := gateway.done
+	gateway.mu.Unlock()
+	if cmd != nil || doneAfter != nil {
+		t.Fatalf("expected gateway.cmd and gateway.done to be cleared after exit, got cmd=%v done=%v", cmd, doneAfter)
+	}
+}
+
+func TestStartGatewayLocked_ProbeRefreshesLatestPicoToken(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("sleep command differs on Windows")
+	}
+
+	h := newGatewayStartTestHandler(t)
+	cfg, err := config.LoadConfig(h.configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig() error = %v", err)
+	}
+	bc := cfg.Channels.GetByType(config.ChannelPico)
+	if bc == nil {
+		t.Fatal("expected pico channel in default config")
+	}
+	decoded, err := bc.GetDecoded()
+	if err != nil || decoded == nil {
+		t.Fatalf("bc.GetDecoded() err=%v decoded=%v", err, decoded)
+	}
+	picoCfg, ok := decoded.(*config.PicoSettings)
+	if !ok {
+		t.Fatalf("unexpected decoded type %T", decoded)
+	}
+	picoCfg.Token = *config.NewSecureString("old-token")
+	if err := config.SaveConfig(h.configPath, cfg); err != nil {
+		t.Fatalf("SaveConfig() error = %v", err)
+	}
+
+	gatewayExecCommand = func(_ string, _ ...string) *exec.Cmd {
+		return exec.Command("sleep", "30")
+	}
+
+	gateway.mu.Lock()
+	pid, err := h.startGatewayLocked("starting", 0)
+	cmd := gateway.cmd
+	done := gateway.done
+	gateway.mu.Unlock()
+	if err != nil {
+		t.Fatalf("startGatewayLocked() error = %v", err)
+	}
+	t.Cleanup(func() {
+		if cmd != nil && cmd.Process != nil {
+			_ = cmd.Process.Kill()
+		}
+		if done != nil {
+			select {
+			case <-done:
+			case <-time.After(2 * time.Second):
+			}
+		}
+	})
+
+	// Update token on disk after start; probe should reload it when pidFile appears.
+	picoCfg.Token = *config.NewSecureString("new-refreshed-token")
+	if err := config.SaveConfig(h.configPath, cfg); err != nil {
+		t.Fatalf("SaveConfig(updated) error = %v", err)
+	}
+	writeTestPidFile(t, ppid.PidFileData{
+		PID:  pid,
+		Host: "127.0.0.1",
+		Port: 18790,
+	})
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if got := picoGatewayProtocol(); got == tokenPrefix+"new-refreshed-token" {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("picoGatewayProtocol() = %q, want %q", picoGatewayProtocol(), tokenPrefix+"new-refreshed-token")
 }

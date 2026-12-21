@@ -16,6 +16,8 @@ import (
 	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
+const whatsappMaxWSReadBytes = 16 << 20 // 16 MiB
+
 type WhatsAppChannel struct {
 	*channels.BaseChannel
 	conn      *websocket.Conn
@@ -67,6 +69,8 @@ func (c *WhatsAppChannel) Start(ctx context.Context) error {
 		c.cancel()
 		return fmt.Errorf("failed to connect to WhatsApp bridge: %w", err)
 	}
+
+	conn.SetReadLimit(whatsappMaxWSReadBytes)
 
 	c.mu.Lock()
 	c.conn = conn
@@ -187,6 +191,7 @@ func (c *WhatsAppChannel) listen() {
 				backoff = min(backoff*2, maxReconnectBackoff)
 				continue
 			}
+			newConn.SetReadLimit(whatsappMaxWSReadBytes)
 			c.mu.Lock()
 			if c.ctx.Err() != nil {
 				c.mu.Unlock()

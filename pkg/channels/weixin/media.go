@@ -766,6 +766,13 @@ func (c *WeixinChannel) uploadLocalFile(
 	toUserID string,
 	mediaType int,
 ) (*uploadedFileInfo, error) {
+	info, err := os.Stat(localPath)
+	if err != nil {
+		return nil, err
+	}
+	if info.Size() > weixinMediaMaxBytes {
+		return nil, fmt.Errorf("media too large: %d bytes", info.Size())
+	}
 	data, err := os.ReadFile(localPath)
 	if err != nil {
 		return nil, err

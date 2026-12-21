@@ -158,6 +158,22 @@ export function EditModelSheet({
       setAsDefault !== model.is_default)
 
   useEffect(() => {
+    if (!open && debounceRef.current) {
+      clearTimeout(debounceRef.current)
+      debounceRef.current = undefined
+    }
+  }, [open])
+
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current) {
+        clearTimeout(debounceRef.current)
+        debounceRef.current = undefined
+      }
+    }
+  }, [])
+
+  useEffect(() => {
     if (model) {
       setForm(buildInitialEditForm(model))
       setSetAsDefault(model.is_default)

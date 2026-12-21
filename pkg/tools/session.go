@@ -15,6 +15,69 @@ const maxOutputBufferSize = 1 * 1024 * 1024 // 1MB
 
 const outputTruncateMarker = "\n... [output truncated, exceeded 1MB]\n"
 
+// limitedBuffer is a concurrency-safe byte buffer capped at max bytes.
+// Once full, it records a single truncation marker and discards further bytes
+// while reporting success to writers so subprocess pipes do not block.
+type limitedBuffer struct {
+	mu        sync.Mutex
+	buf       bytes.Buffer
+	max       int
+	truncated bool
+}
+
+func newLimitedBuffer(max int) *limitedBuffer {
+	if max <= 0 {
+		max = maxOutputBufferSize
+	}
+	return &limitedBuffer{max: max}
+}
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	if len(p) == 0 {
+		return 0, nil
+	}
+	remain := b.max - b.buf.Len()
+	if remain <= 0 {
+		if !b.truncated {
+			b.buf.WriteString(outputTruncateMarker)
+			b.truncated = true
+		}
+		return len(p), nil
+	}
+	if len(p) > remain {
+		b.buf.Write(p[:remain])
+		if !b.truncated {
+			b.buf.WriteString(outputTruncateMarker)
+			b.truncated = true
+		}
+		return len(p), nil
+	}
+	b.buf.Write(p)
+	return len(p), nil
+}
+
+func (b *limitedBuffer) Len() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Len()
+}
+
+func (b *limitedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func (b *limitedBuffer) Reset() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.buf.Reset()
+	b.truncated = false
+}
+
 // PtyKeyMode represents arrow key encoding mode for PTY sessions.
 // Programs send smkx/rmkx sequences to switch between CSI and SS3 modes.
 type PtyKeyMode uint8
@@ -45,7 +108,9 @@ type ProcessSession struct {
 	Status          string
 	stdinWriter     io.Writer
 	stdoutPipe      io.Reader
-	outputBuffer    *bytes.Buffer
+	stdoutReader    io.ReadCloser
+	stderrReader    io.ReadCloser
+	outputBuffer    *limitedBuffer
 	outputTruncated bool
 	ptyMaster       *os.File
 
@@ -112,9 +177,31 @@ func (s *ProcessSession) killProcess() error {
 		return err
 	}
 
+	s.closeHandlesLocked()
 	s.Status = "done"
 	s.ExitCode = -1
 	return nil
+}
+
+func (s *ProcessSession) closeHandlesLocked() {
+	if s.ptyMaster != nil {
+		_ = s.ptyMaster.Close()
+		s.ptyMaster = nil
+	}
+	if s.stdinWriter != nil {
+		if closer, ok := s.stdinWriter.(io.Closer); ok {
+			_ = closer.Close()
+		}
+		s.stdinWriter = nil
+	}
+	if s.stdoutReader != nil {
+		_ = s.stdoutReader.Close()
+		s.stdoutReader = nil
+	}
+	if s.stderrReader != nil {
+		_ = s.stderrReader.Close()
+		s.stderrReader = nil
+	}
 }
 
 func (s *ProcessSession) Kill() error {

@@ -652,35 +652,50 @@ func (al *AgentLoop) activeRequestsDec() {
 }
 
 func (al *AgentLoop) waitForActiveRequests(ctx context.Context, timeout time.Duration) bool {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
 	al.activeReqMu.Lock()
+	defer al.activeReqMu.Unlock()
 	if al.activeReqCount == 0 {
-		al.activeReqMu.Unlock()
 		return true
 	}
 
 	// Wake blocked Wait() callers on timeout or context cancellation.
-	var timedOut bool
+	// Guard callbacks with waiting so late callbacks after return cannot
+	// touch stack state or leak goroutines/timers.
+	waiting := true
+	timedOut := false
+	defer func() {
+		waiting = false
+	}()
+
 	if timeout > 0 {
-		time.AfterFunc(timeout, func() {
+		timer := time.AfterFunc(timeout, func() {
 			al.activeReqMu.Lock()
-			timedOut = true
-			al.activeReqCond.Broadcast()
+			if waiting {
+				timedOut = true
+				al.activeReqCond.Broadcast()
+			}
 			al.activeReqMu.Unlock()
 		})
+		defer timer.Stop()
 	}
-	go func() {
-		<-ctx.Done()
+
+	stopCtx := context.AfterFunc(ctx, func() {
 		al.activeReqMu.Lock()
-		al.activeReqCond.Broadcast()
+		if waiting {
+			al.activeReqCond.Broadcast()
+		}
 		al.activeReqMu.Unlock()
-	}()
+	})
+	defer stopCtx()
 
 	for al.activeReqCount > 0 && !timedOut && ctx.Err() == nil {
 		al.activeReqCond.Wait()
 	}
-	result := al.activeReqCount == 0
-	al.activeReqMu.Unlock()
-	return result
+	return al.activeReqCount == 0
 }
 
 func (al *AgentLoop) closeReloadedProvider(ctx context.Context, provider providers.StatefulProvider) {

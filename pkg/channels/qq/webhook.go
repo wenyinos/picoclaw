@@ -2,6 +2,7 @@ package qq
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -15,7 +16,7 @@ import (
 
 var _ channels.WebhookHandler = (*QQChannel)(nil)
 
-const qqWebhookMaxBodySize = 1 << 20 // 1 MiB
+const qqWebhookMaxBodySize = 4 << 20 // 4 MiB
 
 type qqWebhookEnvelope struct {
 	Op int             `json:"op"`
@@ -59,6 +60,11 @@ func (c *QQChannel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, qqWebhookMaxBodySize)
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			http.Error(w, "Request entity too large", http.StatusRequestEntityTooLarge)
+			return
+		}
 		http.Error(w, "Bad request", http.StatusBadRequest)
 		return
 	}

@@ -1,7 +1,6 @@
 package tools
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -498,10 +497,13 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string) *ToolResult
 	}
 
 	prepareCommandForTermination(cmd)
+	cmd.Cancel = func() error { return terminateProcessTree(cmd) }
+	cmd.WaitDelay = 2 * time.Second
 
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	stdout := newLimitedBuffer(maxOutputBufferSize)
+	stderr := newLimitedBuffer(maxOutputBufferSize)
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
 
 	// Route shell execution through the shared isolation entry point so exec tool
 	// subprocesses receive the same isolation policy as other integrations.
@@ -531,11 +533,15 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string) *ToolResult
 	var err error
 	select {
 	case err = <-done:
+		if cmdCtx.Err() != nil {
+			_ = terminateProcessTree(cmd)
+		}
 	case <-cmdCtx.Done():
 		_ = terminateProcessTree(cmd)
 		select {
 		case err = <-done:
 		case <-time.After(2 * time.Second):
+			_ = terminateProcessTree(cmd)
 			if cmd.Process != nil {
 				_ = cmd.Process.Kill()
 			}
@@ -628,12 +634,14 @@ func (t *ExecTool) runBackground(ctx context.Context, command, cwd string, ptyEn
 	var stdoutReader io.ReadCloser
 	var stderrReader io.ReadCloser
 	var stdinWriter io.WriteCloser
+	var ttyFile *os.File
 
 	if ptyEnabled {
 		ptmx, tty, err := pty.Open()
 		if err != nil {
 			return ErrorResult(fmt.Sprintf("failed to create PTY: %v", err))
 		}
+		ttyFile = tty
 
 		cmd.Stdin = tty
 		cmd.Stdout = tty
@@ -652,12 +660,17 @@ func (t *ExecTool) runBackground(ctx context.Context, command, cwd string, ptyEn
 		}
 		stderrReader, err = cmd.StderrPipe()
 		if err != nil {
+			_ = stdoutReader.Close()
 			return ErrorResult(fmt.Sprintf("failed to create stderr pipe: %v", err))
 		}
 		stdinWriter, err = cmd.StdinPipe()
 		if err != nil {
+			_ = stdoutReader.Close()
+			_ = stderrReader.Close()
 			return ErrorResult(fmt.Sprintf("failed to create stdin pipe: %v", err))
 		}
+		session.stdoutReader = stdoutReader
+		session.stderrReader = stderrReader
 		session.stdoutPipe = io.MultiReader(stdoutReader, stderrReader)
 		session.stdinWriter = stdinWriter
 	}
@@ -669,17 +682,25 @@ func (t *ExecTool) runBackground(ctx context.Context, command, cwd string, ptyEn
 		AllowNetwork: t.allowNetwork,
 		Mode:         t.isolationMode,
 	}); err != nil {
-		if session.ptyMaster != nil {
-			_ = session.ptyMaster.Close()
+		if ttyFile != nil {
+			_ = ttyFile.Close()
 		}
+		session.mu.Lock()
+		session.closeHandlesLocked()
+		session.mu.Unlock()
 		return ErrorResult(fmt.Sprintf("failed to start command: %v", err))
+	}
+	if ttyFile != nil {
+		// Parent does not need the slave PTY after the child has inherited it;
+		// keeping it open prevents EOF/EIO on ptyMaster after child exit.
+		_ = ttyFile.Close()
 	}
 
 	session.PID = cmd.Process.Pid
 	setSessionOwner(sessionID, callerSessionOwner(ctx))
 	t.sessionManager.Add(session)
 
-	session.outputBuffer = &bytes.Buffer{}
+	session.outputBuffer = newLimitedBuffer(maxOutputBufferSize)
 
 	// PTY mode: read from ptyMaster and wait for process
 	// Note: On Linux, closing ptyMaster doesn't interrupt blocking Read() calls,
@@ -726,16 +747,7 @@ func (t *ExecTool) runBackground(ctx context.Context, command, cwd string, ptyEn
 						session.SetPtyKeyMode(mode)
 					}
 
-					session.mu.Lock()
-					if session.outputBuffer.Len() >= maxOutputBufferSize {
-						if !session.outputTruncated {
-							session.outputBuffer.WriteString(outputTruncateMarker)
-							session.outputTruncated = true
-						}
-					} else {
-						session.outputBuffer.Write(buf[:n])
-					}
-					session.mu.Unlock()
+					_, _ = session.outputBuffer.Write(buf[:n])
 				}
 				if err != nil {
 					break
@@ -743,66 +755,44 @@ func (t *ExecTool) runBackground(ctx context.Context, command, cwd string, ptyEn
 			}
 		}()
 	} else {
-		// Non-PTY mode: single goroutine reads pipes.
-		// When Read() returns EOF (pipe closed), we break.
-		// When process exits, OS closes pipe write end → Read() returns EOF → we exit.
-		go func() {
+		// Non-PTY mode: drain stdout and stderr concurrently with a WaitGroup
+		// so a full stderr pipe cannot deadlock a process waiting to write.
+		drainPipe := func(name string, reader io.ReadCloser, wg *sync.WaitGroup) {
+			defer wg.Done()
 			defer func() {
 				if r := recover(); r != nil {
 					logger.ErrorCF("shell", "pipe read goroutine panic recovered",
 						map[string]any{
+							"pipe":  name,
 							"panic": fmt.Sprintf("%v", r),
 							"stack": string(debug.Stack()),
 						})
 				}
 			}()
 			buf := make([]byte, 4096)
-
-			// Read stdout
 			for {
-				n, err := stdoutReader.Read(buf)
+				n, err := reader.Read(buf)
 				if n > 0 {
-					session.mu.Lock()
-					if session.outputBuffer.Len() >= maxOutputBufferSize {
-						if !session.outputTruncated {
-							session.outputBuffer.WriteString(outputTruncateMarker)
-							session.outputTruncated = true
-						}
-					} else {
-						session.outputBuffer.Write(buf[:n])
-					}
-					session.mu.Unlock()
+					_, _ = session.outputBuffer.Write(buf[:n])
 				}
 				if err != nil {
 					break
 				}
 			}
+		}
 
-			// Read stderr
-			for {
-				n, err := stderrReader.Read(buf)
-				if n > 0 {
-					session.mu.Lock()
-					if session.outputBuffer.Len() >= maxOutputBufferSize {
-						if !session.outputTruncated {
-							session.outputBuffer.WriteString(outputTruncateMarker)
-							session.outputTruncated = true
-						}
-					} else {
-						session.outputBuffer.Write(buf[:n])
-					}
-					session.mu.Unlock()
-				}
-				if err != nil {
-					break
-				}
-			}
+		go func() {
+			var readWG sync.WaitGroup
+			readWG.Add(2)
+			go drainPipe("stdout", stdoutReader, &readWG)
+			go drainPipe("stderr", stderrReader, &readWG)
+			readWG.Wait()
 
 			// All pipes closed, get exit status
 			if stdinWriter != nil {
 				_ = stdinWriter.Close()
 			}
-			cmd.Wait()
+			_ = cmd.Wait()
 
 			session.mu.Lock()
 			if cmd.ProcessState != nil {

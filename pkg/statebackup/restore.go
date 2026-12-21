@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/fileutil"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/memstore"
 	"github.com/sipeed/picoclaw/pkg/resourcelock"
@@ -399,17 +400,7 @@ func writeRollbackManifest(dir string, manifest rollbackManifest) error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(dir, rollbackManifestName)
-	tmp := path + ".tmp-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	_ = os.Remove(path)
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return fileutil.WriteFileAtomic(filepath.Join(dir, rollbackManifestName), data, 0o600)
 }
 
 func readRollbackManifest(dir string) (rollbackManifest, error) {
@@ -478,10 +469,6 @@ func moveCurrentInstall(home, configPath, workspace, rollbackDir string) error {
 		return fmt.Errorf("statebackup: write rollback manifest: %w", err)
 	}
 	undo := func() error {
-		manifest, readErr := readRollbackManifest(rollbackDir)
-		if readErr != nil {
-			return readErr
-		}
 		var firstErr error
 		for i := len(manifest.Moves) - 1; i >= 0; i-- {
 			move := manifest.Moves[i]
@@ -614,7 +601,7 @@ func rewriteWorkspaceConfig(configPath, home, workspace, sourceWorkspace string)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(configPath, append(out, '\n'), 0o600)
+	return fileutil.WriteFileAtomic(configPath, append(out, '\n'), 0o600)
 }
 
 func validateRestoredMemory(ctx context.Context, cfg *config.Config, targetWorkspace string, migrate bool) (*memstore.RestoreHealth, bool, error) {
@@ -657,6 +644,9 @@ func validateRestoredMemory(ctx context.Context, cfg *config.Config, targetWorks
 
 func rollbackFull(home, configPath, workspace, rollbackDir string, installed []string) error {
 	manifest, manifestErr := readRollbackManifest(rollbackDir)
+	if manifestErr != nil {
+		return fmt.Errorf("statebackup: rollback aborted because manifest is unreadable (originals preserved in %s): %w", rollbackDir, manifestErr)
+	}
 	var firstErr error
 	for i := len(installed) - 1; i >= 0; i-- {
 		if err := os.Remove(installed[i]); err != nil && !errors.Is(err, os.ErrNotExist) && firstErr == nil {
@@ -676,9 +666,6 @@ func rollbackFull(home, configPath, workspace, rollbackDir string, installed []s
 		if err := os.RemoveAll(filepath.Join(home, name)); err != nil && firstErr == nil {
 			firstErr = err
 		}
-	}
-	if manifestErr != nil {
-		return fmt.Errorf("statebackup: rollback incomplete (originals preserved in %s): %w", rollbackDir, manifestErr)
 	}
 	for i := len(manifest.Moves) - 1; i >= 0; i-- {
 		move := manifest.Moves[i]
@@ -726,17 +713,7 @@ func writePending(home string, pending pendingRestore) error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(home, pendingName)
-	tmp := path + ".tmp-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	_ = os.Remove(path)
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return fileutil.WriteFileAtomic(filepath.Join(home, pendingName), data, 0o600)
 }
 
 func readPending(home string) (*pendingRestore, error) {
@@ -762,17 +739,7 @@ func writeLastReport(home string, report RestoreReport) error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(home, lastReportName)
-	tmp := path + ".tmp-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	_ = os.Remove(path)
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return fileutil.WriteFileAtomic(filepath.Join(home, lastReportName), data, 0o600)
 }
 
 // LastReport returns the most recent applied full restore.
@@ -838,7 +805,6 @@ func copyFileAtomic(src, dst string) error {
 		_ = os.Remove(tmp)
 		return err
 	}
-	_ = os.Remove(dst)
 	if err := os.Rename(tmp, dst); err != nil {
 		_ = os.Remove(tmp)
 		return err

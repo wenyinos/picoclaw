@@ -50,6 +50,8 @@ interface WeixinFormProps {
   arrayFieldResetVersion?: number
 }
 
+const QR_POLL_MAX_DURATION_MS = 5 * 60 * 1000
+
 function asString(value: unknown): string {
   return typeof value === "string" ? value : ""
 }
@@ -96,8 +98,15 @@ export function WeixinForm({
     (id: string) => {
       stopPolling()
       const generation = pollGenerationRef.current
+      const startedAt = Date.now()
       let inFlight = false
       pollTimerRef.current = setInterval(async () => {
+        if (Date.now() - startedAt >= QR_POLL_MAX_DURATION_MS) {
+          stopPolling()
+          setBindState("expired")
+          return
+        }
+        if (typeof document !== "undefined" && document.hidden) return
         if (inFlight) return
         inFlight = true
         try {

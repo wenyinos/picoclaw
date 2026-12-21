@@ -263,11 +263,14 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 			// Session claimed — spawn a worker goroutine that acquires a semaphore
 			// slot. The goroutine is spawned immediately so the main loop keeps
 			// draining the inbound channel. The goroutine blocks on the semaphore.
-			go func(m bus.InboundMessage, ph *turnState) {
+			// Capture the semaphore channel so acquire and release always pair on
+			// the same channel even if ReloadProviderAndConfig rebuilds workerSem.
+			sem := al.getWorkerSem()
+			go func(m bus.InboundMessage, ph *turnState, workerSem chan struct{}) {
 				var releaseSession bool
 				// Acquire semaphore slot (blocks if at capacity)
 				select {
-				case al.workerSem <- struct{}{}:
+				case workerSem <- struct{}{}:
 					// Got slot, start worker
 				case <-ctx.Done():
 					// Context canceled while waiting for a slot — clean up the
@@ -313,7 +316,7 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 							})
 					}
 				}()
-				defer func() { <-al.workerSem }() // Release slot
+				defer func() { <-workerSem }() // Release slot
 				defer al.drainPendingInbound(sessionKey)
 
 				if al.channelManager != nil {
@@ -342,7 +345,7 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 				}
 
 				al.runTurnWithSteering(ctx, m)
-			}(msg, placeholder)
+			}(msg, placeholder, sem)
 
 			// TODO: Re-enable media cleanup after inbound media is properly consumed by the agent.
 			// Currently disabled because files are deleted before the LLM can access their content.
@@ -478,8 +481,14 @@ func (al *AgentLoop) ReloadProviderAndConfig(
 		}
 	}
 
-	// Atomically swap the config and registry under write lock
-	// This ensures readers see a consistent pair
+	// Atomically swap the config, registry, fallback and worker semaphore under write lock.
+	// Readers always see a consistent generation without blocking on close/drain.
+	workerPoolSize := cfg.Agents.Defaults.MaxParallelTurns
+	if workerPoolSize <= 0 {
+		workerPoolSize = 1
+	}
+	newWorkerSem := make(chan struct{}, workerPoolSize)
+
 	al.mu.Lock()
 	oldRegistry := al.registry
 	oldEvolution := al.evolution
@@ -488,6 +497,7 @@ func (al *AgentLoop) ReloadProviderAndConfig(
 	al.cfg = cfg
 	al.registry = registry
 	al.evolution = newEvolution
+	al.workerSem = newWorkerSem
 
 	// Also update fallback chain with new config; rebuild rate limiter registry.
 	newRL := providers.NewRateLimiterRegistry()
@@ -499,6 +509,11 @@ func (al *AgentLoop) ReloadProviderAndConfig(
 	}
 	al.fallback = providers.NewFallbackChain(providers.NewCooldownTracker(), newRL)
 
+	al.mu.Unlock()
+
+	newContextManager := al.resolveContextManagerForConfig(cfg)
+	al.mu.Lock()
+	al.contextManager = newContextManager
 	al.mu.Unlock()
 	al.refreshRuntimeEventLogger(cfg)
 
@@ -529,12 +544,23 @@ func (al *AgentLoop) ReloadProviderAndConfig(
 			map[string]any{"error": err.Error()})
 	}
 
-	// Close old provider after releasing the lock
-	// This prevents blocking readers while closing
-	if oldProvider, ok := extractProvider(oldRegistry); ok {
-		if stateful, ok := oldProvider.(providers.StatefulProvider); ok {
-			al.closeReloadedProvider(ctx, stateful)
+	// Drain in-flight requests after releasing the lock before closing the old
+	// registry and its providers/session stores.
+	if oldRegistry != nil {
+		waitCtx := ctx
+		if waitCtx == nil {
+			waitCtx = context.Background()
 		}
+		if !al.waitForActiveRequests(waitCtx, providerReloadGracePeriod) {
+			fields := map[string]any{"grace_period": providerReloadGracePeriod.String()}
+			if err := waitCtx.Err(); err != nil {
+				fields["error"] = err.Error()
+				logger.WarnCF("agent", "Provider reload interrupted while waiting for in-flight requests", fields)
+			} else {
+				logger.WarnCF("agent", "Provider reload grace period expired with in-flight requests still running", fields)
+			}
+		}
+		oldRegistry.Close()
 	}
 
 	logger.InfoCF("agent", "Provider and config reloaded successfully",
@@ -543,6 +569,18 @@ func (al *AgentLoop) ReloadProviderAndConfig(
 		})
 
 	return nil
+}
+
+func (al *AgentLoop) getWorkerSem() chan struct{} {
+	al.mu.RLock()
+	defer al.mu.RUnlock()
+	return al.workerSem
+}
+
+func (al *AgentLoop) getContextManager() ContextManager {
+	al.mu.RLock()
+	defer al.mu.RUnlock()
+	return al.contextManager
 }
 
 // GetRegistry returns the current registry (thread-safe)

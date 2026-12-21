@@ -15,7 +15,10 @@ import (
 	"strings"
 )
 
-const maxMIMEDepth = 10
+const (
+	maxMIMEDepth      = 10
+	maxEmailPartBytes = 32 << 20 // 32 MiB
+)
 
 // emailAttachment is one decoded MIME attachment. Data is nil when the part
 // exceeded the configured limit (TooLarge is set in that case).
@@ -124,7 +127,11 @@ func walkMIMEPart(
 
 	isAttachment := disposition == "attachment" || filename != ""
 	if isAttachment {
-		data, tooLarge, readErr := readDecodedPart(body, header.Get("Content-Transfer-Encoding"), maxAttachmentBytes)
+		limit := maxAttachmentBytes
+		if limit <= 0 {
+			limit = maxEmailPartBytes
+		}
+		data, tooLarge, readErr := readDecodedPart(body, header.Get("Content-Transfer-Encoding"), limit)
 		if readErr != nil {
 			return fmt.Errorf("email: decode attachment %q: %w", filename, readErr)
 		}
@@ -142,18 +149,24 @@ func walkMIMEPart(
 		if p.Text != "" {
 			return nil
 		}
-		data, _, readErr := readDecodedPart(body, header.Get("Content-Transfer-Encoding"), 0)
+		data, tooLarge, readErr := readDecodedPart(body, header.Get("Content-Transfer-Encoding"), maxEmailPartBytes)
 		if readErr != nil {
 			return nil
+		}
+		if tooLarge {
+			return fmt.Errorf("email: text/plain part exceeds %d bytes", maxEmailPartBytes)
 		}
 		p.Text = normalizeBody(string(data))
 	case "text/html":
 		if p.HTML != "" {
 			return nil
 		}
-		data, _, readErr := readDecodedPart(body, header.Get("Content-Transfer-Encoding"), 0)
+		data, tooLarge, readErr := readDecodedPart(body, header.Get("Content-Transfer-Encoding"), maxEmailPartBytes)
 		if readErr != nil {
 			return nil
+		}
+		if tooLarge {
+			return fmt.Errorf("email: text/html part exceeds %d bytes", maxEmailPartBytes)
 		}
 		p.HTML = string(data)
 	}

@@ -3,6 +3,7 @@ package wecomapp
 import (
 	"crypto/subtle"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -17,7 +18,7 @@ import (
 
 const (
 	defaultWebhookPath  = "/webhook/wecom-app"
-	wecomWebhookMaxBody = 1 << 20 // 1 MiB
+	wecomWebhookMaxBody = 4 << 20 // 4 MiB
 
 	// wecomCallbackMaxSkew bounds callback timestamp drift; replayed requests
 	// and delayed captures outside this window are rejected.
@@ -119,6 +120,11 @@ func (c *WeComAppChannel) handleCallback(w http.ResponseWriter, r *http.Request)
 	r.Body = http.MaxBytesReader(w, r.Body, wecomWebhookMaxBody)
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			http.Error(w, "Request entity too large", http.StatusRequestEntityTooLarge)
+			return
+		}
 		http.Error(w, "Bad request", http.StatusBadRequest)
 		return
 	}

@@ -395,7 +395,11 @@ func (al *AgentLoop) buildCommandsRuntime(
 				opts.Dispatch.SessionScope,
 				opts.Dispatch.SessionAliases,
 			)
-			return al.contextManager.Clear(ctx, opts.SessionKey)
+			cm := al.getContextManager()
+			if cm == nil {
+				return fmt.Errorf("context manager not initialized")
+			}
+			return cm.Clear(ctx, opts.SessionKey)
 		}
 
 		rt.AskSideQuestion = func(ctx context.Context, question string) (string, error) {
@@ -491,14 +495,15 @@ func (al *AgentLoop) buildCommandsRuntime(
 		}
 
 		rt.Compact = func() error {
-			if al.contextManager == nil {
+			cm := al.getContextManager()
+			if cm == nil {
 				return fmt.Errorf("context manager not initialized")
 			}
 			budget := 0
 			if usage := computeContextUsage(agent, opts.SessionKey); usage != nil {
 				budget = usage.CompressAtTokens
 			}
-			return al.contextManager.Compact(ctx, &CompactRequest{
+			return cm.Compact(ctx, &CompactRequest{
 				SessionKey: opts.SessionKey,
 				Reason:     ContextCompressReasonSummarize,
 				Budget:     budget,
