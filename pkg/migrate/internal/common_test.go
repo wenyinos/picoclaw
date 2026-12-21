@@ -52,6 +52,8 @@ func TestRelPathError(t *testing.T) {
 }
 
 func TestResolveTargetHome(t *testing.T) {
+	t.Setenv("PICOCLAW_HOME", "")
+
 	home, err := os.UserHomeDir()
 	require.NoError(t, err)
 
