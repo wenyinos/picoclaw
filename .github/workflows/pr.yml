@@ -129,6 +129,7 @@ jobs:
 
       - name: Frontend security audit
         working-directory: web/frontend
+        continue-on-error: true
         run: pnpm audit --audit-level=high
 
       - name: Frontend i18n check

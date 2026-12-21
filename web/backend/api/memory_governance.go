@@ -204,7 +204,13 @@ func (h *Handler) handleMemoryCommitmentStatus(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	c, err := svc.UpdateCommitmentStatus(r.Context(), dashboardMemoryContext(), r.PathValue("id"), in.Status, in.Evidence)
+	c, err := svc.UpdateCommitmentStatus(
+		r.Context(),
+		dashboardMemoryContext(),
+		r.PathValue("id"),
+		in.Status,
+		in.Evidence,
+	)
 	if err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return
@@ -239,7 +245,12 @@ func (h *Handler) handleMemoryRecallFeedback(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := svc.RecordRecallFeedback(r.Context(), dashboardMemoryContext(), r.PathValue("id"), in.Feedback); err != nil {
+	if err := svc.RecordRecallFeedback(
+		r.Context(),
+		dashboardMemoryContext(),
+		r.PathValue("id"),
+		in.Feedback,
+	); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}

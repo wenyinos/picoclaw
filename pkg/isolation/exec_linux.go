@@ -112,7 +112,10 @@ func prepareExecPlatform(cmd *exec.Cmd, opts ExecStartOptions) error {
 		plan = ensureLinuxMountRule(plan, resolvedPath, resolvedPath, "ro")
 		plan = ensureLinuxMountRule(plan, filepath.Dir(resolvedPath), filepath.Dir(resolvedPath), "ro")
 	}
-	if resolved, resolveErr := filepath.EvalSymlinks(resolvedPath); resolveErr == nil && resolved != resolvedPath && !mountPlanCovers(plan, resolved) {
+	if resolved, resolveErr := filepath.EvalSymlinks(
+		resolvedPath,
+	); resolveErr == nil && resolved != resolvedPath &&
+		!mountPlanCovers(plan, resolved) {
 		plan = ensureLinuxMountRule(plan, resolved, resolved, "ro")
 		plan = ensureLinuxMountRule(plan, filepath.Dir(resolved), filepath.Dir(resolved), "ro")
 	}

@@ -1412,7 +1412,11 @@ func TestCronTool_ExecuteJobRejectsMissingTarget(t *testing.T) {
 	job := &cron.CronJob{ID: "job-no-target"}
 	job.Payload.Message = "no target"
 
-	if _, err := tool.ExecuteJob(context.Background(), job); err == nil || !strings.Contains(err.Error(), "delivery target") {
+	if _, err := tool.ExecuteJob(
+		context.Background(),
+		job,
+	); err == nil ||
+		!strings.Contains(err.Error(), "delivery target") {
 		t.Fatalf("ExecuteJob() error = %v, want delivery target error", err)
 	}
 	if executor.lastPrompt != "" {
@@ -1426,7 +1430,15 @@ func TestCronTool_AddSaveFailureLeavesNoJob(t *testing.T) {
 		t.Fatalf("failed to create directory at store path: %v", err)
 	}
 	cronService := cron.NewCronService(storePath, nil)
-	tool, err := NewCronTool(cronService, &stubJobExecutor{}, bus.NewMessageBus(), t.TempDir(), true, 0, config.DefaultConfig())
+	tool, err := NewCronTool(
+		cronService,
+		&stubJobExecutor{},
+		bus.NewMessageBus(),
+		t.TempDir(),
+		true,
+		0,
+		config.DefaultConfig(),
+	)
 	if err != nil {
 		t.Fatalf("NewCronTool() error: %v", err)
 	}
@@ -1459,7 +1471,15 @@ func TestCronTool_AddImmediateJobExecutesWithCompletePayload(t *testing.T) {
 	}
 	defer cronService.Stop()
 
-	tool, err := NewCronTool(cronService, &stubJobExecutor{}, bus.NewMessageBus(), t.TempDir(), true, 0, config.DefaultConfig())
+	tool, err := NewCronTool(
+		cronService,
+		&stubJobExecutor{},
+		bus.NewMessageBus(),
+		t.TempDir(),
+		true,
+		0,
+		config.DefaultConfig(),
+	)
 	if err != nil {
 		t.Fatalf("NewCronTool() error: %v", err)
 	}

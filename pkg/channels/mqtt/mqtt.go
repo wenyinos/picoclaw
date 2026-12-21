@@ -177,7 +177,9 @@ func tlsConfigForBroker(cfg *config.MQTTSettings) (*tls.Config, error) {
 	keyFile := strings.TrimSpace(cfg.TLSClientKeyFile)
 	if certFile != "" || keyFile != "" {
 		if certFile == "" || keyFile == "" {
-			return nil, fmt.Errorf("mqtt: both tls_client_cert_file and tls_client_key_file are required for client authentication")
+			return nil, fmt.Errorf(
+				"mqtt: both tls_client_cert_file and tls_client_key_file are required for client authentication",
+			)
 		}
 		cert, certErr := tls.LoadX509KeyPair(certFile, keyFile)
 		if certErr != nil {

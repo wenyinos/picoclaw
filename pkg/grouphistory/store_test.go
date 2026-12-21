@@ -148,7 +148,10 @@ func TestRetentionSkipsOldAndSweeps(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.db.Exec(`UPDATE messages SET sent_at = ? WHERE platform_message_id = 'fresh'`, old.Unix()); err != nil {
+	if _, err := store.db.Exec(
+		`UPDATE messages SET sent_at = ? WHERE platform_message_id = 'fresh'`,
+		old.Unix(),
+	); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Sweep(time.Now()); err != nil {
@@ -254,11 +257,18 @@ func TestCaptureAndCloseConcurrentNoPanic(t *testing.T) {
 			defer wg.Done()
 			for i := 0; i < 50; i++ {
 				_ = store.Capture(Inbound{
-					Channel:           "telegram",
-					GroupID:           "chat-race",
-					PlatformMessageID: strings.Repeat("m", 1) + string(rune('0'+worker)) + "-" + string(rune('a'+(i%26))),
-					SentAt:            time.Now(),
-					Text:              "race message",
+					Channel: "telegram",
+					GroupID: "chat-race",
+					PlatformMessageID: strings.Repeat(
+						"m",
+						1,
+					) + string(
+						rune('0'+worker),
+					) + "-" + string(
+						rune('a'+(i%26)),
+					),
+					SentAt: time.Now(),
+					Text:   "race message",
 					Attachments: []Attachment{
 						{Key: "media-0", Name: "f.bin"},
 					},
@@ -302,7 +312,12 @@ func TestTruncateRunesUTF8SafeInCaptureAndQuery(t *testing.T) {
 	// Insert an overlong UTF-8 message directly to verify Query truncation too.
 	if _, err := store.db.Exec(
 		`INSERT INTO messages (group_id, platform_message_id, sent_at, received_at, type, text) VALUES (?, ?, ?, ?, ?, ?)`,
-		groupIDFor("telegram", "", "chat-utf8"), "zh-2", time.Now().Unix(), time.Now().Unix(), "text", longZH,
+		groupIDFor("telegram", "", "chat-utf8"),
+		"zh-2",
+		time.Now().Unix(),
+		time.Now().Unix(),
+		"text",
+		longZH,
 	); err != nil {
 		t.Fatalf("direct insert: %v", err)
 	}

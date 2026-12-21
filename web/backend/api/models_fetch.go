@@ -198,7 +198,7 @@ func validateModelFetchURL(ctx context.Context, u *url.URL) error {
 	// Resolve only when connecting directly or validating before proxy handoff.
 	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
 	if err != nil {
-		return nil
+		return nil //nolint:nilerr // Defer DNS resolution failures to the transport/proxy dialer.
 	}
 	for _, ipAddr := range ips {
 		if isBlockedMetadataIP(ipAddr.IP) {

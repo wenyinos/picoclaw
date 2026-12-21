@@ -8,11 +8,11 @@ type WhatsAppSettings struct {
 	SessionStorePath string `json:"session_store_path" yaml:"-" env:"PICOCLAW_CHANNELS_WHATSAPP_SESSION_STORE_PATH"`
 	// Mode is self|contacts|open for the native implementation. The bridge
 	// implementation keeps its existing behavior.
-	Mode                string              `json:"mode,omitempty"                yaml:"-" env:"PICOCLAW_CHANNELS_WHATSAPP_MODE"`
-	Contacts            FlexibleStringSlice `json:"contacts,omitempty"            yaml:"-" env:"PICOCLAW_CHANNELS_WHATSAPP_CONTACTS"`
-	EditStreaming       bool                `json:"edit_streaming,omitempty"      yaml:"-" env:"PICOCLAW_CHANNELS_WHATSAPP_EDIT_STREAMING"`
+	Mode                string              `json:"mode,omitempty"                  yaml:"-" env:"PICOCLAW_CHANNELS_WHATSAPP_MODE"`
+	Contacts            FlexibleStringSlice `json:"contacts,omitempty"              yaml:"-" env:"PICOCLAW_CHANNELS_WHATSAPP_CONTACTS"`
+	EditStreaming       bool                `json:"edit_streaming,omitempty"        yaml:"-" env:"PICOCLAW_CHANNELS_WHATSAPP_EDIT_STREAMING"`
 	RememberBotMessages bool                `json:"remember_bot_messages,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_WHATSAPP_REMEMBER_BOT_MESSAGES"`
-	MaxAttachmentBytes  int64               `json:"max_attachment_bytes,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_WHATSAPP_MAX_ATTACHMENT_BYTES"`
+	MaxAttachmentBytes  int64               `json:"max_attachment_bytes,omitempty"  yaml:"-" env:"PICOCLAW_CHANNELS_WHATSAPP_MAX_ATTACHMENT_BYTES"`
 }
 
 type TelegramSettings struct {
@@ -29,7 +29,7 @@ type TelegramSettings struct {
 	DMAllowFrom    FlexibleStringSlice `json:"dm_allow_from,omitempty"    yaml:"-" env:"PICOCLAW_CHANNELS_TELEGRAM_DM_ALLOW_FROM"`
 	GroupAllowFrom FlexibleStringSlice `json:"group_allow_from,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_TELEGRAM_GROUP_ALLOW_FROM"`
 	// CommandAllowFrom restricts who may run bot commands. Empty keeps the
-	// historical behaviour where every allowed sender may run commands.
+	// historical behavior where every allowed sender may run commands.
 	CommandAllowFrom FlexibleStringSlice `json:"command_allow_from,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_TELEGRAM_COMMAND_ALLOW_FROM"`
 }
 
@@ -42,9 +42,9 @@ type FeishuSettings struct {
 	IsLark              bool                `json:"is_lark"                     yaml:"-"                            env:"PICOCLAW_CHANNELS_FEISHU_IS_LARK"`
 	Streaming           StreamingConfig     `json:"streaming,omitzero"          yaml:"-"`
 	// StepPushMode selects how task progress is shown: messages, card, live.
-	StepPushMode  string `json:"step_push_mode,omitempty"   yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_STEP_PUSH_MODE"`
-	ReplyInThread bool   `json:"reply_in_thread,omitempty"  yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_REPLY_IN_THREAD"`
-	CardMenu      bool   `json:"card_menu,omitempty"        yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_CARD_MENU"`
+	StepPushMode  string `json:"step_push_mode,omitempty"  yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_STEP_PUSH_MODE"`
+	ReplyInThread bool   `json:"reply_in_thread,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_REPLY_IN_THREAD"`
+	CardMenu      bool   `json:"card_menu,omitempty"       yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_CARD_MENU"`
 	// AutoTopicOnMention opens a thread when a group message mentions the bot
 	// and treats later messages in that thread as mentions.
 	AutoTopicOnMention bool `json:"auto_topic_on_mention,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_AUTO_TOPIC_ON_MENTION"`
@@ -54,16 +54,16 @@ type FeishuSettings struct {
 	AssistantCenterCard bool `json:"assistant_center_card,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_ASSISTANT_CENTER_CARD"`
 	// VoiceEnabled is kept for backwards compatibility; the dashboard and
 	// runtime use the channel-level voice_enabled switch.
-	VoiceEnabled  bool   `json:"voice_enabled,omitempty"    yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_VOICE_ENABLED"`
-	VoiceModel    string `json:"voice_model,omitempty"      yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_VOICE_MODEL"`
-	VoiceTTSModel string `json:"voice_tts_model,omitempty"  yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_VOICE_TTS_MODEL"`
+	VoiceEnabled  bool   `json:"voice_enabled,omitempty"   yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_VOICE_ENABLED"`
+	VoiceModel    string `json:"voice_model,omitempty"     yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_VOICE_MODEL"`
+	VoiceTTSModel string `json:"voice_tts_model,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_VOICE_TTS_MODEL"`
 }
 
 type DiscordSettings struct {
-	Token       SecureString    `json:"token,omitzero" yaml:"token,omitempty" env:"PICOCLAW_CHANNELS_DISCORD_TOKEN"`
-	Proxy       string          `json:"proxy"          yaml:"-"               env:"PICOCLAW_CHANNELS_DISCORD_PROXY"`
-	MentionOnly bool            `json:"mention_only"   yaml:"-"               env:"PICOCLAW_CHANNELS_DISCORD_MENTION_ONLY"`
-	AutoThread  bool            `json:"auto_thread,omitempty" yaml:"-"         env:"PICOCLAW_CHANNELS_DISCORD_AUTO_THREAD"`
+	Token       SecureString    `json:"token,omitzero"        yaml:"token,omitempty" env:"PICOCLAW_CHANNELS_DISCORD_TOKEN"`
+	Proxy       string          `json:"proxy"                 yaml:"-"               env:"PICOCLAW_CHANNELS_DISCORD_PROXY"`
+	MentionOnly bool            `json:"mention_only"          yaml:"-"               env:"PICOCLAW_CHANNELS_DISCORD_MENTION_ONLY"`
+	AutoThread  bool            `json:"auto_thread,omitempty" yaml:"-"               env:"PICOCLAW_CHANNELS_DISCORD_AUTO_THREAD"`
 	Streaming   StreamingConfig `json:"streaming,omitzero"    yaml:"-"`
 }
 
@@ -80,22 +80,22 @@ type MaixCamSettings struct {
 // MaixCamDeviceSettings is one authenticated MaixCam device. Secret is the
 // pre-shared HMAC-SHA256 key for the connection challenge.
 type MaixCamDeviceSettings struct {
-	DeviceID string       `json:"device_id"      yaml:"-"`
+	DeviceID string       `json:"device_id"       yaml:"-"`
 	Secret   SecureString `json:"secret,omitzero" yaml:"secret,omitempty"`
 }
 
 type QQSettings struct {
-	AppID                   string              `json:"app_id"                      yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_APP_ID"`
-	AppSecret               SecureString        `json:"app_secret,omitzero"         yaml:"app_secret,omitempty"   env:"PICOCLAW_CHANNELS_QQ_APP_SECRET"`
-	MaxMessageLength        int                 `json:"max_message_length"          yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_MAX_MESSAGE_LENGTH"`
-	MaxBase64FileSizeMiB    int64               `json:"max_base64_file_size_mib"    yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_MAX_BASE64_FILE_SIZE_MIB"`
-	SendMarkdown            bool                `json:"send_markdown"               yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_SEND_MARKDOWN"`
-	MenuKeyboard            bool                `json:"menu_keyboard"               yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_MENU_KEYBOARD"`
-	ReceiveAllGroupMessages bool                `json:"receive_all_group_messages"  yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_RECEIVE_ALL_GROUP_MESSAGES"`
-	NotifyGroupEvents       bool                `json:"notify_group_events"         yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_NOTIFY_GROUP_EVENTS"`
-	AllowedGroups           FlexibleStringSlice `json:"allowed_groups,omitempty" yaml:"-"                 env:"PICOCLAW_CHANNELS_QQ_ALLOWED_GROUPS"`
-	Transport               string              `json:"transport,omitempty"         yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_TRANSPORT"`
-	WebhookPath             string              `json:"webhook_path,omitempty"      yaml:"-"                      env:"PICOCLAW_CHANNELS_QQ_WEBHOOK_PATH"`
+	AppID                   string              `json:"app_id"                     yaml:"-"                    env:"PICOCLAW_CHANNELS_QQ_APP_ID"`
+	AppSecret               SecureString        `json:"app_secret,omitzero"        yaml:"app_secret,omitempty" env:"PICOCLAW_CHANNELS_QQ_APP_SECRET"`
+	MaxMessageLength        int                 `json:"max_message_length"         yaml:"-"                    env:"PICOCLAW_CHANNELS_QQ_MAX_MESSAGE_LENGTH"`
+	MaxBase64FileSizeMiB    int64               `json:"max_base64_file_size_mib"   yaml:"-"                    env:"PICOCLAW_CHANNELS_QQ_MAX_BASE64_FILE_SIZE_MIB"`
+	SendMarkdown            bool                `json:"send_markdown"              yaml:"-"                    env:"PICOCLAW_CHANNELS_QQ_SEND_MARKDOWN"`
+	MenuKeyboard            bool                `json:"menu_keyboard"              yaml:"-"                    env:"PICOCLAW_CHANNELS_QQ_MENU_KEYBOARD"`
+	ReceiveAllGroupMessages bool                `json:"receive_all_group_messages" yaml:"-"                    env:"PICOCLAW_CHANNELS_QQ_RECEIVE_ALL_GROUP_MESSAGES"`
+	NotifyGroupEvents       bool                `json:"notify_group_events"        yaml:"-"                    env:"PICOCLAW_CHANNELS_QQ_NOTIFY_GROUP_EVENTS"`
+	AllowedGroups           FlexibleStringSlice `json:"allowed_groups,omitempty"   yaml:"-"                    env:"PICOCLAW_CHANNELS_QQ_ALLOWED_GROUPS"`
+	Transport               string              `json:"transport,omitempty"        yaml:"-"                    env:"PICOCLAW_CHANNELS_QQ_TRANSPORT"`
+	WebhookPath             string              `json:"webhook_path,omitempty"     yaml:"-"                    env:"PICOCLAW_CHANNELS_QQ_WEBHOOK_PATH"`
 	// Deprecated: SILK outbound was removed in 1.1.2. The fields remain so
 	// existing config.json files still load; their values are ignored.
 	VoiceSilkEnabled bool `json:"voice_silk_enabled,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_QQ_VOICE_SILK_ENABLED"`
@@ -186,50 +186,50 @@ type MatrixSettings struct {
 	JoinOnInvite       bool         `json:"join_on_invite"                 yaml:"-"`
 	MessageFormat      string       `json:"message_format,omitempty"       yaml:"-"`
 	CryptoDatabasePath string       `json:"crypto_database_path,omitempty" yaml:"-"`
-	CryptoPassphrase   SecureString `json:"crypto_passphrase,omitzero"    yaml:"crypto_passphrase,omitempty"`
+	CryptoPassphrase   SecureString `json:"crypto_passphrase,omitzero"     yaml:"crypto_passphrase,omitempty"`
 	// E2EEMode is off|optional|required. Optional tries to start the crypto
 	// engine and skips encrypted events when unavailable; required refuses to
 	// connect without it.
-	E2EEMode           string `json:"e2ee_mode,omitempty"          yaml:"-"`
-	ThreadsMode        string `json:"threads_mode,omitempty"       yaml:"-"`
-	TriggerOnReply     string `json:"trigger_on_reply,omitempty"   yaml:"-"`
-	SyncStorePath      string `json:"sync_store_path,omitempty"    yaml:"-"`
+	E2EEMode           string `json:"e2ee_mode,omitempty"            yaml:"-"`
+	ThreadsMode        string `json:"threads_mode,omitempty"         yaml:"-"`
+	TriggerOnReply     string `json:"trigger_on_reply,omitempty"     yaml:"-"`
+	SyncStorePath      string `json:"sync_store_path,omitempty"      yaml:"-"`
 	MaxAttachmentBytes int64  `json:"max_attachment_bytes,omitempty" yaml:"-"`
 }
 
 // WeComAppSettings configures a WeCom self-built application. Messages arrive
 // over an HTTP callback and replies use the WeCom message API.
 type WeComAppSettings struct {
-	CorpID              string          `json:"corp_id"                        yaml:"-"                            env:"PICOCLAW_CHANNELS_WECOM_APP_CORP_ID"`
-	AgentID             string          `json:"agent_id"                       yaml:"-"                            env:"PICOCLAW_CHANNELS_WECOM_APP_AGENT_ID"`
-	Secret              SecureString    `json:"secret,omitzero"                yaml:"secret,omitempty"             env:"PICOCLAW_CHANNELS_WECOM_APP_SECRET"`
-	Token               SecureString    `json:"token,omitzero"                 yaml:"token,omitempty"              env:"PICOCLAW_CHANNELS_WECOM_APP_TOKEN"`
-	EncodingAESKey      SecureString    `json:"encoding_aes_key,omitzero"      yaml:"encoding_aes_key,omitempty"   env:"PICOCLAW_CHANNELS_WECOM_APP_ENCODING_AES_KEY"`
-	Proxy               string          `json:"proxy,omitempty"                yaml:"-"                            env:"PICOCLAW_CHANNELS_WECOM_APP_PROXY"`
-	WebhookPath         string          `json:"webhook_path,omitempty"         yaml:"-"                            env:"PICOCLAW_CHANNELS_WECOM_APP_WEBHOOK_PATH"`
-	APIBaseURL          string          `json:"api_base_url,omitempty"         yaml:"-"                            env:"PICOCLAW_CHANNELS_WECOM_APP_API_BASE_URL"`
+	CorpID              string          `json:"corp_id"                        yaml:"-"                          env:"PICOCLAW_CHANNELS_WECOM_APP_CORP_ID"`
+	AgentID             string          `json:"agent_id"                       yaml:"-"                          env:"PICOCLAW_CHANNELS_WECOM_APP_AGENT_ID"`
+	Secret              SecureString    `json:"secret,omitzero"                yaml:"secret,omitempty"           env:"PICOCLAW_CHANNELS_WECOM_APP_SECRET"`
+	Token               SecureString    `json:"token,omitzero"                 yaml:"token,omitempty"            env:"PICOCLAW_CHANNELS_WECOM_APP_TOKEN"`
+	EncodingAESKey      SecureString    `json:"encoding_aes_key,omitzero"      yaml:"encoding_aes_key,omitempty" env:"PICOCLAW_CHANNELS_WECOM_APP_ENCODING_AES_KEY"`
+	Proxy               string          `json:"proxy,omitempty"                yaml:"-"                          env:"PICOCLAW_CHANNELS_WECOM_APP_PROXY"`
+	WebhookPath         string          `json:"webhook_path,omitempty"         yaml:"-"                          env:"PICOCLAW_CHANNELS_WECOM_APP_WEBHOOK_PATH"`
+	APIBaseURL          string          `json:"api_base_url,omitempty"         yaml:"-"                          env:"PICOCLAW_CHANNELS_WECOM_APP_API_BASE_URL"`
 	Streaming           StreamingConfig `json:"streaming,omitzero"             yaml:"-"`
-	SendThinkingMessage bool            `json:"send_thinking_message"          yaml:"-"                            env:"PICOCLAW_CHANNELS_WECOM_APP_SEND_THINKING_MESSAGE"`
+	SendThinkingMessage bool            `json:"send_thinking_message"          yaml:"-"                          env:"PICOCLAW_CHANNELS_WECOM_APP_SEND_THINKING_MESSAGE"`
 	MaxAttachmentBytes  int64           `json:"max_attachment_bytes,omitempty" yaml:"-"`
 }
 
 // EmailSettings configures the IMAP/SMTP email channel.
 type EmailSettings struct {
-	IMAPHost           string       `json:"imap_host"                     yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_IMAP_HOST"`
-	IMAPPort           int          `json:"imap_port"                     yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_IMAP_PORT"`
-	IMAPTLS            bool         `json:"imap_tls"                      yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_IMAP_TLS"`
-	IMAPStartTLS       bool         `json:"imap_starttls"                 yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_IMAP_STARTTLS"`
-	SMTPHost           string       `json:"smtp_host"                     yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_SMTP_HOST"`
-	SMTPPort           int          `json:"smtp_port"                     yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_SMTP_PORT"`
-	SMTPSsl            bool         `json:"smtp_ssl"                      yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_SMTP_SSL"`
-	SMTPStartTLS       bool         `json:"smtp_starttls"                 yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_SMTP_STARTTLS"`
-	Username           string       `json:"username"                      yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_USERNAME"`
-	Password           SecureString `json:"password,omitzero"            yaml:"password,omitempty" env:"PICOCLAW_CHANNELS_EMAIL_PASSWORD"`
-	From               string       `json:"from,omitempty"                yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_FROM"`
-	Folder             string       `json:"folder,omitempty"              yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_FOLDER"`
-	PollIntervalSecs   int          `json:"poll_interval_secs,omitempty"  yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_POLL_INTERVAL_SECS"`
-	SubjectPrefix      string       `json:"subject_prefix,omitempty"      yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_SUBJECT_PREFIX"`
-	MaxAttachmentBytes int64        `json:"max_attachment_bytes,omitempty" yaml:"-"                 env:"PICOCLAW_CHANNELS_EMAIL_MAX_ATTACHMENT_BYTES"`
+	IMAPHost           string       `json:"imap_host"                      yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_IMAP_HOST"`
+	IMAPPort           int          `json:"imap_port"                      yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_IMAP_PORT"`
+	IMAPTLS            bool         `json:"imap_tls"                       yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_IMAP_TLS"`
+	IMAPStartTLS       bool         `json:"imap_starttls"                  yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_IMAP_STARTTLS"`
+	SMTPHost           string       `json:"smtp_host"                      yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_SMTP_HOST"`
+	SMTPPort           int          `json:"smtp_port"                      yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_SMTP_PORT"`
+	SMTPSsl            bool         `json:"smtp_ssl"                       yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_SMTP_SSL"`
+	SMTPStartTLS       bool         `json:"smtp_starttls"                  yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_SMTP_STARTTLS"`
+	Username           string       `json:"username"                       yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_USERNAME"`
+	Password           SecureString `json:"password,omitzero"              yaml:"password,omitempty" env:"PICOCLAW_CHANNELS_EMAIL_PASSWORD"`
+	From               string       `json:"from,omitempty"                 yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_FROM"`
+	Folder             string       `json:"folder,omitempty"               yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_FOLDER"`
+	PollIntervalSecs   int          `json:"poll_interval_secs,omitempty"   yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_POLL_INTERVAL_SECS"`
+	SubjectPrefix      string       `json:"subject_prefix,omitempty"       yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_SUBJECT_PREFIX"`
+	MaxAttachmentBytes int64        `json:"max_attachment_bytes,omitempty" yaml:"-"                  env:"PICOCLAW_CHANNELS_EMAIL_MAX_ATTACHMENT_BYTES"`
 	// AuthservID is the Authentication-Results authserv-id trusted as the
 	// local mail gateway. Inbound mail is only accepted when its
 	// Authentication-Results were added by this service.

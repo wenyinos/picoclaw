@@ -828,7 +828,7 @@ func (m *Manager) CloseWithContext(ctx context.Context) error {
 
 	if waitErr != nil {
 		// In-flight CallTool calls did not finish before ctx deadline. baseCtx has
-		// already been cancelled to terminate underlying subprocesses/transports;
+		// already been canceled to terminate underlying subprocesses/transports;
 		// close sessions asynchronously so a blocked transport cannot deadlock Close.
 		for name, conn := range servers {
 			if conn == nil || conn.Session == nil {

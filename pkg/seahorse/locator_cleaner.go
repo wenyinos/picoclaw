@@ -19,7 +19,10 @@ func NewLocatorCleaner(engine *Engine, digest func(string) string) *LocatorClean
 	return &LocatorCleaner{engine: engine, digest: digest}
 }
 
-func (c *LocatorCleaner) CleanLocators(ctx context.Context, locators []memstore.SourceLocator) (memstore.CleanupOutcome, error) {
+func (c *LocatorCleaner) CleanLocators(
+	ctx context.Context,
+	locators []memstore.SourceLocator,
+) (memstore.CleanupOutcome, error) {
 	out := memstore.CleanupOutcome{Backend: "seahorse"}
 	if c == nil || c.engine == nil || c.digest == nil {
 		return out, fmt.Errorf("seahorse: cleaner is not configured")
@@ -45,7 +48,10 @@ func (c *LocatorCleaner) CleanLocators(ctx context.Context, locators []memstore.
 		conv, err := c.engine.store.GetConversationBySessionKey(ctx, sessionKey)
 		if err != nil {
 			out.Unavailable += len(locs)
-			out.Details = append(out.Details, fmt.Sprintf("seahorse session %q: conversation lookup failed", sessionKey))
+			out.Details = append(
+				out.Details,
+				fmt.Sprintf("seahorse session %q: conversation lookup failed", sessionKey),
+			)
 			for _, loc := range locs {
 				out.Receipts = append(out.Receipts, memstore.LocatorReceipt{
 					Backend: "seahorse", LocatorKey: memstore.LocatorReceiptKey(loc),

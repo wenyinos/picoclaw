@@ -309,7 +309,12 @@ func (m *Manager) sendMediaResumableResult(
 				if confirmedParts > 0 {
 					state = DeliveryPartial
 				}
-				return MediaSendResult{State: state, MessageIDs: confirmedIDs, FailedPart: lastFailedPart, Err: failedErr}
+				return MediaSendResult{
+					State:      state,
+					MessageIDs: confirmedIDs,
+					FailedPart: lastFailedPart,
+					Err:        failedErr,
+				}
 			}
 		}
 		backoff := min(time.Duration(float64(baseBackoff)*math.Pow(2, float64(attempt))), maxBackoff)

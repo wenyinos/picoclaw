@@ -66,10 +66,15 @@ func TestHandleMessage_ScopedAllowlistsEnforced(t *testing.T) {
 	}
 	messageBus := bus.NewMessageBus()
 	ch := &TelegramChannel{
-		BaseChannel: channels.NewBaseChannel("telegram", nil, messageBus, telegramBaseAllowFrom(channelConfig, tgConfig)),
-		ctx:         context.Background(),
-		bc:          channelConfig,
-		tgCfg:       tgConfig,
+		BaseChannel: channels.NewBaseChannel(
+			"telegram",
+			nil,
+			messageBus,
+			telegramBaseAllowFrom(channelConfig, tgConfig),
+		),
+		ctx:   context.Background(),
+		bc:    channelConfig,
+		tgCfg: tgConfig,
 	}
 
 	newMessage := func(userID int64, chatType, text string) *telego.Message {
@@ -82,7 +87,10 @@ func TestHandleMessage_ScopedAllowlistsEnforced(t *testing.T) {
 	}
 	expectRejected := func(userID int64, chatType, text string) {
 		t.Helper()
-		require.NoError(t, ch.handleMessages(context.Background(), []*telego.Message{newMessage(userID, chatType, text)}))
+		require.NoError(
+			t,
+			ch.handleMessages(context.Background(), []*telego.Message{newMessage(userID, chatType, text)}),
+		)
 		select {
 		case inbound := <-messageBus.InboundChan():
 			t.Fatalf("message from %d (%s) was published: %+v", userID, text, inbound)
@@ -91,7 +99,10 @@ func TestHandleMessage_ScopedAllowlistsEnforced(t *testing.T) {
 	}
 	expectAccepted := func(userID int64, chatType, text string) bus.InboundMessage {
 		t.Helper()
-		require.NoError(t, ch.handleMessages(context.Background(), []*telego.Message{newMessage(userID, chatType, text)}))
+		require.NoError(
+			t,
+			ch.handleMessages(context.Background(), []*telego.Message{newMessage(userID, chatType, text)}),
+		)
 		select {
 		case inbound := <-messageBus.InboundChan():
 			return inbound

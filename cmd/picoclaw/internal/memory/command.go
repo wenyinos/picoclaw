@@ -21,7 +21,10 @@ import (
 
 type cliCleanerGroup []memstore.MessageCleaner
 
-func (g cliCleanerGroup) CleanLocators(ctx context.Context, locators []memstore.SourceLocator) (memstore.CleanupOutcome, error) {
+func (g cliCleanerGroup) CleanLocators(
+	ctx context.Context,
+	locators []memstore.SourceLocator,
+) (memstore.CleanupOutcome, error) {
 	total := memstore.CleanupOutcome{}
 	for _, cleaner := range g {
 		outcome, err := cleaner.CleanLocators(ctx, locators)
@@ -166,7 +169,10 @@ func newRestoreCommand() *cobra.Command {
 			if full {
 				if apply && yes {
 					if running := pid.ReadPidFileWithCheck(config.GetHome()); running != nil {
-						return fmt.Errorf("gateway is running (PID %d); fully stop PicoClaw before --apply", running.PID)
+						return fmt.Errorf(
+							"gateway is running (PID %d); fully stop PicoClaw before --apply",
+							running.PID,
+						)
 					}
 				}
 				if !yes {
@@ -195,7 +201,10 @@ func newRestoreCommand() *cobra.Command {
 				}
 				return encodeJSON(cmd, status)
 			}
-			if fullStatus, statusErr := statebackup.FullRestoreStatusFor(config.GetHome()); statusErr == nil && fullStatus.Pending {
+			if fullStatus, statusErr := statebackup.FullRestoreStatusFor(
+				config.GetHome(),
+			); statusErr == nil &&
+				fullStatus.Pending {
 				return fmt.Errorf("a full restore is already queued; cancel it before queueing a memory restore")
 			}
 			if apply && yes {
@@ -223,7 +232,11 @@ func newRestoreCommand() *cobra.Command {
 				resolved := memstore.ResolveDBPath(cfg.Agents.Defaults.Workspace, cfg.Memory.DBPath)
 				_ = store.Close()
 				memstore.CloseCachedStore(resolved)
-				report, applyErr := memstore.ApplyPendingRestore(context.Background(), cfg.Agents.Defaults.Workspace, cfg.Memory.DBPath)
+				report, applyErr := memstore.ApplyPendingRestore(
+					context.Background(),
+					cfg.Agents.Defaults.Workspace,
+					cfg.Memory.DBPath,
+				)
 				if applyErr != nil {
 					return applyErr
 				}
@@ -603,8 +616,13 @@ func newCleanupCommand() *cobra.Command {
 			if !status.Ready || backlog > 0 {
 				return fmt.Errorf(
 					"cleanup incomplete: ready=%v blocked_jobs=%d cancelled_jobs=%d blocked_intents=%d pending_intents=%d backlog=%d",
-					status.Ready, status.BlockedCleanup, status.InertCleanup,
-					status.BlockedIntents, status.PendingIntents, backlog)
+					status.Ready,
+					status.BlockedCleanup,
+					status.InertCleanup,
+					status.BlockedIntents,
+					status.PendingIntents,
+					backlog,
+				)
 			}
 			return nil
 		},
@@ -782,10 +800,17 @@ func newAuditCommand() *cobra.Command {
 			fmt.Fprintf(cmd.OutOrStdout(),
 				"uncategorized_active=%d empty_predicate=%d empty_relationship_facet=%d\n",
 				uncategorized, status.EmptyPredicate, status.EmptyRelationshipFacet)
-			fmt.Fprintf(cmd.OutOrStdout(),
+			fmt.Fprintf(
+				cmd.OutOrStdout(),
 				"fixed_tokens=%d base_tokens=%d boundary_tokens=%d boundary_budget=%d boundary_cut=%d retrieval_tokens=%d fixed_chars=%d\n",
-				usage.TotalTokens, usage.BaseTokens, usage.BoundaryTokens, usage.BoundaryBudget,
-				usage.BoundaryCut, memstore.EstimateTokens(retrieval), len(fixed))
+				usage.TotalTokens,
+				usage.BaseTokens,
+				usage.BoundaryTokens,
+				usage.BoundaryBudget,
+				usage.BoundaryCut,
+				memstore.EstimateTokens(retrieval),
+				len(fixed),
+			)
 			return nil
 		},
 	}

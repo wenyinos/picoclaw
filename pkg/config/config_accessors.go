@@ -415,9 +415,11 @@ func applyMemoryDefaults(cfg *Config, enabledConfigured bool) {
 	// PrivateChannelExclusions intentionally defaults to empty: every channel
 	// is private by default (0.7.3), and owners opt out per channel.
 	if len(cfg.Memory.PrivateChannels) > 0 {
-		logger.WarnCF("config",
+		logger.WarnCF(
+			"config",
 			"memory.private_channels is deprecated and ignored; private memories are visible to every channel by default, use private_channel_exclusions to opt out",
-			map[string]any{"deprecated_value": cfg.Memory.PrivateChannels})
+			map[string]any{"deprecated_value": cfg.Memory.PrivateChannels},
+		)
 		cfg.Memory.PrivateChannels = nil
 	}
 	if cfg.Memory.EpisodicRetentionDays <= 0 {

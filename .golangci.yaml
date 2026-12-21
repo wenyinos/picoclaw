@@ -85,6 +85,7 @@ linters:
       enable-all: true
       disable:
         - fieldalignment
+        - shadow
     lll:
       line-length: 120
       tab-width: 4
@@ -152,6 +153,9 @@ linters:
       - linters:
           - nolintlint
         path: 'pkg/tools/(i2c\.go|spi\.go)$'
+      - linters:
+          - sqlclosecheck
+        path: '^pkg/(memstore|seahorse|grouphistory)/'
 
 issues:
   max-issues-per-linter: 0

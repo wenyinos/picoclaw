@@ -210,7 +210,8 @@ func bilinear(img image.Image, bounds image.Rectangle, x, y float64) (uint16, ui
 
 func toNRGBA(c interface {
 	RGBA() (uint32, uint32, uint32, uint32)
-}) struct{ R, G, B, A uint8 } {
+},
+) struct{ R, G, B, A uint8 } {
 	r, g, b, a := c.RGBA()
 	if a == 0 {
 		return struct{ R, G, B, A uint8 }{0, 0, 0, 0}

@@ -5,14 +5,16 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/sipeed/picoclaw/pkg/logger"
-	_ "modernc.org/sqlite"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	_ "modernc.org/sqlite"
+
+	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
 // Store is a SQLite-backed long-term memory store.
@@ -399,7 +401,8 @@ func (s *Store) checkReadiness(ctx context.Context) error {
 	if version < MinMigratableSchemaVersion {
 		return fmt.Errorf(
 			"memstore: database schema v%d is not supported by this build; run a 0.6.x build once to upgrade it to v3, then retry",
-			version)
+			version,
+		)
 	}
 	tokenizer := s.metaValueLocked(ctx, "fts_tokenizer")
 	fts := ftsPlan{available: tokenizer != "none", tokenizer: tokenizer}
@@ -424,7 +427,9 @@ func (s *Store) loadRevision() error {
 		}
 		if legacyRows > 0 {
 			return fmt.Errorf(
-				"memstore: database %s has entries but no schema metadata; it predates v3 and must be upgraded with a 0.6.x build first", s.path)
+				"memstore: database %s has entries but no schema metadata; it predates v3 and must be upgraded with a 0.6.x build first",
+				s.path,
+			)
 		}
 		// Only the revision is initialized here. schema_version is written by
 		// the v4 bootstrap transaction after every object exists.

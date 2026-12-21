@@ -151,7 +151,11 @@ func init() {
 			}
 			settings, ok := decoded.(*config.IMessageSettings)
 			if !ok {
-				return nil, fmt.Errorf("imessage: channel %q: expected *config.IMessageSettings, got %T", channelName, decoded)
+				return nil, fmt.Errorf(
+					"imessage: channel %q: expected *config.IMessageSettings, got %T",
+					channelName,
+					decoded,
+				)
 			}
 			return newIMessageChannel(bc, settings, b, cfg.WorkspacePath())
 		},

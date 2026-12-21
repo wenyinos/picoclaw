@@ -5,13 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/sipeed/picoclaw/pkg/logger"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
 // DisasterRestoreConfirmation is the explicit owner phrase required to replace
@@ -30,14 +31,23 @@ func (s *Store) RequestRestore(ctx context.Context, archiveName string, migrate 
 // the exact confirmation phrase and records that the live ledger could not be
 // compared; the old files are moved to an isolated pre-restore rollback
 // directory before installation.
-func (s *Store) RequestDisasterRestore(ctx context.Context, archiveName string, migrate bool, confirm string) (RestoreStatus, error) {
+func (s *Store) RequestDisasterRestore(
+	ctx context.Context,
+	archiveName string,
+	migrate bool,
+	confirm string,
+) (RestoreStatus, error) {
 	if strings.TrimSpace(confirm) != DisasterRestoreConfirmation {
 		return RestoreStatus{}, fmt.Errorf("memstore: disaster restore requires the exact confirmation phrase")
 	}
 	return s.requestRestore(ctx, archiveName, migrate, true)
 }
 
-func (s *Store) requestRestore(ctx context.Context, archiveName string, migrate, allowUnverified bool) (RestoreStatus, error) {
+func (s *Store) requestRestore(
+	ctx context.Context,
+	archiveName string,
+	migrate, allowUnverified bool,
+) (RestoreStatus, error) {
 	if s == nil || s.path == "" {
 		return RestoreStatus{}, fmt.Errorf("memstore: memory store unavailable")
 	}
@@ -45,7 +55,8 @@ func (s *Store) requestRestore(ctx context.Context, archiveName string, migrate,
 	defer backupMu.Unlock()
 
 	name := strings.TrimSpace(archiveName)
-	if filepath.Base(name) != name || !strings.HasPrefix(name, backupFilePrefix) || !strings.HasSuffix(name, backupFileSuffix) {
+	if filepath.Base(name) != name || !strings.HasPrefix(name, backupFilePrefix) ||
+		!strings.HasSuffix(name, backupFileSuffix) {
 		return RestoreStatus{}, fmt.Errorf("memstore: invalid backup file name")
 	}
 	backupDir := BackupDirFor(s.path)
@@ -156,7 +167,9 @@ func ApplyPendingRestore(ctx context.Context, workspace, dbPath string) (Restore
 	defer backupMu.Unlock()
 
 	if _, ok := stores.Load(dbPath); ok {
-		return RestoreReport{}, fmt.Errorf("memstore: cannot restore while the memory store is open; restart the process first")
+		return RestoreReport{}, fmt.Errorf(
+			"memstore: cannot restore while the memory store is open; restart the process first",
+		)
 	}
 	memoryDir := filepath.Dir(dbPath)
 	pending, err := readPendingRestore(memoryDir)
@@ -244,7 +257,11 @@ func ApplyPendingRestore(ctx context.Context, workspace, dbPath string) (Restore
 		st, openErr := Open(dbPath)
 		if openErr != nil {
 			if rbErr := rollbackInstall(dbPath, rollbackDir); rbErr != nil {
-				return RestoreReport{}, fmt.Errorf("memstore: open restored v3 database: %w; rollback failed: %v", openErr, rbErr)
+				return RestoreReport{}, fmt.Errorf(
+					"memstore: open restored v3 database: %w; rollback failed: %v",
+					openErr,
+					rbErr,
+				)
 			}
 			return RestoreReport{}, fmt.Errorf("memstore: open restored v3 database: %w", openErr)
 		}
@@ -254,12 +271,20 @@ func ApplyPendingRestore(ctx context.Context, workspace, dbPath string) (Restore
 			rbErr := rollbackInstall(dbPath, rollbackDir)
 			if migrateErr != nil {
 				if rbErr != nil {
-					return RestoreReport{}, fmt.Errorf("memstore: migrate restored database: %w; rollback failed: %v", migrateErr, rbErr)
+					return RestoreReport{}, fmt.Errorf(
+						"memstore: migrate restored database: %w; rollback failed: %v",
+						migrateErr,
+						rbErr,
+					)
 				}
 				return RestoreReport{}, fmt.Errorf("memstore: migrate restored database: %w", migrateErr)
 			}
 			if rbErr != nil {
-				return RestoreReport{}, fmt.Errorf("memstore: close restored database: %w; rollback failed: %v", closeErr, rbErr)
+				return RestoreReport{}, fmt.Errorf(
+					"memstore: close restored database: %w; rollback failed: %v",
+					closeErr,
+					rbErr,
+				)
 			}
 			return RestoreReport{}, fmt.Errorf("memstore: close restored database: %w", closeErr)
 		}
@@ -391,7 +416,8 @@ func removeRestoreTempDirs(backupDir string) {
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() && (strings.HasPrefix(name, ".restore-verify-") || strings.HasPrefix(name, ".restore-apply-") || strings.HasPrefix(name, ".verify-")) {
+		if entry.IsDir() &&
+			(strings.HasPrefix(name, ".restore-verify-") || strings.HasPrefix(name, ".restore-apply-") || strings.HasPrefix(name, ".verify-")) {
 			_ = os.RemoveAll(filepath.Join(backupDir, name))
 		}
 	}
@@ -440,7 +466,8 @@ func pruneStagedRestores(dir, keep string) {
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() || name == keep || !strings.HasPrefix(name, stagedRestorePrefix) || !strings.HasSuffix(name, backupFileSuffix) {
+		if entry.IsDir() || name == keep || !strings.HasPrefix(name, stagedRestorePrefix) ||
+			!strings.HasSuffix(name, backupFileSuffix) {
 			continue
 		}
 		_ = os.Remove(filepath.Join(dir, name))
@@ -466,7 +493,8 @@ func prunePreRestoreDirs(dir, keep string) {
 }
 
 func restoreTargets(dbPath string) []string {
-	targets := []string{dbPath, dbPath + "-wal", dbPath + "-shm"}
+	targets := make([]string, 0, 6)
+	targets = append(targets, dbPath, dbPath+"-wal", dbPath+"-shm")
 	ledgerPath := LedgerPathFor(dbPath)
 	targets = append(targets, ledgerPath, ledgerPath+"-wal", ledgerPath+"-shm")
 	return targets

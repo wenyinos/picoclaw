@@ -47,23 +47,23 @@ type Config struct {
 // non-serializable runtime fields (such as atomic caches) so SaveConfig can
 // filter virtual models without mutating cfg.ModelList in place.
 type configPersistView struct {
-	Version           int                     `json:"version"             yaml:"-"`
-	Isolation         IsolationConfig         `json:"isolation,omitempty" yaml:"-"`
-	Agents            AgentsConfig            `json:"agents"              yaml:"-"`
-	Session           SessionConfig           `json:"session,omitempty"   yaml:"-"`
-	Evolution         EvolutionConfig         `json:"evolution,omitempty" yaml:"-"`
-	Channels          ChannelsConfig          `json:"channel_list"        yaml:"channel_list"`
-	ModelList         SecureModelList         `json:"model_list"          yaml:"model_list"`
-	Gateway           GatewayConfig           `json:"gateway"             yaml:"-"`
-	Events            EventsConfig            `json:"events,omitempty"    yaml:"-"`
-	Hooks             HooksConfig             `json:"hooks,omitempty"     yaml:"-"`
-	Tools             ToolsConfig             `json:"tools"               yaml:",inline"`
-	Heartbeat         HeartbeatConfig         `json:"heartbeat"           yaml:"-"`
-	Devices           DevicesConfig           `json:"devices"             yaml:"-"`
-	Voice             VoiceConfig             `json:"voice"               yaml:"voice"`
-	Memory            MemoryConfig            `json:"memory,omitempty"    yaml:"-"`
+	Version           int                     `json:"version"                      yaml:"-"`
+	Isolation         IsolationConfig         `json:"isolation,omitempty"          yaml:"-"`
+	Agents            AgentsConfig            `json:"agents"                       yaml:"-"`
+	Session           SessionConfig           `json:"session,omitempty"            yaml:"-"`
+	Evolution         EvolutionConfig         `json:"evolution,omitempty"          yaml:"-"`
+	Channels          ChannelsConfig          `json:"channel_list"                 yaml:"channel_list"`
+	ModelList         SecureModelList         `json:"model_list"                   yaml:"model_list"`
+	Gateway           GatewayConfig           `json:"gateway"                      yaml:"-"`
+	Events            EventsConfig            `json:"events,omitempty"             yaml:"-"`
+	Hooks             HooksConfig             `json:"hooks,omitempty"              yaml:"-"`
+	Tools             ToolsConfig             `json:"tools"                        yaml:",inline"`
+	Heartbeat         HeartbeatConfig         `json:"heartbeat"                    yaml:"-"`
+	Devices           DevicesConfig           `json:"devices"                      yaml:"-"`
+	Voice             VoiceConfig             `json:"voice"                        yaml:"voice"`
+	Memory            MemoryConfig            `json:"memory,omitempty"             yaml:"-"`
 	ProactiveDelivery ProactiveDeliveryConfig `json:"proactive_delivery,omitempty" yaml:"-"`
-	BuildInfo         BuildInfo               `json:"build_info,omitempty" yaml:"-"`
+	BuildInfo         BuildInfo               `json:"build_info,omitempty"         yaml:"-"`
 }
 
 func newConfigPersistView(cfg *Config, version int, models SecureModelList) configPersistView {

@@ -716,7 +716,9 @@ func TestDispatchIncoming_DisallowedSenderMediaIgnored(t *testing.T) {
 			MsgID:    "img-1",
 			MsgType:  "image",
 			ChatType: "single",
-			From:     struct{ UserID string `json:"userid"` }{UserID: "stranger"},
+			From: struct {
+				UserID string `json:"userid"`
+			}{UserID: "stranger"},
 			Image: &struct {
 				URL    string `json:"url"`
 				AESKey string `json:"aeskey,omitempty"`
@@ -726,7 +728,9 @@ func TestDispatchIncoming_DisallowedSenderMediaIgnored(t *testing.T) {
 			MsgID:    "file-1",
 			MsgType:  "file",
 			ChatType: "single",
-			From:     struct{ UserID string `json:"userid"` }{UserID: "stranger"},
+			From: struct {
+				UserID string `json:"userid"`
+			}{UserID: "stranger"},
 			File: &struct {
 				URL    string `json:"url"`
 				AESKey string `json:"aeskey,omitempty"`

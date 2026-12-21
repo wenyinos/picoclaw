@@ -504,7 +504,8 @@ func validateGitHubItemName(name, localDir string) (string, error) {
 	cleanDir := filepath.Clean(localDir)
 	localPath := filepath.Clean(filepath.Join(cleanDir, name))
 	rel, err := filepath.Rel(cleanDir, localPath)
-	if err != nil || rel == "." || rel == ".." || strings.ContainsRune(rel, filepath.Separator) || !filepath.IsLocal(rel) {
+	if err != nil || rel == "." || rel == ".." || strings.ContainsRune(rel, filepath.Separator) ||
+		!filepath.IsLocal(rel) {
 		return "", fmt.Errorf("item path escapes target directory: %q", name)
 	}
 	return localPath, nil
@@ -752,7 +753,8 @@ func (si *SkillInstaller) Uninstall(skillName string) error {
 		return fmt.Errorf("failed to resolve skill directory '%s': %w", finalSkillName, err)
 	}
 	rel, err := filepath.Rel(resolvedRoot, resolvedSkillDir)
-	if err != nil || rel == "." || rel == ".." || strings.ContainsRune(rel, filepath.Separator) || !filepath.IsLocal(rel) {
+	if err != nil || rel == "." || rel == ".." || strings.ContainsRune(rel, filepath.Separator) ||
+		!filepath.IsLocal(rel) {
 		return fmt.Errorf("skill path '%s' escapes skills root", skillName)
 	}
 

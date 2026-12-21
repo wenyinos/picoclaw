@@ -290,7 +290,11 @@ func (c *apiClient) downloadMedia(ctx context.Context, mediaID string) ([]byte, 
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return nil, "", "", fmt.Errorf("%w: build media request: %s", channels.ErrSendFailed, utils.SanitizeErrorForLog(err))
+		return nil, "", "", fmt.Errorf(
+			"%w: build media request: %s",
+			channels.ErrSendFailed,
+			utils.SanitizeErrorForLog(err),
+		)
 	}
 	resp, err := c.client.Do(req)
 	if err != nil {

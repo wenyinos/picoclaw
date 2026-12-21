@@ -22,7 +22,12 @@ type legacyTask struct {
 // ImportLegacy is the governed owner entry point for the one-shot legacy
 // workspace import. HTTP request contexts are intentionally rejected by the
 // caller; this method is for the maintenance CLI and tests.
-func (svc *MemoryService) ImportLegacy(ctx context.Context, mc MemoryContext, workspace string, report io.Writer) (ImportReport, error) {
+func (svc *MemoryService) ImportLegacy(
+	ctx context.Context,
+	mc MemoryContext,
+	workspace string,
+	report io.Writer,
+) (ImportReport, error) {
 	if err := requireOwner(mc); err != nil {
 		return ImportReport{}, err
 	}
@@ -163,8 +168,20 @@ func (s *Store) ImportLegacy(ctx context.Context, workspace string, report io.Wr
 
 	if report != nil {
 		fmt.Fprintf(report, "# Memory Import Report\n\n")
-		fmt.Fprintf(report, "- task rows: %d\n- unique/imported: %d\n- merged: %d\n", r.TaskRows, r.TaskImported, r.TaskMerged)
-		fmt.Fprintf(report, "- template folded: %d\n- chitchat skipped: %d\n- failures archived: %d\n", r.TemplateFolded, r.ChitchatSkipped, r.FailuresArchived)
+		fmt.Fprintf(
+			report,
+			"- task rows: %d\n- unique/imported: %d\n- merged: %d\n",
+			r.TaskRows,
+			r.TaskImported,
+			r.TaskMerged,
+		)
+		fmt.Fprintf(
+			report,
+			"- template folded: %d\n- chitchat skipped: %d\n- failures archived: %d\n",
+			r.TemplateFolded,
+			r.ChitchatSkipped,
+			r.FailuresArchived,
+		)
 		fmt.Fprintf(report, "- summaries imported: %d (merged %d)\n", r.SummariesImported, r.SummariesMerged)
 		fmt.Fprintf(report, "- legacy MEMORY.md notes: %d\n", r.LegacyNotes)
 	}

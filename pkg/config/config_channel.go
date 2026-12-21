@@ -252,7 +252,7 @@ type Channel struct {
 	// ContextEnhancement optionally prepends platform source metadata and a
 	// scene-specific guidance prompt to inbound user messages.
 	ContextEnhancement *ContextEnhancementConfig `json:"context_enhancement,omitempty" yaml:"-"`
-	Settings           RawNode                   `json:"settings,omitzero"       yaml:"settings,omitempty"`
+	Settings           RawNode                   `json:"settings,omitzero"             yaml:"settings,omitempty"`
 	// BotLanguage is a runtime-only value copied from agents.defaults
 	// .bot_language when the channel instance is built. It is never serialized.
 	BotLanguage string `json:"-" yaml:"-"`
@@ -283,9 +283,9 @@ type ContextEnhancementConfig struct {
 
 // ContextEnhancementScene is one chat-scene configuration.
 type ContextEnhancementScene struct {
-	Enabled bool     `json:"enabled"           yaml:"-"`
-	Fields  []string `json:"fields,omitempty"  yaml:"-"`
-	Prompt  string   `json:"prompt,omitempty"  yaml:"-"`
+	Enabled bool     `json:"enabled"          yaml:"-"`
+	Fields  []string `json:"fields,omitempty" yaml:"-"`
+	Prompt  string   `json:"prompt,omitempty" yaml:"-"`
 }
 
 // ContextEnhancementFields lists the supported source fields.

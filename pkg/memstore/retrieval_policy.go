@@ -17,9 +17,7 @@ const (
 	QueryModeTemporal QueryMode = "temporal"
 )
 
-var (
-	durationPattern = regexp.MustCompile(`(\d+)\s*(天|周|月|年|小时|分钟)`)
-)
+var durationPattern = regexp.MustCompile(`(\d+)\s*(天|周|月|年|小时|分钟)`)
 
 // QueryProfile is a cheap, rule-based query classification. It deliberately
 // stays deterministic: no model call is made on the hot retrieval path.

@@ -91,7 +91,7 @@ func (h *Handler) resolveSystemVersionInfo(ctx context.Context) systemVersionRes
 		}
 
 		// Ensure inflightCh is always closed even if probing panics, and run the
-		// probe with an independent timeout context so a single cancelled client
+		// probe with an independent timeout context so a single canceled client
 		// request cannot poison the shared cache with a spurious fallback.
 		resolved := fallbackSystemVersionInfo()
 		resolvedPID := 0

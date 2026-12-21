@@ -560,7 +560,11 @@ func (al *AgentLoop) ReloadProviderAndConfig(
 				fields["error"] = err.Error()
 				logger.WarnCF("agent", "Provider reload interrupted while waiting for in-flight requests", fields)
 			} else {
-				logger.WarnCF("agent", "Provider reload grace period expired with in-flight requests still running", fields)
+				logger.WarnCF(
+					"agent",
+					"Provider reload grace period expired with in-flight requests still running",
+					fields,
+				)
 			}
 		}
 		oldRegistry.Close()

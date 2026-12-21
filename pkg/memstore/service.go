@@ -17,11 +17,15 @@ var ErrOwnerApprovalRequired = errors.New("memstore: owner approval is required 
 
 // ErrBoundaryProposalChannel is returned when a model tries to change a
 // boundary rule from a channel that is not in the owner's web-chat allow-list.
-var ErrBoundaryProposalChannel = errors.New("memstore: boundary changes can only be proposed from an allowed web chat channel")
+var ErrBoundaryProposalChannel = errors.New(
+	"memstore: boundary changes can only be proposed from an allowed web chat channel",
+)
 
 // ErrBoundaryProposalRequired is returned when a caller tries to change a
 // boundary rule through the direct chat write path instead of a proposal.
-var ErrBoundaryProposalRequired = errors.New("memstore: boundary changes require a web-chat proposal approved in the dashboard")
+var ErrBoundaryProposalRequired = errors.New(
+	"memstore: boundary changes require a web-chat proposal approved in the dashboard",
+)
 
 // ErrRealmNotAllowed is returned when a caller asks for a realm that the
 // trusted chat context cannot read. The realm argument may narrow visibility,
@@ -62,7 +66,11 @@ func (svc *MemoryService) authorizeRead(ctx context.Context, mc MemoryContext) (
 
 // authorizeWrite blocks personal long-term writes from shared chats and
 // secrets from every chat (FR-12).
-func (svc *MemoryService) authorizeWrite(ctx context.Context, mc MemoryContext, sensitivity string) (MemoryContext, error) {
+func (svc *MemoryService) authorizeWrite(
+	ctx context.Context,
+	mc MemoryContext,
+	sensitivity string,
+) (MemoryContext, error) {
 	if err := svc.store.RequireOperational(ctx); err != nil {
 		return mc, err
 	}
@@ -244,7 +252,12 @@ func (svc *MemoryService) Correct(ctx context.Context, mc MemoryContext, id stri
 
 // UpdateMetadata applies non-content, non-status metadata through the governed
 // write path. Text changes must use Correct.
-func (svc *MemoryService) UpdateMetadata(ctx context.Context, mc MemoryContext, id string, in AddInput) (*Entry, error) {
+func (svc *MemoryService) UpdateMetadata(
+	ctx context.Context,
+	mc MemoryContext,
+	id string,
+	in AddInput,
+) (*Entry, error) {
 	mc, err := svc.authorizeWrite(ctx, mc, "")
 	if err != nil {
 		return nil, err
@@ -384,12 +397,23 @@ func (svc *MemoryService) RemoveCompanionKey(
 
 // Forget executes or previews a permanent erase. Owner approval is the
 // caller's responsibility (dashboard auth or CLI maintenance mode).
-func (svc *MemoryService) Forget(ctx context.Context, mc MemoryContext, id string, dryRun bool) (*ForgetPreview, error) {
+func (svc *MemoryService) Forget(
+	ctx context.Context,
+	mc MemoryContext,
+	id string,
+	dryRun bool,
+) (*ForgetPreview, error) {
 	return svc.ForgetAtRevision(ctx, mc, id, dryRun, 0)
 }
 
 // ForgetAtRevision binds a permanent delete to the expected entry revision.
-func (svc *MemoryService) ForgetAtRevision(ctx context.Context, mc MemoryContext, id string, dryRun bool, expectedRevision int64) (*ForgetPreview, error) {
+func (svc *MemoryService) ForgetAtRevision(
+	ctx context.Context,
+	mc MemoryContext,
+	id string,
+	dryRun bool,
+	expectedRevision int64,
+) (*ForgetPreview, error) {
 	mc, err := svc.authorizeWrite(ctx, mc, "")
 	if err != nil {
 		return nil, err
@@ -452,7 +476,12 @@ func (p boundaryProposalPayload) addInput() AddInput {
 // ProposeBoundaryChange records a model-originated boundary add or correction
 // as a pending change plan. The actual write happens only after dashboard
 // approval; direct chat writes remain blocked in Add/Correct.
-func (svc *MemoryService) ProposeBoundaryChange(ctx context.Context, mc MemoryContext, targetID string, in AddInput) (*ChangePlan, error) {
+func (svc *MemoryService) ProposeBoundaryChange(
+	ctx context.Context,
+	mc MemoryContext,
+	targetID string,
+	in AddInput,
+) (*ChangePlan, error) {
 	mc = mc.Normalize()
 	if mc.Purpose != PurposeChat || mc.ChatKind != ChatKindPrivate {
 		return nil, ErrBoundaryProposalChannel
@@ -535,7 +564,13 @@ func (svc *MemoryService) ProposeBoundaryChange(ctx context.Context, mc MemoryCo
 
 // insertChangePlan persists one pending plan. Callers must have validated the
 // action-specific policy and authorization.
-func (svc *MemoryService) insertChangePlan(ctx context.Context, action, targetKind, targetID string, expectedRevision int64, raw []byte, ttl time.Duration) (*ChangePlan, error) {
+func (svc *MemoryService) insertChangePlan(
+	ctx context.Context,
+	action, targetKind, targetID string,
+	expectedRevision int64,
+	raw []byte,
+	ttl time.Duration,
+) (*ChangePlan, error) {
 	if ttl <= 0 {
 		ttl = 10 * time.Minute
 	}
@@ -600,7 +635,12 @@ type ChangePlan struct {
 }
 
 // CreateChangePlan previews an action and stores it as a pending plan.
-func (svc *MemoryService) CreateChangePlan(ctx context.Context, mc MemoryContext, action, targetID string, payload any) (*ChangePlan, error) {
+func (svc *MemoryService) CreateChangePlan(
+	ctx context.Context,
+	mc MemoryContext,
+	action, targetID string,
+	payload any,
+) (*ChangePlan, error) {
 	if err := requireOwner(mc); err != nil {
 		return nil, err
 	}
@@ -695,7 +735,11 @@ func (svc *MemoryService) GetChangePlan(ctx context.Context, planID string) (*Ch
 
 // ApproveChangePlan executes a pending plan after re-validating the target
 // revision. Stale plans return a conflict instead of overwriting newer data.
-func (svc *MemoryService) ApproveChangePlan(ctx context.Context, mc MemoryContext, planID, approver string) (*ChangePlan, error) {
+func (svc *MemoryService) ApproveChangePlan(
+	ctx context.Context,
+	mc MemoryContext,
+	planID, approver string,
+) (*ChangePlan, error) {
 	mc = mc.Normalize()
 	if mc.ChatKind != ChatKindAdmin {
 		return nil, fmt.Errorf("memstore: plan approval requires the dashboard/admin context")
@@ -738,8 +782,11 @@ func (svc *MemoryService) ApproveChangePlan(ctx context.Context, mc MemoryContex
 		}
 		if target.RowRevision != p.ExpectedRevision {
 			svc.store.mu.Lock()
-			if res, uerr := svc.store.db.ExecContext(ctx,
-				`UPDATE memory_change_plans SET status='blocked' WHERE plan_id=? AND status='pending'`, planID); uerr == nil {
+			if res, uerr := svc.store.db.ExecContext(
+				ctx,
+				`UPDATE memory_change_plans SET status='blocked' WHERE plan_id=? AND status='pending'`,
+				planID,
+			); uerr == nil {
 				if n, _ := res.RowsAffected(); n > 0 {
 					_ = svc.store.bumpRevisionLocked(ctx)
 				}
@@ -885,7 +932,11 @@ func (svc *MemoryService) ApproveChangePlan(ctx context.Context, mc MemoryContex
 }
 
 // RejectChangePlan discards a pending plan without executing it.
-func (svc *MemoryService) RejectChangePlan(ctx context.Context, mc MemoryContext, planID, approver string) (*ChangePlan, error) {
+func (svc *MemoryService) RejectChangePlan(
+	ctx context.Context,
+	mc MemoryContext,
+	planID, approver string,
+) (*ChangePlan, error) {
 	mc = mc.Normalize()
 	if mc.ChatKind != ChatKindAdmin {
 		return nil, fmt.Errorf("memstore: plan rejection requires the dashboard/admin context")
@@ -988,7 +1039,12 @@ func (svc *MemoryService) CreateCluster(ctx context.Context, mc MemoryContext, c
 }
 
 // AddClusterMembers adds entries to a memory cluster through the owner-only governed path.
-func (svc *MemoryService) AddClusterMembers(ctx context.Context, mc MemoryContext, clusterID string, entryIDs []string) error {
+func (svc *MemoryService) AddClusterMembers(
+	ctx context.Context,
+	mc MemoryContext,
+	clusterID string,
+	entryIDs []string,
+) error {
 	if err := requireOwner(mc); err != nil {
 		return err
 	}
@@ -1000,7 +1056,12 @@ func (svc *MemoryService) AddClusterMembers(ctx context.Context, mc MemoryContex
 }
 
 // GenerateSummary builds a summary version for a cluster through the owner-only governed path.
-func (svc *MemoryService) GenerateSummary(ctx context.Context, mc MemoryContext, clusterID string, summarizer Summarizer) (*SummaryVersion, error) {
+func (svc *MemoryService) GenerateSummary(
+	ctx context.Context,
+	mc MemoryContext,
+	clusterID string,
+	summarizer Summarizer,
+) (*SummaryVersion, error) {
 	if err := requireOwner(mc); err != nil {
 		return nil, err
 	}
@@ -1024,7 +1085,11 @@ func (svc *MemoryService) CreateCommitment(ctx context.Context, mc MemoryContext
 }
 
 // UpdateCommitmentStatus transitions a commitment status through the owner-only governed path.
-func (svc *MemoryService) UpdateCommitmentStatus(ctx context.Context, mc MemoryContext, id, status, evidence string) (*Commitment, error) {
+func (svc *MemoryService) UpdateCommitmentStatus(
+	ctx context.Context,
+	mc MemoryContext,
+	id, status, evidence string,
+) (*Commitment, error) {
 	if err := requireOwner(mc); err != nil {
 		return nil, err
 	}
@@ -1059,7 +1124,7 @@ func (svc *MemoryService) Compact(ctx context.Context, mc MemoryContext, retenti
 	return svc.store.Compact(svc.auditContext(ctx, mc), retentionDays)
 }
 
-// RequeueJob requeues a blocked/failed/cancelled cleanup job without requiring operational readiness.
+// RequeueJob requeues a blocked/failed/canceled cleanup job without requiring operational readiness.
 func (svc *MemoryService) RequeueJob(ctx context.Context, mc MemoryContext, jobID string) (*Job, error) {
 	if err := requireOwner(mc); err != nil {
 		return nil, err
@@ -1076,7 +1141,13 @@ func (svc *MemoryService) MarkOriginUnavailable(ctx context.Context, mc MemoryCo
 }
 
 // ApplyRepairGuarded applies a guarded reclassification repair without requiring operational readiness.
-func (svc *MemoryService) ApplyRepairGuarded(ctx context.Context, mc MemoryContext, filter RepairFilter, target RepairTarget, guard *RepairGuard) (int, string, error) {
+func (svc *MemoryService) ApplyRepairGuarded(
+	ctx context.Context,
+	mc MemoryContext,
+	filter RepairFilter,
+	target RepairTarget,
+	guard *RepairGuard,
+) (int, string, error) {
 	if err := requireOwner(mc); err != nil {
 		return 0, "", err
 	}

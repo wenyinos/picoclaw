@@ -227,7 +227,13 @@ func (h *Handler) handleCreateChannelInstance(w http.ResponseWriter, r *http.Req
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"channel": channelCatalogItem{Name: name, DisplayName: name, ConfigKey: name, Instance: true, Type: proto.ConfigKey},
+		"channel": channelCatalogItem{
+			Name:        name,
+			DisplayName: name,
+			ConfigKey:   name,
+			Instance:    true,
+			Type:        proto.ConfigKey,
+		},
 	})
 }
 

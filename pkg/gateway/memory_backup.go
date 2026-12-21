@@ -63,7 +63,11 @@ func runMemoryAutoBackupOnceWithContext(ctx context.Context, configPath string) 
 	}
 	cfg, err := config.LoadConfig(configPath)
 	if err != nil {
-		logger.WarnCF("memory", "automatic memory backup skipped: config unavailable", map[string]any{"error": err.Error()})
+		logger.WarnCF(
+			"memory",
+			"automatic memory backup skipped: config unavailable",
+			map[string]any{"error": err.Error()},
+		)
 		return
 	}
 	if !cfg.Memory.Enabled || !cfg.Memory.BackupAutoEnabled {
@@ -73,7 +77,11 @@ func runMemoryAutoBackupOnceWithContext(ctx context.Context, configPath string) 
 	dbPath := cfg.Memory.DBPath
 	pending, err := memstore.PendingRestoreFor(workspace, dbPath)
 	if err != nil {
-		logger.WarnCF("memory", "automatic memory backup skipped: restore intent unreadable", map[string]any{"error": err.Error()})
+		logger.WarnCF(
+			"memory",
+			"automatic memory backup skipped: restore intent unreadable",
+			map[string]any{"error": err.Error()},
+		)
 		return
 	}
 	if pending.Pending {

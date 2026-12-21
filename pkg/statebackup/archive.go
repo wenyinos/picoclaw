@@ -32,7 +32,8 @@ type sourceFile struct {
 // CreateFullBackup writes a portable installation archive and keeps the
 // configured number of full archives.
 func CreateFullBackup(ctx context.Context, opts BackupOptions) (BackupInfo, error) {
-	if strings.TrimSpace(opts.Home) == "" || strings.TrimSpace(opts.Workspace) == "" || strings.TrimSpace(opts.ConfigPath) == "" {
+	if strings.TrimSpace(opts.Home) == "" || strings.TrimSpace(opts.Workspace) == "" ||
+		strings.TrimSpace(opts.ConfigPath) == "" {
 		return BackupInfo{}, fmt.Errorf("statebackup: home, workspace and config path are required")
 	}
 	backupDir := backupDirFor(opts.Home)
@@ -45,7 +46,15 @@ func CreateFullBackup(ctx context.Context, opts BackupOptions) (BackupInfo, erro
 			"error": err.Error(),
 		})
 	}
-	lock, err := acquireFullOperationLock(ctx, opts.Home, opts.ConfigPath, opts.Workspace, opts.MemoryDBPath, restoreLockWait, false)
+	lock, err := acquireFullOperationLock(
+		ctx,
+		opts.Home,
+		opts.ConfigPath,
+		opts.Workspace,
+		opts.MemoryDBPath,
+		restoreLockWait,
+		false,
+	)
 	if err != nil {
 		return BackupInfo{}, err
 	}
@@ -143,7 +152,11 @@ func pruneFullTempDirs(dir string) {
 	}
 }
 
-func collectSources(ctx context.Context, opts BackupOptions, tmpRoot string) ([]ArchiveFile, []string, *memstore.MemoryPairProof, error) {
+func collectSources(
+	ctx context.Context,
+	opts BackupOptions,
+	tmpRoot string,
+) ([]ArchiveFile, []string, *memstore.MemoryPairProof, error) {
 	home := filepath.Clean(opts.Home)
 	workspace := filepath.Clean(opts.Workspace)
 	if home == workspace {
@@ -157,10 +170,17 @@ func collectSources(ctx context.Context, opts BackupOptions, tmpRoot string) ([]
 		return nil, nil, nil, fmt.Errorf("statebackup: workspace is not a directory: %s", workspace)
 	}
 	if info, err := os.Lstat(workspace); err == nil && info.Mode()&os.ModeSymlink != 0 {
-		return nil, nil, nil, fmt.Errorf("statebackup: workspace symlinks are not supported for full migration: %s", workspace)
+		return nil, nil, nil, fmt.Errorf(
+			"statebackup: workspace symlinks are not supported for full migration: %s",
+			workspace,
+		)
 	}
 	memoryDB := memstore.ResolveDBPath(workspace, opts.MemoryDBPath)
-	if rel, relErr := filepath.Rel(workspace, memoryDB); relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+	if rel, relErr := filepath.Rel(
+		workspace,
+		memoryDB,
+	); relErr != nil || rel == ".." ||
+		strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
 		return nil, nil, nil, fmt.Errorf("statebackup: memory.db_path must be inside the workspace for full migration")
 	}
 	if info, err := os.Stat(opts.ConfigPath); err != nil || info.IsDir() {
@@ -204,7 +224,11 @@ func collectSources(ctx context.Context, opts BackupOptions, tmpRoot string) ([]
 	}
 	extra := []string{}
 	memoryDir := filepath.Dir(memoryDB)
-	if rel, relErr := filepath.Rel(workspace, memoryDir); relErr == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+	if rel, relErr := filepath.Rel(
+		workspace,
+		memoryDir,
+	); relErr == nil && rel != ".." &&
+		!strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
 		prefix := filepath.ToSlash(filepath.Join("workspace", rel))
 		extra = append(extra,
 			prefix+"/backups/",
@@ -707,7 +731,9 @@ func archiveMemoryPaths(extractDir string) (dbPath, ledgerPath string, hasMemory
 	if filepath.IsAbs(dbRel) {
 		oldWorkspace := strings.TrimSpace(cfg.Agents.Defaults.Workspace)
 		if oldWorkspace == "" {
-			return "", "", false, fmt.Errorf("statebackup: archive memory.db_path is absolute without an archive workspace")
+			return "", "", false, fmt.Errorf(
+				"statebackup: archive memory.db_path is absolute without an archive workspace",
+			)
 		}
 		rel, relErr := filepath.Rel(oldWorkspace, dbRel)
 		if relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {

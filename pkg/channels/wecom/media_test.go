@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	basechannels "github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/bus"
+	basechannels "github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/media"
 )
 
@@ -203,6 +203,7 @@ func TestResolveOutboundPart_RejectsUnsafeRefs(t *testing.T) {
 	}
 	for _, ref := range cases {
 		t.Run(ref, func(t *testing.T) {
+			t.Parallel()
 			if _, _, _, _, err := ch.resolveOutboundPart(context.Background(), bus.MediaPart{Ref: ref}); err == nil {
 				t.Fatalf("resolveOutboundPart(%q) expected error", ref)
 			}

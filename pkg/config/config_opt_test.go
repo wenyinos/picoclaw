@@ -87,12 +87,14 @@ func TestConcurrentLoadConfig_IsolatedResolvers(t *testing.T) {
 			for j := 0; j < 10; j++ {
 				if (id+j)%2 == 0 {
 					cfg, err := LoadConfig(pathA)
-					if assert.NoError(t, err) && assert.NotEmpty(t, cfg.ModelList) && assert.NotEmpty(t, cfg.ModelList[0].APIKeys) {
+					if assert.NoError(t, err) && assert.NotEmpty(t, cfg.ModelList) &&
+						assert.NotEmpty(t, cfg.ModelList[0].APIKeys) {
 						assert.Equal(t, "secret-from-A", cfg.ModelList[0].APIKeys[0].String())
 					}
 				} else {
 					cfg, err := LoadConfig(pathB)
-					if assert.NoError(t, err) && assert.NotEmpty(t, cfg.ModelList) && assert.NotEmpty(t, cfg.ModelList[0].APIKeys) {
+					if assert.NoError(t, err) && assert.NotEmpty(t, cfg.ModelList) &&
+						assert.NotEmpty(t, cfg.ModelList[0].APIKeys) {
 						assert.Equal(t, "secret-from-B", cfg.ModelList[0].APIKeys[0].String())
 					}
 				}

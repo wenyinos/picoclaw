@@ -146,7 +146,11 @@ func (h *Handler) handlePollWeixinFlow(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "flow not found", http.StatusNotFound)
 			return
 		}
-		writeJSON(w, http.StatusOK, weixinFlowResponse{FlowID: updated.ID, Status: updated.Status, Error: updated.Error})
+		writeJSON(
+			w,
+			http.StatusOK,
+			weixinFlowResponse{FlowID: updated.ID, Status: updated.Status, Error: updated.Error},
+		)
 		return
 	}
 
@@ -315,7 +319,8 @@ func (h *Handler) tryClaimWeixinFlowConfirm(flowID string) bool {
 	if !ok {
 		return false
 	}
-	if flow.Status == weixinStatusConfirmed || flow.Status == weixinStatusExpired || flow.Status == weixinStatusError || flow.Status == "confirming" {
+	if flow.Status == weixinStatusConfirmed || flow.Status == weixinStatusExpired || flow.Status == weixinStatusError ||
+		flow.Status == "confirming" {
 		return false
 	}
 	flow.Status = "confirming"

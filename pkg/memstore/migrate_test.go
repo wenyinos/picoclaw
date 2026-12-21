@@ -425,7 +425,8 @@ func TestFreshBootstrapIsAtomicAndStartsAtV4(t *testing.T) {
 		t.Fatalf("fresh schema=%d pending=%v", s.openedSchema, s.PendingMigration())
 	}
 	var version string
-	if err := s.db.QueryRowContext(ctx, `SELECT value FROM meta WHERE key='schema_version'`).Scan(&version); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT value FROM meta WHERE key='schema_version'`).
+		Scan(&version); err != nil {
 		t.Fatal(err)
 	}
 	if version != "4" {
@@ -555,7 +556,11 @@ func TestMigrationUsesStoreClockAndErrorPrefix(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(badDir, "backups"), []byte("not-a-dir"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := badStore.backupWithRotation(context.Background(), "test"); err == nil || !strings.HasPrefix(err.Error(), "memstore:") {
+	if _, err := badStore.backupWithRotation(
+		context.Background(),
+		"test",
+	); err == nil ||
+		!strings.HasPrefix(err.Error(), "memstore:") {
 		t.Fatalf("backupWithRotation error = %v, want memstore: prefix", err)
 	}
 }

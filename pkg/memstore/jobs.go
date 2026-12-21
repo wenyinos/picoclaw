@@ -239,7 +239,12 @@ func (s *Store) jobLeaseWriteErrorLocked(ctx context.Context, jobID string) erro
 // FailJob schedules a retry with backoff for the current lease holder.
 // Exhausted attempts keep the job in blocked state instead of deleting an
 // accepted obligation (FR-34).
-func (s *Store) FailJob(ctx context.Context, jobID, leaseToken, errMsg string, backoff time.Duration, maxAttempts int) error {
+func (s *Store) FailJob(
+	ctx context.Context,
+	jobID, leaseToken, errMsg string,
+	backoff time.Duration,
+	maxAttempts int,
+) error {
 	if strings.TrimSpace(leaseToken) == "" {
 		return ErrJobLeaseLost
 	}

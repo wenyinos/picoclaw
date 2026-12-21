@@ -14,7 +14,10 @@ import (
 
 type compositeCleaner []memstore.MessageCleaner
 
-func (c compositeCleaner) CleanLocators(ctx context.Context, locators []memstore.SourceLocator) (memstore.CleanupOutcome, error) {
+func (c compositeCleaner) CleanLocators(
+	ctx context.Context,
+	locators []memstore.SourceLocator,
+) (memstore.CleanupOutcome, error) {
 	total := memstore.CleanupOutcome{}
 	for _, cleaner := range c {
 		outcome, err := cleaner.CleanLocators(ctx, locators)

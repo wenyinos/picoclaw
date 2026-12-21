@@ -349,7 +349,12 @@ func loadRegistryFile(path string) ([]Target, int64, error) {
 		return nil, 0, fmt.Errorf("proactive: parse targets file %q: %w", path, err)
 	}
 	if file.Version > registryVersion {
-		return nil, 0, fmt.Errorf("%w: got %d, supported %d", ErrUnsupportedRegistryVersion, file.Version, registryVersion)
+		return nil, 0, fmt.Errorf(
+			"%w: got %d, supported %d",
+			ErrUnsupportedRegistryVersion,
+			file.Version,
+			registryVersion,
+		)
 	}
 	if file.Generation < 0 {
 		return nil, 0, fmt.Errorf("proactive: targets file %q has invalid generation", path)

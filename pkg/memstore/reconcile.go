@@ -74,7 +74,11 @@ func (s *Store) ReconcilePendingIntents(ctx context.Context, dryRun bool) (Pendi
 		manifest, err := ParseManifest(intent.TargetManifest)
 		if err != nil || len(manifest.EntryIDs) == 0 {
 			if !dryRun {
-				if err := s.ledger.MarkBlocked(ctx, intent.Seq, "pending intent has no replayable manifest"); err != nil {
+				if err := s.ledger.MarkBlocked(
+					ctx,
+					intent.Seq,
+					"pending intent has no replayable manifest",
+				); err != nil {
 					return report, fmt.Errorf("memstore: mark pending intent blocked: %w", err)
 				}
 			}

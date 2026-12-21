@@ -13,7 +13,13 @@ import (
 
 // ConfirmRelationshipStage performs one owner action in a single transaction:
 // confirm the current candidate, reject it, or exit the protective stage.
-func (s *Store) ConfirmRelationshipStage(ctx context.Context, domainID string, expectedEvaluatedAt int64, action, targetStage string, at time.Time) (RelationshipStage, error) {
+func (s *Store) ConfirmRelationshipStage(
+	ctx context.Context,
+	domainID string,
+	expectedEvaluatedAt int64,
+	action, targetStage string,
+	at time.Time,
+) (RelationshipStage, error) {
 	if err := s.checkReady(); err != nil {
 		return RelationshipStage{}, err
 	}
@@ -148,9 +154,22 @@ type RelationshipStageGate struct {
 func StageGate(stage string) RelationshipStageGate {
 	switch stage {
 	case StageClose:
-		return RelationshipStageGate{MaxDailyProactive: 3, MinSilenceHours: 24, MinCooldownDays: 1, AllowNickname: true, AllowTeasing: true, AllowIntimacy: true}
+		return RelationshipStageGate{
+			MaxDailyProactive: 3,
+			MinSilenceHours:   24,
+			MinCooldownDays:   1,
+			AllowNickname:     true,
+			AllowTeasing:      true,
+			AllowIntimacy:     true,
+		}
 	case StageFamiliar:
-		return RelationshipStageGate{MaxDailyProactive: 2, MinSilenceHours: 72, MinCooldownDays: 3, AllowNickname: true, AllowTeasing: true}
+		return RelationshipStageGate{
+			MaxDailyProactive: 2,
+			MinSilenceHours:   72,
+			MinCooldownDays:   3,
+			AllowNickname:     true,
+			AllowTeasing:      true,
+		}
 	case StageDependentRisk:
 		return RelationshipStageGate{MaxDailyProactive: 1, MinSilenceHours: 168, MinCooldownDays: 7}
 	default:
@@ -191,7 +210,7 @@ func (s *Store) readCompanionMoodTx(ctx context.Context, tx *sql.Tx, domainID st
 	}
 	var m CompanionMood
 	if err := json.Unmarshal([]byte(raw), &m); err != nil {
-		return CompanionMood{Energy: 0.5}, false, nil
+		return CompanionMood{Energy: 0.5}, false, nil //nolint:nilerr // Corrupt persisted state falls back to defaults.
 	}
 	if m.BaseAt <= 0 {
 		m.BaseAt = s.now()
@@ -206,7 +225,7 @@ func (s *Store) readEvidenceTx(ctx context.Context, tx *sql.Tx, domainID string)
 	}
 	var ev RelationshipEvidence
 	if err := json.Unmarshal([]byte(raw), &ev); err != nil {
-		return RelationshipEvidence{}, false, nil
+		return RelationshipEvidence{}, false, nil //nolint:nilerr // Corrupt persisted state falls back to defaults.
 	}
 	return ev, true, nil
 }
@@ -221,7 +240,9 @@ func (s *Store) readStageTx(ctx context.Context, tx *sql.Tx, domainID string) (R
 	}
 	var st RelationshipStage
 	if err := json.Unmarshal([]byte(raw), &st); err != nil || !isValidStage(st.Stage) {
-		return RelationshipStage{Stage: StageAcquaintance}, nil
+		return RelationshipStage{ //nolint:nilerr // Corrupt persisted state falls back to defaults.
+			Stage: StageAcquaintance,
+		}, nil
 	}
 	return st, nil
 }
@@ -233,7 +254,7 @@ func (s *Store) readCandidateTx(ctx context.Context, tx *sql.Tx, domainID string
 	}
 	var cand RelationshipStageCandidate
 	if err := json.Unmarshal([]byte(raw), &cand); err != nil {
-		return nil, nil
+		return nil, nil //nolint:nilerr // Corrupt persisted state falls back to defaults.
 	}
 	return &cand, nil
 }
@@ -269,7 +290,13 @@ func (s *Store) readRelationshipTx(ctx context.Context, tx *sql.Tx, key, domainI
 	return value, true, nil
 }
 
-func (s *Store) writeStageTx(ctx context.Context, tx *sql.Tx, domainID string, st RelationshipStage, nowMS int64) error {
+func (s *Store) writeStageTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	domainID string,
+	st RelationshipStage,
+	nowMS int64,
+) error {
 	raw, err := json.Marshal(st)
 	if err != nil {
 		return err
@@ -283,7 +310,14 @@ func (s *Store) writeStageTx(ctx context.Context, tx *sql.Tx, domainID string, s
 
 // upsertRelationshipTx archives the previous row and writes the new value. The
 // transaction is owned by the caller; this helper never touches s.db.
-func (s *Store) upsertRelationshipTx(ctx context.Context, tx *sql.Tx, domainID, key, value string, confidence float64, exists bool, nowMS int64) error {
+func (s *Store) upsertRelationshipTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	domainID, key, value string,
+	confidence float64,
+	exists bool,
+	nowMS int64,
+) error {
 	domainID = normalizeCompanionDomain(domainID)
 	var oldValue, oldRealm, oldAudience, oldSource, oldDomain string
 	var oldValidFrom, oldUpdated int64
@@ -507,7 +541,7 @@ func stageLabel(stage string) string {
 	}
 }
 
-// stageHint renders the behaviour gate for one stage. Boundaries always win.
+// stageHint renders the behavior gate for one stage. Boundaries always win.
 func stageHint(stage string) string {
 	switch stage {
 	case StageFamiliar:

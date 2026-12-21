@@ -26,7 +26,12 @@ func TestStart_DoesNotMutateDefaultDialer(t *testing.T) {
 	_ = ch.Start(context.Background())
 
 	if got := websocket.DefaultDialer.HandshakeTimeout; got != orig {
-		t.Fatalf("websocket.DefaultDialer.HandshakeTimeout mutated: got %v, want %v (expected != %v)", got, orig, 10*time.Second)
+		t.Fatalf(
+			"websocket.DefaultDialer.HandshakeTimeout mutated: got %v, want %v (expected != %v)",
+			got,
+			orig,
+			10*time.Second,
+		)
 	}
 }
 

@@ -287,7 +287,12 @@ func (s *Store) GetRelationshipEvidence(ctx context.Context, domainID string) (R
 // BumpRelationshipEvidence adds one bounded delta in a single transaction.
 // Callers throttle the frequency; this method only keeps day/night counters
 // consistent under concurrency.
-func (s *Store) BumpRelationshipEvidence(ctx context.Context, domainID string, delta EvidenceDelta, at time.Time) error {
+func (s *Store) BumpRelationshipEvidence(
+	ctx context.Context,
+	domainID string,
+	delta EvidenceDelta,
+	at time.Time,
+) error {
 	if err := s.checkReady(); err != nil {
 		return err
 	}
@@ -413,7 +418,10 @@ func (s *Store) GetRelationshipStage(ctx context.Context, domainID string) (Rela
 
 // GetRelationshipStageCandidate returns the current proposal, including a
 // rejected marker so callers can honour the cooldown.
-func (s *Store) GetRelationshipStageCandidate(ctx context.Context, domainID string) (*RelationshipStageCandidate, error) {
+func (s *Store) GetRelationshipStageCandidate(
+	ctx context.Context,
+	domainID string,
+) (*RelationshipStageCandidate, error) {
 	if err := s.checkReady(); err != nil {
 		return nil, err
 	}
@@ -444,7 +452,12 @@ func (s *Store) GetRelationshipStageCandidate(ctx context.Context, domainID stri
 
 // SaveRelationshipStageCandidate persists a system proposal. It is not a
 // stage: behaviour only changes after ConfirmRelationshipStage.
-func (s *Store) SaveRelationshipStageCandidate(ctx context.Context, domainID string, cand RelationshipStageCandidate, at time.Time) error {
+func (s *Store) SaveRelationshipStageCandidate(
+	ctx context.Context,
+	domainID string,
+	cand RelationshipStageCandidate,
+	at time.Time,
+) error {
 	if err := s.checkReady(); err != nil {
 		return err
 	}
@@ -489,7 +502,11 @@ func (s *Store) SaveRelationshipStageCandidate(ctx context.Context, domainID str
 // ComputeRelationshipStageCandidate derives a proposal from accumulated
 // evidence. It never writes and never proposes a downgrade. The caller decides
 // whether to persist the candidate (daily evaluation) or just display it.
-func (s *Store) ComputeRelationshipStageCandidate(ctx context.Context, domainID string, at time.Time) (*RelationshipStageCandidate, error) {
+func (s *Store) ComputeRelationshipStageCandidate(
+	ctx context.Context,
+	domainID string,
+	at time.Time,
+) (*RelationshipStageCandidate, error) {
 	if err := s.checkReady(); err != nil {
 		return nil, err
 	}
@@ -578,7 +595,11 @@ func (s *Store) ComputeRelationshipStageCandidate(ctx context.Context, domainID 
 
 // EvaluateRelationshipStage computes and persists one proposal. A nil return
 // means no proposal (cooldown, insufficient evidence or no upgrade).
-func (s *Store) EvaluateRelationshipStage(ctx context.Context, domainID string, at time.Time) (*RelationshipStageCandidate, error) {
+func (s *Store) EvaluateRelationshipStage(
+	ctx context.Context,
+	domainID string,
+	at time.Time,
+) (*RelationshipStageCandidate, error) {
 	cand, err := s.ComputeRelationshipStageCandidate(ctx, domainID, at)
 	if err != nil || cand == nil {
 		return cand, err

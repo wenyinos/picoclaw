@@ -104,7 +104,12 @@ func (c *MatrixChannel) doJSON(ctx context.Context, method, path string, body, o
 	return c.doJSONWithClient(ctx, c.httpClient, method, path, body, out)
 }
 
-func (c *MatrixChannel) doJSONWithClient(ctx context.Context, client *http.Client, method, path string, body, out any) error {
+func (c *MatrixChannel) doJSONWithClient(
+	ctx context.Context,
+	client *http.Client,
+	method, path string,
+	body, out any,
+) error {
 	var reader io.Reader
 	if body != nil {
 		payload, err := json.Marshal(body)
@@ -224,7 +229,10 @@ func (c *MatrixChannel) sendRoomEvent(ctx context.Context, roomID, eventType str
 			return "", fmt.Errorf("matrix: check room encryption: %w", err)
 		}
 		if encryptedRoom {
-			if msgType, ok := contentMsgType(content); ok && msgType != "m.text" && msgType != "m.notice" && !contentHasEncryptedFile(content) {
+			if msgType, ok := contentMsgType(
+				content,
+			); ok && msgType != "m.text" && msgType != "m.notice" &&
+				!contentHasEncryptedFile(content) {
 				return "", fmt.Errorf("matrix: encrypted room media requires an encrypted file payload")
 			}
 			encrypted, isEncrypted, err := c.e2ee.Encrypt(ctx, roomID, content)
@@ -253,7 +261,10 @@ func (c *MatrixChannel) sendRoomEvent(ctx context.Context, roomID, eventType str
 	return resp.EventID, nil
 }
 
-func (c *MatrixChannel) sendTextEvent(ctx context.Context, roomID, threadRoot, replyTo, content string) (string, error) {
+func (c *MatrixChannel) sendTextEvent(
+	ctx context.Context,
+	roomID, threadRoot, replyTo, content string,
+) (string, error) {
 	body := c.formatMessageContent(content)
 	if threadRoot != "" {
 		relates := map[string]any{
@@ -345,11 +356,20 @@ func (c *MatrixChannel) uploadMedia(ctx context.Context, localPath, filename, co
 	return c.uploadMediaReader(ctx, file, info.Size(), filename, contentType)
 }
 
-func (c *MatrixChannel) uploadMediaBytes(ctx context.Context, data []byte, filename, contentType string) (string, error) {
+func (c *MatrixChannel) uploadMediaBytes(
+	ctx context.Context,
+	data []byte,
+	filename, contentType string,
+) (string, error) {
 	return c.uploadMediaReader(ctx, bytes.NewReader(data), int64(len(data)), filename, contentType)
 }
 
-func (c *MatrixChannel) uploadMediaReader(ctx context.Context, reader io.Reader, size int64, filename, contentType string) (string, error) {
+func (c *MatrixChannel) uploadMediaReader(
+	ctx context.Context,
+	reader io.Reader,
+	size int64,
+	filename, contentType string,
+) (string, error) {
 	maxBytes := c.maxAttachmentBytes()
 	if size > maxBytes {
 		return "", fmt.Errorf("matrix: attachment %s exceeds %d bytes: %w", filename, maxBytes, channels.ErrSendFailed)

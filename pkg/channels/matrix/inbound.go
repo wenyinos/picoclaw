@@ -307,7 +307,13 @@ func (c *MatrixChannel) isMentioned(content messageContent) bool {
 	return false
 }
 
-func (c *MatrixChannel) groupTriggerAllowed(ctx context.Context, roomID string, content messageContent, mentioned bool, replyTo string) bool {
+func (c *MatrixChannel) groupTriggerAllowed(
+	ctx context.Context,
+	roomID string,
+	content messageContent,
+	mentioned bool,
+	replyTo string,
+) bool {
 	if mentioned || commands.HasCommandPrefix(content.Body) {
 		return true
 	}
@@ -359,7 +365,11 @@ func (c *MatrixChannel) isDirectRoom(ctx context.Context, roomID string) bool {
 	return count == 2
 }
 
-func (c *MatrixChannel) downloadMediaToStore(ctx context.Context, content messageContent, chatID, eventID string) (string, error) {
+func (c *MatrixChannel) downloadMediaToStore(
+	ctx context.Context,
+	content messageContent,
+	chatID, eventID string,
+) (string, error) {
 	mediaURL := content.URL
 	if content.File != nil {
 		if content.File.URL == "" {

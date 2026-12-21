@@ -2054,7 +2054,11 @@ func TestShellTool_SessionActionsAuthAndOwnership(t *testing.T) {
 		}
 	}
 	spoofArgs := map[string]any{"action": "list", "__channel": "cli"}
-	if res := tool.Execute(context.Background(), spoofArgs); !res.IsError || !strings.Contains(res.ForLLM, "internal channels") {
+	if res := tool.Execute(
+		context.Background(),
+		spoofArgs,
+	); !res.IsError ||
+		!strings.Contains(res.ForLLM, "internal channels") {
 		t.Fatalf("spoofed __channel result = %+v, want internal channels denial", res)
 	}
 
@@ -2068,8 +2072,14 @@ func TestShellTool_SessionActionsAuthAndOwnership(t *testing.T) {
 	}
 
 	// Cross-session isolation for background sessions.
-	ownerCtx := WithToolChatKind(WithToolSessionContext(WithToolContext(context.Background(), "cli", "chat-a"), "agent", "sess-a", nil), "private")
-	otherCtx := WithToolChatKind(WithToolSessionContext(WithToolContext(context.Background(), "cli", "chat-b"), "agent", "sess-b", nil), "private")
+	ownerCtx := WithToolChatKind(
+		WithToolSessionContext(WithToolContext(context.Background(), "cli", "chat-a"), "agent", "sess-a", nil),
+		"private",
+	)
+	otherCtx := WithToolChatKind(
+		WithToolSessionContext(WithToolContext(context.Background(), "cli", "chat-b"), "agent", "sess-b", nil),
+		"private",
+	)
 
 	startRes := tool.Execute(ownerCtx, map[string]any{
 		"action":     "run",

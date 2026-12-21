@@ -58,7 +58,15 @@ func (s *Store) BuildFixedContextForDomain(
 		budget = 600
 	}
 	var parts []string
-	if persona, err := s.GetActivePersonaForChatDomain(ctx, domainID, channel, chatKind, privateChannels, injectFictional); err == nil && persona != nil {
+	if persona, err := s.GetActivePersonaForChatDomain(
+		ctx,
+		domainID,
+		channel,
+		chatKind,
+		privateChannels,
+		injectFictional,
+	); err == nil &&
+		persona != nil {
 		parts = append(parts, "## 角色设定\n"+strings.TrimSpace(persona.Content))
 	}
 	includeRelationship := chatKindAllowsPrivate(chatKind) &&
@@ -304,7 +312,7 @@ func (s *Store) BuildRetrievalContextFor(
 
 // BuildRetrievalContextForWithEmbedding is BuildRetrievalContextFor plus an
 // optional semantic channel. The query vector is computed by the agent layer;
-// passing an empty vector or model keeps lexical/temporal behaviour unchanged.
+// passing an empty vector or model keeps lexical/temporal behavior unchanged.
 func (s *Store) BuildRetrievalContextForWithEmbedding(
 	ctx context.Context,
 	query, channel, chatKind string,
@@ -435,15 +443,15 @@ func (s *Store) BuildRetrievalContextForWithEmbedding(
 	return trimToBudget([]string{"## 相关记忆\n" + strings.Join(lines, "\n")}, budget, "# Memory\n\n")
 }
 
-func truncateRunes(s string, max int) string {
+func truncateRunes(s string, maxRunes int) string {
 	runes := []rune(s)
-	if len(runes) <= max {
+	if len(runes) <= maxRunes {
 		return s
 	}
-	if max <= 1 {
-		return string(runes[:max])
+	if maxRunes <= 1 {
+		return string(runes[:maxRunes])
 	}
-	return string(runes[:max-1]) + "…"
+	return string(runes[:maxRunes-1]) + "…"
 }
 
 func trimToBudget(parts []string, budget int, header string) string {
@@ -477,9 +485,9 @@ func truncateByTokens(s string, budget int) string {
 		return ""
 	}
 	runes := []rune(s)
-	max := budget * 2
-	if len(runes) > max {
-		runes = runes[:max]
+	maxRunes := budget * 2
+	if len(runes) > maxRunes {
+		runes = runes[:maxRunes]
 	}
 	return string(runes)
 }

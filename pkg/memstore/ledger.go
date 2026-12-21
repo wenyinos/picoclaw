@@ -234,7 +234,9 @@ func openForgetLedger(path string, allowCreate bool) (*ForgetLedger, error) {
 		if existingColumns[column.name] {
 			continue
 		}
-		if _, err := tx.Exec(`ALTER TABLE forget_journal ADD COLUMN ` + column.name + ` ` + column.definition); err != nil {
+		if _, err := tx.Exec(
+			`ALTER TABLE forget_journal ADD COLUMN ` + column.name + ` ` + column.definition,
+		); err != nil {
 			_ = db.Close()
 			return nil, fmt.Errorf("memstore: ledger column %s: %w", column.name, err)
 		}
@@ -273,7 +275,9 @@ func (l *ForgetLedger) loadOrCreateIdentity(allowCreate bool) error {
 	if uuid != "" && keyB64 != "" && keyID != "" {
 		key, decErr := base64.StdEncoding.DecodeString(keyB64)
 		if decErr != nil || len(key) != 32 {
-			return fmt.Errorf("memstore: forget ledger identity is corrupt (unreadable HMAC key); restore the ledger backup")
+			return fmt.Errorf(
+				"memstore: forget ledger identity is corrupt (unreadable HMAC key); restore the ledger backup",
+			)
 		}
 		l.uuid, l.keyID, l.key = uuid, keyID, key
 		return tx.Rollback()
@@ -391,7 +395,10 @@ func (l *ForgetLedger) RecordIntent(ctx context.Context, in ForgetIntent) (Forge
 	if err == nil {
 		if existing.DomainID != in.DomainID || existing.SelectorDigest != in.SelectorDigest ||
 			existing.TargetManifest != in.TargetManifest {
-			return ForgetIntent{}, fmt.Errorf("memstore: request_id %q already names a different forget intent", in.RequestID)
+			return ForgetIntent{}, fmt.Errorf(
+				"memstore: request_id %q already names a different forget intent",
+				in.RequestID,
+			)
 		}
 		return existing, nil
 	}
@@ -582,6 +589,7 @@ func (s *Store) ReceiptSummaryForJob(ctx context.Context, jobID string) (map[str
 	}
 	return out, nil
 }
+
 func (l *ForgetLedger) ReceiptsForIntent(ctx context.Context, seq int64) ([]ForgetReceipt, error) {
 	rows, err := l.db.QueryContext(ctx,
 		`SELECT ledger_uuid,intent_seq,request_id,backend,locator_key,state,reason_code,attempts,updated_at
@@ -603,7 +611,12 @@ func (l *ForgetLedger) ReceiptsForIntent(ctx context.Context, seq int64) ([]Forg
 }
 
 // SaveReceipts atomically upserts the latest outcome of one cleanup attempt.
-func (l *ForgetLedger) SaveReceipts(ctx context.Context, intent ForgetIntent, receipts []LocatorReceipt, attempt int) error {
+func (l *ForgetLedger) SaveReceipts(
+	ctx context.Context,
+	intent ForgetIntent,
+	receipts []LocatorReceipt,
+	attempt int,
+) error {
 	if len(receipts) == 0 {
 		return nil
 	}

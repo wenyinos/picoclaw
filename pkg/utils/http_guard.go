@@ -101,7 +101,12 @@ func (rt *safeProxyGuardRoundTripper) RoundTrip(req *http.Request) (*http.Respon
 				return nil, fmt.Errorf("failed to resolve proxy for %s: %w", req.URL.String(), err)
 			}
 			if proxyURL != nil {
-				if err := ValidateSafeHTTPURLWithDNS(req.Context(), req.URL.String(), rt.whitelist, rt.allowPrivateHosts); err != nil {
+				if err := ValidateSafeHTTPURLWithDNS(
+					req.Context(),
+					req.URL.String(),
+					rt.whitelist,
+					rt.allowPrivateHosts,
+				); err != nil {
 					return nil, err
 				}
 			}
@@ -156,7 +161,12 @@ func CreateSafeHTTPClient(opts SafeHTTPClientOptions) (*http.Client, error) {
 				return fmt.Errorf("failed to resolve proxy for redirect target: %w", proxyErr)
 			}
 			if proxyURL != nil {
-				if err := ValidateSafeHTTPURLWithDNS(req.Context(), req.URL.String(), whitelist, opts.AllowPrivateHosts); err != nil {
+				if err := ValidateSafeHTTPURLWithDNS(
+					req.Context(),
+					req.URL.String(),
+					whitelist,
+					opts.AllowPrivateHosts,
+				); err != nil {
 					return fmt.Errorf("redirect target rejected: %w", err)
 				}
 			}
@@ -217,7 +227,11 @@ func ValidateSafeHTTPURLWithDNS(
 	}
 	for _, ipAddr := range ipAddrs {
 		if shouldBlockPrivateIP(ipAddr.IP, whitelist) {
-			return fmt.Errorf("fetching private or local network hosts is not allowed: %s resolved to %s", host, ipAddr.IP.String())
+			return fmt.Errorf(
+				"fetching private or local network hosts is not allowed: %s resolved to %s",
+				host,
+				ipAddr.IP.String(),
+			)
 		}
 	}
 	return nil

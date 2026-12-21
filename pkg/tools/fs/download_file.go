@@ -192,7 +192,9 @@ func (t *DownloadFileTool) Execute(ctx context.Context, args map[string]any) *To
 	if !overwrite {
 		if err := os.Link(tmpPath, dest); err != nil {
 			if os.IsExist(err) {
-				return ErrorResult(fmt.Sprintf("destination already exists: %s (set overwrite=true to replace it)", dest))
+				return ErrorResult(
+					fmt.Sprintf("destination already exists: %s (set overwrite=true to replace it)", dest),
+				)
 			}
 			return ErrorResult(fmt.Sprintf("write download: %v", err))
 		}

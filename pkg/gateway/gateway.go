@@ -175,7 +175,10 @@ func Run(debug bool, homePath, configPath string, allowEmptyStartup bool) (runEr
 	defer runtimeLock.Release()
 
 	if status, statusErr := statebackup.FullRestoreStatusFor(homePath); statusErr == nil && status.Pending {
-		logger.WarnC("statebackup", "A full-installation restore is pending; restart the PicoClaw launcher or run `picoclaw memory restore --full --archive <name> --yes --apply`")
+		logger.WarnC(
+			"statebackup",
+			"A full-installation restore is pending; restart the PicoClaw launcher or run `picoclaw memory restore --full --archive <name> --yes --apply`",
+		)
 	}
 	cfg, err := config.LoadConfig(configPath)
 	if err != nil {
@@ -236,11 +239,18 @@ func Run(debug bool, homePath, configPath string, allowEmptyStartup bool) (runEr
 		})
 	}
 
-	resourceLock, lockErr := resourcelock.Acquire(context.Background(), lockDir, 5*time.Second,
+	resourceLock, lockErr := resourcelock.Acquire(
+		context.Background(),
+		lockDir,
+		5*time.Second,
 		resourcelock.PathSpec(homePath, resourcelock.Shared),
 		resourcelock.PathSpec(configPath, resourcelock.Shared),
 		resourcelock.PathSpec(cfg.Agents.Defaults.Workspace, resourcelock.Shared),
-		resourcelock.PathSpec(memstore.ResolveDBPath(cfg.Agents.Defaults.Workspace, cfg.Memory.DBPath), resourcelock.Shared))
+		resourcelock.PathSpec(
+			memstore.ResolveDBPath(cfg.Agents.Defaults.Workspace, cfg.Memory.DBPath),
+			resourcelock.Shared,
+		),
+	)
 	if lockErr != nil {
 		return fmt.Errorf("gateway resource lock: %w", lockErr)
 	}
@@ -358,7 +368,16 @@ func Run(debug bool, homePath, configPath string, allowEmptyStartup bool) (runEr
 				runningServices.reloading.Store(false)
 				continue
 			}
-			reloadErr := executeReload(ctx, agentLoop, newCfg, &provider, runningServices, msgBus, allowEmptyStartup, debug)
+			reloadErr := executeReload(
+				ctx,
+				agentLoop,
+				newCfg,
+				&provider,
+				runningServices,
+				msgBus,
+				allowEmptyStartup,
+				debug,
+			)
 			if reloadErr != nil {
 				logger.Errorf("Config reload failed: %v", reloadErr)
 				continue
@@ -639,7 +658,10 @@ func setupAndStartServices(
 			runningServices.Proactive.Registry(), authorize, allowHTTP,
 		)
 		runningServices.ChannelManager.RegisterHTTPHandler("/api/proactive/send", runningServices.ProactiveHTTP)
-		runningServices.ChannelManager.RegisterHTTPHandler("/api/proactive/targets", runningServices.ProactiveTargetsHTTP)
+		runningServices.ChannelManager.RegisterHTTPHandler(
+			"/api/proactive/targets",
+			runningServices.ProactiveTargetsHTTP,
+		)
 	}
 
 	if err = runningServices.ChannelManager.StartAll(context.Background()); err != nil {
@@ -1001,14 +1023,21 @@ func handleConfigReload(
 			cand.proactiveService.Registry(), authorize, allowHTTP,
 		)
 		runningServices.ChannelManager.RegisterHTTPHandler("/api/proactive/send", runningServices.ProactiveHTTP)
-		runningServices.ChannelManager.RegisterHTTPHandler("/api/proactive/targets", runningServices.ProactiveTargetsHTTP)
+		runningServices.ChannelManager.RegisterHTTPHandler(
+			"/api/proactive/targets",
+			runningServices.ProactiveTargetsHTTP,
+		)
 		registerProactiveBots(cand.proactiveService, runningServices.ChannelManager)
 		al.SetProactiveSync(proactive.NewSessionSyncFromConfig(cand.proactiveService, newCfg.ProactiveDelivery))
 	}
 
 	al.SetTranscriber(cand.transcriber)
 	if cand.transcriber != nil {
-		logger.InfoCF("voice", "Transcription re-enabled (agent-level)", map[string]any{"provider": cand.transcriber.Name()})
+		logger.InfoCF(
+			"voice",
+			"Transcription re-enabled (agent-level)",
+			map[string]any{"provider": cand.transcriber.Name()},
+		)
 		vaCtx, vaCancel := context.WithCancel(context.Background())
 		runningServices.VoiceAgentCancel = vaCancel
 		voiceAgent := asr.NewAgent(msgBus, cand.transcriber)

@@ -345,9 +345,15 @@ func TestResolveReleaseSource_OfficialOnlyByDefault(t *testing.T) {
 		"https://api.github.com/repos/wenyinos/picoclaw/releases/latest":       GetProdReleaseAPIURL(),
 		"https://api.github.com/repos/wenyinos/picoclaw/releases/tags/nightly": GetNightlyReleaseAPIURL(),
 		"https://github.com/wenyinos/picoclaw/releases/latest":                 GetProdReleaseAPIURL(),
-		"https://github.com/wenyinos/picoclaw/releases/tag/v1.2.3":             GetReleaseTagAPIURL("wenyinos", "v1.2.3"),
-		"https://github.com/wenyinos/picoclaw":                                 GetProdReleaseAPIURL(),
-		"https://github.com/wenyinos/picoclaw/releases/tag/v1.2.3-nightly.1":   GetReleaseTagAPIURL("wenyinos", "v1.2.3-nightly.1"),
+		"https://github.com/wenyinos/picoclaw/releases/tag/v1.2.3": GetReleaseTagAPIURL(
+			"wenyinos",
+			"v1.2.3",
+		),
+		"https://github.com/wenyinos/picoclaw": GetProdReleaseAPIURL(),
+		"https://github.com/wenyinos/picoclaw/releases/tag/v1.2.3-nightly.1": GetReleaseTagAPIURL(
+			"wenyinos",
+			"v1.2.3-nightly.1",
+		),
 	}
 	for input, want := range valid {
 		got, policy, err := resolveReleaseSource(input, false)
@@ -404,7 +410,10 @@ func TestFindReleaseAsset_RejectsUntrustedAssetURL(t *testing.T) {
 	}{
 		{name: "http downgrade", assetID: "http://github.com" + officialAssetPath("picoclaw_Linux_x86_64.tar.gz")},
 		{name: "untrusted host", assetID: "https://evil.example/picoclaw_Linux_x86_64.tar.gz"},
-		{name: "official host wrong repo", assetID: "https://github.com/evil/picoclaw/releases/download/v1.2.3/picoclaw_Linux_x86_64.tar.gz"},
+		{
+			name:    "official host wrong repo",
+			assetID: "https://github.com/evil/picoclaw/releases/download/v1.2.3/picoclaw_Linux_x86_64.tar.gz",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -430,7 +439,6 @@ func TestFindReleaseAsset_RejectsUntrustedAssetURL(t *testing.T) {
 }
 
 func TestUpdateSelf_AppliesRelease(t *testing.T) {
-
 	archive := buildTestTarGz(t, map[string]string{
 		"picoclaw_Linux_x86_64/picoclaw": "new binary content",
 	})
@@ -450,7 +458,6 @@ func TestUpdateSelf_AppliesRelease(t *testing.T) {
 }
 
 func TestDownloadAndExtractRelease_RetriesTransientAssetFailure(t *testing.T) {
-
 	zipContent := buildTestZip(t, map[string]string{
 		"picoclaw.exe": "test windows binary payload",
 	})
@@ -605,7 +612,14 @@ func TestUpdateSelf_RejectsUntrustedReleasesAndKeepsOldBinary(t *testing.T) {
 
 	t.Run("http downgrade release url", func(t *testing.T) {
 		target := writeOldTarget(t)
-		err := updateSelfFromRelease("http://api.github.com"+testReleaseAPIPath, "linux", "amd64", "picoclaw", false, target)
+		err := updateSelfFromRelease(
+			"http://api.github.com"+testReleaseAPIPath,
+			"linux",
+			"amd64",
+			"picoclaw",
+			false,
+			target,
+		)
 		if err == nil || !strings.Contains(err.Error(), "untrusted release source") {
 			t.Fatalf("expected untrusted source error, got %v", err)
 		}
@@ -626,7 +640,6 @@ func TestUpdateSelf_RejectsUntrustedReleasesAndKeepsOldBinary(t *testing.T) {
 }
 
 func TestDownloadAndExtractRelease_RejectsCrossHostRedirect(t *testing.T) {
-
 	archive := buildTestTarGz(t, map[string]string{
 		"picoclaw_Linux_x86_64/picoclaw": "new binary content",
 	})

@@ -197,8 +197,6 @@ func (m *Manager) SetupHTTPServer(addr string, healthServer *health.Server) {
 	m.SetupHTTPServerListeners(nil, addr, healthServer)
 }
 
-// SetupHTTPServerListeners creates a shared HTTP server on pre-opened listeners.
-// When listeners is empty it falls back to Addr-based ListenAndServe behavior.
 // RegisterHTTPHandler mounts an extra handler on the shared gateway mux.
 // It must be called after SetupHTTPServerListeners.
 func (m *Manager) RegisterHTTPHandler(pattern string, handler http.Handler) {
@@ -555,9 +553,13 @@ func (m *Manager) StopAll(ctx context.Context) error {
 		select {
 		case <-done:
 		case <-graceTimer.C:
-			logger.WarnCF("channels", "Timed out waiting for canceled channel workers to exit on shutdown", map[string]any{
-				"grace_timeout": workerCancelGraceTimeout.String(),
-			})
+			logger.WarnCF(
+				"channels",
+				"Timed out waiting for canceled channel workers to exit on shutdown",
+				map[string]any{
+					"grace_timeout": workerCancelGraceTimeout.String(),
+				},
+			)
 		}
 	}
 	for _, nw := range workers {
@@ -804,10 +806,14 @@ func (m *Manager) Reload(ctx context.Context, cfg *config.Config) error {
 				}
 			}
 			if !waitDone(r.w.done) || !waitDone(r.w.mediaDone) {
-				logger.WarnCF("channels", "Timed out waiting for retired channel worker drain on reload", map[string]any{
-					"channel": r.name,
-					"timeout": workerDrainTimeout.String(),
-				})
+				logger.WarnCF(
+					"channels",
+					"Timed out waiting for retired channel worker drain on reload",
+					map[string]any{
+						"channel": r.name,
+						"timeout": workerDrainTimeout.String(),
+					},
+				)
 			}
 			timer.Stop()
 			if r.w.cancel != nil {

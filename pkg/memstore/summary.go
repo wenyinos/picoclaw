@@ -590,11 +590,20 @@ func (s *Store) CreateCluster(ctx context.Context, c Cluster) (*Cluster, error) 
 	now := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.ExecContext(ctx,
+	_, err := s.db.ExecContext(
+		ctx,
 		`INSERT INTO memory_clusters(id,realm,title,topic,status,created_at,updated_at,domain_id,generation,stage_start,stage_end)
 		 VALUES(?,?,?,?,'active',?,?,?,1,?,?)`,
-		c.ID, c.Realm, strings.TrimSpace(c.Title), c.Topic, now, now,
-		c.DomainID, c.StageStart, c.StageEnd)
+		c.ID,
+		c.Realm,
+		strings.TrimSpace(c.Title),
+		c.Topic,
+		now,
+		now,
+		c.DomainID,
+		c.StageStart,
+		c.StageEnd,
+	)
 	if err != nil {
 		return nil, err
 	}

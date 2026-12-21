@@ -323,7 +323,12 @@ func (s *Store) RunCleanupJobs(ctx context.Context, cleaner MessageCleaner, maxJ
 		if s.ledger == nil {
 			total.Unavailable++
 			total.Details = append(total.Details, fmt.Sprintf("job %s: forget ledger unavailable", job.JobID))
-			if err := s.BlockJob(ctx, job.JobID, job.LeaseToken, "forget ledger unavailable; cleanup cannot persist receipts"); err != nil {
+			if err := s.BlockJob(
+				ctx,
+				job.JobID,
+				job.LeaseToken,
+				"forget ledger unavailable; cleanup cannot persist receipts",
+			); err != nil {
 				total.notePersistenceFailure(job.JobID, "block job", err)
 			}
 			continue
@@ -344,7 +349,12 @@ func (s *Store) RunCleanupJobs(ctx context.Context, cleaner MessageCleaner, maxJ
 		if intent == nil {
 			total.Unavailable++
 			total.Details = append(total.Details, fmt.Sprintf("job %s: ledger intent missing", job.JobID))
-			if err := s.BlockJob(ctx, job.JobID, job.LeaseToken, "ledger intent missing; cleanup cannot be attributed"); err != nil {
+			if err := s.BlockJob(
+				ctx,
+				job.JobID,
+				job.LeaseToken,
+				"ledger intent missing; cleanup cannot be attributed",
+			); err != nil {
 				total.notePersistenceFailure(job.JobID, "block job", err)
 			}
 			continue
@@ -365,7 +375,12 @@ func (s *Store) RunCleanupJobs(ctx context.Context, cleaner MessageCleaner, maxJ
 			total.Unavailable++
 			total.Details = append(total.Details,
 				fmt.Sprintf("job %s: no locator recorded (partial)", job.JobID))
-			if err := s.BlockJob(ctx, job.JobID, job.LeaseToken, "no locator recorded; cleanup is partial"); err != nil {
+			if err := s.BlockJob(
+				ctx,
+				job.JobID,
+				job.LeaseToken,
+				"no locator recorded; cleanup is partial",
+			); err != nil {
 				total.notePersistenceFailure(job.JobID, "block job", err)
 			}
 			continue
@@ -459,7 +474,14 @@ func (s *Store) RunCleanupJobs(ctx context.Context, cleaner MessageCleaner, maxJ
 			total.Unavailable += len(manifest.Locators)
 			total.Details = append(total.Details,
 				fmt.Sprintf("job %s: cannot persist final receipts", job.JobID))
-			if failErr := s.FailJob(ctx, job.JobID, job.LeaseToken, "cannot persist cleanup receipts", 0, 5); failErr != nil {
+			if failErr := s.FailJob(
+				ctx,
+				job.JobID,
+				job.LeaseToken,
+				"cannot persist cleanup receipts",
+				0,
+				5,
+			); failErr != nil {
 				total.notePersistenceFailure(job.JobID, "fail job", failErr)
 			}
 			continue

@@ -5,13 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/sipeed/picoclaw/pkg/resourcelock"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/sipeed/picoclaw/pkg/resourcelock"
 )
 
 // Memory backups are portable archives of the two files that make up the
@@ -48,7 +49,12 @@ func normalizeBackupRetention(retention int) int {
 // coordination. Snapshot/queue operations share the data resources (so they can
 // run beside a live gateway) and serialize on the backup key; replacement
 // operations require exclusive access to the installation resources.
-func acquireBackupGuard(ctx context.Context, dbPath string, timeout time.Duration, exclusive bool) (*resourcelock.Handle, error) {
+func acquireBackupGuard(
+	ctx context.Context,
+	dbPath string,
+	timeout time.Duration,
+	exclusive bool,
+) (*resourcelock.Handle, error) {
 	home := resourcelock.DefaultHome()
 	dataMode := resourcelock.Shared
 	if exclusive {
@@ -263,7 +269,10 @@ func (s *Store) CreateBackup(ctx context.Context) (BackupInfo, error) {
 
 	name := nextBackupName(backupDir)
 	finalPath := filepath.Join(backupDir, name)
-	tmpArchive := filepath.Join(backupDir, ".backup-archive-"+strconv.FormatInt(time.Now().UnixNano(), 10)+backupFileSuffix)
+	tmpArchive := filepath.Join(
+		backupDir,
+		".backup-archive-"+strconv.FormatInt(time.Now().UnixNano(), 10)+backupFileSuffix,
+	)
 	if err := writeBackupArchive(tmpArchive, manifestJSON, []string{memorySnap, ledgerSnap}); err != nil {
 		return BackupInfo{}, err
 	}

@@ -24,7 +24,9 @@ import (
 var (
 	telegramBotPathPattern  = regexp.MustCompile(`(?i)/bot[^/\s?#]+/`)
 	telegramBotTokenPattern = regexp.MustCompile(`(?i)\bbot\d+:[^\s/?#&]+`)
-	sensitiveQueryPattern   = regexp.MustCompile(`(?i)(corpsecret|appsecret|access_token|token|secret|api_key)=([^&\s"'` + "`" + `]*)`)
+	sensitiveQueryPattern   = regexp.MustCompile(
+		`(?i)(corpsecret|appsecret|access_token|token|secret|api_key)=([^&\s"'` + "`" + `]*)`,
+	)
 )
 
 // SanitizeURLForLog strips credentials, query parameters, fragments, and

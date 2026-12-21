@@ -213,9 +213,12 @@ func (s *Store) Add(ctx context.Context, in AddInput) (*AddResult, error) {
 
 		// 2. template fold, same domain only.
 		if in.TemplateKey != "" {
-			err = tx.QueryRowContext(ctx,
+			err = tx.QueryRowContext(
+				ctx,
 				`SELECT id FROM entries WHERE template_key=? AND domain_id=? AND status IN ('active','pending_review') LIMIT 1`,
-				in.TemplateKey, in.DomainID).Scan(&existingID)
+				in.TemplateKey,
+				in.DomainID,
+			).Scan(&existingID)
 			if err == nil {
 				if err := mergeInto(ctx, tx, existingID, in, now); err != nil {
 					return nil, err
@@ -458,8 +461,13 @@ func resolveSupersededID(ctx context.Context, tx *sql.Tx, in AddInput, now int64
 		if pinned == 1 && !in.Force {
 			return "", "", fmt.Errorf("memstore: entry %q is pinned_core, use memory.correct with force", id)
 		}
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE entries SET status='superseded', valid_to=?, row_revision=row_revision+1, updated_at=? WHERE id=?`, now, now, id); err != nil {
+		if _, err := tx.ExecContext(
+			ctx,
+			`UPDATE entries SET status='superseded', valid_to=?, row_revision=row_revision+1, updated_at=? WHERE id=?`,
+			now,
+			now,
+			id,
+		); err != nil {
 			return "", "", err
 		}
 		return id, "", nil
@@ -490,8 +498,13 @@ func resolveSupersededID(ctx context.Context, tx *sql.Tx, in AddInput, now int64
 	if oldPinned == 1 {
 		return "", oldID, nil
 	}
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE entries SET status='superseded', valid_to=?, row_revision=row_revision+1, updated_at=? WHERE id=?`, now, now, oldID); err != nil {
+	if _, err := tx.ExecContext(
+		ctx,
+		`UPDATE entries SET status='superseded', valid_to=?, row_revision=row_revision+1, updated_at=? WHERE id=?`,
+		now,
+		now,
+		oldID,
+	); err != nil {
 		return "", "", err
 	}
 	return oldID, "", nil
@@ -771,9 +784,12 @@ func (s *Store) Compact(ctx context.Context, retentionDays int) (int, error) {
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	res, err := tx.ExecContext(ctx,
+	res, err := tx.ExecContext(
+		ctx,
 		`UPDATE entries SET status='archived', updated_at=? WHERE status='active' AND expires_at IS NOT NULL AND expires_at < ?`,
-		now, now)
+		now,
+		now,
+	)
 	if err != nil {
 		return 0, err
 	}

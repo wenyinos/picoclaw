@@ -8,11 +8,11 @@ import (
 )
 
 type VoiceConfig struct {
-	ModelName         string         `json:"model_name,omitempty"         env:"PICOCLAW_VOICE_MODEL_NAME"`
-	TTSModelName      string         `json:"tts_model_name,omitempty"     env:"PICOCLAW_VOICE_TTS_MODEL_NAME"`
-	EchoTranscription bool           `json:"echo_transcription"           env:"PICOCLAW_VOICE_ECHO_TRANSCRIPTION"`
-	ElevenLabsAPIKey  SecureString   `json:"elevenlabs_api_key,omitzero"  yaml:"elevenlabs_api_key,omitempty" env:"PICOCLAW_VOICE_ELEVENLABS_API_KEY"`
-	TTS               VoiceTTSConfig `json:"tts,omitempty" yaml:"tts,omitempty"`
+	ModelName         string         `json:"model_name,omitempty"        env:"PICOCLAW_VOICE_MODEL_NAME"`
+	TTSModelName      string         `json:"tts_model_name,omitempty"    env:"PICOCLAW_VOICE_TTS_MODEL_NAME"`
+	EchoTranscription bool           `json:"echo_transcription"          env:"PICOCLAW_VOICE_ECHO_TRANSCRIPTION"`
+	ElevenLabsAPIKey  SecureString   `json:"elevenlabs_api_key,omitzero" env:"PICOCLAW_VOICE_ELEVENLABS_API_KEY" yaml:"elevenlabs_api_key,omitempty"`
+	TTS               VoiceTTSConfig `json:"tts,omitempty"                                                       yaml:"tts,omitempty"`
 }
 
 // MarshalYAML exports only sensitive voice credentials to .security.yml.
@@ -72,7 +72,7 @@ type VoiceTTSProviderConfig struct {
 	// AllowPrivateHosts explicitly authorizes any private destination for
 	// self-hosted TTS audio URLs. Defaults to false.
 	AllowPrivateHosts bool         `json:"allow_private_hosts,omitempty"`
-	APIKey            SecureString `json:"api_key,omitzero" yaml:"api_key,omitempty"`
+	APIKey            SecureString `json:"api_key,omitzero"              yaml:"api_key,omitempty"`
 }
 
 type ModelStreamingConfig struct {

@@ -37,7 +37,11 @@ func TestFullBackupRestoreRoundTrip(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(home, "skills", "custom"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(home, "skills", "custom", "SKILL.md"), []byte("custom-skill"), 0o600); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(home, "skills", "custom", "SKILL.md"),
+		[]byte("custom-skill"),
+		0o600,
+	); err != nil {
 		t.Fatal(err)
 	}
 	sessionPath := filepath.Join(workspace, "sessions", "chat.jsonl")
@@ -61,7 +65,11 @@ func TestFullBackupRestoreRoundTrip(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(workspace, "memory", "backups"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(workspace, "memory", "backups", "memory-backup-old.tar.gz"), []byte("old"), 0o600); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(workspace, "memory", "backups", "memory-backup-old.tar.gz"),
+		[]byte("old"),
+		0o600,
+	); err != nil {
 		t.Fatal(err)
 	}
 
@@ -139,7 +147,8 @@ func TestFullBackupRestoreRoundTrip(t *testing.T) {
 	}
 	defer db.Close()
 	var count int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM entries WHERE text LIKE '%full-migration-token%'`).Scan(&count); err != nil {
+	if err := db.QueryRow(`SELECT COUNT(*) FROM entries WHERE text LIKE '%full-migration-token%'`).
+		Scan(&count); err != nil {
 		t.Fatalf("count restored memory: %v", err)
 	}
 	if count != 1 {
@@ -151,7 +160,10 @@ func TestFullBackupRestoreRoundTrip(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(home, "state", "outbound.json")); err != nil {
 		t.Fatalf("home state not restored: %v", err)
 	}
-	if data, err := os.ReadFile(filepath.Join(home, "skills", "custom", "SKILL.md")); err != nil || string(data) != "custom-skill" {
+	if data, err := os.ReadFile(
+		filepath.Join(home, "skills", "custom", "SKILL.md"),
+	); err != nil ||
+		string(data) != "custom-skill" {
 		t.Fatalf("home skill not restored: %v %q", err, data)
 	}
 }
@@ -168,7 +180,11 @@ func TestFullRestoreRelocatesToNewHome(t *testing.T) {
 	if err := config.SaveConfig(oldConfig, cfg); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(oldWorkspace, "sessions", "relocate.jsonl"), []byte("relocate-token\n"), 0o600); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(oldWorkspace, "sessions", "relocate.jsonl"),
+		[]byte("relocate-token\n"),
+		0o600,
+	); err != nil {
 		t.Fatal(err)
 	}
 	info, err := CreateFullBackup(context.Background(), BackupOptions{

@@ -26,22 +26,39 @@ const DisasterRestoreConfirmation = "REPLACE-UNVERIFIED-FULL-INSTALL"
 
 // RequestFullRestore validates an archive, stages a private copy and records a
 // pending full restore. Nothing in the live installation is replaced here.
-func RequestFullRestore(ctx context.Context, opts BackupOptions, archiveName string, migrate bool) (RestoreStatus, error) {
+func RequestFullRestore(
+	ctx context.Context,
+	opts BackupOptions,
+	archiveName string,
+	migrate bool,
+) (RestoreStatus, error) {
 	return requestFullRestore(ctx, opts, archiveName, migrate, false)
 }
 
 // RequestDisasterFullRestore is the explicit owner-only disaster path. It
 // requires the exact confirmation phrase, still verifies the archive itself,
 // and isolates the old installation in the pre-restore rollback directory.
-func RequestDisasterFullRestore(ctx context.Context, opts BackupOptions, archiveName string, migrate bool, confirm string) (RestoreStatus, error) {
+func RequestDisasterFullRestore(
+	ctx context.Context,
+	opts BackupOptions,
+	archiveName string,
+	migrate bool,
+	confirm string,
+) (RestoreStatus, error) {
 	if strings.TrimSpace(confirm) != DisasterRestoreConfirmation {
 		return RestoreStatus{}, fmt.Errorf("statebackup: disaster restore requires the exact confirmation phrase")
 	}
 	return requestFullRestore(ctx, opts, archiveName, migrate, true)
 }
 
-func requestFullRestore(ctx context.Context, opts BackupOptions, archiveName string, migrate, allowUnverified bool) (RestoreStatus, error) {
-	if strings.TrimSpace(opts.Home) == "" || strings.TrimSpace(opts.ConfigPath) == "" || strings.TrimSpace(opts.Workspace) == "" {
+func requestFullRestore(
+	ctx context.Context,
+	opts BackupOptions,
+	archiveName string,
+	migrate, allowUnverified bool,
+) (RestoreStatus, error) {
+	if strings.TrimSpace(opts.Home) == "" || strings.TrimSpace(opts.ConfigPath) == "" ||
+		strings.TrimSpace(opts.Workspace) == "" {
 		return RestoreStatus{}, fmt.Errorf("statebackup: home, config path and workspace are required")
 	}
 	home := filepath.Clean(opts.Home)
@@ -50,7 +67,15 @@ func requestFullRestore(ctx context.Context, opts BackupOptions, archiveName str
 		return RestoreStatus{}, fmt.Errorf("statebackup: invalid archive name")
 	}
 	backupDir := backupDirFor(home)
-	lock, err := acquireFullOperationLock(ctx, home, opts.ConfigPath, opts.Workspace, opts.MemoryDBPath, restoreLockWait, false)
+	lock, err := acquireFullOperationLock(
+		ctx,
+		home,
+		opts.ConfigPath,
+		opts.Workspace,
+		opts.MemoryDBPath,
+		restoreLockWait,
+		false,
+	)
 	if err != nil {
 		return RestoreStatus{}, err
 	}
@@ -62,7 +87,9 @@ func requestFullRestore(ctx context.Context, opts BackupOptions, archiveName str
 	if pending, err := readMemoryPending(opts.Workspace, opts.MemoryDBPath); err != nil {
 		return RestoreStatus{}, err
 	} else if pending {
-		return RestoreStatus{}, fmt.Errorf("statebackup: cancel the pending memory restore before queuing a full restore")
+		return RestoreStatus{}, fmt.Errorf(
+			"statebackup: cancel the pending memory restore before queuing a full restore",
+		)
 	}
 	verifyDir, err := os.MkdirTemp(backupDir, ".full-verify-")
 	if err != nil {
@@ -293,7 +320,11 @@ func ApplyPendingFullRestore(ctx context.Context, home, configPath string) (Rest
 		return RestoreReport{}, restoreErr
 	}
 	if filepath.Clean(cfg.Agents.Defaults.Workspace) != filepath.Clean(targetWorkspace) {
-		restoreErr := fmt.Errorf("statebackup: restored config workspace = %q, want %q (check PICOCLAW_HOME)", cfg.Agents.Defaults.Workspace, targetWorkspace)
+		restoreErr := fmt.Errorf(
+			"statebackup: restored config workspace = %q, want %q (check PICOCLAW_HOME)",
+			cfg.Agents.Defaults.Workspace,
+			targetWorkspace,
+		)
 		if rbErr := rollbackFull(home, configPath, targetWorkspace, rollbackDir, installed); rbErr != nil {
 			return RestoreReport{}, fmt.Errorf("%w; rollback failed: %v", restoreErr, rbErr)
 		}
@@ -336,7 +367,11 @@ func portableMemoryDBPath(workspace, dbPath string) string {
 	if !filepath.IsAbs(dbPath) {
 		return dbPath
 	}
-	if rel, err := filepath.Rel(workspace, dbPath); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+	if rel, err := filepath.Rel(
+		workspace,
+		dbPath,
+	); err == nil && rel != ".." &&
+		!strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
 		return filepath.ToSlash(rel)
 	}
 	return dbPath
@@ -346,11 +381,16 @@ func resolveTargetWorkspace(home, requested string) string {
 	requested = filepath.Clean(requested)
 	backupDir := backupDirFor(home)
 	volumeRoot := filepath.VolumeName(requested) + string(os.PathSeparator)
-	if requested == home || requested == backupDir || requested == string(os.PathSeparator) || requested == volumeRoot ||
+	if requested == home || requested == backupDir || requested == string(os.PathSeparator) ||
+		requested == volumeRoot ||
 		strings.HasPrefix(requested, backupDir+string(os.PathSeparator)) {
 		return filepath.Join(home, "workspace")
 	}
-	if rel, err := filepath.Rel(home, requested); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+	if rel, err := filepath.Rel(
+		home,
+		requested,
+	); err == nil && rel != ".." &&
+		!strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
 		first := strings.SplitN(filepath.ToSlash(rel), "/", 2)[0]
 		switch first {
 		case "logs", "cache", "runtime-user-env", "backups", "skills", "state":
@@ -367,7 +407,11 @@ func resolveTargetWorkspace(home, requested string) string {
 			}
 			return requested
 		}
-		if rel, err := filepath.Rel(home, requested); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		if rel, err := filepath.Rel(
+			home,
+			requested,
+		); err == nil && rel != ".." &&
+			!strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
 			return requested
 		}
 	}
@@ -475,7 +519,8 @@ func moveCurrentInstall(home, configPath, workspace, rollbackDir string) error {
 	}
 	for i := 0; i < len(existing); i++ {
 		for j := i + 1; j < len(existing); j++ {
-			if existing[i] == existing[j] || pathWithin(existing[i], existing[j]) || pathWithin(existing[j], existing[i]) {
+			if existing[i] == existing[j] || pathWithin(existing[i], existing[j]) ||
+				pathWithin(existing[j], existing[i]) {
 				return fmt.Errorf("statebackup: restore paths overlap: %s and %s", existing[i], existing[j])
 			}
 		}
@@ -610,14 +655,22 @@ func rewriteWorkspaceConfig(configPath, home, workspace, sourceWorkspace string)
 		oldWorkspace = raw
 	}
 	value := workspace
-	if rel, relErr := filepath.Rel(home, workspace); relErr == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+	if rel, relErr := filepath.Rel(
+		home,
+		workspace,
+	); relErr == nil && rel != ".." &&
+		!strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
 		value = filepath.ToSlash(rel)
 	}
 	defaults["workspace"] = value
 	if memory, ok := root["memory"].(map[string]any); ok && oldWorkspace != "" {
 		for _, key := range []string{"db_path", "ledger_path"} {
 			if raw, ok := memory[key].(string); ok && filepath.IsAbs(raw) {
-				if rel, relErr := filepath.Rel(oldWorkspace, raw); relErr == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+				if rel, relErr := filepath.Rel(
+					oldWorkspace,
+					raw,
+				); relErr == nil && rel != ".." &&
+					!strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
 					memory[key] = filepath.ToSlash(rel)
 				}
 			}
@@ -630,7 +683,12 @@ func rewriteWorkspaceConfig(configPath, home, workspace, sourceWorkspace string)
 	return fileutil.WriteFileAtomic(configPath, append(out, '\n'), 0o600)
 }
 
-func validateRestoredMemory(ctx context.Context, cfg *config.Config, targetWorkspace string, migrate bool) (*memstore.RestoreHealth, bool, error) {
+func validateRestoredMemory(
+	ctx context.Context,
+	cfg *config.Config,
+	targetWorkspace string,
+	migrate bool,
+) (*memstore.RestoreHealth, bool, error) {
 	dbPath := memstore.ResolveDBPath(targetWorkspace, cfg.Memory.DBPath)
 	if _, err := os.Stat(dbPath); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -671,7 +729,11 @@ func validateRestoredMemory(ctx context.Context, cfg *config.Config, targetWorks
 func rollbackFull(home, configPath, workspace, rollbackDir string, installed []string) error {
 	manifest, manifestErr := readRollbackManifest(rollbackDir)
 	if manifestErr != nil {
-		return fmt.Errorf("statebackup: rollback aborted because manifest is unreadable (originals preserved in %s): %w", rollbackDir, manifestErr)
+		return fmt.Errorf(
+			"statebackup: rollback aborted because manifest is unreadable (originals preserved in %s): %w",
+			rollbackDir,
+			manifestErr,
+		)
 	}
 	var firstErr error
 	for i := len(installed) - 1; i >= 0; i-- {
@@ -685,7 +747,10 @@ func rollbackFull(home, configPath, workspace, rollbackDir string, installed []s
 	if err := os.Remove(configPath); err != nil && !errors.Is(err, os.ErrNotExist) && firstErr == nil {
 		firstErr = err
 	}
-	if err := os.Remove(filepath.Join(filepath.Dir(configPath), ".security.yml")); err != nil && !errors.Is(err, os.ErrNotExist) && firstErr == nil {
+	if err := os.Remove(
+		filepath.Join(filepath.Dir(configPath), ".security.yml"),
+	); err != nil && !errors.Is(err, os.ErrNotExist) &&
+		firstErr == nil {
 		firstErr = err
 	}
 	for _, name := range []string{"launcher-auth.db", "model_catalogs.json", "skills", "state"} {

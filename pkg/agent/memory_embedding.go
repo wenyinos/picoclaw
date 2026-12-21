@@ -46,7 +46,8 @@ var (
 		"entry_embedding_chunks table is missing; run `picoclaw memory migrate` first")
 	ErrEmbeddingModelNotConfigured  = errors.New("memory.embedding_model is not configured")
 	ErrEmbeddingProviderUnavailable = errors.New(
-		"embedding provider is unavailable; check that memory.embedding_model points to an OpenAI-compatible model in model_list")
+		"embedding provider is unavailable; check that memory.embedding_model points to an OpenAI-compatible model in model_list",
+	)
 	ErrMemoryDisabled = errors.New("memory is disabled")
 )
 
@@ -109,7 +110,12 @@ func (c *queryEmbeddingCache) put(key string, vector []float32, effectiveModel s
 // queryEmbeddingVector resolves the query vector for the semantic channel. It
 // is opt-in via memory.semantic_retrieval_enabled and memory.embedding_model;
 // any failure returns ok=false so retrieval falls back to the lexical channels.
-func queryEmbeddingVector(ctx context.Context, cfg *config.Config, cache *queryEmbeddingCache, query string) ([]float32, string, bool) {
+func queryEmbeddingVector(
+	ctx context.Context,
+	cfg *config.Config,
+	cache *queryEmbeddingCache,
+	query string,
+) ([]float32, string, bool) {
 	if cfg == nil || !cfg.Memory.Enabled || !cfg.Memory.SemanticRetrievalEnabled {
 		return nil, "", false
 	}
@@ -253,7 +259,11 @@ type EmbeddingBackfillReport struct {
 // embeddingBatchSize entries. It refuses to run when entry_embeddings is
 // missing. When the optional chunk table exists, segment vectors are built and
 // the whole-entry table is left as the fallback.
-func BackfillEmbeddingVectors(ctx context.Context, cfg *config.Config, maxBatches int) (EmbeddingBackfillReport, error) {
+func BackfillEmbeddingVectors(
+	ctx context.Context,
+	cfg *config.Config,
+	maxBatches int,
+) (EmbeddingBackfillReport, error) {
 	var report EmbeddingBackfillReport
 	if cfg == nil || !cfg.Memory.Enabled {
 		return report, ErrMemoryDisabled

@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// RunTypingLoop executes refresh on each interval tick until ctx is cancelled,
+// RunTypingLoop executes refresh on each interval tick until ctx is canceled,
 // stopCh (if non-nil) is closed, or maxDuration (if positive) elapses.
 // Callers perform any initial synchronous typing send before invoking this loop.
 func RunTypingLoop(

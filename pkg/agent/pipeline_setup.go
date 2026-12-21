@@ -86,7 +86,9 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 					)
 					rebuildPromptReq.Ctx = ctx
 					rebuildPromptReq.ActiveSkills = append([]string(nil), contextualSkills...)
-					rebuilt, rebuiltMemoryTokens := ts.agent.ContextBuilder.BuildMessagesFromPromptWithUsage(rebuildPromptReq)
+					rebuilt, rebuiltMemoryTokens := ts.agent.ContextBuilder.BuildMessagesFromPromptWithUsage(
+						rebuildPromptReq,
+					)
 					memoryTokens = rebuiltMemoryTokens
 					return rebuilt
 				},
@@ -98,7 +100,13 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 			if strings.TrimSpace(ts.userMessage) != "" || len(ts.media) > 0 {
 				currentTurnStart = len(messages) - 1
 			}
-			messages = resolveMediaRefs(messages, p.MediaStore, maxMediaSize, currentTurnStart, imagePolicyFromConfig(p.Cfg))
+			messages = resolveMediaRefs(
+				messages,
+				p.MediaStore,
+				maxMediaSize,
+				currentTurnStart,
+				imagePolicyFromConfig(p.Cfg),
+			)
 			if dropped := originalHistoryCount - len(history); dropped > 0 {
 				logger.WarnCF("agent", "Trimmed rebuilt history after proactive compaction", map[string]any{
 					"session_key":     ts.sessionKey,

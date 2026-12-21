@@ -57,10 +57,10 @@ type MatrixChannel struct {
 	// except for the access token learned during password login.
 	cfg *config.MatrixSettings
 
-	homeserver    string
-	userID        string
-	accessToken   string
-	deviceID      string
+	homeserver     string
+	userID         string
+	accessToken    string
+	deviceID       string
 	workspace      string
 	httpClient     *http.Client
 	syncHTTPClient *http.Client
@@ -123,19 +123,19 @@ func NewMatrixChannel(
 	)
 
 	ch := &MatrixChannel{
-		BaseChannel:   base,
-		bc:            bc,
-		cfg:           cfg,
-		homeserver:    homeserver,
-		userID:        strings.TrimSpace(cfg.UserID),
-		accessToken:   strings.TrimSpace(cfg.AccessToken.String()),
+		BaseChannel:    base,
+		bc:             bc,
+		cfg:            cfg,
+		homeserver:     homeserver,
+		userID:         strings.TrimSpace(cfg.UserID),
+		accessToken:    strings.TrimSpace(cfg.AccessToken.String()),
 		deviceID:       strings.TrimSpace(cfg.DeviceID),
 		httpClient:     &http.Client{Timeout: defaultAPITimeout},
 		syncHTTPClient: &http.Client{Timeout: 0},
 		syncStorePath:  resolveSyncStorePath(cfg),
-		directRooms:   map[string]bool{},
-		joinedCount:   map[string]int{},
-		sentEvents:    map[string]struct{}{},
+		directRooms:    map[string]bool{},
+		joinedCount:    map[string]int{},
+		sentEvents:     map[string]struct{}{},
 	}
 	if len(workspace) > 0 {
 		ch.workspace = strings.TrimSpace(workspace[0])

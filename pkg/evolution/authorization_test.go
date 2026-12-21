@@ -35,7 +35,16 @@ func TestAuthorizedProviderEnforcesDestinationsAndRecordSources(t *testing.T) {
 	if _, err := auth.Chat(context.Background(), nil, nil, "modelA", nil); err != nil {
 		t.Fatalf("authorized Chat: %v", err)
 	}
-	if _, err := auth.Chat(context.Background(), nil, nil, "modelB", nil); !errors.Is(err, evolution.ErrLLMReceiverNotAuthorized) {
+	if _, err := auth.Chat(
+		context.Background(),
+		nil,
+		nil,
+		"modelB",
+		nil,
+	); !errors.Is(
+		err,
+		evolution.ErrLLMReceiverNotAuthorized,
+	) {
 		t.Fatalf("unauthorized Chat error = %v", err)
 	}
 	if inner.calls != 1 || len(inner.models) != 1 || inner.models[0] != "modelA" {
@@ -97,7 +106,12 @@ func TestEvolutionComponentsStayLocalForPrivateOrUnverifiedRecords(t *testing.T)
 	unmarked.Private = false
 	unmarked.Audience = ""
 	unmarked.AgentID = ""
-	if _, _, err := clusterer.BuildPatterns(context.Background(), "ws", []evolution.LearningRecord{unmarked}, nil); err != nil {
+	if _, _, err := clusterer.BuildPatterns(
+		context.Background(),
+		"ws",
+		[]evolution.LearningRecord{unmarked},
+		nil,
+	); err != nil {
 		t.Fatalf("unmarked cluster fallback: %v", err)
 	}
 	if inner.calls != 0 {
@@ -124,7 +138,16 @@ func boolPtr(v bool) *bool { return &v }
 func TestAuthorizedProvider_EmptyProviderDoesNotMatchScopedEntry(t *testing.T) {
 	inner := &countingReceiverProvider{}
 	auth := evolution.NewAuthorizedProvider(inner, "", "gpt-4o", []string{"openai/gpt-4o"})
-	if _, err := auth.Chat(context.Background(), nil, nil, "gpt-4o", nil); !errors.Is(err, evolution.ErrLLMReceiverNotAuthorized) {
+	if _, err := auth.Chat(
+		context.Background(),
+		nil,
+		nil,
+		"gpt-4o",
+		nil,
+	); !errors.Is(
+		err,
+		evolution.ErrLLMReceiverNotAuthorized,
+	) {
 		t.Fatalf("empty provider with scoped allowlist error = %v, want ErrLLMReceiverNotAuthorized", err)
 	}
 	if inner.calls != 0 {

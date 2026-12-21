@@ -17,7 +17,7 @@ type ToolDiscoveryConfig struct {
 }
 
 // ToolChatScope controls which conversation kinds may execute one tool. Group
-// also covers public/channel-style chats. A nil scope keeps legacy behaviour:
+// also covers public/channel-style chats. A nil scope keeps legacy behavior:
 // an enabled tool is available in both private and group chats.
 type ToolChatScope struct {
 	Private bool `json:"private"`
@@ -25,7 +25,7 @@ type ToolChatScope struct {
 }
 
 type ToolConfig struct {
-	Enabled   bool           `json:"enabled" yaml:"-" env:"ENABLED"`
+	Enabled   bool           `json:"enabled"              yaml:"-" env:"ENABLED"`
 	ChatScope *ToolChatScope `json:"chat_scope,omitempty" yaml:"-"`
 }
 
@@ -83,10 +83,10 @@ type TavilyConfig struct {
 }
 
 type SerpAPIConfig struct {
-	Enabled    bool         `json:"enabled"    yaml:"-"                 env:"PICOCLAW_TOOLS_WEB_SERPAPI_ENABLED"`
+	Enabled    bool         `json:"enabled"          yaml:"-"                 env:"PICOCLAW_TOOLS_WEB_SERPAPI_ENABLED"`
 	APIKey     SecureString `json:"api_key,omitzero" yaml:"api_key,omitempty" env:"PICOCLAW_TOOLS_WEB_SERPAPI_API_KEY"`
-	BaseURL    string       `json:"base_url"   yaml:"-"                 env:"PICOCLAW_TOOLS_WEB_SERPAPI_BASE_URL"`
-	MaxResults int          `json:"max_results" yaml:"-"                env:"PICOCLAW_TOOLS_WEB_SERPAPI_MAX_RESULTS"`
+	BaseURL    string       `json:"base_url"         yaml:"-"                 env:"PICOCLAW_TOOLS_WEB_SERPAPI_BASE_URL"`
+	MaxResults int          `json:"max_results"      yaml:"-"                 env:"PICOCLAW_TOOLS_WEB_SERPAPI_MAX_RESULTS"`
 }
 
 // APIKey returns the Tavily API key
@@ -208,10 +208,10 @@ type DeepSeekSearchConfig struct {
 // (https://developer.zhihu.com/docs?key=global_search). Authentication uses an
 // Access Secret sent as a Bearer token, not an API key.
 type ZhihuSearchConfig struct {
-	Enabled      bool         `json:"enabled"                yaml:"-"                        env:"PICOCLAW_TOOLS_WEB_ZHIHU_ENABLED"`
+	Enabled      bool         `json:"enabled"                yaml:"-"                       env:"PICOCLAW_TOOLS_WEB_ZHIHU_ENABLED"`
 	AccessSecret SecureString `json:"access_secret,omitzero" yaml:"access_secret,omitempty" env:"PICOCLAW_TOOLS_WEB_ZHIHU_ACCESS_SECRET"`
-	BaseURL      string       `json:"base_url"               yaml:"-"                        env:"PICOCLAW_TOOLS_WEB_ZHIHU_BASE_URL"`
-	MaxResults   int          `json:"max_results"            yaml:"-"                        env:"PICOCLAW_TOOLS_WEB_ZHIHU_MAX_RESULTS"`
+	BaseURL      string       `json:"base_url"               yaml:"-"                       env:"PICOCLAW_TOOLS_WEB_ZHIHU_BASE_URL"`
+	MaxResults   int          `json:"max_results"            yaml:"-"                       env:"PICOCLAW_TOOLS_WEB_ZHIHU_MAX_RESULTS"`
 }
 
 // ZhihuAPIConfig holds the shared endpoint origin for the Zhihu knowledge-base
@@ -236,21 +236,21 @@ func (c ZhihuAPIConfig) EffectiveBaseURL() string {
 }
 
 type WebToolsConfig struct {
-	ToolConfig     `                   yaml:"-"                      envPrefix:"PICOCLAW_TOOLS_WEB_"`
-	Brave          BraveConfig          `yaml:"brave,omitempty"                                        json:"brave"`
-	Tavily         TavilyConfig         `yaml:"tavily,omitempty"                                       json:"tavily"`
-	SerpAPI        SerpAPIConfig        `yaml:"serpapi,omitempty"                                      json:"serpapi"`
-	Kagi           KagiConfig           `yaml:"kagi,omitempty"                                         json:"kagi"`
-	Sogou          SogouConfig          `yaml:"-"                                                      json:"sogou"`
-	DuckDuckGo     DuckDuckGoConfig     `yaml:"-"                                                      json:"duckduckgo"`
-	Gemini         GeminiSearchConfig   `yaml:"gemini,omitempty"                                       json:"gemini"`
-	Perplexity     PerplexityConfig     `yaml:"perplexity,omitempty"                                   json:"perplexity"`
-	SearXNG        SearXNGConfig        `yaml:"-"                                                      json:"searxng"`
-	GLMSearch      GLMSearchConfig      `yaml:"glm_search,omitempty"                                   json:"glm_search"`
+	ToolConfig     `                     yaml:"-"                         envPrefix:"PICOCLAW_TOOLS_WEB_"`
+	Brave          BraveConfig          `yaml:"brave,omitempty"                                           json:"brave"`
+	Tavily         TavilyConfig         `yaml:"tavily,omitempty"                                          json:"tavily"`
+	SerpAPI        SerpAPIConfig        `yaml:"serpapi,omitempty"                                         json:"serpapi"`
+	Kagi           KagiConfig           `yaml:"kagi,omitempty"                                            json:"kagi"`
+	Sogou          SogouConfig          `yaml:"-"                                                         json:"sogou"`
+	DuckDuckGo     DuckDuckGoConfig     `yaml:"-"                                                         json:"duckduckgo"`
+	Gemini         GeminiSearchConfig   `yaml:"gemini,omitempty"                                          json:"gemini"`
+	Perplexity     PerplexityConfig     `yaml:"perplexity,omitempty"                                      json:"perplexity"`
+	SearXNG        SearXNGConfig        `yaml:"-"                                                         json:"searxng"`
+	GLMSearch      GLMSearchConfig      `yaml:"glm_search,omitempty"                                      json:"glm_search"`
 	BaiduSearch    BaiduSearchConfig    `yaml:"baidu_search,omitempty"                                    json:"baidu_search"`
-	DeepSeekSearch DeepSeekSearchConfig `yaml:"deepseek_search,omitempty"                                json:"deepseek_search"`
-	ZhihuSearch    ZhihuSearchConfig    `yaml:"zhihu_search,omitempty"                                   json:"zhihu_search"`
-	Provider       string               `yaml:"-"                                                      json:"provider,omitempty" env:"PICOCLAW_TOOLS_WEB_PROVIDER"`
+	DeepSeekSearch DeepSeekSearchConfig `yaml:"deepseek_search,omitempty"                                 json:"deepseek_search"`
+	ZhihuSearch    ZhihuSearchConfig    `yaml:"zhihu_search,omitempty"                                    json:"zhihu_search"`
+	Provider       string               `yaml:"-"                                                         json:"provider,omitempty" env:"PICOCLAW_TOOLS_WEB_PROVIDER"`
 	// PreferNative controls whether to use provider-native web search when
 	// the active LLM supports it (e.g. OpenAI web_search_preview). When true,
 	// the client-side web_search tool is hidden to avoid duplicate search surfaces,
@@ -274,7 +274,7 @@ type CronToolsConfig struct {
 }
 
 type ExecConfig struct {
-	ToolConfig          `         envPrefix:"PICOCLAW_TOOLS_EXEC_"`
+	ToolConfig          `                    envPrefix:"PICOCLAW_TOOLS_EXEC_"`
 	EnableDenyPatterns  bool                `                                 json:"enable_deny_patterns"  env:"PICOCLAW_TOOLS_EXEC_ENABLE_DENY_PATTERNS"`
 	AllowRemote         bool                `                                 json:"allow_remote"          env:"PICOCLAW_TOOLS_EXEC_ALLOW_REMOTE"`
 	AllowedChatKinds    FlexibleStringSlice `                                 json:"allowed_chat_kinds"    env:"PICOCLAW_TOOLS_EXEC_ALLOWED_CHAT_KINDS"`
@@ -355,13 +355,13 @@ func (c *Config) ValidateExecSecurity() error {
 }
 
 type RunProgramConfig struct {
-	ToolConfig       `         envPrefix:"PICOCLAW_TOOLS_RUN_PROGRAM_"`
-	AllowRemote      bool                `                                 json:"allow_remote"      env:"PICOCLAW_TOOLS_RUN_PROGRAM_ALLOW_REMOTE"`
-	AllowedChatKinds FlexibleStringSlice `                                 json:"allowed_chat_kinds" env:"PICOCLAW_TOOLS_RUN_PROGRAM_ALLOWED_CHAT_KINDS"`
-	AllowNetwork     bool                `                                 json:"allow_network"     env:"PICOCLAW_TOOLS_RUN_PROGRAM_ALLOW_NETWORK"`
-	Isolation        string              `                                 json:"isolation"         env:"PICOCLAW_TOOLS_RUN_PROGRAM_ISOLATION"`
-	TimeoutSeconds   int                 `                                 json:"timeout_seconds"   env:"PICOCLAW_TOOLS_RUN_PROGRAM_TIMEOUT_SECONDS"`
-	AllowedPrograms  map[string][]string `                                 json:"allowed_programs"  env:"PICOCLAW_TOOLS_RUN_PROGRAM_ALLOWED_PROGRAMS"`
+	ToolConfig       `                    envPrefix:"PICOCLAW_TOOLS_RUN_PROGRAM_"`
+	AllowRemote      bool                `                                        json:"allow_remote"       env:"PICOCLAW_TOOLS_RUN_PROGRAM_ALLOW_REMOTE"`
+	AllowedChatKinds FlexibleStringSlice `                                        json:"allowed_chat_kinds" env:"PICOCLAW_TOOLS_RUN_PROGRAM_ALLOWED_CHAT_KINDS"`
+	AllowNetwork     bool                `                                        json:"allow_network"      env:"PICOCLAW_TOOLS_RUN_PROGRAM_ALLOW_NETWORK"`
+	Isolation        string              `                                        json:"isolation"          env:"PICOCLAW_TOOLS_RUN_PROGRAM_ISOLATION"`
+	TimeoutSeconds   int                 `                                        json:"timeout_seconds"    env:"PICOCLAW_TOOLS_RUN_PROGRAM_TIMEOUT_SECONDS"`
+	AllowedPrograms  map[string][]string `                                        json:"allowed_programs"   env:"PICOCLAW_TOOLS_RUN_PROGRAM_ALLOWED_PROGRAMS"`
 }
 
 type SkillsToolsConfig struct {
@@ -504,8 +504,8 @@ func (c ApprovalConfig) Requires(tool string) bool {
 type GroupHistoryConfig struct {
 	ToolConfig
 	RetentionDays int    `json:"retention_days,omitempty" yaml:"-"`
-	MaxFileBytes  int64  `json:"max_file_bytes,omitempty"  yaml:"-"`
-	DBPath        string `json:"db_path,omitempty"         yaml:"-"`
+	MaxFileBytes  int64  `json:"max_file_bytes,omitempty" yaml:"-"`
+	DBPath        string `json:"db_path,omitempty"        yaml:"-"`
 	// InjectIntoContext optionally prepends a bounded recent-message block to
 	// group prompts. It is off by default; enabling it is independent from the
 	// archive and query tools.
@@ -562,11 +562,11 @@ func (c GroupHistoryConfig) EffectiveInjectMaxChars() int {
 // model. The original files stay in the media store; only the model copy is
 // compressed. A nil Enabled keeps the feature on for upgraded configs.
 type ImageInputConfig struct {
-	Enabled             *bool `json:"enabled,omitempty"               yaml:"-"`
-	MaxSourceBytes      int64 `json:"max_source_bytes,omitempty"      yaml:"-"`
+	Enabled             *bool `json:"enabled,omitempty"                yaml:"-"`
+	MaxSourceBytes      int64 `json:"max_source_bytes,omitempty"       yaml:"-"`
 	MaxImagesPerMessage int   `json:"max_images_per_message,omitempty" yaml:"-"`
-	MaxModelImageBytes  int64 `json:"max_model_image_bytes,omitempty" yaml:"-"`
-	MaxTotalModelBytes  int64 `json:"max_total_model_bytes,omitempty" yaml:"-"`
+	MaxModelImageBytes  int64 `json:"max_model_image_bytes,omitempty"  yaml:"-"`
+	MaxTotalModelBytes  int64 `json:"max_total_model_bytes,omitempty"  yaml:"-"`
 }
 
 const (
@@ -612,12 +612,12 @@ func (c ImageInputConfig) EffectiveMaxTotalModelBytes() int64 {
 // ProactiveDeliveryConfig controls the stable botId+targetId outbound API and
 // optional mirroring of web/CLI session text back to a bound private chat.
 type ProactiveDeliveryConfig struct {
-	Enabled             bool   `json:"enabled"                        yaml:"-"`
-	TargetsPath         string `json:"targets_path,omitempty"         yaml:"-"`
-	AllowHTTP           bool   `json:"allow_http"                     yaml:"-"`
-	MirrorUserInput     bool   `json:"mirror_user_input"              yaml:"-"`
-	DeliverModelAnswers bool   `json:"deliver_model_answers"          yaml:"-"`
-	MaxTargets          int    `json:"max_targets,omitempty"          yaml:"-"`
+	Enabled             bool   `json:"enabled"                yaml:"-"`
+	TargetsPath         string `json:"targets_path,omitempty" yaml:"-"`
+	AllowHTTP           bool   `json:"allow_http"             yaml:"-"`
+	MirrorUserInput     bool   `json:"mirror_user_input"      yaml:"-"`
+	DeliverModelAnswers bool   `json:"deliver_model_answers"  yaml:"-"`
+	MaxTargets          int    `json:"max_targets,omitempty"  yaml:"-"`
 }
 
 // EffectiveMaxTargets returns the target registry cap.
@@ -646,6 +646,7 @@ type SearchCacheConfig struct {
 	TTLSeconds int `json:"ttl_seconds" env:"PICOCLAW_SKILLS_SEARCH_CACHE_TTL_SECONDS"`
 }
 
+//nolint:recvcheck // Marshal methods use value receivers while Unmarshal/mutators require pointer receivers.
 type SkillsRegistriesConfig []*SkillRegistryConfig
 
 func (c *SkillsRegistriesConfig) Get(name string) (SkillRegistryConfig, bool) {
@@ -690,6 +691,7 @@ type SkillsGithubConfig struct {
 	Proxy   string       `json:"proxy,omitempty"    yaml:"-"               env:"PICOCLAW_TOOLS_SKILLS_GITHUB_PROXY"`
 }
 
+//nolint:recvcheck // Marshal methods use value receivers while Unmarshal/mutators require pointer receivers.
 type SkillRegistryConfig struct {
 	Name      string         `json:"name,omitempty"      yaml:"-"                    env:"-"`
 	Enabled   bool           `json:"enabled"             yaml:"-"                    env:"-"`

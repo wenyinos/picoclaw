@@ -519,7 +519,11 @@ func (t *ExecTool) matchesProtectedPath(raw, cwd string) bool {
 				return true
 			}
 			// Catch globs such as "memory*" without expanding them.
-			if trimmed := strings.TrimRight(candidate, "*?"); trimmed != candidate && pathTouchesProtected(trimmed, protected) {
+			if trimmed := strings.TrimRight(
+				candidate,
+				"*?",
+			); trimmed != candidate &&
+				pathTouchesProtected(trimmed, protected) {
 				return true
 			}
 		}
@@ -623,7 +627,8 @@ func (t *ExecTool) checkProtectedSegment(words []string, cwd string) string {
 	case "sed", "perl", "ruby", "gawk", "awk":
 		inPlace := false
 		for _, arg := range args {
-			if arg == "--in-place" || strings.HasPrefix(arg, "-i") || strings.HasPrefix(arg, "-pi") || strings.HasPrefix(arg, "-ni") {
+			if arg == "--in-place" || strings.HasPrefix(arg, "-i") || strings.HasPrefix(arg, "-pi") ||
+				strings.HasPrefix(arg, "-ni") {
 				inPlace = true
 				break
 			}

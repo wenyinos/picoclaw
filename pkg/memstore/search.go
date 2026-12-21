@@ -139,7 +139,8 @@ func validateRepairTarget(target RepairTarget) error {
 	default:
 		return fmt.Errorf("memstore: invalid target layer %q", target.Layer)
 	}
-	if target.Audience != "" && target.Audience != "all" && target.Audience != "private" && !strings.HasPrefix(target.Audience, "channel:") {
+	if target.Audience != "" && target.Audience != "all" && target.Audience != "private" &&
+		!strings.HasPrefix(target.Audience, "channel:") {
 		return fmt.Errorf("memstore: invalid target audience %q", target.Audience)
 	}
 	return nil
@@ -157,8 +158,10 @@ func (s *Store) PreviewRepair(ctx context.Context, filter RepairFilter) (RepairP
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM entries WHERE `+where, args...).Scan(&count); err != nil {
 		return RepairPreview{}, err
 	}
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+entryColumns+` FROM entries WHERE `+where+` ORDER BY importance DESC, updated_at DESC LIMIT 20`, args...)
+	rows, err := s.db.QueryContext(
+		ctx,
+		`SELECT `+entryColumns+` FROM entries WHERE `+where+` ORDER BY importance DESC, updated_at DESC LIMIT 20`,
+		args...)
 	if err != nil {
 		return RepairPreview{}, err
 	}
@@ -216,14 +219,25 @@ func (s *Store) ApplyRepairGuarded(
 			return 0, "", fmt.Errorf("%w: filter fingerprint does not match", ErrRepairPreviewMismatch)
 		}
 		if guard.ExpectedRevision != 0 && guard.ExpectedRevision != s.Revision() {
-			return 0, "", fmt.Errorf("%w: revision changed (%d != %d)", ErrRepairPreviewMismatch, guard.ExpectedRevision, s.Revision())
+			return 0, "", fmt.Errorf(
+				"%w: revision changed (%d != %d)",
+				ErrRepairPreviewMismatch,
+				guard.ExpectedRevision,
+				s.Revision(),
+			)
 		}
 		var currentCount int
-		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM entries WHERE `+where, args...).Scan(&currentCount); err != nil {
+		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM entries WHERE `+where, args...).
+			Scan(&currentCount); err != nil {
 			return 0, "", err
 		}
 		if guard.ExpectedCount < 0 || currentCount != guard.ExpectedCount {
-			return 0, "", fmt.Errorf("%w: matched count changed (%d != %d)", ErrRepairPreviewMismatch, guard.ExpectedCount, currentCount)
+			return 0, "", fmt.Errorf(
+				"%w: matched count changed (%d != %d)",
+				ErrRepairPreviewMismatch,
+				guard.ExpectedCount,
+				currentCount,
+			)
 		}
 	}
 
@@ -234,10 +248,12 @@ func (s *Store) ApplyRepairGuarded(
 
 	now := s.now()
 	set := "realm=?, layer=?, updated_at=?, row_revision=row_revision+1"
-	updateArgs := []any{target.Realm, target.Layer, now}
+	updateArgs := make([]any, 0, 4+len(args))
 	if target.Audience != "" {
 		set = "realm=?, layer=?, audience=?, updated_at=?, row_revision=row_revision+1"
-		updateArgs = []any{target.Realm, target.Layer, target.Audience, now}
+		updateArgs = append(updateArgs, target.Realm, target.Layer, target.Audience, now)
+	} else {
+		updateArgs = append(updateArgs, target.Realm, target.Layer, now)
 	}
 	updateArgs = append(updateArgs, args...)
 	tx, err := s.db.BeginTx(ctx, nil)

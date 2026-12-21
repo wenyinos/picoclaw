@@ -56,7 +56,12 @@ func TestMemoryForgetAndReplayAcceptChunkedBody(t *testing.T) {
 	forgetRec := httptest.NewRecorder()
 	h.handleMemoryForgetEntry(forgetRec, forgetReq)
 	if forgetRec.Code != http.StatusBadRequest {
-		t.Fatalf("forget chunked status = %d, want %d (body=%s)", forgetRec.Code, http.StatusBadRequest, forgetRec.Body.String())
+		t.Fatalf(
+			"forget chunked status = %d, want %d (body=%s)",
+			forgetRec.Code,
+			http.StatusBadRequest,
+			forgetRec.Body.String(),
+		)
 	}
 	if !strings.Contains(forgetRec.Body.String(), "expected_revision") {
 		t.Fatalf("expected chunked body to be parsed and require expected_revision, got %s", forgetRec.Body.String())
@@ -71,7 +76,12 @@ func TestMemoryForgetAndReplayAcceptChunkedBody(t *testing.T) {
 	replayRec := httptest.NewRecorder()
 	h.handleMemoryLedgerReplay(replayRec, replayReq)
 	if replayRec.Code != http.StatusOK {
-		t.Fatalf("replay chunked status = %d, want %d (body=%s)", replayRec.Code, http.StatusOK, replayRec.Body.String())
+		t.Fatalf(
+			"replay chunked status = %d, want %d (body=%s)",
+			replayRec.Code,
+			http.StatusOK,
+			replayRec.Body.String(),
+		)
 	}
 }
 
@@ -110,7 +120,7 @@ func TestVersionResolveLeaderPanicAndCancelDoNotDeadlock(t *testing.T) {
 
 	<-started
 	cancel()
-	// Release after the caller's request context is already cancelled; the probe
+	// Release after the caller's request context is already canceled; the probe
 	// must still finish cleanly with the independent context and not deadlock.
 	close(release)
 

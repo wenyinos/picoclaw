@@ -168,13 +168,19 @@ func verifyBackupContents(dir string, extracted extractedBackup, migrate bool) (
 		return LedgerSnapshotProof{}, fmt.Errorf("memstore: backup memory db: %w", err)
 	}
 	if schemaVersion != manifest.SchemaVersion {
-		return LedgerSnapshotProof{}, fmt.Errorf("memstore: backup schema %d does not match manifest %d", schemaVersion, manifest.SchemaVersion)
+		return LedgerSnapshotProof{}, fmt.Errorf(
+			"memstore: backup schema %d does not match manifest %d",
+			schemaVersion,
+			manifest.SchemaVersion,
+		)
 	}
 	if schemaVersion != 3 && schemaVersion != CurrentSchemaVersion {
 		return LedgerSnapshotProof{}, fmt.Errorf("memstore: unsupported backup schema version %d", schemaVersion)
 	}
 	if schemaVersion == 3 && !migrate {
-		return LedgerSnapshotProof{}, fmt.Errorf("memstore: backup uses schema v3; retry with migrate enabled to upgrade it during restore")
+		return LedgerSnapshotProof{}, fmt.Errorf(
+			"memstore: backup uses schema v3; retry with migrate enabled to upgrade it during restore",
+		)
 	}
 	if err := checkSQLiteIntegrity(memoryPath); err != nil {
 		return LedgerSnapshotProof{}, fmt.Errorf("memstore: backup memory db integrity: %w", err)
@@ -196,7 +202,11 @@ func verifyBackupContents(dir string, extracted extractedBackup, migrate bool) (
 			return LedgerSnapshotProof{}, fmt.Errorf("memstore: read backup memory revision: %w", err)
 		}
 		if revision != manifest.MemoryRevision {
-			return LedgerSnapshotProof{}, fmt.Errorf("memstore: backup memory revision %d does not match manifest %d", revision, manifest.MemoryRevision)
+			return LedgerSnapshotProof{}, fmt.Errorf(
+				"memstore: backup memory revision %d does not match manifest %d",
+				revision,
+				manifest.MemoryRevision,
+			)
 		}
 		if manifest.LedgerMaxSeq != ledgerSnap.MaxSeq || manifest.LedgerPending != ledgerSnap.Pending ||
 			manifest.LedgerBlocked != ledgerSnap.Blocked || manifest.LedgerApplied != ledgerSnap.Applied ||
@@ -244,7 +254,8 @@ func (s *Store) VerifyBackup(ctx context.Context, archiveName string, migrate bo
 	}
 	defer lock.Release()
 	name := strings.TrimSpace(archiveName)
-	if filepath.Base(name) != name || !strings.HasPrefix(name, backupFilePrefix) || !strings.HasSuffix(name, backupFileSuffix) {
+	if filepath.Base(name) != name || !strings.HasPrefix(name, backupFilePrefix) ||
+		!strings.HasSuffix(name, backupFileSuffix) {
 		return BackupInfo{}, fmt.Errorf("memstore: invalid backup file name")
 	}
 	archivePath := filepath.Join(backupDir, name)

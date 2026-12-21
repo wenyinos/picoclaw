@@ -588,14 +588,24 @@ func (h *Handler) handleMemoryRepairApply(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if strings.TrimSpace(body.FilterFingerprint) == "" || body.ExpectedCount == nil {
-		writeError(w, http.StatusBadRequest, "repair apply requires a preview guard (filter_fingerprint and expected_count)")
+		writeError(
+			w,
+			http.StatusBadRequest,
+			"repair apply requires a preview guard (filter_fingerprint and expected_count)",
+		)
 		return
 	}
-	updated, backup, err := svc.ApplyRepairGuarded(r.Context(), dashboardMemoryContext(), body.Filter, body.Target, &memstore.RepairGuard{
-		FilterFingerprint: body.FilterFingerprint,
-		ExpectedCount:     *body.ExpectedCount,
-		ExpectedRevision:  body.ExpectedRevision,
-	})
+	updated, backup, err := svc.ApplyRepairGuarded(
+		r.Context(),
+		dashboardMemoryContext(),
+		body.Filter,
+		body.Target,
+		&memstore.RepairGuard{
+			FilterFingerprint: body.FilterFingerprint,
+			ExpectedCount:     *body.ExpectedCount,
+			ExpectedRevision:  body.ExpectedRevision,
+		},
+	)
 	if err != nil {
 		if errors.Is(err, memstore.ErrRepairPreviewMismatch) {
 			writeError(w, http.StatusConflict, err.Error())

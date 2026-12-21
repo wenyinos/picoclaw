@@ -408,7 +408,8 @@ func (h *Handler) tryClaimWecomFlowConfirm(flowID string) bool {
 	if !ok {
 		return false
 	}
-	if flow.Status == wecomStatusConfirmed || flow.Status == wecomStatusExpired || flow.Status == wecomStatusError || flow.Status == "confirming" {
+	if flow.Status == wecomStatusConfirmed || flow.Status == wecomStatusExpired || flow.Status == wecomStatusError ||
+		flow.Status == "confirming" {
 		return false
 	}
 	flow.Status = "confirming"

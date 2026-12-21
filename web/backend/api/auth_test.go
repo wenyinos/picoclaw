@@ -308,7 +308,13 @@ func TestLauncherAuthSetupRequiresSessionWhenInitialized(t *testing.T) {
 	}
 	cookie := sessionCookieFrom(t, loginRec)
 
-	rec = postJSON(t, mux, "/api/auth/setup", `{"current_password":"old-password","password":"new-password","confirm":"new-password"}`, cookie)
+	rec = postJSON(
+		t,
+		mux,
+		"/api/auth/setup",
+		`{"current_password":"old-password","password":"new-password","confirm":"new-password"}`,
+		cookie,
+	)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("setup with session code = %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -383,15 +389,26 @@ func TestLauncherAuthLogoutAndPasswordChangeSessionRevocation(t *testing.T) {
 		t.Fatalf("other session should stay valid after logout, status = %d", got)
 	}
 
-	changeRec := postJSON(t, handler, "/api/auth/setup",
-		`{"current_password":"`+password+`","password":"new-dashboard-password","confirm":"new-dashboard-password"}`, second)
+	changeRec := postJSON(
+		t,
+		handler,
+		"/api/auth/setup",
+		`{"current_password":"`+password+`","password":"new-dashboard-password","confirm":"new-dashboard-password"}`,
+		second,
+	)
 	if changeRec.Code != http.StatusOK {
 		t.Fatalf("change password code = %d body=%s", changeRec.Code, changeRec.Body.String())
 	}
 	if got := statusFor(second); got != http.StatusUnauthorized {
 		t.Fatalf("session after password change status = %d, want 401", got)
 	}
-	if rec := postJSON(t, handler, "/api/auth/login", `{"password":"`+password+`"}`, nil); rec.Code != http.StatusUnauthorized {
+	if rec := postJSON(
+		t,
+		handler,
+		"/api/auth/login",
+		`{"password":"`+password+`"}`,
+		nil,
+	); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("old password login code = %d, want 401", rec.Code)
 	}
 	newLogin := postJSON(t, handler, "/api/auth/login", `{"password":"new-dashboard-password"}`, nil)
@@ -508,7 +525,13 @@ func TestLauncherAuthSetupCurrentPasswordAndRateLimit(t *testing.T) {
 	}
 
 	// Wrong current_password -> 401
-	rec = postJSON(t, mux, "/api/auth/setup", `{"current_password":"wrong-password","password":"new-password","confirm":"new-password"}`, cookie)
+	rec = postJSON(
+		t,
+		mux,
+		"/api/auth/setup",
+		`{"current_password":"wrong-password","password":"new-password","confirm":"new-password"}`,
+		cookie,
+	)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("wrong current_password: want 401 got %d %s", rec.Code, rec.Body.String())
 	}
@@ -519,7 +542,11 @@ func TestLauncherAuthSetupCurrentPasswordAndRateLimit(t *testing.T) {
 	// Exhaust remaining rate-limit slots on /api/auth/setup -> 429 with Retry-After.
 	const ip = "198.51.100.7:8888"
 	for i := 0; i < loginAttemptsPerIP; i++ {
-		r := httptest.NewRequest(http.MethodPost, "/api/auth/setup", strings.NewReader(`{"password":"new-password","confirm":"new-password"}`))
+		r := httptest.NewRequest(
+			http.MethodPost,
+			"/api/auth/setup",
+			strings.NewReader(`{"password":"new-password","confirm":"new-password"}`),
+		)
 		r.Header.Set("Content-Type", "application/json")
 		r.RemoteAddr = ip
 		r.AddCookie(cookie)
@@ -529,7 +556,11 @@ func TestLauncherAuthSetupCurrentPasswordAndRateLimit(t *testing.T) {
 			t.Fatalf("setup iter %d: want 401 got %d %s", i, w.Code, w.Body.String())
 		}
 	}
-	r := httptest.NewRequest(http.MethodPost, "/api/auth/setup", strings.NewReader(`{"password":"new-password","confirm":"new-password"}`))
+	r := httptest.NewRequest(
+		http.MethodPost,
+		"/api/auth/setup",
+		strings.NewReader(`{"password":"new-password","confirm":"new-password"}`),
+	)
 	r.Header.Set("Content-Type", "application/json")
 	r.RemoteAddr = ip
 	r.AddCookie(cookie)

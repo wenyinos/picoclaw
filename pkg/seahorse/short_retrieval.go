@@ -51,7 +51,11 @@ type ConversationResolver func(ctx context.Context, agentID, sessionKey string) 
 // resolveToolConversation requires both identity fields and a non-zero
 // conversation. Any gap fails closed rather than falling back to a global
 // search.
-func resolveToolConversation(ctx context.Context, resolver ConversationResolver, agentID, sessionKey string) (int64, error) {
+func resolveToolConversation(
+	ctx context.Context,
+	resolver ConversationResolver,
+	agentID, sessionKey string,
+) (int64, error) {
 	if strings.TrimSpace(agentID) == "" || strings.TrimSpace(sessionKey) == "" {
 		return 0, fmt.Errorf("seahorse: trusted tool session identity is required")
 	}

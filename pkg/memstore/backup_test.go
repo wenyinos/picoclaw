@@ -89,7 +89,11 @@ func TestCreateBackupRotatesAndRestores(t *testing.T) {
 	if !report.Applied || report.Migrated {
 		t.Fatalf("restore report = %+v", report)
 	}
-	if _, err := os.Stat(filepath.Join(filepath.Dir(ResolveDBPath(workspace, dbPath)), restorePendingName)); !os.IsNotExist(err) {
+	if _, err := os.Stat(
+		filepath.Join(filepath.Dir(ResolveDBPath(workspace, dbPath)), restorePendingName),
+	); !os.IsNotExist(
+		err,
+	) {
 		t.Fatalf("restore intent should be removed after apply")
 	}
 

@@ -86,8 +86,10 @@ func (s *Store) cachedRecoveryStatus(ctx context.Context) (RecoveryStatus, error
 // RecoveryStatus evaluates readiness without mutating either database.
 func (s *Store) RecoveryStatus(ctx context.Context) (RecoveryStatus, error) {
 	cacheKey := s.currentRecoveryCacheKey()
-	status := RecoveryStatus{SchemaReady: true, LedgerReady: s.ledger != nil,
-		DomainRegistryOK: true, CheckedAt: time.Now().UnixMilli()}
+	status := RecoveryStatus{
+		SchemaReady: true, LedgerReady: s.ledger != nil,
+		DomainRegistryOK: true, CheckedAt: time.Now().UnixMilli(),
+	}
 	if err := s.checkReady(); err != nil {
 		status.SchemaReady = false
 		status.Issues = append(status.Issues, "schema_not_ready")

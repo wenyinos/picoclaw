@@ -25,11 +25,11 @@ type limitedBuffer struct {
 	truncated bool
 }
 
-func newLimitedBuffer(max int) *limitedBuffer {
-	if max <= 0 {
-		max = maxOutputBufferSize
+func newLimitedBuffer(maxBytes int) *limitedBuffer {
+	if maxBytes <= 0 {
+		maxBytes = maxOutputBufferSize
 	}
-	return &limitedBuffer{max: max}
+	return &limitedBuffer{max: maxBytes}
 }
 
 func (b *limitedBuffer) Write(p []byte) (int, error) {
@@ -97,21 +97,21 @@ var (
 )
 
 type ProcessSession struct {
-	mu              sync.Mutex
-	ID              string
-	PID             int
-	Command         string
-	PTY             bool
-	Background      bool
-	StartTime       int64
-	ExitCode        int
-	Status          string
-	stdinWriter     io.Writer
-	stdoutPipe      io.Reader
-	stdoutReader    io.ReadCloser
-	stderrReader    io.ReadCloser
-	outputBuffer    *limitedBuffer
-	ptyMaster       *os.File
+	mu           sync.Mutex
+	ID           string
+	PID          int
+	Command      string
+	PTY          bool
+	Background   bool
+	StartTime    int64
+	ExitCode     int
+	Status       string
+	stdinWriter  io.Writer
+	stdoutPipe   io.Reader
+	stdoutReader io.ReadCloser
+	stderrReader io.ReadCloser
+	outputBuffer *limitedBuffer
+	ptyMaster    *os.File
 
 	// ptyKeyMode tracks arrow key encoding mode (CSI vs SS3)
 	ptyKeyMode PtyKeyMode

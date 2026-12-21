@@ -2470,7 +2470,14 @@ func TestProvider_CrossOriginRedirectDenied(t *testing.T) {
 	if _, err := p.Chat(t.Context(), []Message{{Role: "user", Content: "hi"}}, nil, "gpt-4o", nil); err == nil {
 		t.Fatal("expected Chat to reject cross-origin redirect")
 	}
-	if _, err := p.ChatStreamEvents(t.Context(), []Message{{Role: "user", Content: "hi"}}, nil, "gpt-4o", nil, nil); err == nil {
+	if _, err := p.ChatStreamEvents(
+		t.Context(),
+		[]Message{{Role: "user", Content: "hi"}},
+		nil,
+		"gpt-4o",
+		nil,
+		nil,
+	); err == nil {
 		t.Fatal("expected ChatStreamEvents to reject cross-origin redirect")
 	}
 	if targetHits != 0 || targetAuth != "" {

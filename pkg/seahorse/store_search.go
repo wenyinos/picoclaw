@@ -139,7 +139,15 @@ func (s *Store) scanSearchResults(rows *sql.Rows, withRank bool) ([]SearchResult
 		var kind string
 		if withRank {
 			// FTS5 mode: no TotalCount in query (set by caller after COUNT)
-			if err := rows.Scan(&r.SummaryID, &r.ConversationID, &kind, &r.Depth, &r.Content, &createdAt, &r.Rank); err != nil {
+			if err := rows.Scan(
+				&r.SummaryID,
+				&r.ConversationID,
+				&kind,
+				&r.Depth,
+				&r.Content,
+				&createdAt,
+				&r.Rank,
+			); err != nil {
 				return nil, err
 			}
 		} else {

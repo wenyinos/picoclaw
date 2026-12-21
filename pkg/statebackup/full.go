@@ -136,7 +136,12 @@ func fullDataSpecs(home, configPath, workspace, memoryDBPath string, mode resour
 	return specs
 }
 
-func acquireFullOperationLock(ctx context.Context, home, configPath, workspace, memoryDBPath string, timeout time.Duration, exclusive bool) (*resourcelock.Handle, error) {
+func acquireFullOperationLock(
+	ctx context.Context,
+	home, configPath, workspace, memoryDBPath string,
+	timeout time.Duration,
+	exclusive bool,
+) (*resourcelock.Handle, error) {
 	mode := resourcelock.Shared
 	if exclusive {
 		mode = resourcelock.Exclusive
@@ -168,10 +173,12 @@ func isExcluded(rel string, extra []string) bool {
 		if rel == strings.TrimSuffix(entry, "/") || strings.HasPrefix(rel, entry) {
 			return true
 		}
-		if strings.HasSuffix(entry, "*.bak-*") && strings.HasPrefix(rel, strings.TrimSuffix(entry, "*.bak-*")) && strings.Contains(filepath.Base(rel), ".bak-") {
+		if strings.HasSuffix(entry, "*.bak-*") && strings.HasPrefix(rel, strings.TrimSuffix(entry, "*.bak-*")) &&
+			strings.Contains(filepath.Base(rel), ".bak-") {
 			return true
 		}
-		if strings.HasSuffix(entry, "*.backup-*") && strings.HasPrefix(rel, strings.TrimSuffix(entry, "*.backup-*")) && strings.Contains(filepath.Base(rel), ".backup-") {
+		if strings.HasSuffix(entry, "*.backup-*") && strings.HasPrefix(rel, strings.TrimSuffix(entry, "*.backup-*")) &&
+			strings.Contains(filepath.Base(rel), ".backup-") {
 			return true
 		}
 	}

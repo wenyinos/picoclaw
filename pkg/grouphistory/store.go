@@ -11,16 +11,18 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/sipeed/picoclaw/pkg/bus"
-	"github.com/sipeed/picoclaw/pkg/logger"
-	"github.com/sipeed/picoclaw/pkg/media"
 	"io"
-	_ "modernc.org/sqlite"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	_ "modernc.org/sqlite"
+
+	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/media"
 )
 
 const (
@@ -423,13 +425,22 @@ func groupIDFor(channel, scope, groupID string) string {
 
 func (s *Store) ensureGroupTx(tx *sql.Tx, in Inbound, now time.Time) (string, error) {
 	id := groupIDFor(in.Channel, in.PlatformScope, in.GroupID)
-	_, err := tx.Exec(`INSERT INTO groups (id, channel, platform_scope, platform_group_id, name, recording_started_at, last_received_at, capability)
+	_, err := tx.Exec(
+		`INSERT INTO groups (id, channel, platform_scope, platform_group_id, name, recording_started_at, last_received_at, capability)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(channel, platform_scope, platform_group_id) DO UPDATE SET
 			name = COALESCE(NULLIF(excluded.name, ''), groups.name),
 			last_received_at = excluded.last_received_at,
 			capability = COALESCE(NULLIF(excluded.capability, ''), groups.capability)`,
-		id, in.Channel, in.PlatformScope, in.GroupID, in.GroupName, now.Unix(), now.Unix(), in.Capability)
+		id,
+		in.Channel,
+		in.PlatformScope,
+		in.GroupID,
+		in.GroupName,
+		now.Unix(),
+		now.Unix(),
+		in.Capability,
+	)
 	if err != nil {
 		return "", fmt.Errorf("grouphistory: ensure group: %w", err)
 	}
@@ -489,11 +500,22 @@ func (s *Store) Capture(in Inbound) error {
 	if err != nil {
 		return err
 	}
-	res, err := tx.Exec(`INSERT INTO messages
+	res, err := tx.Exec(
+		`INSERT INTO messages
 		(group_id, platform_message_id, sender_id, sender_name, sent_at, received_at, type, text, thread_id, reply_to_message_id)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(group_id, platform_message_id) DO NOTHING`,
-		groupID, platformID, in.SenderID, in.SenderName, sent.Unix(), now.Unix(), in.Type, text, in.ThreadID, in.ReplyToMessageID)
+		groupID,
+		platformID,
+		in.SenderID,
+		in.SenderName,
+		sent.Unix(),
+		now.Unix(),
+		in.Type,
+		text,
+		in.ThreadID,
+		in.ReplyToMessageID,
+	)
 	if err != nil {
 		return fmt.Errorf("grouphistory: insert message: %w", err)
 	}
@@ -574,7 +596,8 @@ func (s *Store) worker() {
 
 func (s *Store) copyAttachments(job captureJob) {
 	var groupChat string
-	if err := s.db.QueryRow(`SELECT platform_group_id FROM groups WHERE id = ?`, job.groupID).Scan(&groupChat); err != nil {
+	if err := s.db.QueryRow(`SELECT platform_group_id FROM groups WHERE id = ?`, job.groupID).
+		Scan(&groupChat); err != nil {
 		return
 	}
 	dir := filepath.Join(s.root, "files", job.groupID, fmt.Sprintf("%d", job.messageRow))
@@ -606,8 +629,12 @@ func (s *Store) copyAttachments(job captureJob) {
 			continue
 		}
 		rel, _ := filepath.Rel(s.root, dest)
-		if _, err := s.db.Exec(`UPDATE attachments SET status='ready', size_bytes=?, relative_path=?, last_error=NULL WHERE id=?`,
-			size, rel, attID); err != nil {
+		if _, err := s.db.Exec(
+			`UPDATE attachments SET status='ready', size_bytes=?, relative_path=?, last_error=NULL WHERE id=?`,
+			size,
+			rel,
+			attID,
+		); err != nil {
 			logger.WarnCF("group-history", "mark attachment failed", map[string]any{"error": err.Error()})
 		}
 	}

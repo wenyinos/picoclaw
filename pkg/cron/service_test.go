@@ -725,7 +725,13 @@ func TestCronService_AddJobWithPayloadInitialSaveFailureLeavesNoJob(t *testing.T
 	cs.wakeChan = make(chan struct{}, 1)
 
 	everyMS := int64(60_000)
-	if _, err := cs.AddJob("failed", CronSchedule{Kind: "every", EveryMS: &everyMS}, "msg", "cli", "direct"); err == nil {
+	if _, err := cs.AddJob(
+		"failed",
+		CronSchedule{Kind: "every", EveryMS: &everyMS},
+		"msg",
+		"cli",
+		"direct",
+	); err == nil {
 		t.Fatal("expected AddJob to fail when store path is a directory")
 	}
 	if jobs := cs.ListJobs(true); len(jobs) != 0 {
@@ -766,7 +772,11 @@ func TestCronService_UpdateJobSaveFailureKeepsOldStateAndDoesNotNotify(t *testin
 	}
 	if after.State.NextRunAtMS == nil || before.State.NextRunAtMS == nil ||
 		*after.State.NextRunAtMS != *before.State.NextRunAtMS {
-		t.Fatalf("next run changed after failed update: before=%v after=%v", before.State.NextRunAtMS, after.State.NextRunAtMS)
+		t.Fatalf(
+			"next run changed after failed update: before=%v after=%v",
+			before.State.NextRunAtMS,
+			after.State.NextRunAtMS,
+		)
 	}
 	assertNoWakeNotification(t, cs)
 }

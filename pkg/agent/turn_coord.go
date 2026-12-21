@@ -165,7 +165,13 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 
 		// Inject pending steering messages
 		if len(pendingMessages) > 0 {
-			resolvedPending := resolveMediaRefs(pendingMessages, al.mediaStore, maxMediaSize, 0, imagePolicyFromConfig(al.cfg))
+			resolvedPending := resolveMediaRefs(
+				pendingMessages,
+				al.mediaStore,
+				maxMediaSize,
+				0,
+				imagePolicyFromConfig(al.cfg),
+			)
 			totalContentLen := 0
 			for i, pm := range pendingMessages {
 				messages = append(messages, resolvedPending[i])

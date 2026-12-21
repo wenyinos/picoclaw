@@ -241,7 +241,8 @@ func (sl *SkillsLoader) getSkillMetadata(skillPath string) *SkillMetadata {
 	info, statErr := os.Stat(skillPath)
 	if statErr == nil {
 		sl.metaCacheMu.RLock()
-		if cached, ok := sl.metaCache[skillPath]; ok && cached.modTime.Equal(info.ModTime()) && cached.size == info.Size() {
+		if cached, ok := sl.metaCache[skillPath]; ok && cached.modTime.Equal(info.ModTime()) &&
+			cached.size == info.Size() {
 			sl.metaCacheMu.RUnlock()
 			return cloneSkillMetadata(cached.metadata)
 		}

@@ -1017,7 +1017,12 @@ func TestSkillInstaller_GetGithubDirAllFiles_SecurityLimits(t *testing.T) {
 		serverURL = server.URL
 		defer server.Close()
 
-		err = installer.getGithubDirAllFiles(context.Background(), server.URL+"/contents", filepath.Join(tmpDir, "skill"), true)
+		err = installer.getGithubDirAllFiles(
+			context.Background(),
+			server.URL+"/contents",
+			filepath.Join(tmpDir, "skill"),
+			true,
+		)
 		if err == nil {
 			t.Fatal("expected error for traversal item name, got nil")
 		}
@@ -1043,7 +1048,12 @@ func TestSkillInstaller_GetGithubDirAllFiles_SecurityLimits(t *testing.T) {
 		serverURL = server.URL
 		defer server.Close()
 
-		err = installer.getGithubDirAllFiles(context.Background(), server.URL+"/nested", filepath.Join(tmpDir, "skill"), true)
+		err = installer.getGithubDirAllFiles(
+			context.Background(),
+			server.URL+"/nested",
+			filepath.Join(tmpDir, "skill"),
+			true,
+		)
 		if err == nil || !strings.Contains(err.Error(), "depth") {
 			t.Fatalf("expected depth limit error, got: %v", err)
 		}
@@ -1082,7 +1092,12 @@ func TestSkillInstaller_GetGithubDirAllFiles_SecurityLimits(t *testing.T) {
 		serverURL = server.URL
 		defer server.Close()
 
-		err = installer.getGithubDirAllFiles(context.Background(), server.URL+"/contents", filepath.Join(tmpDir, "skill"), true)
+		err = installer.getGithubDirAllFiles(
+			context.Background(),
+			server.URL+"/contents",
+			filepath.Join(tmpDir, "skill"),
+			true,
+		)
 		if err == nil || !strings.Contains(err.Error(), "file count") {
 			t.Fatalf("expected file count limit error, got: %v", err)
 		}
@@ -1111,7 +1126,12 @@ func TestSkillInstaller_GetGithubDirAllFiles_SecurityLimits(t *testing.T) {
 		defer originServer.Close()
 
 		// Cross-origin HTTP URL is rejected outright before sending any token.
-		_ = installer.getGithubDirAllFiles(context.Background(), originServer.URL+"/contents", filepath.Join(tmpDir, "skill"), true)
+		_ = installer.getGithubDirAllFiles(
+			context.Background(),
+			originServer.URL+"/contents",
+			filepath.Join(tmpDir, "skill"),
+			true,
+		)
 		if leakedAuth != "" {
 			t.Fatalf("bearer token leaked to cross-origin server: %q", leakedAuth)
 		}

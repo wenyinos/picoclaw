@@ -228,7 +228,12 @@ func (cb *ContextBuilder) BuildMessagesFromPromptWithUsage(req PromptBuildReques
 			var queryVec []float32
 			var embeddingModel string
 			if cb.embeddingCfg != nil {
-				if v, m, ok := queryEmbeddingVector(reqCtx, cb.embeddingCfg, cb.embeddingCache, req.CurrentMessage); ok {
+				if v, m, ok := queryEmbeddingVector(
+					reqCtx,
+					cb.embeddingCfg,
+					cb.embeddingCache,
+					req.CurrentMessage,
+				); ok {
 					queryVec, embeddingModel = v, m
 				}
 			}

@@ -98,11 +98,11 @@ func (cb *ContextBuilder) buildCacheBaseline() cacheBaseline {
 	for _, root := range skillRoots {
 		_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
-				return nil
+				return nil //nolint:nilerr // Skip unreadable paths while snapshotting skill mtimes.
 			}
 			info, err := os.Stat(path)
 			if err != nil {
-				return nil
+				return nil //nolint:nilerr // Skip unreadable paths while snapshotting skill mtimes.
 			}
 			if d.IsDir() {
 				skillDirs[path] = info.ModTime()
@@ -206,7 +206,13 @@ func (cb *ContextBuilder) skillFilesChangedSinceLocked(skillRoots []string) bool
 		return true
 	}
 
-	if skillFilesChangedSince(skillRoots, cb.skillFilesAtCache, cb.skillDirsAtCache, cb.lastSkillWalkAt.Load(), skillWalkThrottleTTL) {
+	if skillFilesChangedSince(
+		skillRoots,
+		cb.skillFilesAtCache,
+		cb.skillDirsAtCache,
+		cb.lastSkillWalkAt.Load(),
+		skillWalkThrottleTTL,
+	) {
 		return true
 	}
 

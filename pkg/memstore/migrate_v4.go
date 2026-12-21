@@ -60,12 +60,21 @@ var v4EntryColumns = []string{
 	"sensitivity", "qualifiers", "qualifiers_hash", "evidence_status", "freshness",
 }
 
-var v4RelationshipColumns = []string{"domain_id", "realm", "audience", "source_event_id"}
-var v4RelationshipHistoryColumns = []string{"domain_id", "realm", "audience", "source_event_id"}
-var v4OperationColumns = []string{"request_id", "actor_ref", "reason_code", "policy_revision"}
-var v4ClusterColumns = []string{"domain_id", "generation", "stage_start", "stage_end"}
-var v4PersonaColumns = []string{"domain_id"}
-var v4SummaryColumns = []string{"domain_id", "generation", "input_fingerprint", "claims", "review_status", "invalidated_at"}
+var (
+	v4RelationshipColumns        = []string{"domain_id", "realm", "audience", "source_event_id"}
+	v4RelationshipHistoryColumns = []string{"domain_id", "realm", "audience", "source_event_id"}
+	v4OperationColumns           = []string{"request_id", "actor_ref", "reason_code", "policy_revision"}
+	v4ClusterColumns             = []string{"domain_id", "generation", "stage_start", "stage_end"}
+	v4PersonaColumns             = []string{"domain_id"}
+	v4SummaryColumns             = []string{
+		"domain_id",
+		"generation",
+		"input_fingerprint",
+		"claims",
+		"review_status",
+		"invalidated_at",
+	}
+)
 
 // v4Plan is computed before BeginTx: Store uses MaxOpenConns(1), so any s.db
 // query while the transaction holds the connection would deadlock.
@@ -201,7 +210,8 @@ func (s *Store) migrateSchemaLocked(ctx context.Context) (int, string, error) {
 	if previous < MinMigratableSchemaVersion {
 		return previous, "", fmt.Errorf(
 			"memstore: database schema v%d is not supported by this build; run a 0.6.x build once to upgrade it to v3, then retry",
-			previous)
+			previous,
+		)
 	}
 
 	if previous >= CurrentSchemaVersion {
@@ -209,7 +219,8 @@ func (s *Store) migrateSchemaLocked(ctx context.Context) (int, string, error) {
 			if !s.tableExistsLocked(ctx, table) {
 				return previous, "", fmt.Errorf(
 					"memstore: non_repairable: v4 business/obligation table %q is missing; restore a backup instead of creating it empty",
-					table)
+					table,
+				)
 			}
 		}
 	}

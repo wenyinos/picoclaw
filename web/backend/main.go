@@ -563,7 +563,11 @@ func main() {
 			} else if report.Applied {
 				logger.WarnC("memory", fmt.Sprintf(
 					"Applied queued memory restore %s (schema %d, migration=%t, ledger_replaced=%t, rollback %s)",
-					report.ArchiveName, report.SchemaVersion, report.Migrated, report.LedgerReplaced, report.RollbackDir,
+					report.ArchiveName,
+					report.SchemaVersion,
+					report.Migrated,
+					report.LedgerReplaced,
+					report.RollbackDir,
 				))
 			}
 		}

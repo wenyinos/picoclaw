@@ -79,7 +79,9 @@ func TestRunExtractionJobs_LLMPath(t *testing.T) {
 	if agent == nil {
 		t.Fatal("no agent for session")
 	}
-	agent.Provider = &scriptedProvider{content: `{"candidates":[{"text":"用户喜欢喝乌龙茶","layer":"profile","importance":0.8,"confidence":0.9}],"mood_concern":"none"}`}
+	agent.Provider = &scriptedProvider{
+		content: `{"candidates":[{"text":"用户喜欢喝乌龙茶","layer":"profile","importance":0.8,"confidence":0.9}],"mood_concern":"none"}`,
+	}
 	agent.Sessions.AddMessage("llm-worker-session", "user", "我真的很喜欢喝乌龙茶")
 
 	store, err := memstore.OpenForWorkspace(cfg.Agents.Defaults.Workspace, memstore.Config{Enabled: true})
@@ -144,6 +146,7 @@ func TestRunExtractionJobs_LLMFallbackToRules(t *testing.T) {
 		t.Fatal("expected rule-based fallback entry after LLM parse failure")
 	}
 }
+
 func TestRunExtractionJobs_CreatesMoodRecall(t *testing.T) {
 	al, cfg, _, _, cleanup := newTestAgentLoop(t)
 	defer cleanup()

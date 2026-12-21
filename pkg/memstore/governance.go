@@ -135,7 +135,12 @@ func (s *Store) Correct(ctx context.Context, id string, in AddInput) (*AddResult
 // CorrectAtRevision replaces a memory with corrected text only if the target
 // still has expectedRevision (when expectedRevision > 0). The target load,
 // revision check and replacement execute inside one locked transaction.
-func (s *Store) CorrectAtRevision(ctx context.Context, id string, in AddInput, expectedRevision int64) (*AddResult, error) {
+func (s *Store) CorrectAtRevision(
+	ctx context.Context,
+	id string,
+	in AddInput,
+	expectedRevision int64,
+) (*AddResult, error) {
 	if err := s.checkReady(); err != nil {
 		return nil, err
 	}
@@ -161,7 +166,12 @@ func (s *Store) CorrectAtRevision(ctx context.Context, id string, in AddInput, e
 		return nil, err
 	}
 	if expectedRevision > 0 && old.RowRevision != expectedRevision {
-		return nil, fmt.Errorf("memstore: entry %q revision mismatch (got %d, expected %d)", id, old.RowRevision, expectedRevision)
+		return nil, fmt.Errorf(
+			"memstore: entry %q revision mismatch (got %d, expected %d)",
+			id,
+			old.RowRevision,
+			expectedRevision,
+		)
 	}
 	if old.PinnedCore && !in.Force {
 		return nil, fmt.Errorf("memstore: entry %q is pinned_core, pass force=true", id)
@@ -265,11 +275,21 @@ func (s *Store) Forget(ctx context.Context, id string, dryRun bool) (*ForgetPrev
 
 // ForgetAtRevision executes or previews a delete only if the target still has
 // the revision the owner approved. The check and deletion share s.mu.
-func (s *Store) ForgetAtRevision(ctx context.Context, id string, dryRun bool, expectedRevision int64) (*ForgetPreview, error) {
+func (s *Store) ForgetAtRevision(
+	ctx context.Context,
+	id string,
+	dryRun bool,
+	expectedRevision int64,
+) (*ForgetPreview, error) {
 	return s.forgetAtRevision(ctx, id, dryRun, expectedRevision)
 }
 
-func (s *Store) forgetAtRevision(ctx context.Context, id string, dryRun bool, expectedRevision int64) (*ForgetPreview, error) {
+func (s *Store) forgetAtRevision(
+	ctx context.Context,
+	id string,
+	dryRun bool,
+	expectedRevision int64,
+) (*ForgetPreview, error) {
 	if err := s.checkReady(); err != nil {
 		return nil, err
 	}
@@ -289,7 +309,11 @@ func (s *Store) forgetAtRevision(ctx context.Context, id string, dryRun bool, ex
 		return nil, err
 	}
 	if expectedRevision > 0 && rowRevision != expectedRevision {
-		return nil, fmt.Errorf("memstore: target changed since preview (revision %d != %d)", rowRevision, expectedRevision)
+		return nil, fmt.Errorf(
+			"memstore: target changed since preview (revision %d != %d)",
+			rowRevision,
+			expectedRevision,
+		)
 	}
 
 	clusters, err := s.clusterIDsLocked(ctx, id)
@@ -417,7 +441,10 @@ func (s *Store) forgetAtRevision(ctx context.Context, id string, dryRun bool, ex
 // relationshipKeysForEntryLocked resolves which relationship-state keys are
 // derived copies of one memory. Explicit source markers win; legacy rows are
 // mapped by predicate so pre-v4 data is cleaned too.
-func (s *Store) relationshipKeysForEntryLocked(ctx context.Context, entryID, predicate, subject string) ([]string, error) {
+func (s *Store) relationshipKeysForEntryLocked(
+	ctx context.Context,
+	entryID, predicate, subject string,
+) ([]string, error) {
 	keys := map[string]bool{}
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT DISTINCT key FROM relationship_state WHERE source_event_id=?`, "entry:"+entryID)
@@ -519,7 +546,13 @@ func (s *Store) clusterIDsLocked(ctx context.Context, entryID string) ([]string,
 // redactSummariesForEntryTx removes direct evidence rows and invalidates every
 // active summary containing the entry, clearing generated text/claims. The
 // invalidated row keeps only version metadata as a tombstone.
-func (s *Store) redactSummariesForEntryTx(ctx context.Context, tx *sql.Tx, entryID string, clusters []string, now int64) error {
+func (s *Store) redactSummariesForEntryTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	entryID string,
+	clusters []string,
+	now int64,
+) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM memory_summary_evidence WHERE entry_id=?`, entryID); err != nil {
 		return err
 	}

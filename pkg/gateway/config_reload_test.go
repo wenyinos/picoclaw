@@ -148,9 +148,12 @@ func TestHandleConfigReloadChannelFailureKeepsOldGeneration(t *testing.T) {
 
 	gatewayReloadTestFailFactorySeq++
 	factory := fmt.Sprintf("gateway_reload_fail_%d", gatewayReloadTestFailFactorySeq)
-	channels.RegisterFactory(factory, func(name, _ string, _ *config.Config, _ *bus.MessageBus) (channels.Channel, error) {
-		return &failingReloadChannel{}, nil
-	})
+	channels.RegisterFactory(
+		factory,
+		func(name, _ string, _ *config.Config, _ *bus.MessageBus) (channels.Channel, error) {
+			return &failingReloadChannel{}, nil
+		},
+	)
 	newCfg := config.DefaultConfig()
 	newCfg.Agents.Defaults.Workspace = workspace
 	raw, _ := json.Marshal(map[string]any{"fail": true})

@@ -99,17 +99,24 @@ func TestResolveReviewAtomicAndMerge(t *testing.T) {
 		t.Fatalf("merge expected row_revision > %d, got %d", src.RowRevision, gotSrc.RowRevision)
 	}
 	var edgeCount int
-	if err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM supersedes WHERE entry_id=? AND superseded_id=?`, dst.ID, src.ID).Scan(&edgeCount); err != nil {
+	if err := s.db.QueryRowContext(
+		ctx,
+		`SELECT COUNT(*) FROM supersedes WHERE entry_id=? AND superseded_id=?`,
+		dst.ID,
+		src.ID,
+	).Scan(&edgeCount); err != nil {
 		t.Fatal(err)
 	}
 	if edgeCount != 1 {
 		t.Fatalf("expected 1 supersedes edge, got %d", edgeCount)
 	}
 	var mergeOpCount int
-	if err := s.db.QueryRowContext(ctx,
+	if err := s.db.QueryRowContext(
+		ctx,
 		`SELECT COUNT(*) FROM memory_operations WHERE operation='merge' AND target_entry_id=? AND replacement_entry_id=?`,
-		src.ID, dst.ID).Scan(&mergeOpCount); err != nil {
+		src.ID,
+		dst.ID,
+	).Scan(&mergeOpCount); err != nil {
 		t.Fatal(err)
 	}
 	if mergeOpCount != 1 {
@@ -201,7 +208,12 @@ func TestApproveChangePlanAndCorrectAtRevisionAndAddAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CorrectAtRevision(ctx, eRes.Entry.ID, AddInput{Text: "favorite color green"}, eRes.Entry.RowRevision+99); err == nil {
+	if _, err := s.CorrectAtRevision(
+		ctx,
+		eRes.Entry.ID,
+		AddInput{Text: "favorite color green"},
+		eRes.Entry.RowRevision+99,
+	); err == nil {
 		t.Fatalf("expected revision mismatch error from CorrectAtRevision")
 	}
 
@@ -223,7 +235,12 @@ func TestApproveChangePlanAndCorrectAtRevisionAndAddAudit(t *testing.T) {
 	}
 
 	// 5. Forget plan revision conflict rejected.
-	if _, err := s.CorrectAtRevision(ctx, eRes.Entry.ID, AddInput{Text: "favorite color cyan"}, eRes.Entry.RowRevision); err != nil {
+	if _, err := s.CorrectAtRevision(
+		ctx,
+		eRes.Entry.ID,
+		AddInput{Text: "favorite color cyan"},
+		eRes.Entry.RowRevision,
+	); err != nil {
 		t.Fatalf("CorrectAtRevision valid: %v", err)
 	}
 	if _, err := svc.ApproveChangePlan(ctx, adminMC, plan.PlanID, "owner"); err == nil {

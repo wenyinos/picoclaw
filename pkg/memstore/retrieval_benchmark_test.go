@@ -130,8 +130,10 @@ func TestApplyRepairGuarded_RowRevisionAuditAndCheckReady(t *testing.T) {
 	}
 
 	var opCount int
-	if err := store.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM memory_operations WHERE operation='repair' AND affected_count=1`).Scan(&opCount); err != nil {
+	if err := store.db.QueryRowContext(
+		ctx,
+		`SELECT COUNT(*) FROM memory_operations WHERE operation='repair' AND affected_count=1`,
+	).Scan(&opCount); err != nil {
 		t.Fatalf("query memory_operations: %v", err)
 	}
 	if opCount != 1 {
@@ -146,7 +148,15 @@ func TestApplyRepairGuarded_RowRevisionAuditAndCheckReady(t *testing.T) {
 	if _, err := store.PreviewRepair(ctx, filter); !errors.Is(err, ErrMigrationRequired) {
 		t.Fatalf("PreviewRepair err = %v, want ErrMigrationRequired", err)
 	}
-	if _, _, err := store.ApplyRepairGuarded(ctx, filter, RepairTarget{Realm: RealmReal, Layer: LayerEpisodic}, nil); !errors.Is(err, ErrMigrationRequired) {
+	if _, _, err := store.ApplyRepairGuarded(
+		ctx,
+		filter,
+		RepairTarget{Realm: RealmReal, Layer: LayerEpisodic},
+		nil,
+	); !errors.Is(
+		err,
+		ErrMigrationRequired,
+	) {
 		t.Fatalf("ApplyRepairGuarded err = %v, want ErrMigrationRequired", err)
 	}
 	store.pendingMigration.Store(false)
