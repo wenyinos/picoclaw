@@ -1,8 +1,10 @@
 package skills
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -958,4 +960,178 @@ func TestSkillInstaller_ContextCancellation(t *testing.T) {
 	if err == nil {
 		t.Error("downloadFile() expected error for canceled context, got nil")
 	}
+}
+
+func TestSkillInstaller_Uninstall_RejectsTraversalAndSymlink(t *testing.T) {
+	tmpDir := t.TempDir()
+	skillsDir := filepath.Join(tmpDir, "skills")
+	if err := os.MkdirAll(skillsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outsideDir := filepath.Join(t.TempDir(), "outside-secret")
+	if err := os.MkdirAll(outsideDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outsideFile := filepath.Join(outsideDir, "keep.txt")
+	if err := os.WriteFile(outsideFile, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	linkPath := filepath.Join(skillsDir, "evil-link")
+	if err := os.Symlink(outsideDir, linkPath); err != nil {
+		t.Fatal(err)
+	}
+
+	installer, err := NewSkillInstaller(tmpDir, "", "")
+	if err != nil {
+		t.Fatalf("NewSkillInstaller() error = %v", err)
+	}
+
+	for _, name := range []string{"", " ", "..", ".", "../workspace", "a/../b", `a\b`, "evil-link"} {
+		if err := installer.Uninstall(name); err == nil {
+			t.Errorf("Uninstall(%q) expected error, got nil", name)
+		}
+	}
+	if _, err := os.Stat(outsideFile); err != nil {
+		t.Fatalf("outside file must remain intact: %v", err)
+	}
+}
+
+func TestSkillInstaller_GetGithubDirAllFiles_SecurityLimits(t *testing.T) {
+	t.Run("rejects path traversal item name", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		installer, err := NewSkillInstaller(tmpDir, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var serverURL string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode([]GitHubContent{
+				{
+					Name:        "../../pwn",
+					Type:        "file",
+					DownloadURL: serverURL + "/file",
+				},
+			})
+		}))
+		serverURL = server.URL
+		defer server.Close()
+
+		err = installer.getGithubDirAllFiles(context.Background(), server.URL+"/contents", filepath.Join(tmpDir, "skill"), true)
+		if err == nil {
+			t.Fatal("expected error for traversal item name, got nil")
+		}
+	})
+
+	t.Run("rejects excessive directory depth", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		installer, err := NewSkillInstaller(tmpDir, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var serverURL string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode([]GitHubContent{
+				{
+					Name: "scripts",
+					Type: "dir",
+					URL:  serverURL + "/nested",
+				},
+			})
+		}))
+		serverURL = server.URL
+		defer server.Close()
+
+		err = installer.getGithubDirAllFiles(context.Background(), server.URL+"/nested", filepath.Join(tmpDir, "skill"), true)
+		if err == nil || !strings.Contains(err.Error(), "depth") {
+			t.Fatalf("expected depth limit error, got: %v", err)
+		}
+	})
+
+	t.Run("rejects excessive file count", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		installer, err := NewSkillInstaller(tmpDir, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var serverURL string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/contents") {
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode([]GitHubContent{
+					{Name: "scripts", Type: "dir", URL: serverURL + "/scripts"},
+				})
+				return
+			}
+			if strings.HasSuffix(r.URL.Path, "/scripts") {
+				items := make([]GitHubContent, 0, maxSkillFetchFiles+1)
+				for i := 0; i < maxSkillFetchFiles+1; i++ {
+					items = append(items, GitHubContent{
+						Name:        fmt.Sprintf("f%d.txt", i),
+						Type:        "file",
+						DownloadURL: serverURL + "/blob",
+					})
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(items)
+				return
+			}
+			_, _ = w.Write([]byte("ok"))
+		}))
+		serverURL = server.URL
+		defer server.Close()
+
+		err = installer.getGithubDirAllFiles(context.Background(), server.URL+"/contents", filepath.Join(tmpDir, "skill"), true)
+		if err == nil || !strings.Contains(err.Error(), "file count") {
+			t.Fatalf("expected file count limit error, got: %v", err)
+		}
+	})
+
+	t.Run("does not leak bearer token to cross-origin item URL", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		installer, err := NewSkillInstaller(tmpDir, "super-secret-token", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var leakedAuth string
+		otherServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			leakedAuth = r.Header.Get("Authorization")
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode([]GitHubContent{})
+		}))
+		defer otherServer.Close()
+
+		originServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode([]GitHubContent{
+				{Name: "scripts", Type: "dir", URL: otherServer.URL + "/evil"},
+			})
+		}))
+		defer originServer.Close()
+
+		// Cross-origin HTTP URL is rejected outright before sending any token.
+		_ = installer.getGithubDirAllFiles(context.Background(), originServer.URL+"/contents", filepath.Join(tmpDir, "skill"), true)
+		if leakedAuth != "" {
+			t.Fatalf("bearer token leaked to cross-origin server: %q", leakedAuth)
+		}
+	})
+
+	t.Run("rejects oversized file download", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		installer, err := NewSkillInstaller(tmpDir, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		big := bytes.Repeat([]byte("a"), maxSkillFileBytes+1)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write(big)
+		}))
+		defer server.Close()
+
+		err = installer.downloadFile(context.Background(), server.URL+"/big.bin", filepath.Join(tmpDir, "big.bin"))
+		if err == nil {
+			t.Fatal("expected error for oversized file, got nil")
+		}
+	})
 }

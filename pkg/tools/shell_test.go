@@ -1986,3 +1986,128 @@ func TestShellTool_CustomAllowDoesNotBecomeStrictAllowlist(t *testing.T) {
 		t.Fatalf("custom allow patterns should not become a strict allowlist, got: %q", got)
 	}
 }
+
+func TestShellTool_GuardMultilineDirectoryAndTargetOptions(t *testing.T) {
+	ws := t.TempDir()
+	cfg := config.DefaultConfig()
+	cfg.Tools.Exec.EnableDenyPatterns = true
+	tool, err := NewExecToolWithConfig(ws, true, cfg)
+	if err != nil {
+		t.Fatalf("NewExecToolWithConfig() error: %v", err)
+	}
+
+	blocked := []string{
+		"echo ok\nrm -rf memory/memory.db",
+		"env -C /tmp ls",
+		"env --chdir=/tmp ls",
+		"git -C/etc status",
+		"find -delete",
+		"cp -t memory/ a.txt",
+		"cp --target-directory=memory a.txt",
+		"ln -t memory/ a.txt",
+		"rsync --target-directory memory/ a.txt",
+	}
+	for _, cmd := range blocked {
+		if got := tool.guardCommand(cmd, ws); got == "" {
+			t.Errorf("command %q should be blocked by safety guard", cmd)
+		}
+	}
+}
+
+func TestEncodeKeyToken_ShortCtrlDoesNotPanic(t *testing.T) {
+	for _, token := range []string{"c-", "ctrl-"} {
+		if _, err := encodeKeyToken(token, PtyKeyModeCSI); err == nil {
+			t.Errorf("encodeKeyToken(%q) = nil error, want error", token)
+		}
+	}
+}
+
+func TestShellTool_SessionActionsAuthAndOwnership(t *testing.T) {
+	ws := t.TempDir()
+	cfg := config.DefaultConfig()
+	cfg.Tools.Exec.EnableDenyPatterns = true
+	cfg.Tools.Exec.AllowRemote = false
+	cfg.Tools.Exec.Isolation = "off"
+	cfg.Tools.Exec.AllowedChatKinds = config.FlexibleStringSlice{"private"}
+	tool, err := NewExecToolWithConfig(ws, true, cfg)
+	if err != nil {
+		t.Fatalf("NewExecToolWithConfig() error: %v", err)
+	}
+
+	actions := []map[string]any{
+		{"action": "list"},
+		{"action": "poll", "sessionId": "dummy"},
+		{"action": "read", "sessionId": "dummy"},
+		{"action": "write", "sessionId": "dummy", "data": "x"},
+		{"action": "kill", "sessionId": "dummy"},
+		{"action": "send-keys", "sessionId": "dummy", "keys": "enter"},
+	}
+
+	// Remote channel denied for every action, and __channel arg fallback is ignored.
+	remoteCtx := WithToolChatKind(WithToolContext(context.Background(), "telegram", "u1"), "private")
+	for _, args := range actions {
+		res := tool.Execute(remoteCtx, args)
+		if !res.IsError || !strings.Contains(res.ForLLM, "internal channels") {
+			t.Fatalf("remote action %v result = %+v, want internal channels denial", args["action"], res)
+		}
+	}
+	spoofArgs := map[string]any{"action": "list", "__channel": "cli"}
+	if res := tool.Execute(context.Background(), spoofArgs); !res.IsError || !strings.Contains(res.ForLLM, "internal channels") {
+		t.Fatalf("spoofed __channel result = %+v, want internal channels denial", res)
+	}
+
+	// Group chat denied for every action.
+	groupCtx := WithToolChatKind(WithToolContext(context.Background(), "cli", "g1"), "group")
+	for _, args := range actions {
+		res := tool.Execute(groupCtx, args)
+		if !res.IsError || !strings.Contains(res.ForLLM, "private chats") {
+			t.Fatalf("group action %v result = %+v, want private chats denial", args["action"], res)
+		}
+	}
+
+	// Cross-session isolation for background sessions.
+	ownerCtx := WithToolChatKind(WithToolSessionContext(WithToolContext(context.Background(), "cli", "chat-a"), "agent", "sess-a", nil), "private")
+	otherCtx := WithToolChatKind(WithToolSessionContext(WithToolContext(context.Background(), "cli", "chat-b"), "agent", "sess-b", nil), "private")
+
+	startRes := tool.Execute(ownerCtx, map[string]any{
+		"action":     "run",
+		"command":    "sleep 30",
+		"background": true,
+	})
+	if startRes.IsError {
+		t.Fatalf("start background session failed: %s", startRes.ForLLM)
+	}
+	var started ExecResponse
+	if err := json.Unmarshal([]byte(startRes.ForLLM), &started); err != nil {
+		t.Fatalf("unmarshal start response: %v", err)
+	}
+	if started.SessionID == "" {
+		t.Fatalf("empty session ID in response: %s", startRes.ForLLM)
+	}
+	defer func() {
+		_ = tool.Execute(ownerCtx, map[string]any{"action": "kill", "sessionId": started.SessionID})
+	}()
+
+	// Owner sees the session in list; other session does not.
+	ownerList := tool.Execute(ownerCtx, map[string]any{"action": "list"})
+	if !strings.Contains(ownerList.ForLLM, started.SessionID) {
+		t.Fatalf("owner list missing session %s: %s", started.SessionID, ownerList.ForLLM)
+	}
+	otherList := tool.Execute(otherCtx, map[string]any{"action": "list"})
+	if strings.Contains(otherList.ForLLM, started.SessionID) {
+		t.Fatalf("other list leaked session %s: %s", started.SessionID, otherList.ForLLM)
+	}
+
+	for _, args := range []map[string]any{
+		{"action": "poll", "sessionId": started.SessionID},
+		{"action": "read", "sessionId": started.SessionID},
+		{"action": "write", "sessionId": started.SessionID, "data": "x\n"},
+		{"action": "kill", "sessionId": started.SessionID},
+		{"action": "send-keys", "sessionId": started.SessionID, "keys": "enter"},
+	} {
+		res := tool.Execute(otherCtx, args)
+		if !res.IsError || !strings.Contains(res.ForLLM, "session not found") {
+			t.Fatalf("cross-session action %v result = %+v, want session not found", args["action"], res)
+		}
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	basechannels "github.com/sipeed/picoclaw/pkg/channels"
+	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/media"
 )
 
@@ -189,4 +190,22 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return f(req)
+}
+
+func TestResolveOutboundPart_RejectsUnsafeRefs(t *testing.T) {
+	t.Parallel()
+	ch := &WeComChannel{}
+	cases := []string{
+		"file:///etc/passwd",
+		"/etc/passwd",
+		"http://127.0.0.1:8080/secret.png",
+		"http://169.254.169.254/latest/meta-data",
+	}
+	for _, ref := range cases {
+		t.Run(ref, func(t *testing.T) {
+			if _, _, _, _, err := ch.resolveOutboundPart(context.Background(), bus.MediaPart{Ref: ref}); err == nil {
+				t.Fatalf("resolveOutboundPart(%q) expected error", ref)
+			}
+		})
+	}
 }

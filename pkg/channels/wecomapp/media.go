@@ -6,14 +6,15 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/media"
+	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
 // defaultMaxAttachmentBytes caps outbound media when the settings do not
@@ -222,34 +223,8 @@ func (c *WeComAppChannel) resolveOutboundPart(
 		}
 		return path, filename, contentType, cleanup, nil
 
-	case strings.HasPrefix(ref, "file://"):
-		parsed, parseErr := url.Parse(ref)
-		if parseErr != nil {
-			return "", "", "", cleanup, parseErr
-		}
-		path := parsed.Path
-		if _, statErr := os.Stat(path); statErr != nil {
-			return "", "", "", cleanup, statErr
-		}
-		if filename == "" {
-			filename = sanitizeFilename(filepath.Base(path))
-		}
-		if contentType == "" {
-			contentType = detectLocalContentType(path, "")
-		}
-		return path, filename, contentType, cleanup, nil
-
 	default:
-		if _, statErr := os.Stat(ref); statErr != nil {
-			return "", "", "", cleanup, statErr
-		}
-		if filename == "" {
-			filename = sanitizeFilename(filepath.Base(ref))
-		}
-		if contentType == "" {
-			contentType = detectLocalContentType(ref, "")
-		}
-		return ref, filename, contentType, cleanup, nil
+		return "", "", "", cleanup, fmt.Errorf("unsupported outbound media ref: only media:// or http(s):// allowed")
 	}
 }
 
@@ -257,11 +232,22 @@ func (c *WeComAppChannel) downloadToTemp(
 	ctx context.Context,
 	resourceURL, fallbackName string,
 ) (string, string, string, error) {
+	if err := utils.ValidateSafeHTTPURL(resourceURL, nil, nil); err != nil {
+		return "", "", "", fmt.Errorf("remote media URL rejected: %w", err)
+	}
+	client, err := utils.CreateSafeHTTPClient(utils.SafeHTTPClientOptions{
+		Timeout:      60 * time.Second,
+		MaxRedirects: 5,
+	})
+	if err != nil {
+		return "", "", "", fmt.Errorf("create remote media client: %w", err)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, resourceURL, nil)
 	if err != nil {
 		return "", "", "", fmt.Errorf("build download request: %w", err)
 	}
-	resp, err := c.api.client.Do(req)
+	utils.AllowConfiguredProxyFirstHop(req, client.Transport)
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", "", "", fmt.Errorf("download media: %w", err)
 	}
@@ -270,9 +256,13 @@ func (c *WeComAppChannel) downloadToTemp(
 		return "", "", "", fmt.Errorf("download media returned HTTP %d", resp.StatusCode)
 	}
 
-	data, err := io.ReadAll(resp.Body)
+	limit := c.maxAttachmentBytes()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		return "", "", "", fmt.Errorf("read downloaded media: %w", err)
+	}
+	if int64(len(data)) > limit {
+		return "", "", "", fmt.Errorf("media too large (limit %d)", limit)
 	}
 
 	filename := sanitizeFilename(fallbackName)

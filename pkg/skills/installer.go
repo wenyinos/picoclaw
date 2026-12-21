@@ -464,18 +464,114 @@ func (si *SkillInstaller) InstallFromGitHubToDir(
 	return &InstallResult{Version: ref.Ref}, nil
 }
 
+const (
+	maxSkillFetchDepth       = 5
+	maxSkillFetchFiles       = 100
+	maxSkillFileBytes        = 5 << 20
+	maxSkillAPIResponseBytes = 2 << 20
+)
+
+func sameURLOrigin(a, b *url.URL) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	return a.Scheme != "" && a.Host != "" &&
+		strings.EqualFold(a.Scheme, b.Scheme) &&
+		strings.EqualFold(a.Host, b.Host)
+}
+
+func validateSkillFetchURL(rawURL string, origin *url.URL) (*url.URL, error) {
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return nil, fmt.Errorf("invalid url %q: %w", rawURL, err)
+	}
+	if parsed.Scheme == "" || parsed.Host == "" {
+		return nil, fmt.Errorf("invalid url %q: missing scheme or host", rawURL)
+	}
+	if strings.EqualFold(parsed.Scheme, "https") || sameURLOrigin(parsed, origin) {
+		return parsed, nil
+	}
+	return nil, fmt.Errorf("disallowed url scheme %q in %q", parsed.Scheme, rawURL)
+}
+
+func validateGitHubItemName(name, localDir string) (string, error) {
+	if name == "" || name == "." || name == ".." {
+		return "", fmt.Errorf("invalid item name %q", name)
+	}
+	if strings.ContainsAny(name, `/\`) || strings.ContainsRune(name, 0) {
+		return "", fmt.Errorf("invalid item name %q", name)
+	}
+	cleanDir := filepath.Clean(localDir)
+	localPath := filepath.Clean(filepath.Join(cleanDir, name))
+	rel, err := filepath.Rel(cleanDir, localPath)
+	if err != nil || rel == "." || rel == ".." || strings.ContainsRune(rel, filepath.Separator) || !filepath.IsLocal(rel) {
+		return "", fmt.Errorf("item path escapes target directory: %q", name)
+	}
+	return localPath, nil
+}
+
+func (si *SkillInstaller) clientForSameOriginAuth(origin *url.URL) *http.Client {
+	if si.client == nil {
+		return &http.Client{}
+	}
+	cloned := *si.client
+	prevCheck := si.client.CheckRedirect
+	cloned.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if !sameURLOrigin(req.URL, origin) {
+			req.Header.Del("Authorization")
+		}
+		if prevCheck != nil {
+			return prevCheck(req, via)
+		}
+		if len(via) >= 10 {
+			return fmt.Errorf("stopped after 10 redirects")
+		}
+		return nil
+	}
+	return &cloned
+}
+
 // downloadDir recursively downloads a directory from GitHub API
 // isRoot: true if this is the skill root directory (only download SKILL.md at root)
 func (si *SkillInstaller) getGithubDirAllFiles(ctx context.Context, apiURL, localDir string, isRoot bool) error {
-	req, err := http.NewRequestWithContext(ctx, "GET", apiURL, nil)
+	origin, err := url.Parse(apiURL)
+	if err != nil {
+		return fmt.Errorf("invalid api url: %w", err)
+	}
+	if origin.Scheme == "" || origin.Host == "" {
+		return fmt.Errorf("invalid api url %q: missing scheme or host", apiURL)
+	}
+	fileCount := 0
+	return si.getGithubDirAllFilesWithLimits(ctx, apiURL, origin, localDir, isRoot, 0, &fileCount)
+}
+
+func (si *SkillInstaller) getGithubDirAllFilesWithLimits(
+	ctx context.Context,
+	apiURL string,
+	origin *url.URL,
+	localDir string,
+	isRoot bool,
+	depth int,
+	fileCount *int,
+) error {
+	if depth > maxSkillFetchDepth {
+		return fmt.Errorf("skill directory depth exceeds limit (%d)", maxSkillFetchDepth)
+	}
+	parsedURL, err := validateSkillFetchURL(apiURL, origin)
 	if err != nil {
 		return err
 	}
-	if si.githubToken != "" {
+
+	req, err := http.NewRequestWithContext(ctx, "GET", parsedURL.String(), nil)
+	if err != nil {
+		return err
+	}
+	if si.githubToken != "" && sameURLOrigin(parsedURL, origin) {
 		req.Header.Set("Authorization", "Bearer "+si.githubToken)
 	}
 
-	resp, err := utils.DoRequestWithRetry(si.client, req)
+	client := si.clientForSameOriginAuth(origin)
+	resp, err := utils.DoRequestWithRetry(client, req)
 	if err != nil {
 		return err
 	}
@@ -486,17 +582,27 @@ func (si *SkillInstaller) getGithubDirAllFiles(ctx context.Context, apiURL, loca
 	}
 
 	var items []GitHubContent
-	if err := json.NewDecoder(resp.Body).Decode(&items); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxSkillAPIResponseBytes)).Decode(&items); err != nil {
 		return err
 	}
 
 	for _, item := range items {
-		localPath := filepath.Join(localDir, item.Name)
+		localPath, err := validateGitHubItemName(item.Name, localDir)
+		if err != nil {
+			return err
+		}
 
 		switch item.Type {
 		case "file":
 			if !shouldDownload(item.Name, isRoot) {
 				continue
+			}
+			*fileCount++
+			if *fileCount > maxSkillFetchFiles {
+				return fmt.Errorf("skill file count exceeds limit (%d)", maxSkillFetchFiles)
+			}
+			if _, err := validateSkillFetchURL(item.DownloadURL, origin); err != nil {
+				return fmt.Errorf("invalid download url for %s: %w", item.Name, err)
 			}
 			if err := si.downloadFile(ctx, item.DownloadURL, localPath); err != nil {
 				return fmt.Errorf("download %s: %w", item.Name, err)
@@ -505,7 +611,15 @@ func (si *SkillInstaller) getGithubDirAllFiles(ctx context.Context, apiURL, loca
 			if !isSkillDirectory(item.Name) {
 				continue
 			}
-			if err := si.getGithubDirAllFiles(ctx, item.URL, localPath, false); err != nil {
+			if err := si.getGithubDirAllFilesWithLimits(
+				ctx,
+				item.URL,
+				origin,
+				localPath,
+				false,
+				depth+1,
+				fileCount,
+			); err != nil {
 				return err
 			}
 		}
@@ -534,7 +648,7 @@ func (si *SkillInstaller) downloadRaw(
 	}
 
 	// Use chunked download to temporary file.
-	tmpPath, err := utils.DownloadToFile(ctx, si.client, req, 0)
+	tmpPath, err := utils.DownloadToFile(ctx, si.client, req, maxSkillFileBytes)
 	if err != nil {
 		return fmt.Errorf("failed to fetch skill: %w", err)
 	}
@@ -559,7 +673,7 @@ func (si *SkillInstaller) downloadFile(ctx context.Context, url, localPath strin
 	}
 
 	// Use chunked download to temporary file, then move atomically to target.
-	tmpPath, err := utils.DownloadToFile(ctx, si.client, req, 0)
+	tmpPath, err := utils.DownloadToFile(ctx, si.client, req, maxSkillFileBytes)
 	if err != nil {
 		return err
 	}
@@ -594,25 +708,55 @@ func isSkillDirectory(name string) bool {
 }
 
 func (si *SkillInstaller) Uninstall(skillName string) error {
-	parts := strings.Split(skillName, "/")
+	trimmed := strings.TrimSpace(skillName)
+	if trimmed == "" || strings.ContainsRune(trimmed, '\\') || strings.ContainsRune(trimmed, 0) {
+		return fmt.Errorf("invalid skill name %q", skillName)
+	}
+	parts := strings.Split(trimmed, "/")
 	var finalSkillName string
+	for _, part := range parts {
+		if part == "." || part == ".." {
+			return fmt.Errorf("invalid skill name %q: path traversal is not allowed", skillName)
+		}
+	}
 	for i := len(parts) - 1; i >= 0; i-- {
 		if parts[i] != "" {
 			finalSkillName = parts[i]
 			break
 		}
 	}
-	if finalSkillName == "" {
-		finalSkillName = skillName
+	if err := ValidateSkillName(finalSkillName); err != nil {
+		return fmt.Errorf("invalid skill name %q: %w", skillName, err)
 	}
 
-	skillDir := filepath.Join(si.workspace, "skills", finalSkillName)
+	skillsRoot := filepath.Join(si.workspace, "skills")
+	skillDir := filepath.Join(skillsRoot, finalSkillName)
 
-	if _, err := os.Stat(skillDir); os.IsNotExist(err) {
-		return fmt.Errorf("skill '%s' not found (processed as '%s')", skillName, finalSkillName)
+	info, err := os.Lstat(skillDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return fmt.Errorf("skill '%s' not found (processed as '%s')", skillName, finalSkillName)
+		}
+		return fmt.Errorf("failed to stat skill '%s': %w", finalSkillName, err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("refusing to uninstall symlink skill '%s'", finalSkillName)
 	}
 
-	if err := os.RemoveAll(skillDir); err != nil {
+	resolvedRoot, err := filepath.EvalSymlinks(skillsRoot)
+	if err != nil {
+		return fmt.Errorf("failed to resolve skills root: %w", err)
+	}
+	resolvedSkillDir, err := filepath.EvalSymlinks(skillDir)
+	if err != nil {
+		return fmt.Errorf("failed to resolve skill directory '%s': %w", finalSkillName, err)
+	}
+	rel, err := filepath.Rel(resolvedRoot, resolvedSkillDir)
+	if err != nil || rel == "." || rel == ".." || strings.ContainsRune(rel, filepath.Separator) || !filepath.IsLocal(rel) {
+		return fmt.Errorf("skill path '%s' escapes skills root", skillName)
+	}
+
+	if err := os.RemoveAll(resolvedSkillDir); err != nil {
 		return fmt.Errorf("failed to remove skill '%s': %w", finalSkillName, err)
 	}
 

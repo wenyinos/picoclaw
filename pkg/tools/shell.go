@@ -28,7 +28,55 @@ import (
 var (
 	globalSessionManager = NewSessionManager()
 	sessionManagerMu     sync.RWMutex
+	sessionOwners        = make(map[string]sessionOwner)
+	sessionOwnersMu      sync.RWMutex
 )
+
+type sessionOwner struct {
+	channel    string
+	chatID     string
+	sessionKey string
+}
+
+func callerSessionOwner(ctx context.Context) sessionOwner {
+	return sessionOwner{
+		channel:    strings.TrimSpace(ToolChannel(ctx)),
+		chatID:     strings.TrimSpace(ToolChatID(ctx)),
+		sessionKey: strings.TrimSpace(ToolSessionKey(ctx)),
+	}
+}
+
+func (o sessionOwner) isEmpty() bool {
+	return o.channel == "" && o.chatID == "" && o.sessionKey == ""
+}
+
+func (o sessionOwner) matches(other sessionOwner) bool {
+	if o.isEmpty() && other.isEmpty() {
+		return true
+	}
+	return o.channel == other.channel &&
+		o.chatID == other.chatID &&
+		o.sessionKey == other.sessionKey
+}
+
+func setSessionOwner(sessionID string, owner sessionOwner) {
+	sessionOwnersMu.Lock()
+	sessionOwners[sessionID] = owner
+	sessionOwnersMu.Unlock()
+}
+
+func getSessionOwner(sessionID string) sessionOwner {
+	sessionOwnersMu.RLock()
+	owner := sessionOwners[sessionID]
+	sessionOwnersMu.RUnlock()
+	return owner
+}
+
+func deleteSessionOwner(sessionID string) {
+	sessionOwnersMu.Lock()
+	delete(sessionOwners, sessionID)
+	sessionOwnersMu.Unlock()
+}
 
 func getSessionManager() *SessionManager {
 	sessionManagerMu.RLock()
@@ -306,21 +354,33 @@ func (t *ExecTool) Execute(ctx context.Context, args map[string]any) *ToolResult
 		return ErrorResult("action is required")
 	}
 
+	// GHSA-pv8c-p6jf-3fpp: block exec from remote channels (e.g. Telegram webhooks)
+	// unless explicitly opted-in via config. Fail-closed: empty channel = blocked.
+	if !t.allowRemote {
+		channel := strings.TrimSpace(ToolChannel(ctx))
+		if channel == "" || !constants.IsInternalChannel(channel) {
+			return ErrorResult("exec is restricted to internal channels")
+		}
+	}
+	if !t.chatPolicy.allows(ctx) {
+		return ErrorResult("exec is restricted to private chats; group/public scripts are permanently disabled")
+	}
+
 	switch action {
 	case "run":
 		return t.executeRun(ctx, args)
 	case "list":
-		return t.executeList()
+		return t.executeList(ctx)
 	case "poll":
-		return t.executePoll(args)
+		return t.executePoll(ctx, args)
 	case "read":
-		return t.executeRead(args)
+		return t.executeRead(ctx, args)
 	case "write":
-		return t.executeWrite(args)
+		return t.executeWrite(ctx, args)
 	case "kill":
-		return t.executeKill(args)
+		return t.executeKill(ctx, args)
 	case "send-keys":
-		return t.executeSendKeys(args)
+		return t.executeSendKeys(ctx, args)
 	default:
 		return ErrorResult(fmt.Sprintf("unknown action: %s", action))
 	}
@@ -330,22 +390,6 @@ func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolRes
 	command, ok := args["command"].(string)
 	if !ok {
 		return ErrorResult("command is required")
-	}
-
-	// GHSA-pv8c-p6jf-3fpp: block exec from remote channels (e.g. Telegram webhooks)
-	// unless explicitly opted-in via config. Fail-closed: empty channel = blocked.
-	if !t.allowRemote {
-		channel := ToolChannel(ctx)
-		if channel == "" {
-			channel, _ = args["__channel"].(string)
-		}
-		channel = strings.TrimSpace(channel)
-		if channel == "" || !constants.IsInternalChannel(channel) {
-			return ErrorResult("exec is restricted to internal channels")
-		}
-	}
-	if !t.chatPolicy.allows(ctx) {
-		return ErrorResult("exec is restricted to private chats; group/public scripts are permanently disabled")
 	}
 
 	getBoolArg := func(key string) bool {
@@ -632,6 +676,7 @@ func (t *ExecTool) runBackground(ctx context.Context, command, cwd string, ptyEn
 	}
 
 	session.PID = cmd.Process.Pid
+	setSessionOwner(sessionID, callerSessionOwner(ctx))
 	t.sessionManager.Add(session)
 
 	session.outputBuffer = &bytes.Buffer{}
@@ -783,8 +828,15 @@ func (t *ExecTool) runBackground(ctx context.Context, command, cwd string, ptyEn
 	}
 }
 
-func (t *ExecTool) executeList() *ToolResult {
-	sessions := t.sessionManager.List()
+func (t *ExecTool) executeList(ctx context.Context) *ToolResult {
+	caller := callerSessionOwner(ctx)
+	allSessions := t.sessionManager.List()
+	sessions := make([]SessionInfo, 0, len(allSessions))
+	for _, s := range allSessions {
+		if getSessionOwner(s.ID).matches(caller) {
+			sessions = append(sessions, s)
+		}
+	}
 	resp := ExecResponse{
 		Sessions: sessions,
 	}
@@ -799,7 +851,7 @@ func (t *ExecTool) executeList() *ToolResult {
 	}
 }
 
-func (t *ExecTool) executePoll(args map[string]any) *ToolResult {
+func (t *ExecTool) executePoll(ctx context.Context, args map[string]any) *ToolResult {
 	sessionID, ok := args["sessionId"].(string)
 	if !ok {
 		return ErrorResult("sessionId is required")
@@ -811,6 +863,9 @@ func (t *ExecTool) executePoll(args map[string]any) *ToolResult {
 			return ErrorResult(fmt.Sprintf("session not found: %s", sessionID))
 		}
 		return ErrorResult(err.Error())
+	}
+	if !getSessionOwner(sessionID).matches(callerSessionOwner(ctx)) {
+		return ErrorResult(fmt.Sprintf("session not found: %s", sessionID))
 	}
 
 	resp := ExecResponse{
@@ -828,7 +883,7 @@ func (t *ExecTool) executePoll(args map[string]any) *ToolResult {
 	}
 }
 
-func (t *ExecTool) executeRead(args map[string]any) *ToolResult {
+func (t *ExecTool) executeRead(ctx context.Context, args map[string]any) *ToolResult {
 	sessionID, ok := args["sessionId"].(string)
 	if !ok {
 		return ErrorResult("sessionId is required")
@@ -840,6 +895,9 @@ func (t *ExecTool) executeRead(args map[string]any) *ToolResult {
 			return ErrorResult(fmt.Sprintf("session not found: %s", sessionID))
 		}
 		return ErrorResult(err.Error())
+	}
+	if !getSessionOwner(sessionID).matches(callerSessionOwner(ctx)) {
+		return ErrorResult(fmt.Sprintf("session not found: %s", sessionID))
 	}
 
 	output := session.Read()
@@ -859,7 +917,7 @@ func (t *ExecTool) executeRead(args map[string]any) *ToolResult {
 	}
 }
 
-func (t *ExecTool) executeWrite(args map[string]any) *ToolResult {
+func (t *ExecTool) executeWrite(ctx context.Context, args map[string]any) *ToolResult {
 	sessionID, ok := args["sessionId"].(string)
 	if !ok {
 		return ErrorResult("sessionId is required")
@@ -876,6 +934,9 @@ func (t *ExecTool) executeWrite(args map[string]any) *ToolResult {
 			return ErrorResult(fmt.Sprintf("session not found: %s", sessionID))
 		}
 		return ErrorResult(err.Error())
+	}
+	if !getSessionOwner(sessionID).matches(callerSessionOwner(ctx)) {
+		return ErrorResult(fmt.Sprintf("session not found: %s", sessionID))
 	}
 
 	if session.IsDone() {
@@ -903,7 +964,7 @@ func (t *ExecTool) executeWrite(args map[string]any) *ToolResult {
 	}
 }
 
-func (t *ExecTool) executeKill(args map[string]any) *ToolResult {
+func (t *ExecTool) executeKill(ctx context.Context, args map[string]any) *ToolResult {
 	sessionID, ok := args["sessionId"].(string)
 	if !ok {
 		return ErrorResult("sessionId is required")
@@ -916,6 +977,9 @@ func (t *ExecTool) executeKill(args map[string]any) *ToolResult {
 		}
 		return ErrorResult(err.Error())
 	}
+	if !getSessionOwner(sessionID).matches(callerSessionOwner(ctx)) {
+		return ErrorResult(fmt.Sprintf("session not found: %s", sessionID))
+	}
 
 	if session.IsDone() {
 		return ErrorResult(fmt.Sprintf("process already exited with code %d", session.GetExitCode()))
@@ -926,6 +990,7 @@ func (t *ExecTool) executeKill(args map[string]any) *ToolResult {
 	}
 
 	t.sessionManager.Remove(sessionID)
+	deleteSessionOwner(sessionID)
 
 	resp := ExecResponse{
 		SessionID: sessionID,
@@ -1022,6 +1087,9 @@ func encodeKeyToken(token string, ptyKeyMode PtyKeyMode) (string, error) {
 
 	// Handle ctrl-X format (c-x)
 	if strings.HasPrefix(token, "c-") {
+		if len(token) != 3 {
+			return "", fmt.Errorf("invalid ctrl key: %s", token)
+		}
 		char := token[2]
 		if char >= 'a' && char <= 'z' {
 			return string(rune(char) & 0x1f), nil // ctrl-a through ctrl-z
@@ -1031,6 +1099,9 @@ func encodeKeyToken(token string, ptyKeyMode PtyKeyMode) (string, error) {
 
 	// Handle ctrl-X format (ctrl-x)
 	if strings.HasPrefix(token, "ctrl-") {
+		if len(token) != 6 {
+			return "", fmt.Errorf("invalid ctrl key: %s", token)
+		}
 		char := token[5]
 		if char >= 'a' && char <= 'z' {
 			return string(rune(char) & 0x1f), nil
@@ -1098,7 +1169,7 @@ func encodeKeySequence(tokens []string, ptyKeyMode PtyKeyMode) (string, error) {
 	return result, nil
 }
 
-func (t *ExecTool) executeSendKeys(args map[string]any) *ToolResult {
+func (t *ExecTool) executeSendKeys(ctx context.Context, args map[string]any) *ToolResult {
 	sessionID, ok := args["sessionId"].(string)
 	if !ok {
 		return ErrorResult("sessionId is required")
@@ -1133,6 +1204,9 @@ func (t *ExecTool) executeSendKeys(args map[string]any) *ToolResult {
 			return ErrorResult(fmt.Sprintf("session not found: %s", sessionID))
 		}
 		return ErrorResult(err.Error())
+	}
+	if !getSessionOwner(sessionID).matches(callerSessionOwner(ctx)) {
+		return ErrorResult(fmt.Sprintf("session not found: %s", sessionID))
 	}
 
 	ptyKeyMode := session.GetPtyKeyMode()
@@ -1255,7 +1329,7 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 
 		cwdPath, err := filepath.Abs(cwd)
 		if err != nil {
-			return ""
+			return "Command blocked by safety guard (path resolution failed)"
 		}
 
 		// Web URL schemes whose path components (starting with //) should be exempt
@@ -1362,7 +1436,7 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 
 			rel, err := filepath.Rel(cwdPath, p)
 			if err != nil {
-				continue
+				return "Command blocked by safety guard (path resolution failed)"
 			}
 
 			if strings.HasPrefix(rel, "..") {
@@ -1511,7 +1585,7 @@ func splitShellWords(command string) []string {
 
 func isShellSeparator(word string) bool {
 	switch word {
-	case ";", "&", "|", "&&", "||", "(", ")":
+	case "\n", ";", "&", "|", "&&", "||", "(", ")":
 		return true
 	default:
 		return false
@@ -1697,6 +1771,25 @@ func (t *ExecTool) textMentionsProtected(text string) bool {
 	return false
 }
 
+func targetDirectoryArgs(args []string) []string {
+	var dirs []string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "-t" || arg == "--target-directory":
+			if i+1 < len(args) {
+				dirs = append(dirs, args[i+1])
+				i++
+			}
+		case strings.HasPrefix(arg, "--target-directory="):
+			dirs = append(dirs, strings.TrimPrefix(arg, "--target-directory="))
+		case strings.HasPrefix(arg, "-t") && len(arg) > 2:
+			dirs = append(dirs, strings.TrimPrefix(arg, "-t"))
+		}
+	}
+	return dirs
+}
+
 func (t *ExecTool) checkProtectedSegment(words []string, cwd string) string {
 	for i, word := range words {
 		switch word {
@@ -1733,11 +1826,21 @@ func (t *ExecTool) checkProtectedSegment(words []string, cwd string) string {
 	case "cp", "install":
 		// Copying over a database file replaces it. Only check the destination;
 		// copying a protected file out as a backup stays allowed.
+		for _, dir := range targetDirectoryArgs(args) {
+			if t.matchesProtectedPath(dir, cwd) {
+				return protectedMemoryGuardMessage
+			}
+		}
 		paths := nonFlagShellArgs(args)
 		if len(paths) > 0 && t.matchesProtectedPath(paths[len(paths)-1], cwd) {
 			return protectedMemoryGuardMessage
 		}
 	case "ln":
+		for _, dir := range targetDirectoryArgs(args) {
+			if t.matchesProtectedPath(dir, cwd) {
+				return protectedMemoryGuardMessage
+			}
+		}
 		paths := nonFlagShellArgs(args)
 		if len(paths) > 0 && t.matchesProtectedPath(paths[len(paths)-1], cwd) {
 			return protectedMemoryGuardMessage
@@ -1777,13 +1880,22 @@ func (t *ExecTool) checkProtectedSegment(words []string, cwd string) string {
 			}
 		}
 		if deletes {
-			for _, startPath := range findStartPaths(args) {
+			startPaths := findStartPaths(args)
+			if len(startPaths) == 0 {
+				startPaths = []string{"."}
+			}
+			for _, startPath := range startPaths {
 				if t.matchesProtectedPath(startPath, cwd) {
 					return protectedMemoryGuardMessage
 				}
 			}
 		}
 	case "rsync":
+		for _, dir := range targetDirectoryArgs(args) {
+			if t.matchesProtectedPath(dir, cwd) {
+				return protectedMemoryGuardMessage
+			}
+		}
 		paths := nonFlagShellArgs(args)
 		if len(paths) > 0 && t.matchesProtectedPath(paths[len(paths)-1], cwd) {
 			return protectedMemoryGuardMessage
@@ -1872,26 +1984,37 @@ func (t *ExecTool) guardProtectedDeletion(command, cwd string) string {
 }
 
 // guardDirectoryOptions validates directory-changing options such as
-// "git -C DIR" or "make -C DIR" against the workspace boundary.
+// "git -C DIR", "env -C DIR", "env --chdir=DIR", or "make -C DIR" against the
+// workspace boundary.
 func (t *ExecTool) guardDirectoryOptions(command string) string {
 	if !t.restrictToWorkspace || t.workingDir == "" {
 		return ""
 	}
 	for _, segment := range splitShellSegments(command) {
-		prog, args := shellSegmentProgram(segment)
-		switch prog {
-		case "git", "make", "tar", "env", "hg", "svn", "ninja":
-		default:
-			continue
-		}
-		for i, arg := range args {
-			if arg != "-C" && arg != "--directory" && arg != "--cwd" {
+		for i := 0; i < len(segment); i++ {
+			arg := segment[i]
+			var target string
+			switch {
+			case arg == "-C" || arg == "--directory" || arg == "--cwd" || arg == "--chdir":
+				if i+1 < len(segment) {
+					target = segment[i+1]
+					i++
+				}
+			case strings.HasPrefix(arg, "--directory="):
+				target = strings.TrimPrefix(arg, "--directory=")
+			case strings.HasPrefix(arg, "--cwd="):
+				target = strings.TrimPrefix(arg, "--cwd=")
+			case strings.HasPrefix(arg, "--chdir="):
+				target = strings.TrimPrefix(arg, "--chdir=")
+			case strings.HasPrefix(arg, "-C") && len(arg) > 2:
+				target = strings.TrimPrefix(arg, "-C")
+			default:
 				continue
 			}
-			if i+1 >= len(args) || args[i+1] == "-" {
+			if target == "" || target == "-" {
 				continue
 			}
-			if _, err := validatePathWithAllowPaths(args[i+1], t.workingDir, true, t.allowedPathPatterns); err != nil {
+			if _, err := validatePathWithAllowPaths(target, t.workingDir, true, t.allowedPathPatterns); err != nil {
 				return "Command blocked by safety guard (working directory outside workspace)"
 			}
 		}

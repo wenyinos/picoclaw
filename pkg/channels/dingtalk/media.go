@@ -10,9 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
+	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
 // SendMedia uploads parts to DingTalk and delivers them as an image or file
@@ -199,18 +201,11 @@ func (c *DingTalkChannel) loadMediaPart(
 		}
 		return c.readLocalMediaPart(localPath, filename, contentType)
 
-	case strings.HasPrefix(ref, "file://"):
-		parsed, parseErr := url.Parse(ref)
-		if parseErr != nil {
-			return nil, "", "", fmt.Errorf("parse file ref: %w", parseErr)
-		}
-		return c.readLocalMediaPart(parsed.Path, filename, contentType)
-
 	case isHTTPURL(ref):
 		return c.downloadMediaPart(ctx, ref, filename, contentType)
 
 	default:
-		return c.readLocalMediaPart(ref, filename, contentType)
+		return nil, "", "", fmt.Errorf("unsupported outbound media ref: only media:// or http(s):// allowed")
 	}
 }
 
@@ -252,11 +247,26 @@ func (c *DingTalkChannel) downloadMediaPart(
 	ctx context.Context,
 	resourceURL, filename, contentType string,
 ) ([]byte, string, string, error) {
+	client := c.remoteMediaClient
+	if client == nil {
+		if err := utils.ValidateSafeHTTPURL(resourceURL, nil, nil); err != nil {
+			return nil, "", "", fmt.Errorf("remote media URL rejected: %w", err)
+		}
+		var err error
+		client, err = utils.CreateSafeHTTPClient(utils.SafeHTTPClientOptions{
+			Timeout:      60 * time.Second,
+			MaxRedirects: 5,
+		})
+		if err != nil {
+			return nil, "", "", fmt.Errorf("create remote media client: %w", err)
+		}
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, resourceURL, nil)
 	if err != nil {
 		return nil, "", "", fmt.Errorf("create media request: %w", err)
 	}
-	resp, err := c.api.httpClient.Do(req)
+	utils.AllowConfiguredProxyFirstHop(req, client.Transport)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, "", "", fmt.Errorf("download media: %w", err)
 	}

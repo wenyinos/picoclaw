@@ -42,6 +42,8 @@ type DingTalkChannel struct {
 	sessionWebhooks sync.Map // chatID -> sessionWebhook
 	// api drives access-token, media, AI card and robot message calls.
 	api *apiClient
+	// remoteMediaClient is only set by unit tests to stub outbound remote fetches.
+	remoteMediaClient *http.Client
 	// now is injectable so streaming throttle tests do not have to sleep.
 	now func() time.Time
 }

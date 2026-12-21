@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg/bus"
 	basechannels "github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/config"
 )
@@ -402,5 +403,23 @@ func TestSendUploadedMedia_SendsCaptionAsSeparateTextBeforeMedia(t *testing.T) {
 	}
 	if requests[1].Msg.ItemList[0].ImageItem == nil || requests[1].Msg.ItemList[0].ImageItem.Media == nil {
 		t.Fatalf("second request image media = %+v, want media ref", requests[1].Msg.ItemList[0].ImageItem)
+	}
+}
+
+func TestResolveOutboundPart_RejectsUnsafeRefs(t *testing.T) {
+	t.Parallel()
+	ch := &WeixinChannel{}
+	cases := []string{
+		"file:///etc/passwd",
+		"/etc/passwd",
+		"http://127.0.0.1:8080/secret.png",
+		"http://169.254.169.254/latest/meta-data",
+	}
+	for _, ref := range cases {
+		t.Run(ref, func(t *testing.T) {
+			if _, _, _, _, err := ch.resolveOutboundPart(context.Background(), bus.MediaPart{Ref: ref}); err == nil {
+				t.Fatalf("resolveOutboundPart(%q) expected error", ref)
+			}
+		})
 	}
 }

@@ -8,9 +8,12 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
 func TestDownloadTTSAudioRejectsUnsafeDestinationsByDefault(t *testing.T) {
@@ -206,5 +209,38 @@ func TestDownloadTTSAudioRejectsHostnameResolvingToPrivateIP(t *testing.T) {
 	if !strings.Contains(err.Error(), "private") && !strings.Contains(err.Error(), "restricted") &&
 		!strings.Contains(err.Error(), "whitelisted") {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestDownloadTTSAudioAllowsConfiguredLocalProxyFirstHop(t *testing.T) {
+	t.Parallel()
+	payload := validTestMP3(2)
+	proxyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.String() != "http://public.example.com/audio.mp3" {
+			t.Errorf("proxy got unexpected URL %q", r.URL.String())
+		}
+		_, _ = w.Write(payload)
+	}))
+	defer proxyServer.Close()
+
+	proxyURL, err := url.Parse(proxyServer.URL)
+	if err != nil {
+		t.Fatalf("url.Parse(proxyServer.URL): %v", err)
+	}
+	client := &http.Client{
+		Transport: &http.Transport{
+			Proxy:       http.ProxyURL(proxyURL),
+			DialContext: utils.NewSafeDialContext(&net.Dialer{Timeout: 5 * time.Second}, nil, nil),
+		},
+	}
+
+	audio, err := downloadTTSAudio(context.Background(), "http://public.example.com/audio.mp3", ttsDownloadOptions{
+		HTTPClient: client,
+	})
+	if err != nil {
+		t.Fatalf("expected proxied TTS download to allow local proxy first hop, got %v", err)
+	}
+	if !bytes.Equal(audio, payload) {
+		t.Fatal("audio mismatch")
 	}
 }

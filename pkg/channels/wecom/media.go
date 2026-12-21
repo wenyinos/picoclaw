@@ -22,6 +22,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/media"
+	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
 const (
@@ -418,12 +419,23 @@ func (c *WeComChannel) downloadRemoteMediaToTemp(
 	ctx context.Context,
 	resourceURL, fallbackName string,
 ) (string, string, string, error) {
+	if err := utils.ValidateSafeHTTPURL(resourceURL, nil, nil); err != nil {
+		return "", "", "", fmt.Errorf("remote media URL rejected: %w", err)
+	}
+	client, err := utils.CreateSafeHTTPClient(utils.SafeHTTPClientOptions{
+		Timeout:      60 * time.Second,
+		MaxRedirects: 5,
+	})
+	if err != nil {
+		return "", "", "", fmt.Errorf("create remote media client: %w", err)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, resourceURL, nil)
 	if err != nil {
 		return "", "", "", fmt.Errorf("create request: %w", err)
 	}
+	utils.AllowConfiguredProxyFirstHop(req, client.Transport)
 
-	resp, err := c.mediaClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", "", "", fmt.Errorf("download media: %w", err)
 	}
@@ -510,34 +522,8 @@ func (c *WeComChannel) resolveOutboundPart(
 		}
 		return localPath, filename, contentType, cleanup, nil
 
-	case strings.HasPrefix(ref, "file://"):
-		u, err := url.Parse(ref)
-		if err != nil {
-			return "", "", "", cleanup, err
-		}
-		localPath := u.Path
-		if _, err := os.Stat(localPath); err != nil {
-			return "", "", "", cleanup, err
-		}
-		if filename == "" {
-			filename = sanitizeWeComFilename(filepath.Base(localPath))
-		}
-		if contentType == "" {
-			contentType = detectLocalWeComContentType(localPath, "")
-		}
-		return localPath, filename, contentType, cleanup, nil
-
 	default:
-		if _, err := os.Stat(ref); err != nil {
-			return "", "", "", cleanup, err
-		}
-		if filename == "" {
-			filename = sanitizeWeComFilename(filepath.Base(ref))
-		}
-		if contentType == "" {
-			contentType = detectLocalWeComContentType(ref, "")
-		}
-		return ref, filename, contentType, cleanup, nil
+		return "", "", "", cleanup, fmt.Errorf("unsupported outbound media ref: only media:// or http(s):// allowed")
 	}
 }
 

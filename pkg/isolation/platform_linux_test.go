@@ -124,10 +124,14 @@ func TestBuildLinuxBwrapArgs_UsesResolvedPathForRelativeCommand(t *testing.T) {
 	t.Fatalf("buildLinuxBwrapArgs() missing exec delimiter: %v", args)
 }
 
-func TestAppendLinuxArgumentMounts_AddsAbsoluteArgumentPaths(t *testing.T) {
+func TestAppendLinuxArgumentMounts_DoesNotAutoMountArguments(t *testing.T) {
 	root := t.TempDir()
 	input := filepath.Join(root, "input.txt")
 	if err := os.WriteFile(input, []byte("data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	existingDir := filepath.Join(root, "dir")
+	if err := os.MkdirAll(existingDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	output := filepath.Join(root, "out", "result.txt")
@@ -135,14 +139,9 @@ func TestAppendLinuxArgumentMounts_AddsAbsoluteArgumentPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	plan := appendLinuxArgumentMounts(nil, []string{input, "--output=" + output})
-	if len(plan) != 2 {
-		t.Fatalf("appendLinuxArgumentMounts() len = %d, want 2", len(plan))
-	}
-	if plan[0].Source != input || plan[0].Mode != "ro" {
-		t.Fatalf("appendLinuxArgumentMounts()[0] = %+v, want source=%q mode=ro", plan[0], input)
-	}
-	if plan[1].Source != filepath.Dir(output) || plan[1].Mode != "rw" {
-		t.Fatalf("appendLinuxArgumentMounts()[1] = %+v, want source=%q mode=rw", plan[1], filepath.Dir(output))
+	base := []MountRule{{Source: existingDir, Target: existingDir, Mode: "ro"}}
+	plan := appendLinuxArgumentMounts(base, []string{input, existingDir, "--output=" + output})
+	if len(plan) != 1 || plan[0] != base[0] {
+		t.Fatalf("appendLinuxArgumentMounts() = %+v, want unchanged %+v", plan, base)
 	}
 }

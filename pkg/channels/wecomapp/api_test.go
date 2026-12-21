@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/media"
 )
 
 type fakeWeComAPI struct {
@@ -180,15 +181,22 @@ func TestSendSplitsLongMessages(t *testing.T) {
 
 func TestSendMediaUploadsAndSends(t *testing.T) {
 	ch, fake := newAPIChannel(t)
+	store := media.NewFileMediaStore()
+	ch.SetMediaStore(store)
+	t.Cleanup(func() { _ = store.ReleaseAll("wecomapp-test") })
 
 	path := filepath.Join(t.TempDir(), "picture.png")
 	if err := os.WriteFile(path, []byte("\x89PNG\r\n\x1a\nfake"), 0o600); err != nil {
 		t.Fatalf("write temp image: %v", err)
 	}
+	ref, err := store.Store(path, media.MediaMeta{Filename: "picture.png"}, "wecomapp-test")
+	if err != nil {
+		t.Fatalf("store temp image: %v", err)
+	}
 
 	if _, err := ch.SendMedia(context.Background(), bus.OutboundMediaMessage{
 		ChatID: "zhangsan",
-		Parts:  []bus.MediaPart{{Type: "image", Ref: path, Filename: "picture.png"}},
+		Parts:  []bus.MediaPart{{Type: "image", Ref: ref, Filename: "picture.png"}},
 	}); err != nil {
 		t.Fatalf("SendMedia: %v", err)
 	}
@@ -210,19 +218,43 @@ func TestSendMediaUploadsAndSends(t *testing.T) {
 func TestSendMediaRespectsAttachmentLimit(t *testing.T) {
 	ch, fake := newAPIChannel(t)
 	ch.config.MaxAttachmentBytes = 1
+	store := media.NewFileMediaStore()
+	ch.SetMediaStore(store)
+	t.Cleanup(func() { _ = store.ReleaseAll("wecomapp-test") })
 
 	path := filepath.Join(t.TempDir(), "big.bin")
 	if err := os.WriteFile(path, []byte("too large"), 0o600); err != nil {
 		t.Fatalf("write temp file: %v", err)
 	}
+	ref, err := store.Store(path, media.MediaMeta{Filename: "big.bin"}, "wecomapp-test")
+	if err != nil {
+		t.Fatalf("store temp file: %v", err)
+	}
 
 	if _, err := ch.SendMedia(context.Background(), bus.OutboundMediaMessage{
 		ChatID: "u",
-		Parts:  []bus.MediaPart{{Type: "file", Ref: path, Filename: "big.bin"}},
+		Parts:  []bus.MediaPart{{Type: "file", Ref: ref, Filename: "big.bin"}},
 	}); err == nil {
 		t.Fatal("expected attachment limit error")
 	}
 	if got := fake.uploadCalls.Load(); got != 0 {
 		t.Fatalf("upload calls = %d, want 0", got)
+	}
+}
+
+func TestResolveOutboundPart_RejectsUnsafeRefs(t *testing.T) {
+	ch, _ := newAPIChannel(t)
+	cases := []string{
+		"file:///etc/passwd",
+		"/etc/passwd",
+		"http://127.0.0.1:8080/secret.png",
+		"http://169.254.169.254/latest/meta-data",
+	}
+	for _, ref := range cases {
+		t.Run(ref, func(t *testing.T) {
+			if _, _, _, _, err := ch.resolveOutboundPart(context.Background(), bus.MediaPart{Ref: ref}); err == nil {
+				t.Fatalf("resolveOutboundPart(%q) expected error", ref)
+			}
+		})
 	}
 }

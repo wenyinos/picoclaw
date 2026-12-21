@@ -11,11 +11,12 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 )
 
-// BuildStrictLinuxMountPlan builds the exec-tool filesystem view:
-//   - the instance root is read-only so config and security files cannot be
-//     modified, while the workspace remains writable;
-//   - sessions are read-only, while memory/ stays writable through workspace;
-//   - only the runtime user environment is writable outside the workspace.
+// BuildStrictLinuxMountPlan builds the exec-tool filesystem view using a
+// least-privilege allowlist:
+//   - the instance root itself is never mounted, so config.json and
+//     .security.yml are not exposed to the sandboxed process;
+//   - workspace is writable, with sessions/ overlaid read-only after it;
+//   - runtime-user-env is writable and skills/ is read-only when present.
 func BuildStrictLinuxMountPlan(root, workspace string) ([]MountRule, error) {
 	root = filepath.Clean(root)
 	workspace = filepath.Clean(workspace)
@@ -26,7 +27,6 @@ func BuildStrictLinuxMountPlan(root, workspace string) ([]MountRule, error) {
 		return nil, fmt.Errorf("stat workspace %s: %w", workspace, err)
 	}
 	overrides := []config.ExposePath{
-		{Source: root, Target: root, Mode: "ro"},
 		{Source: workspace, Target: workspace, Mode: "rw"},
 	}
 	runtimeEnv := filepath.Join(root, "runtime-user-env")
@@ -35,6 +35,14 @@ func BuildStrictLinuxMountPlan(root, workspace string) ([]MountRule, error) {
 			Source: runtimeEnv,
 			Target: runtimeEnv,
 			Mode:   "rw",
+		})
+	}
+	skillsDir := filepath.Join(root, "skills")
+	if info, err := os.Stat(skillsDir); err == nil && info.IsDir() {
+		overrides = append(overrides, config.ExposePath{
+			Source: skillsDir,
+			Target: skillsDir,
+			Mode:   "ro",
 		})
 	}
 	sessions := filepath.Join(workspace, "sessions")
@@ -46,7 +54,12 @@ func BuildStrictLinuxMountPlan(root, workspace string) ([]MountRule, error) {
 			Mode:   "ro",
 		})
 	}
-	return BuildLinuxMountPlan(root, overrides), nil
+	merged := MergeExposePaths(defaultLinuxSystemExposePaths(), overrides)
+	plan := make([]MountRule, 0, len(merged))
+	for _, item := range merged {
+		plan = append(plan, MountRule{Source: item.Source, Target: item.Target, Mode: item.Mode})
+	}
+	return plan, nil
 }
 
 func prepareExecPlatform(cmd *exec.Cmd, opts ExecStartOptions) error {

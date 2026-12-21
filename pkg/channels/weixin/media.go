@@ -29,6 +29,7 @@ import (
 	basechannels "github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/media"
+	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
 const (
@@ -661,11 +662,22 @@ func (c *WeixinChannel) downloadRemoteMediaToTemp(
 	rawURL,
 	fallbackName string,
 ) (string, string, string, error) {
+	if err := utils.ValidateSafeHTTPURL(rawURL, nil, nil); err != nil {
+		return "", "", "", fmt.Errorf("remote media URL rejected: %w", err)
+	}
+	client, err := utils.CreateSafeHTTPClient(utils.SafeHTTPClientOptions{
+		Timeout:      60 * time.Second,
+		MaxRedirects: 5,
+	})
+	if err != nil {
+		return "", "", "", fmt.Errorf("create remote media client: %w", err)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return "", "", "", err
 	}
-	resp, err := c.api.HttpClient.Do(req)
+	utils.AllowConfiguredProxyFirstHop(req, client.Transport)
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", "", "", err
 	}
@@ -742,29 +754,8 @@ func (c *WeixinChannel) resolveOutboundPart(
 		}
 		return localPath, filename, contentType, cleanup, nil
 
-	case strings.HasPrefix(part.Ref, "file://"):
-		u, err := url.Parse(part.Ref)
-		if err != nil {
-			return "", "", "", cleanup, err
-		}
-		localPath := u.Path
-		if filename == "" {
-			filename = sanitizeFilename(filepath.Base(localPath))
-		}
-		if contentType == "" {
-			contentType = detectLocalContentType(localPath, "")
-		}
-		return localPath, filename, contentType, cleanup, nil
-
 	default:
-		localPath := part.Ref
-		if filename == "" {
-			filename = sanitizeFilename(filepath.Base(localPath))
-		}
-		if contentType == "" {
-			contentType = detectLocalContentType(localPath, "")
-		}
-		return localPath, filename, contentType, cleanup, nil
+		return "", "", "", cleanup, fmt.Errorf("unsupported outbound media ref: only media:// or http(s):// allowed")
 	}
 }
 

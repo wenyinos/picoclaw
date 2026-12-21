@@ -741,13 +741,12 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) (string, e
 		}
 
 		args := map[string]any{
-			"action":    "run",
-			"command":   job.Payload.Command,
-			"__channel": channel,
-			"__chat_id": chatID,
+			"action":  "run",
+			"command": job.Payload.Command,
 		}
 
-		execCtx := WithToolChatKind(ctx, cronPolicyChatKind(job.Payload.Channel, job.Payload.ChatType))
+		execCtx := WithToolContext(ctx, channel, chatID)
+		execCtx = WithToolChatKind(execCtx, cronPolicyChatKind(job.Payload.Channel, job.Payload.ChatType))
 		result := t.execTool.Execute(execCtx, args)
 		var output string
 		if result.IsError {

@@ -135,9 +135,6 @@ func (t *RunProgramTool) Execute(ctx context.Context, args map[string]any) *Tool
 
 	allowed, ok := t.allowedPrograms[strings.ToLower(program)]
 	if !ok {
-		allowed, ok = t.allowedPrograms[strings.ToLower(filepath.Base(program))]
-	}
-	if !ok {
 		return ErrorResult(fmt.Sprintf("program %q is not allowlisted", program))
 	}
 	if !programArgsAllowed(argv, allowed) {
@@ -147,6 +144,25 @@ func (t *RunProgramTool) Execute(ctx context.Context, args map[string]any) *Tool
 	resolvedProgram, err := exec.LookPath(program)
 	if err != nil {
 		return ErrorResult(fmt.Sprintf("program %q not found: %v", program, err))
+	}
+	if t.workingDir != "" {
+		progPath, err := filepath.EvalSymlinks(resolvedProgram)
+		if err != nil {
+			progPath, err = filepath.Abs(resolvedProgram)
+			if err != nil {
+				return ErrorResult(fmt.Sprintf("program %q path resolution failed: %v", program, err))
+			}
+		}
+		wsPath, err := filepath.EvalSymlinks(t.workingDir)
+		if err != nil {
+			wsPath, err = filepath.Abs(t.workingDir)
+			if err != nil {
+				return ErrorResult(fmt.Sprintf("workspace path resolution failed: %v", err))
+			}
+		}
+		if rel, err := filepath.Rel(wsPath, progPath); err == nil && filepath.IsLocal(rel) {
+			return ErrorResult(fmt.Sprintf("program %q resolves inside workspace and is not allowed", program))
+		}
 	}
 
 	cwd := t.workingDir

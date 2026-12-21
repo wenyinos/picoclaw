@@ -927,3 +927,30 @@ func TestToolRegistryChatPolicy(t *testing.T) {
 		t.Fatalf("private result = %+v, want success", result)
 	}
 }
+
+func TestToolRegistryClonePreservesChatPolicy(t *testing.T) {
+	registry := NewToolRegistry()
+	registry.Register(&mockRegistryTool{
+		name:   "private_only",
+		result: NewToolResult("ok"),
+	})
+	registry.SetChatPolicy(func(_ string, chatKind string) bool {
+		return chatKind == "private"
+	})
+
+	cloned := registry.Clone()
+
+	for _, kind := range []string{"group", "public"} {
+		ctx := WithToolChatKind(context.Background(), kind)
+		result := cloned.ExecuteWithContext(ctx, "private_only", nil, "telegram", "chat-1", nil)
+		if !result.IsError || !strings.Contains(result.ForLLM, "disabled for this chat type") {
+			t.Fatalf("clone %s result = %+v, want chat-type denial", kind, result)
+		}
+	}
+
+	privateCtx := WithToolChatKind(context.Background(), "private")
+	result := cloned.ExecuteWithContext(privateCtx, "private_only", nil, "telegram", "chat-1", nil)
+	if result.IsError {
+		t.Fatalf("clone private result = %+v, want success", result)
+	}
+}

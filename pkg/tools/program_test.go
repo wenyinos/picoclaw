@@ -2,6 +2,8 @@ package tools
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -63,5 +65,47 @@ func TestRunProgram_CwdEscapeDenied(t *testing.T) {
 		"cwd":     "/tmp",
 	}); !result.IsError {
 		t.Fatal("cwd outside workspace was allowed")
+	}
+}
+
+func TestRunProgram_RejectsWorkspaceBinaryHijackAndUnlistedPath(t *testing.T) {
+	ws := t.TempDir()
+	fakeGit := filepath.Join(ws, "git")
+	if err := os.WriteFile(fakeGit, []byte("#!/bin/sh\necho HIJACKED\n"), 0o755); err != nil {
+		t.Fatalf("write fake git: %v", err)
+	}
+
+	cfg := config.DefaultConfig()
+	cfg.Tools.RunProgram.Enabled = true
+	cfg.Tools.RunProgram.Isolation = "off"
+	cfg.Tools.RunProgram.AllowedPrograms = map[string][]string{
+		"git": {"status"},
+	}
+	tool, err := NewRunProgramTool(ws, true, cfg)
+	if err != nil {
+		t.Fatalf("NewRunProgramTool() error = %v", err)
+	}
+
+	ctx := WithToolChatKind(WithToolContext(context.Background(), "pico", "session-1"), "private")
+
+	// Path form must not fall back to filepath.Base("git").
+	for _, prog := range []string{"./git", fakeGit} {
+		result := tool.Execute(ctx, map[string]any{
+			"program": prog,
+			"args":    []any{"status"},
+		})
+		if !result.IsError || !strings.Contains(result.ForLLM, "not allowlisted") {
+			t.Fatalf("program %q result = %+v, want not allowlisted", prog, result)
+		}
+	}
+
+	// Bare "git" resolved from PATH inside workspace must be rejected.
+	t.Setenv("PATH", ws+string(os.PathListSeparator)+os.Getenv("PATH"))
+	result := tool.Execute(ctx, map[string]any{
+		"program": "git",
+		"args":    []any{"status"},
+	})
+	if !result.IsError || !strings.Contains(result.ForLLM, "inside workspace") {
+		t.Fatalf("workspace git hijack result = %+v, want inside workspace rejection", result)
 	}
 }

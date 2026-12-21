@@ -105,6 +105,7 @@ func downloadTTSAudio(ctx context.Context, rawURL string, opts ttsDownloadOption
 	if err != nil {
 		return nil, fmt.Errorf("failed to create TTS audio download request: %w", err)
 	}
+	utils.AllowConfiguredProxyFirstHop(req, client.Transport)
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to download TTS audio: %w", err)

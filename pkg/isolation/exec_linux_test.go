@@ -19,11 +19,23 @@ func TestBuildStrictLinuxMountPlan(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, "runtime-user-env"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(root, "skills"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	securityPath := filepath.Join(root, ".security.yml")
+	configPath := filepath.Join(root, "config.json")
+	if err := os.WriteFile(securityPath, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(configPath, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	plan, err := BuildStrictLinuxMountPlan(root, workspace)
 	if err != nil {
 		t.Fatalf("BuildStrictLinuxMountPlan() error = %v", err)
 	}
-	var rootRule, workspaceRule, sessionsRule *MountRule
+	var rootRule, workspaceRule, runtimeEnvRule, skillsRule, sessionsRule *MountRule
+	workspaceIdx, sessionsIdx := -1, -1
 	for i := range plan {
 		rule := &plan[i]
 		switch rule.Target {
@@ -31,18 +43,39 @@ func TestBuildStrictLinuxMountPlan(t *testing.T) {
 			rootRule = rule
 		case workspace:
 			workspaceRule = rule
+			workspaceIdx = i
+		case filepath.Join(root, "runtime-user-env"):
+			runtimeEnvRule = rule
+		case filepath.Join(root, "skills"):
+			skillsRule = rule
 		case filepath.Join(workspace, "sessions"):
 			sessionsRule = rule
+			sessionsIdx = i
 		}
 	}
-	if rootRule == nil || rootRule.Mode != "ro" {
-		t.Fatalf("root rule = %+v, want ro", rootRule)
+	if rootRule != nil {
+		t.Fatalf("root must not be mounted in strict plan, got %+v", rootRule)
+	}
+	if mountPlanCovers(plan, securityPath) {
+		t.Fatalf("strict plan must not expose %s", securityPath)
+	}
+	if mountPlanCovers(plan, configPath) {
+		t.Fatalf("strict plan must not expose %s", configPath)
 	}
 	if workspaceRule == nil || workspaceRule.Mode != "rw" {
 		t.Fatalf("workspace rule = %+v, want rw", workspaceRule)
 	}
+	if runtimeEnvRule == nil || runtimeEnvRule.Mode != "rw" {
+		t.Fatalf("runtime-user-env rule = %+v, want rw", runtimeEnvRule)
+	}
+	if skillsRule == nil || skillsRule.Mode != "ro" {
+		t.Fatalf("skills rule = %+v, want ro", skillsRule)
+	}
 	if sessionsRule == nil || sessionsRule.Mode != "ro" {
 		t.Fatalf("sessions rule = %+v, want ro", sessionsRule)
+	}
+	if sessionsIdx <= workspaceIdx {
+		t.Fatalf("sessions rule (idx %d) must come after workspace rule (idx %d)", sessionsIdx, workspaceIdx)
 	}
 }
 

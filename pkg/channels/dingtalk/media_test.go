@@ -10,7 +10,20 @@ import (
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/media"
 )
+
+func storeTestMediaRef(t *testing.T, ch *DingTalkChannel, path, filename string) string {
+	t.Helper()
+	store := media.NewFileMediaStore()
+	ch.SetMediaStore(store)
+	ref, err := store.Store(path, media.MediaMeta{Filename: filename}, "dingtalk-test")
+	if err != nil {
+		t.Fatalf("store.Store(%q): %v", path, err)
+	}
+	t.Cleanup(func() { _ = store.ReleaseAll("dingtalk-test") })
+	return ref
+}
 
 func TestSendMedia_ImageUploadsAndUsesMarkdown(t *testing.T) {
 	fake := &fakeDingTalkServer{}
@@ -18,12 +31,13 @@ func TestSendMedia_ImageUploadsAndUsesMarkdown(t *testing.T) {
 	ch.sessionWebhooks.Store("chat-1", srv.URL+"/webhook")
 
 	path := writeTempFile(t, "pic.png", []byte("fake-png-bytes"))
+	ref := storeTestMediaRef(t, ch, path, "pic.png")
 	_, err := ch.SendMedia(context.Background(), bus.OutboundMediaMessage{
 		Channel: "dingtalk",
 		ChatID:  "chat-1",
 		Parts: []bus.MediaPart{{
 			Type:     "image",
-			Ref:      path,
+			Ref:      ref,
 			Filename: "pic.png",
 		}},
 	})
@@ -53,13 +67,14 @@ func TestSendMedia_ImageMarkdownErrCodeFallsBackToRobot(t *testing.T) {
 	ch.sessionWebhooks.Store("chat-1", srv.URL+"/webhook")
 
 	path := writeTempFile(t, "pic.png", []byte("fake-png-bytes"))
+	ref := storeTestMediaRef(t, ch, path, "pic.png")
 	_, err := ch.SendMedia(context.Background(), bus.OutboundMediaMessage{
 		Channel: "dingtalk",
 		ChatID:  "chat-1",
 		Context: bus.InboundContext{ChatType: "group"},
 		Parts: []bus.MediaPart{{
 			Type:     "image",
-			Ref:      path,
+			Ref:      ref,
 			Filename: "pic.png",
 		}},
 	})
@@ -81,13 +96,14 @@ func TestSendMedia_FileUsesRobotMessage(t *testing.T) {
 	ch, _ := fake.newChannel(t, config.DingTalkSettings{RobotCode: "robot-1"})
 
 	path := writeTempFile(t, "note.txt", []byte("file contents"))
+	ref := storeTestMediaRef(t, ch, path, "note.txt")
 	_, err := ch.SendMedia(context.Background(), bus.OutboundMediaMessage{
 		Channel: "dingtalk",
 		ChatID:  "cid-group",
 		Context: bus.InboundContext{ChatType: "group"},
 		Parts: []bus.MediaPart{{
 			Type:     "file",
-			Ref:      path,
+			Ref:      ref,
 			Filename: "note.txt",
 		}},
 	})
@@ -119,13 +135,14 @@ func TestSendMedia_ImageUploadFailureRetriesAsFile(t *testing.T) {
 	ch, _ := fake.newChannel(t, config.DingTalkSettings{RobotCode: "robot-1"})
 
 	path := writeTempFile(t, "pic.png", []byte("fake-png-bytes"))
+	ref := storeTestMediaRef(t, ch, path, "pic.png")
 	_, err := ch.SendMedia(context.Background(), bus.OutboundMediaMessage{
 		Channel: "dingtalk",
 		ChatID:  "cid-group",
 		Context: bus.InboundContext{ChatType: "group"},
 		Parts: []bus.MediaPart{{
 			Type:     "image",
-			Ref:      path,
+			Ref:      ref,
 			Filename: "pic.png",
 		}},
 	})
@@ -150,13 +167,14 @@ func TestSendMedia_ImageRobotFallbackWithoutWebhook(t *testing.T) {
 	ch, _ := fake.newChannel(t, config.DingTalkSettings{RobotCode: "robot-1"})
 
 	path := writeTempFile(t, "pic.png", []byte("fake-png-bytes"))
+	ref := storeTestMediaRef(t, ch, path, "pic.png")
 	_, err := ch.SendMedia(context.Background(), bus.OutboundMediaMessage{
 		Channel: "dingtalk",
 		ChatID:  "user-1",
 		Context: bus.InboundContext{ChatType: "direct"},
 		Parts: []bus.MediaPart{{
 			Type:     "image",
-			Ref:      path,
+			Ref:      ref,
 			Filename: "pic.png",
 		}},
 	})
@@ -182,6 +200,7 @@ func TestSendMedia_ImageRobotFallbackWithoutWebhook(t *testing.T) {
 func TestSendMedia_RemoteImageUsesURLForRobotImage(t *testing.T) {
 	fake := &fakeDingTalkServer{}
 	ch, srv := fake.newChannel(t, config.DingTalkSettings{RobotCode: "robot-1"})
+	ch.remoteMediaClient = srv.Client()
 
 	assetURL := srv.URL + "/assets/pic.png"
 	_, err := ch.SendMedia(context.Background(), bus.OutboundMediaMessage{
@@ -212,10 +231,11 @@ func TestSendMedia_UploadFailureIsExplicit(t *testing.T) {
 	ch, _ := fake.newChannel(t, config.DingTalkSettings{RobotCode: "robot-1"})
 
 	path := writeTempFile(t, "note.txt", []byte("file contents"))
+	ref := storeTestMediaRef(t, ch, path, "note.txt")
 	_, err := ch.SendMedia(context.Background(), bus.OutboundMediaMessage{
 		Channel: "dingtalk",
 		ChatID:  "chat-1",
-		Parts:   []bus.MediaPart{{Type: "file", Ref: path, Filename: "note.txt"}},
+		Parts:   []bus.MediaPart{{Type: "file", Ref: ref, Filename: "note.txt"}},
 	})
 	if err == nil {
 		t.Fatal("SendMedia() error = nil, want upload failure")
@@ -245,10 +265,11 @@ func TestSendMedia_RejectsOversizedFile(t *testing.T) {
 		t.Fatalf("close sparse file: %v", err)
 	}
 
+	ref := storeTestMediaRef(t, ch, path, "big.bin")
 	_, err = ch.SendMedia(context.Background(), bus.OutboundMediaMessage{
 		Channel: "dingtalk",
 		ChatID:  "chat-1",
-		Parts:   []bus.MediaPart{{Type: "file", Ref: path, Filename: "big.bin"}},
+		Parts:   []bus.MediaPart{{Type: "file", Ref: ref, Filename: "big.bin"}},
 	})
 	if err == nil || !strings.Contains(err.Error(), "too large") {
 		t.Fatalf("SendMedia() error = %v, want too large", err)
@@ -294,5 +315,23 @@ func TestSendMedia_RequiresRunningChannel(t *testing.T) {
 	})
 	if !errors.Is(err, channels.ErrNotRunning) {
 		t.Fatalf("SendMedia() error = %v, want ErrNotRunning", err)
+	}
+}
+
+func TestLoadMediaPart_RejectsUnsafeRefs(t *testing.T) {
+	fake := &fakeDingTalkServer{}
+	ch, _ := fake.newChannel(t, config.DingTalkSettings{})
+	cases := []string{
+		"file:///etc/passwd",
+		"/etc/passwd",
+		"http://127.0.0.1:8080/secret.png",
+		"http://169.254.169.254/latest/meta-data",
+	}
+	for _, ref := range cases {
+		t.Run(ref, func(t *testing.T) {
+			if _, _, _, err := ch.loadMediaPart(context.Background(), bus.MediaPart{Ref: ref}); err == nil {
+				t.Fatalf("loadMediaPart(%q) expected error", ref)
+			}
+		})
 	}
 }

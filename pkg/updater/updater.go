@@ -40,6 +40,13 @@ const (
 	officialReleaseAPIPrefix      = "/repos/wenyinos/picoclaw/"
 )
 
+var (
+	maxReleaseArchiveBytes    int64 = 256 << 20 // 256 MiB
+	maxExtractFiles                 = 512
+	maxExtractSingleFileBytes int64 = 256 << 20 // 256 MiB
+	maxExtractTotalBytes      int64 = 512 << 20 // 512 MiB
+)
+
 var officialReleaseHosts = map[string]struct{}{
 	"api.github.com":                       {},
 	"github.com":                           {},
@@ -109,7 +116,7 @@ func (p sourcePolicy) validateURL(rawURL string, asset bool) error {
 	return nil
 }
 
-func (p sourcePolicy) newHTTPClient() *http.Client {
+func (p sourcePolicy) newHTTPClient(asset bool) *http.Client {
 	base := httpClient
 	return &http.Client{
 		Transport: base.Transport,
@@ -119,7 +126,7 @@ func (p sourcePolicy) newHTTPClient() *http.Client {
 			if len(via) >= 10 {
 				return fmt.Errorf("stopped after 10 redirects")
 			}
-			if err := p.validateURL(req.URL.String(), false); err != nil {
+			if err := p.validateURL(req.URL.String(), asset); err != nil {
 				return fmt.Errorf("redirect rejected: %w", err)
 			}
 			return nil
@@ -135,7 +142,7 @@ func getWithPolicy(policy sourcePolicy, rawURL string, asset bool) (*http.Respon
 	if err != nil {
 		return nil, err
 	}
-	return utils.DoRequestWithRetry(policy.newHTTPClient(), req)
+	return utils.DoRequestWithRetry(policy.newHTTPClient(asset), req)
 }
 
 // DownloadAndExtractRelease downloads an official release archive and verifies
@@ -193,9 +200,14 @@ func downloadAndExtractRelease(releaseURL, platform, arch string, allowCustom bo
 	h := sha256.New()
 	pw := &progressWriter{total: resp.ContentLength}
 	mw := io.MultiWriter(tmpFile, h, pw)
-	if _, err = io.Copy(mw, resp.Body); err != nil {
+	written, err := io.Copy(mw, io.LimitReader(resp.Body, maxReleaseArchiveBytes+1))
+	if err != nil {
 		_ = tmpFile.Close()
 		return "", err
+	}
+	if written > maxReleaseArchiveBytes {
+		_ = tmpFile.Close()
+		return "", fmt.Errorf("release archive exceeds maximum size of %d bytes", maxReleaseArchiveBytes)
 	}
 	// ensure final progress line ends with newline
 	pw.Finish()
@@ -298,6 +310,13 @@ func applyUpdateBinary(sourcePath, targetPath string) error {
 		targetPath = exePath
 		keepBackup = true
 	}
+	if _, err := os.Lstat(targetPath); err == nil {
+		resolved, err := filepath.EvalSymlinks(targetPath)
+		if err != nil {
+			return err
+		}
+		targetPath = resolved
+	}
 	source, err := os.Open(sourcePath)
 	if err != nil {
 		return err
@@ -332,20 +351,63 @@ func applyUpdateBinary(sourcePath, targetPath string) error {
 	}
 
 	oldPath := targetPath + ".old"
-	_ = os.Remove(oldPath)
-	if err := os.Rename(targetPath, oldPath); err != nil {
-		cleanupTmp()
-		return err
+	if runtime.GOOS == "windows" {
+		_ = os.Remove(oldPath)
+		if err := os.Rename(targetPath, oldPath); err != nil {
+			cleanupTmp()
+			return err
+		}
+		if err := os.Rename(tmpPath, targetPath); err != nil {
+			_ = os.Rename(oldPath, targetPath)
+			cleanupTmp()
+			return err
+		}
+		if !keepBackup {
+			_ = os.Remove(oldPath)
+		}
+		return nil
+	}
+
+	if keepBackup {
+		if err := copyFileBackup(targetPath, oldPath); err != nil {
+			cleanupTmp()
+			return err
+		}
 	}
 	if err := os.Rename(tmpPath, targetPath); err != nil {
-		_ = os.Rename(oldPath, targetPath)
 		cleanupTmp()
 		return err
 	}
-	if !keepBackup {
-		_ = os.Remove(oldPath)
+	if err := syncDir(dir); err != nil {
+		return err
 	}
 	return nil
+}
+
+func copyFileBackup(srcPath, dstPath string) error {
+	src, err := os.Open(srcPath)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	dst, err := os.OpenFile(dstPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(dst, src); err != nil {
+		_ = dst.Close()
+		return err
+	}
+	return dst.Close()
+}
+
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Sync()
 }
 
 // UpdateSelf updates the running executable by fetching the latest official
@@ -784,6 +846,29 @@ func extractArchive(archivePath, destDir string) error {
 	return extractTarGz(archivePath, destDir)
 }
 
+func copyWithExtractLimits(dst io.Writer, src io.Reader, totalBytes *int64, name string) error {
+	remaining := maxExtractTotalBytes - *totalBytes
+	if remaining < 0 {
+		return fmt.Errorf("extracted archive exceeds maximum total size of %d bytes", maxExtractTotalBytes)
+	}
+	limit := maxExtractSingleFileBytes
+	if remaining < limit {
+		limit = remaining
+	}
+	written, err := io.Copy(dst, io.LimitReader(src, limit+1))
+	if err != nil {
+		return err
+	}
+	if written > maxExtractSingleFileBytes {
+		return fmt.Errorf("archive entry %q exceeds maximum file size of %d bytes", name, maxExtractSingleFileBytes)
+	}
+	if *totalBytes+written > maxExtractTotalBytes {
+		return fmt.Errorf("extracted archive exceeds maximum total size of %d bytes", maxExtractTotalBytes)
+	}
+	*totalBytes += written
+	return nil
+}
+
 func extractZip(archivePath, destDir string) error {
 	r, err := zip.OpenReader(archivePath)
 	if err != nil {
@@ -791,13 +876,22 @@ func extractZip(archivePath, destDir string) error {
 	}
 	defer r.Close()
 	destClean := filepath.Clean(destDir)
+	var fileCount int
+	var totalBytes int64
 	for _, f := range r.File {
+		fileCount++
+		if fileCount > maxExtractFiles {
+			return fmt.Errorf("archive exceeds maximum file count of %d", maxExtractFiles)
+		}
 		target := filepath.Clean(filepath.Join(destClean, f.Name))
 		if !strings.HasPrefix(target, destClean+string(os.PathSeparator)) && target != destClean {
 			return fmt.Errorf("path traversal detected: %s", f.Name)
 		}
+		if f.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("symlink entry rejected in zip: %s", f.Name)
+		}
 		if f.FileInfo().IsDir() {
-			if err := os.MkdirAll(target, f.FileInfo().Mode()); err != nil {
+			if err := os.MkdirAll(target, 0o755); err != nil {
 				return err
 			}
 			continue
@@ -809,12 +903,13 @@ func extractZip(archivePath, destDir string) error {
 		if err != nil {
 			return err
 		}
-		out, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, f.FileInfo().Mode())
+		mode := (f.Mode() & 0o777) | 0o600
+		out, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode)
 		if err != nil {
 			_ = rc.Close()
 			return err
 		}
-		if _, err := io.Copy(out, rc); err != nil {
+		if err := copyWithExtractLimits(out, rc, &totalBytes, f.Name); err != nil {
 			_ = rc.Close()
 			_ = out.Close()
 			return err
@@ -859,6 +954,9 @@ func extractTar(archivePath, destDir string) error {
 // tar.Reader and is used by both extractTarGz and extractTar to avoid
 // duplicated code (golangci-lint: dupl).
 func extractTarFromReader(tr *tar.Reader, destDir string) error {
+	destClean := filepath.Clean(destDir)
+	var fileCount int
+	var totalBytes int64
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
@@ -867,9 +965,12 @@ func extractTarFromReader(tr *tar.Reader, destDir string) error {
 		if err != nil {
 			return err
 		}
-		target := filepath.Clean(filepath.Join(filepath.Clean(destDir), hdr.Name))
-		if !strings.HasPrefix(target, filepath.Clean(destDir)+string(os.PathSeparator)) &&
-			target != filepath.Clean(destDir) {
+		fileCount++
+		if fileCount > maxExtractFiles {
+			return fmt.Errorf("archive exceeds maximum file count of %d", maxExtractFiles)
+		}
+		target := filepath.Clean(filepath.Join(destClean, hdr.Name))
+		if !strings.HasPrefix(target, destClean+string(os.PathSeparator)) && target != destClean {
 			return fmt.Errorf("path traversal detected: %s", hdr.Name)
 		}
 		switch hdr.Typeflag {
@@ -877,16 +978,19 @@ func extractTarFromReader(tr *tar.Reader, destDir string) error {
 			if err := os.MkdirAll(target, 0o755); err != nil {
 				return err
 			}
+		case tar.TypeSymlink, tar.TypeLink:
+			return fmt.Errorf("link entry rejected in tar: %s", hdr.Name)
 		case tar.TypeReg:
 			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 				return err
 			}
-			out, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, os.FileMode(hdr.Mode))
+			mode := (os.FileMode(hdr.Mode) & 0o777) | 0o600
+			out, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode)
 			if err != nil {
 				return err
 			}
-			if _, err := io.Copy(out, tr); err != nil {
-				out.Close()
+			if err := copyWithExtractLimits(out, tr, &totalBytes, hdr.Name); err != nil {
+				_ = out.Close()
 				return err
 			}
 			if err := out.Close(); err != nil {

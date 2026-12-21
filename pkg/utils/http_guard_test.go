@@ -12,6 +12,15 @@ import (
 )
 
 func TestCreateSafeHTTPClient_AllowsLoopbackProxy(t *testing.T) {
+	origLookup := lookupIPAddrFunc
+	lookupIPAddrFunc = func(ctx context.Context, host string) ([]net.IPAddr, error) {
+		if host == "example.com" {
+			return []net.IPAddr{{IP: net.ParseIP("93.184.216.34")}}, nil
+		}
+		return origLookup(ctx, host)
+	}
+	defer func() { lookupIPAddrFunc = origLookup }()
+
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.String() != "http://example.com/proxied" {
 			t.Fatalf("proxy received URL %q, want %q", r.URL.String(), "http://example.com/proxied")
@@ -185,6 +194,13 @@ func TestIsPrivateOrRestrictedIP_Table(t *testing.T) {
 		{"2001:db8:1234:0:0200:5efe:10.0.0.1", true},
 		{"2001:db8:1234:0:0200:5efe:8.8.8.8", false},
 		{"2001:0000:4136:e378:8000:63bf:f5ff:fffe", true},
+		{"240.0.0.1", true},
+		{"255.255.255.255", true},
+		{"64:ff9b::7f00:1", true},
+		{"64:ff9b::0808:0808", false},
+		{"::127.0.0.1", true},
+		{"fec0::1", true},
+		{"100::1", true},
 		{"2607:f8b0:4004:800::200e", false},
 	}
 
@@ -239,5 +255,94 @@ func TestDownloadFile_BlockPrivateTargetsBlocksRedirectToLoopback(t *testing.T) 
 	})
 	if path != "" {
 		t.Fatalf("expected safe DownloadFile to block redirect to loopback, got %q", path)
+	}
+}
+
+func TestCreateSafeHTTPClient_BlocksPrivateDNSInProxyMode(t *testing.T) {
+	origLookup := lookupIPAddrFunc
+	lookupIPAddrFunc = func(ctx context.Context, host string) ([]net.IPAddr, error) {
+		if host == "127.0.0.1.nip.io" {
+			return []net.IPAddr{{IP: net.ParseIP("127.0.0.1")}}, nil
+		}
+		return origLookup(ctx, host)
+	}
+	defer func() { lookupIPAddrFunc = origLookup }()
+
+	proxyHits := 0
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		proxyHits++
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer proxy.Close()
+
+	client, err := CreateSafeHTTPClient(SafeHTTPClientOptions{
+		ProxyURL: proxy.URL,
+		Timeout:  5 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("CreateSafeHTTPClient() error: %v", err)
+	}
+
+	req, err := http.NewRequest(http.MethodGet, "http://127.0.0.1.nip.io/secret", nil)
+	if err != nil {
+		t.Fatalf("http.NewRequest() error: %v", err)
+	}
+	AllowConfiguredProxyFirstHop(req, client.Transport)
+	resp, err := client.Do(req)
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+	if err == nil {
+		t.Fatal("expected proxied request to 127.0.0.1.nip.io to be blocked")
+	}
+	if !strings.Contains(err.Error(), "private or local network hosts") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if proxyHits != 0 {
+		t.Fatalf("expected proxy not to be contacted, got %d hits", proxyHits)
+	}
+}
+
+func TestCreateSafeHTTPClient_CheckRedirectBlocksNonHTTPAndClearsFirstHop(t *testing.T) {
+	t.Setenv("HTTP_PROXY", "")
+	t.Setenv("http_proxy", "")
+	t.Setenv("HTTPS_PROXY", "")
+	t.Setenv("https_proxy", "")
+	t.Setenv("ALL_PROXY", "")
+	t.Setenv("all_proxy", "")
+
+	client, err := CreateSafeHTTPClient(SafeHTTPClientOptions{
+		Timeout:      5 * time.Second,
+		MaxRedirects: 5,
+	})
+	if err != nil {
+		t.Fatalf("CreateSafeHTTPClient() error: %v", err)
+	}
+	if tr := unwrapTransport(client.Transport); tr != nil {
+		tr.Proxy = nil
+	}
+
+	origReq, err := http.NewRequest(http.MethodGet, "http://example.com/start", nil)
+	if err != nil {
+		t.Fatalf("http.NewRequest() error: %v", err)
+	}
+	fileReq, err := http.NewRequest(http.MethodGet, "file:///etc/passwd", nil)
+	if err != nil {
+		t.Fatalf("http.NewRequest() error: %v", err)
+	}
+	if err := client.CheckRedirect(fileReq, []*http.Request{origReq}); err == nil {
+		t.Fatal("expected file:// redirect to be rejected")
+	}
+
+	ctx := context.WithValue(context.Background(), allowedFirstHopHostKey{}, "127.0.0.1")
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://93.184.216.34/next", nil)
+	if err != nil {
+		t.Fatalf("http.NewRequestWithContext() error: %v", err)
+	}
+	if err := client.CheckRedirect(httpReq, []*http.Request{origReq}); err != nil {
+		t.Fatalf("unexpected redirect error: %v", err)
+	}
+	if got, _ := httpReq.Context().Value(allowedFirstHopHostKey{}).(string); got != "" {
+		t.Fatalf("expected old allowedFirstHopHostKey to be cleared, got %q", got)
 	}
 }

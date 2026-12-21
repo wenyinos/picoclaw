@@ -5,6 +5,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -712,4 +714,391 @@ func buildTestTarGz(t *testing.T, files map[string]string) []byte {
 func writeReleasePayload(w http.ResponseWriter, payload releaseJSON) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func withExtractLimits(t *testing.T, maxFiles int, maxSingle, maxTotal int64) {
+	t.Helper()
+	origFiles := maxExtractFiles
+	origSingle := maxExtractSingleFileBytes
+	origTotal := maxExtractTotalBytes
+	maxExtractFiles = maxFiles
+	maxExtractSingleFileBytes = maxSingle
+	maxExtractTotalBytes = maxTotal
+	t.Cleanup(func() {
+		maxExtractFiles = origFiles
+		maxExtractSingleFileBytes = origSingle
+		maxExtractTotalBytes = origTotal
+	})
+}
+
+func TestDownloadAndExtractRelease_RejectsOversizedArchive(t *testing.T) {
+	origMax := maxReleaseArchiveBytes
+	maxReleaseArchiveBytes = 1024
+	t.Cleanup(func() { maxReleaseArchiveBytes = origMax })
+
+	raw := make([]byte, 2048)
+	if _, err := rand.Read(raw); err != nil {
+		t.Fatal(err)
+	}
+	archive := buildTestTarGz(t, map[string]string{
+		"picoclaw_Linux_x86_64/picoclaw": string(raw),
+	})
+	if int64(len(archive)) <= maxReleaseArchiveBytes {
+		t.Fatalf("test archive size %d must exceed limit %d", len(archive), maxReleaseArchiveBytes)
+	}
+	assetName := "picoclaw_Linux_x86_64.tar.gz"
+	payload := releasePayload(assetName, archive)
+	server := newReleaseServer(payload, map[string]http.HandlerFunc{
+		officialAssetPath(assetName): staticHandler(archive),
+	})
+	defer server.Close()
+	withTestServerClient(t, server)
+
+	if _, err := DownloadAndExtractRelease(testReleaseAPIURL, "linux", "amd64"); err == nil ||
+		!strings.Contains(err.Error(), "exceeds maximum size") {
+		t.Fatalf("expected oversized archive error, got %v", err)
+	}
+}
+
+func TestDownloadAndExtractRelease_RejectsAssetRedirectToNonOfficialPath(t *testing.T) {
+	archive := buildTestTarGz(t, map[string]string{
+		"picoclaw_Linux_x86_64/picoclaw": "new binary content",
+	})
+	assetName := "picoclaw_Linux_x86_64.tar.gz"
+	payload := releasePayload(assetName, archive)
+	server := newReleaseServer(payload, map[string]http.HandlerFunc{
+		officialAssetPath(assetName): func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(
+				w,
+				r,
+				"https://github.com/evil/picoclaw/releases/download/v1.2.3/"+assetName,
+				http.StatusFound,
+			)
+		},
+	})
+	defer server.Close()
+	withTestServerClient(t, server)
+
+	target := writeOldTarget(t)
+	err := updateSelfFromRelease(testReleaseAPIURL, "linux", "amd64", "picoclaw", false, target)
+	if err == nil || !strings.Contains(err.Error(), "redirect rejected") {
+		t.Fatalf("expected redirect rejected for non-official github path, got %v", err)
+	}
+	assertTargetContent(t, target, "old binary content")
+
+	// Official GitHub CDN hosts remain allowed for release asset redirects.
+	policy := officialPolicy()
+	for _, allowed := range []string{
+		"https://objects.githubusercontent.com/github-production-release-asset/123/abc",
+		"https://release-assets.githubusercontent.com/github-production-release-asset/123/abc",
+	} {
+		if err := policy.validateURL(allowed, true); err != nil {
+			t.Fatalf("expected official CDN host %q to be allowed, got %v", allowed, err)
+		}
+	}
+}
+
+func TestExtractZip_EnforcesLimitsPermissionsAndRejectsSymlinks(t *testing.T) {
+	t.Run("single file exceeds limit", func(t *testing.T) {
+		withExtractLimits(t, 10, 16, 64)
+		zipPath := filepath.Join(t.TempDir(), "big-single.zip")
+		if err := os.WriteFile(zipPath, buildTestZip(t, map[string]string{
+			"a.bin": strings.Repeat("x", 17),
+		}), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := extractZip(zipPath, t.TempDir()); err == nil ||
+			!strings.Contains(err.Error(), "exceeds maximum file size") {
+			t.Fatalf("expected single file limit error, got %v", err)
+		}
+	})
+
+	t.Run("total bytes exceed limit", func(t *testing.T) {
+		withExtractLimits(t, 10, 16, 20)
+		zipPath := filepath.Join(t.TempDir(), "big-total.zip")
+		if err := os.WriteFile(zipPath, buildTestZip(t, map[string]string{
+			"a.bin": strings.Repeat("x", 12),
+			"b.bin": strings.Repeat("y", 12),
+		}), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := extractZip(zipPath, t.TempDir()); err == nil ||
+			!strings.Contains(err.Error(), "exceeds maximum total size") {
+			t.Fatalf("expected total size limit error, got %v", err)
+		}
+	})
+
+	t.Run("file count exceeds limit", func(t *testing.T) {
+		withExtractLimits(t, 2, 1024, 2048)
+		zipPath := filepath.Join(t.TempDir(), "too-many.zip")
+		if err := os.WriteFile(zipPath, buildTestZip(t, map[string]string{
+			"a": "1",
+			"b": "2",
+			"c": "3",
+		}), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := extractZip(zipPath, t.TempDir()); err == nil ||
+			!strings.Contains(err.Error(), "exceeds maximum file count") {
+			t.Fatalf("expected file count limit error, got %v", err)
+		}
+	})
+
+	t.Run("strips suid bit", func(t *testing.T) {
+		var buf bytes.Buffer
+		zw := zip.NewWriter(&buf)
+		hdr := &zip.FileHeader{Name: "picoclaw", Method: zip.Deflate}
+		hdr.SetMode(0o4755)
+		w, err := zw.CreateHeader(hdr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(w, "bin"); err != nil {
+			t.Fatal(err)
+		}
+		if err := zw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		zipPath := filepath.Join(t.TempDir(), "suid.zip")
+		if err := os.WriteFile(zipPath, buf.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		dest := t.TempDir()
+		if err := extractZip(zipPath, dest); err != nil {
+			t.Fatalf("extractZip failed: %v", err)
+		}
+		info, err := os.Stat(filepath.Join(dest, "picoclaw"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0 {
+			t.Fatalf("expected special mode bits stripped, got mode %v", info.Mode())
+		}
+	})
+
+	t.Run("rejects symlink entry", func(t *testing.T) {
+		var buf bytes.Buffer
+		zw := zip.NewWriter(&buf)
+		hdr := &zip.FileHeader{Name: "evil-link", Method: zip.Store}
+		hdr.SetMode(os.ModeSymlink | 0o777)
+		w, err := zw.CreateHeader(hdr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(w, "/etc/passwd"); err != nil {
+			t.Fatal(err)
+		}
+		if err := zw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		zipPath := filepath.Join(t.TempDir(), "symlink.zip")
+		if err := os.WriteFile(zipPath, buf.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := extractZip(zipPath, t.TempDir()); err == nil ||
+			!strings.Contains(err.Error(), "symlink entry rejected") {
+			t.Fatalf("expected symlink rejection error, got %v", err)
+		}
+	})
+}
+
+func TestExtractTar_EnforcesLimitsPermissionsAndRejectsLinks(t *testing.T) {
+	writeTar := func(t *testing.T, fn func(tw *tar.Writer)) string {
+		t.Helper()
+		var buf bytes.Buffer
+		tw := tar.NewWriter(&buf)
+		fn(tw)
+		if err := tw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		p := filepath.Join(t.TempDir(), "test.tar")
+		if err := os.WriteFile(p, buf.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	t.Run("single file exceeds limit", func(t *testing.T) {
+		withExtractLimits(t, 10, 16, 64)
+		p := writeTar(t, func(tw *tar.Writer) {
+			data := strings.Repeat("x", 17)
+			if err := tw.WriteHeader(&tar.Header{
+				Name:     "a.bin",
+				Mode:     0o644,
+				Size:     int64(len(data)),
+				Typeflag: tar.TypeReg,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			_, _ = io.WriteString(tw, data)
+		})
+		if err := extractTar(p, t.TempDir()); err == nil ||
+			!strings.Contains(err.Error(), "exceeds maximum file size") {
+			t.Fatalf("expected single file limit error, got %v", err)
+		}
+	})
+
+	t.Run("total bytes exceed limit", func(t *testing.T) {
+		withExtractLimits(t, 10, 16, 20)
+		p := writeTar(t, func(tw *tar.Writer) {
+			for _, name := range []string{"a.bin", "b.bin"} {
+				data := strings.Repeat("x", 12)
+				if err := tw.WriteHeader(&tar.Header{
+					Name:     name,
+					Mode:     0o644,
+					Size:     int64(len(data)),
+					Typeflag: tar.TypeReg,
+				}); err != nil {
+					t.Fatal(err)
+				}
+				_, _ = io.WriteString(tw, data)
+			}
+		})
+		if err := extractTar(p, t.TempDir()); err == nil ||
+			!strings.Contains(err.Error(), "exceeds maximum total size") {
+			t.Fatalf("expected total size limit error, got %v", err)
+		}
+	})
+
+	t.Run("file count exceeds limit", func(t *testing.T) {
+		withExtractLimits(t, 2, 1024, 2048)
+		p := writeTar(t, func(tw *tar.Writer) {
+			for _, name := range []string{"a", "b", "c"} {
+				if err := tw.WriteHeader(&tar.Header{
+					Name:     name,
+					Mode:     0o644,
+					Size:     1,
+					Typeflag: tar.TypeReg,
+				}); err != nil {
+					t.Fatal(err)
+				}
+				_, _ = io.WriteString(tw, "1")
+			}
+		})
+		if err := extractTar(p, t.TempDir()); err == nil ||
+			!strings.Contains(err.Error(), "exceeds maximum file count") {
+			t.Fatalf("expected file count limit error, got %v", err)
+		}
+	})
+
+	t.Run("strips suid bit", func(t *testing.T) {
+		p := writeTar(t, func(tw *tar.Writer) {
+			if err := tw.WriteHeader(&tar.Header{
+				Name:     "picoclaw",
+				Mode:     0o4755,
+				Size:     3,
+				Typeflag: tar.TypeReg,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			_, _ = io.WriteString(tw, "bin")
+		})
+		dest := t.TempDir()
+		if err := extractTar(p, dest); err != nil {
+			t.Fatalf("extractTar failed: %v", err)
+		}
+		info, err := os.Stat(filepath.Join(dest, "picoclaw"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0 {
+			t.Fatalf("expected special mode bits stripped, got mode %v", info.Mode())
+		}
+	})
+
+	t.Run("rejects symlink entry", func(t *testing.T) {
+		p := writeTar(t, func(tw *tar.Writer) {
+			if err := tw.WriteHeader(&tar.Header{
+				Name:     "evil-link",
+				Linkname: "/etc/passwd",
+				Typeflag: tar.TypeSymlink,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		})
+		if err := extractTar(p, t.TempDir()); err == nil ||
+			!strings.Contains(err.Error(), "link entry rejected") {
+			t.Fatalf("expected symlink rejection error, got %v", err)
+		}
+	})
+
+	t.Run("rejects hardlink entry", func(t *testing.T) {
+		p := writeTar(t, func(tw *tar.Writer) {
+			if err := tw.WriteHeader(&tar.Header{
+				Name:     "evil-hardlink",
+				Linkname: "/etc/passwd",
+				Typeflag: tar.TypeLink,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		})
+		if err := extractTar(p, t.TempDir()); err == nil ||
+			!strings.Contains(err.Error(), "link entry rejected") {
+			t.Fatalf("expected hardlink rejection error, got %v", err)
+		}
+	})
+}
+
+func TestApplyUpdateBinary_AtomicAndSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix atomic rename and symlink semantics")
+	}
+
+	t.Run("atomic replace regular file", func(t *testing.T) {
+		dir := t.TempDir()
+		src := filepath.Join(dir, "new-picoclaw")
+		target := filepath.Join(dir, "picoclaw")
+		if err := os.WriteFile(src, []byte("v2"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(target, []byte("v1"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := applyUpdateBinary(src, target); err != nil {
+			t.Fatalf("applyUpdateBinary failed: %v", err)
+		}
+		assertTargetContent(t, target, "v2")
+		if _, err := os.Stat(target + ".old"); !os.IsNotExist(err) {
+			t.Fatalf("expected no .old backup for explicit targetPath, got err=%v", err)
+		}
+		info, err := os.Stat(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o755 {
+			t.Fatalf("target perm = %o, want 755", info.Mode().Perm())
+		}
+	})
+
+	t.Run("resolves symlink target", func(t *testing.T) {
+		realDir := t.TempDir()
+		linkDir := t.TempDir()
+		realTarget := filepath.Join(realDir, "picoclaw-real")
+		linkTarget := filepath.Join(linkDir, "picoclaw")
+		src := filepath.Join(t.TempDir(), "new-picoclaw")
+
+		if err := os.WriteFile(src, []byte("v2"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(realTarget, []byte("v1"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(realTarget, linkTarget); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := applyUpdateBinary(src, linkTarget); err != nil {
+			t.Fatalf("applyUpdateBinary via symlink failed: %v", err)
+		}
+		// Symlink itself must remain a symlink pointing to realTarget.
+		fi, err := os.Lstat(linkTarget)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode()&os.ModeSymlink == 0 {
+			t.Fatalf("expected %q to remain a symlink", linkTarget)
+		}
+		assertTargetContent(t, realTarget, "v2")
+		assertTargetContent(t, linkTarget, "v2")
+	})
 }

@@ -3,7 +3,6 @@
 package isolation
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -54,8 +53,8 @@ func applyPlatformIsolation(cmd *exec.Cmd, isolation config.IsolationConfig, roo
 	}
 
 	// Start from the configured mount plan, then add only the executable, its
-	// resolved path, the effective working directory, and any absolute path
-	// arguments needed to preserve the original command semantics.
+	// resolved path, and the effective working directory. Command arguments are
+	// never auto-mounted so callers cannot escape the sandbox via --output=/host.
 	plan := BuildLinuxMountPlan(root, isolation.ExposePaths)
 	plan = ensureLinuxMountRule(plan, resolvedPath, resolvedPath, "ro")
 	plan = ensureLinuxMountRule(plan, filepath.Dir(resolvedPath), filepath.Dir(resolvedPath), "ro")
@@ -182,50 +181,12 @@ func resolveLinuxCommandPath(originalPath, execDir string) (string, error) {
 	return filepath.Clean(filepath.Join(base, originalPath)), nil
 }
 
-func appendLinuxArgumentMounts(plan []MountRule, args []string) []MountRule {
-	for _, arg := range args {
-		path, ok := linuxArgumentPath(arg)
-		if !ok {
-			continue
-		}
-		clean := filepath.Clean(path)
-		if info, err := os.Stat(clean); err == nil {
-			mode := "ro"
-			if info.IsDir() {
-				mode = "rw"
-			}
-			plan = ensureLinuxMountRule(plan, clean, clean, mode)
-			if resolved, resolveErr := filepath.EvalSymlinks(clean); resolveErr == nil && resolved != clean {
-				plan = ensureLinuxMountRule(plan, resolved, resolved, mode)
-			}
-			continue
-		} else if !errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		parent := filepath.Dir(clean)
-		if parent == clean {
-			continue
-		}
-		if _, err := os.Stat(parent); err == nil {
-			plan = ensureLinuxMountRule(plan, parent, parent, "rw")
-		}
-	}
+// appendLinuxArgumentMounts intentionally refuses to auto-mount paths derived
+// from command arguments so arbitrary host directories (or parent directories
+// of non-existent targets like --output=/etc/x) cannot gain rw access.
+// Callers must declare extra paths explicitly via ExposePaths.
+func appendLinuxArgumentMounts(plan []MountRule, _ []string) []MountRule {
 	return plan
-}
-
-func linuxArgumentPath(arg string) (string, bool) {
-	if filepath.IsAbs(arg) {
-		return arg, true
-	}
-	idx := strings.IndexRune(arg, '=')
-	if idx <= 0 || idx == len(arg)-1 {
-		return "", false
-	}
-	value := arg[idx+1:]
-	if !filepath.IsAbs(value) {
-		return "", false
-	}
-	return value, true
 }
 
 func isRelativeCommandPath(path string) bool {
