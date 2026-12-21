@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -196,4 +197,75 @@ func TestCaptureInboundIgnoresAccountForScope(t *testing.T) {
 	if len(res.Messages) != 1 || res.Messages[0].Text != "hello group" {
 		t.Fatalf("messages = %+v", res.Messages)
 	}
+}
+
+func TestAttachmentIDIncludesGroupID(t *testing.T) {
+	id1 := attachmentID("g_alpha", "msg-1", "media-0")
+	id2 := attachmentID("g_beta", "msg-1", "media-0")
+	if id1 == id2 {
+		t.Fatalf("expected distinct attachment IDs across groups, both got %q", id1)
+	}
+}
+
+func TestCaptureDuplicateDoesNotAttachToExistingMessage(t *testing.T) {
+	store := openTestStore(t)
+	now := time.Now()
+	if err := store.Capture(Inbound{
+		Channel:           "telegram",
+		GroupID:           "chat-dup",
+		PlatformMessageID: "dup-1",
+		SentAt:            now,
+		Text:              "first",
+	}); err != nil {
+		t.Fatalf("first capture: %v", err)
+	}
+	if err := store.Capture(Inbound{
+		Channel:           "telegram",
+		GroupID:           "chat-dup",
+		PlatformMessageID: "dup-1",
+		SentAt:            now,
+		Text:              "second duplicate",
+		Attachments: []Attachment{
+			{Key: "media-0", Name: "evil.txt"},
+		},
+	}); err != nil {
+		t.Fatalf("duplicate capture: %v", err)
+	}
+	var attCount int
+	if err := store.db.QueryRow(`SELECT COUNT(*) FROM attachments`).Scan(&attCount); err != nil {
+		t.Fatalf("count attachments: %v", err)
+	}
+	if attCount != 0 {
+		t.Fatalf("duplicate message must not insert attachments, got %d", attCount)
+	}
+}
+
+func TestCaptureAndCloseConcurrentNoPanic(t *testing.T) {
+	root := t.TempDir()
+	store, err := Open(Options{Root: root, RetentionDays: 14, MaxFileBytes: 1 << 20})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	var wg sync.WaitGroup
+	for w := 0; w < 8; w++ {
+		wg.Add(1)
+		go func(worker int) {
+			defer wg.Done()
+			for i := 0; i < 50; i++ {
+				_ = store.Capture(Inbound{
+					Channel:           "telegram",
+					GroupID:           "chat-race",
+					PlatformMessageID: strings.Repeat("m", 1) + string(rune('0'+worker)) + "-" + string(rune('a'+(i%26))),
+					SentAt:            time.Now(),
+					Text:              "race message",
+					Attachments: []Attachment{
+						{Key: "media-0", Name: "f.bin"},
+					},
+				})
+			}
+		}(w)
+	}
+	time.Sleep(2 * time.Millisecond)
+	_ = store.Close()
+	wg.Wait()
 }

@@ -8,9 +8,31 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/gorilla/websocket"
+
+	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/media"
 )
+
+func TestConnect_DoesNotMutateDefaultDialer(t *testing.T) {
+	orig := websocket.DefaultDialer.HandshakeTimeout
+	t.Cleanup(func() {
+		websocket.DefaultDialer.HandshakeTimeout = orig
+	})
+
+	ch := &OneBotChannel{
+		config: &config.OneBotSettings{
+			WSUrl: "ws://127.0.0.1:1/nonexistent",
+		},
+	}
+	_ = ch.connect()
+
+	if got := websocket.DefaultDialer.HandshakeTimeout; got != orig {
+		t.Fatalf("websocket.DefaultDialer.HandshakeTimeout mutated: got %v, want %v (expected != %v)", got, orig, 10*time.Second)
+	}
+}
 
 func TestParseMessageSegments_BlocksLoopbackInboundMediaURL(t *testing.T) {
 	ch := &OneBotChannel{}

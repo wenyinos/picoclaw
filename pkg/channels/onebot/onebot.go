@@ -185,7 +185,7 @@ func (c *OneBotChannel) Start(ctx context.Context) error {
 }
 
 func (c *OneBotChannel) connect() error {
-	dialer := websocket.DefaultDialer
+	dialer := *websocket.DefaultDialer
 	dialer.HandshakeTimeout = 10 * time.Second
 
 	header := make(map[string][]string)

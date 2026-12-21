@@ -25,11 +25,11 @@ func (al *AgentLoop) RegisterTool(tool tools.Tool) {
 func (al *AgentLoop) SetChannelManager(cm *channels.Manager) {
 	al.channelManager = cm
 	if cm != nil {
-		cm.SetOutboundFailureHandler(func(msg bus.OutboundMessage) {
+		cm.SetOutboundFailureResultHandler(func(msg bus.OutboundMessage, res channels.DeliveryResult) {
 			if msg.Context.Raw != nil && msg.Context.Raw["outbox_replay"] == "1" {
 				return
 			}
-			al.outboundOutbox.Add(msg)
+			al.outboundOutbox.AddWithOutcome(msg, string(res.State))
 		})
 	}
 }

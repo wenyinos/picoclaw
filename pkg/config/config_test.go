@@ -3493,3 +3493,47 @@ func TestLoadConfig_LegacyConfigWithoutProactiveSilenceHours(t *testing.T) {
 	assert.True(t, cfg.Memory.ProactiveRecallEnabled)
 	assert.Equal(t, 72, cfg.Memory.EffectiveProactiveSilenceHours())
 }
+
+func TestResetToDefaults_PreservesModelNameForConfiguredAPIKey(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.json")
+	cfg := DefaultConfig()
+	if len(cfg.ModelList) < 2 {
+		t.Fatalf("expected at least 2 default models, got %d", len(cfg.ModelList))
+	}
+	// Configure an API key on the second model and clear default model_name.
+	targetModel := cfg.ModelList[1].ModelName
+	cfg.ModelList[1].SetAPIKey("sk-reset-preserve-test")
+	cfg.Agents.Defaults.ModelName = ""
+	if err := SaveConfig(configPath, cfg); err != nil {
+		t.Fatalf("SaveConfig: %v", err)
+	}
+
+	if err := ResetToDefaults(configPath); err != nil {
+		t.Fatalf("ResetToDefaults: %v", err)
+	}
+
+	reloaded, err := LoadConfig(configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig after reset: %v", err)
+	}
+	if got := reloaded.Agents.Defaults.GetModelName(); got != targetModel {
+		t.Fatalf("model_name after reset = %q, want %q", got, targetModel)
+	}
+
+	// Now explicitly set a valid previous model_name that also exists in defaults.
+	reloaded.Agents.Defaults.ModelName = reloaded.ModelList[0].ModelName
+	if err := SaveConfig(configPath, reloaded); err != nil {
+		t.Fatalf("SaveConfig previous model: %v", err)
+	}
+	if err := ResetToDefaults(configPath); err != nil {
+		t.Fatalf("ResetToDefaults second time: %v", err)
+	}
+	reloaded2, err := LoadConfig(configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig after second reset: %v", err)
+	}
+	if got := reloaded2.Agents.Defaults.GetModelName(); got != reloaded.ModelList[0].ModelName {
+		t.Fatalf("previous model_name not preserved: got %q, want %q", got, reloaded.ModelList[0].ModelName)
+	}
+}

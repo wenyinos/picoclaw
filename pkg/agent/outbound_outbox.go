@@ -8,13 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
+	"github.com/sipeed/picoclaw/pkg/fileutil"
 	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
@@ -79,6 +79,10 @@ func (al *AgentLoop) drainOutboundOutbox(ctx context.Context) int {
 }
 
 func (o *outboundOutbox) Add(msg bus.OutboundMessage) {
+	o.AddWithOutcome(msg, "")
+}
+
+func (o *outboundOutbox) AddWithOutcome(msg bus.OutboundMessage, outcome string) {
 	if o == nil || strings.TrimSpace(msg.Content) == "" || msg.Channel == "" || msg.ChatID == "" {
 		return
 	}
@@ -92,6 +96,7 @@ func (o *outboundOutbox) Add(msg bus.OutboundMessage) {
 		ChatType:   strings.TrimSpace(msg.Context.ChatType),
 		SessionKey: msg.SessionKey,
 		Content:    msg.Content,
+		Outcome:    strings.TrimSpace(outcome),
 		CreatedAt:  time.Now().Unix(),
 	}
 	// Drop an older duplicate for the same target/content instead of appending
@@ -177,31 +182,11 @@ func (o *outboundOutbox) saveLocked(entries []outboundOutboxEntry) error {
 	if o.path == "" {
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(o.path), 0o700); err != nil {
-		return err
-	}
 	data, err := json.MarshalIndent(entries, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(o.path), ".outbound-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmpName, o.path)
+	return fileutil.WriteFileAtomic(o.path, data, 0o600)
 }
 
 func (o *outboundOutbox) remove(id string) {
@@ -243,16 +228,20 @@ func (o *outboundOutbox) setOutcome(id, outcome string) {
 
 func limitOutboxPerChat(entries []outboundOutboxEntry) []outboundOutboxEntry {
 	counts := make(map[string]int)
-	out := make([]outboundOutboxEntry, 0, len(entries))
-	for _, entry := range entries {
+	rev := make([]outboundOutboxEntry, 0, len(entries))
+	for i := len(entries) - 1; i >= 0; i-- {
+		entry := entries[i]
 		key := entry.Channel + "\x00" + entry.ChatID
 		if counts[key] >= outboundOutboxMaxPerChat {
 			continue
 		}
 		counts[key]++
-		out = append(out, entry)
+		rev = append(rev, entry)
 	}
-	return out
+	for i, j := 0, len(rev)-1; i < j; i, j = i+1, j-1 {
+		rev[i], rev[j] = rev[j], rev[i]
+	}
+	return rev
 }
 
 func newOutboxID() string {

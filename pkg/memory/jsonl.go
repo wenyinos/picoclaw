@@ -151,13 +151,18 @@ func FlushDirectory(dir string) {
 	}
 }
 
+// sessionLockIndex maps a session key to its shard index via FNV-1a 32-bit hash.
+func sessionLockIndex(key string) uint32 {
+	h := fnv.New32a()
+	h.Write([]byte(key))
+	return h.Sum32() % numLockShards
+}
+
 // sessionLock returns a mutex for the given session key.
 // Keys are mapped to a fixed pool of shards via FNV hash, so
 // memory usage is O(1) regardless of total session count.
 func (s *JSONLStore) sessionLock(key string) *sync.Mutex {
-	h := fnv.New32a()
-	h.Write([]byte(key))
-	return &s.locks[h.Sum32()%numLockShards]
+	return &s.locks[sessionLockIndex(key)]
 }
 
 func (s *JSONLStore) jsonlPath(key string) string {
@@ -452,25 +457,23 @@ func shouldShortCircuitSessionResolve(sessionKey string) bool {
 }
 
 func (s *JSONLStore) lockSessionPair(keyA, keyB string) func() {
-	lockA := s.sessionLock(keyA)
-	lockB := s.sessionLock(keyB)
-	if lockA == lockB {
-		lockA.Lock()
-		return func() { lockA.Unlock() }
+	idxA := sessionLockIndex(keyA)
+	idxB := sessionLockIndex(keyB)
+	if idxA == idxB {
+		lock := &s.locks[idxA]
+		lock.Lock()
+		return func() { lock.Unlock() }
 	}
-	if keyA <= keyB {
-		lockA.Lock()
-		lockB.Lock()
-		return func() {
-			lockB.Unlock()
-			lockA.Unlock()
-		}
+	if idxA > idxB {
+		idxA, idxB = idxB, idxA
 	}
-	lockB.Lock()
-	lockA.Lock()
+	lockFirst := &s.locks[idxA]
+	lockSecond := &s.locks[idxB]
+	lockFirst.Lock()
+	lockSecond.Lock()
 	return func() {
-		lockA.Unlock()
-		lockB.Unlock()
+		lockSecond.Unlock()
+		lockFirst.Unlock()
 	}
 }
 

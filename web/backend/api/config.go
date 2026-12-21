@@ -258,26 +258,35 @@ func (h *Handler) handlePatchConfig(w http.ResponseWriter, r *http.Request) {
 //	POST /api/config/reset
 func (h *Handler) handleResetConfig(w http.ResponseWriter, r *http.Request) {
 	h.configMu.Lock()
-	defer h.configMu.Unlock()
 	if err := config.ResetToDefaults(h.configPath); err != nil {
+		h.configMu.Unlock()
 		http.Error(w, fmt.Sprintf("Failed to reset config: %v", err), http.StatusInternalServerError)
 		return
 	}
 
 	h.applyRuntimeLogLevel()
+	h.configMu.Unlock()
 	logger.Infof("configuration reset to factory defaults")
 
-	// Restart gateway if running
+	resp := map[string]any{
+		"status": "ok",
+	}
+
+	// Restart gateway if running (must not hold h.configMu across RestartGateway).
 	status := h.gatewayStatusData()
 	gatewayStatus, _ := status["gateway_status"].(string)
 	if gatewayStatus == "running" {
 		if _, err := h.RestartGateway(); err != nil {
 			logger.ErrorF("failed to restart gateway after config reset", map[string]any{"error": err.Error()})
+			resp["gateway_restarted"] = false
+			resp["gateway_warning"] = err.Error()
+		} else {
+			resp["gateway_restarted"] = true
 		}
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+	json.NewEncoder(w).Encode(resp)
 }
 
 // handleTestCommandPatterns tests a command against whitelist and blacklist patterns.

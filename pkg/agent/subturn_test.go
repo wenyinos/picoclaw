@@ -2328,3 +2328,77 @@ func TestDelegateToolRegistered_MultiAgent(t *testing.T) {
 		}
 	}
 }
+
+func TestSpawnSubTurn_IndependentModelMuDoesNotDeadlockWithParentSwitch(t *testing.T) {
+	al, cleanup := newMultiAgentLoop(t, &mockProvider{})
+	defer cleanup()
+
+	alphaAgent, ok := al.registry.GetAgent("alpha")
+	if !ok || alphaAgent == nil {
+		t.Fatal("alpha agent not found")
+	}
+
+	parent := &turnState{
+		ctx:            context.Background(),
+		turnID:         "parent-model-mu",
+		depth:          0,
+		childTurnIDs:   []string{},
+		pendingResults: make(chan *tools.ToolResult, 16),
+		concurrencySem: make(chan struct{}, testMaxConcurrentSubTurns),
+		session:        &ephemeralSessionStore{},
+		agent:          alphaAgent,
+	}
+
+	var wg sync.WaitGroup
+	errCh := make(chan error, 8)
+
+	// Concurrently lock parent modelMu (simulating runtime model switching).
+	stopSwitch := make(chan struct{})
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for {
+			select {
+			case <-stopSwitch:
+				return
+			default:
+				mu := alphaAgent.modelStateMutex()
+				mu.Lock()
+				time.Sleep(time.Millisecond)
+				mu.Unlock()
+			}
+		}
+	}()
+
+	for i := range 6 {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			_, err := spawnSubTurn(context.Background(), al, parent, SubTurnConfig{
+				Model:        "mock-model",
+				SystemPrompt: fmt.Sprintf("subturn-%d", idx),
+			})
+			if err != nil {
+				errCh <- err
+			}
+		}(i)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		time.Sleep(150 * time.Millisecond)
+		close(stopSwitch)
+		wg.Wait()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("concurrent SubTurns deadlocked with parent modelMu lock")
+	}
+	close(errCh)
+	for err := range errCh {
+		t.Fatalf("spawnSubTurn failed: %v", err)
+	}
+}

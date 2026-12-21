@@ -110,11 +110,20 @@ func (m *Manager) publishOutboundQueued(
 func (m *Manager) publishOutboundFailed(
 	channelName string,
 	msg bus.OutboundMessage,
-	err error,
+	res DeliveryResult,
 	media bool,
 ) {
-	if !media && m.outboundFailureHandler != nil && outboundMessageIsFinal(msg) {
-		m.outboundFailureHandler(msg)
+	if !media && outboundMessageIsFinal(msg) {
+		m.mu.RLock()
+		resultHandler := m.outboundFailureResultHandler
+		legacyHandler := m.outboundFailureHandler
+		m.mu.RUnlock()
+		if resultHandler != nil {
+			resultHandler(msg, res)
+		}
+		if legacyHandler != nil && res.State == DeliveryFailed {
+			legacyHandler(msg)
+		}
 	}
 	payload := ChannelOutboundPayload{
 		Media:            media,
@@ -122,8 +131,8 @@ func (m *Manager) publishOutboundFailed(
 		ReplyToMessageID: msg.ReplyToMessageID,
 		Retries:          maxRetries,
 	}
-	if err != nil {
-		payload.Error = err.Error()
+	if res.Err != nil {
+		payload.Error = res.Err.Error()
 	}
 	m.publishChannelEvent(
 		runtimeevents.KindChannelMessageOutboundFailed,

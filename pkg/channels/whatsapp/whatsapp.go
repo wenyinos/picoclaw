@@ -56,7 +56,7 @@ func (c *WhatsAppChannel) Start(ctx context.Context) error {
 
 	c.ctx, c.cancel = context.WithCancel(ctx)
 
-	dialer := websocket.DefaultDialer
+	dialer := *websocket.DefaultDialer
 	dialer.HandshakeTimeout = 10 * time.Second
 
 	conn, resp, err := dialer.Dial(c.url, nil)
@@ -148,45 +148,102 @@ func (c *WhatsAppChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]
 }
 
 func (c *WhatsAppChannel) listen() {
+	const (
+		initialReconnectBackoff = time.Second
+		maxReconnectBackoff     = 30 * time.Second
+	)
+	backoff := initialReconnectBackoff
+
 	for {
 		select {
 		case <-c.ctx.Done():
 			return
 		default:
-			c.mu.Lock()
-			conn := c.conn
-			c.mu.Unlock()
+		}
 
-			if conn == nil {
-				time.Sleep(1 * time.Second)
-				continue
+		c.mu.Lock()
+		conn := c.conn
+		c.mu.Unlock()
+
+		if conn == nil {
+			timer := time.NewTimer(backoff)
+			select {
+			case <-c.ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
 			}
-
-			_, message, err := conn.ReadMessage()
+			dialer := *websocket.DefaultDialer
+			dialer.HandshakeTimeout = 10 * time.Second
+			newConn, resp, err := dialer.DialContext(c.ctx, c.url, nil)
+			if resp != nil {
+				_ = resp.Body.Close()
+			}
 			if err != nil {
-				logger.ErrorCF("whatsapp", "WhatsApp read error", map[string]any{
-					"error": err.Error(),
+				logger.ErrorCF("whatsapp", "WhatsApp reconnect error", map[string]any{
+					"error":   err.Error(),
+					"backoff": backoff.String(),
 				})
-				time.Sleep(2 * time.Second)
+				backoff = min(backoff*2, maxReconnectBackoff)
 				continue
 			}
-
-			var msg map[string]any
-			if err := json.Unmarshal(message, &msg); err != nil {
-				logger.ErrorCF("whatsapp", "Failed to unmarshal WhatsApp message", map[string]any{
-					"error": err.Error(),
-				})
-				continue
+			c.mu.Lock()
+			if c.ctx.Err() != nil {
+				c.mu.Unlock()
+				_ = newConn.Close()
+				return
 			}
+			c.conn = newConn
+			c.connected = true
+			c.mu.Unlock()
+			backoff = initialReconnectBackoff
+			logger.InfoC("whatsapp", "WhatsApp channel reconnected")
+			continue
+		}
 
-			msgType, ok := msg["type"].(string)
-			if !ok {
-				continue
+		_, message, err := conn.ReadMessage()
+		if err != nil {
+			if c.ctx.Err() != nil {
+				return
 			}
+			logger.ErrorCF("whatsapp", "WhatsApp read error", map[string]any{
+				"error": err.Error(),
+			})
+			c.mu.Lock()
+			if c.conn == conn {
+				_ = conn.Close()
+				c.conn = nil
+				c.connected = false
+			}
+			c.mu.Unlock()
+			timer := time.NewTimer(backoff)
+			select {
+			case <-c.ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+			backoff = min(backoff*2, maxReconnectBackoff)
+			continue
+		}
 
-			if msgType == "message" {
-				c.handleIncomingMessage(msg)
-			}
+		backoff = initialReconnectBackoff
+
+		var msg map[string]any
+		if err := json.Unmarshal(message, &msg); err != nil {
+			logger.ErrorCF("whatsapp", "Failed to unmarshal WhatsApp message", map[string]any{
+				"error": err.Error(),
+			})
+			continue
+		}
+
+		msgType, ok := msg["type"].(string)
+		if !ok {
+			continue
+		}
+
+		if msgType == "message" {
+			c.handleIncomingMessage(msg)
 		}
 	}
 }

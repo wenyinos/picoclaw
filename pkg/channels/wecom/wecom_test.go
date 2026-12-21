@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -676,5 +679,76 @@ func wecomTestAck(body any) wecomEnvelope {
 		ErrCode: 0,
 		ErrMsg:  "ok",
 		Body:    raw,
+	}
+}
+
+func TestDispatchIncoming_DisallowedSenderMediaIgnored(t *testing.T) {
+	var mediaHits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mediaHits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	messageBus := bus.NewMessageBus()
+	cfg := &config.WeComSettings{BotID: "bot-1", SendThinkingMessage: true}
+	cfg.SetSecret("secret-1")
+	bc := &config.Channel{
+		Type:      config.ChannelWeCom,
+		Enabled:   true,
+		AllowFrom: config.FlexibleStringSlice{"allowed-user"},
+	}
+	ch, err := NewChannel(bc, cfg, messageBus)
+	if err != nil {
+		t.Fatalf("NewChannel() error = %v", err)
+	}
+	ch.ctx = context.Background()
+	ch.routes = newReqIDStore(filepath.Join(t.TempDir(), "reqids.json"))
+
+	var commands atomic.Int32
+	ch.commandSend = func(cmd wecomCommand, _ time.Duration) (wecomEnvelope, error) {
+		commands.Add(1)
+		return wecomTestAck(nil), nil
+	}
+
+	msgs := []wecomIncomingMessage{
+		{
+			MsgID:    "img-1",
+			MsgType:  "image",
+			ChatType: "single",
+			From:     struct{ UserID string `json:"userid"` }{UserID: "stranger"},
+			Image: &struct {
+				URL    string `json:"url"`
+				AESKey string `json:"aeskey,omitempty"`
+			}{URL: srv.URL + "/img.jpg"},
+		},
+		{
+			MsgID:    "file-1",
+			MsgType:  "file",
+			ChatType: "single",
+			From:     struct{ UserID string `json:"userid"` }{UserID: "stranger"},
+			File: &struct {
+				URL    string `json:"url"`
+				AESKey string `json:"aeskey,omitempty"`
+			}{URL: srv.URL + "/secret.pdf"},
+		},
+	}
+
+	for _, msg := range msgs {
+		if err := ch.dispatchIncoming("req-"+msg.MsgID, msg); err != nil {
+			t.Fatalf("dispatchIncoming(%s) error = %v", msg.MsgType, err)
+		}
+	}
+
+	if hits := mediaHits.Load(); hits != 0 {
+		t.Fatalf("media server hit %d times for disallowed sender, want 0", hits)
+	}
+	if cmds := commands.Load(); cmds != 0 {
+		t.Fatalf("commandSend called %d times for disallowed sender, want 0", cmds)
+	}
+	select {
+	case got := <-messageBus.InboundChan():
+		t.Fatalf("unexpected inbound message published: %+v", got)
+	default:
 	}
 }

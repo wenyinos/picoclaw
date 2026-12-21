@@ -81,8 +81,8 @@ func TestExecuteHeartbeat_ProactiveSettledSent(t *testing.T) {
 
 	hs.executeHeartbeat()
 
-	if settled == nil || *settled != ProactiveSent {
-		t.Fatalf("expected ProactiveSent, got %v", settled)
+	if settled == nil || *settled != ProactiveUnknown {
+		t.Fatalf("expected ProactiveUnknown for bus fallback without delivery receipt, got %v", settled)
 	}
 }
 

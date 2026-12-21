@@ -24,8 +24,8 @@ func (m *legacyContextManager) Assemble(_ context.Context, req *AssembleRequest)
 	// Legacy: read history from session, return as-is.
 	// Budget enforcement happens in BuildMessages caller via
 	// isOverContextBudget + forceCompression.
-	agent := m.al.registry.GetDefaultAgent()
-	if agent == nil {
+	agent := m.al.agentForSession(req.SessionKey)
+	if agent == nil || agent.Sessions == nil {
 		return &AssembleResponse{}, nil
 	}
 	history := agent.Sessions.GetHistory(req.SessionKey)
@@ -77,8 +77,8 @@ func (m *legacyContextManager) Clear(_ context.Context, sessionKey string) error
 // maybeSummarize triggers summarization if the session history exceeds thresholds.
 // It runs asynchronously in a goroutine.
 func (m *legacyContextManager) maybeSummarize(sessionKey string) {
-	agent := m.al.registry.GetDefaultAgent()
-	if agent == nil {
+	agent := m.al.agentForSession(sessionKey)
+	if agent == nil || agent.Sessions == nil {
 		return
 	}
 
@@ -115,8 +115,8 @@ type compressionResult struct {
 // It drops the oldest ~50% of Turns (a Turn is a complete user→LLM→response
 // cycle, as defined in #1316), so tool-call sequences are never split.
 func (m *legacyContextManager) forceCompression(sessionKey string) (compressionResult, bool) {
-	agent := m.al.registry.GetDefaultAgent()
-	if agent == nil {
+	agent := m.al.agentForSession(sessionKey)
+	if agent == nil || agent.Sessions == nil {
 		return compressionResult{}, false
 	}
 
@@ -176,6 +176,7 @@ func (m *legacyContextManager) summarizeSession(agent *AgentInstance, sessionKey
 	defer cancel()
 
 	history := agent.Sessions.GetHistory(sessionKey)
+	origLen := len(history)
 	summary := agent.Sessions.GetSummary(sessionKey)
 
 	if len(history) <= 4 {
@@ -231,7 +232,7 @@ func (m *legacyContextManager) summarizeSession(agent *AgentInstance, sessionKey
 		)
 
 		resp, err := m.retryLLMCall(ctx, agent, mergePrompt, llmMaxRetries)
-		if err == nil && resp.Content != "" {
+		if err == nil && resp != nil && resp.Content != "" {
 			finalSummary = resp.Content
 		} else {
 			finalSummary = s1 + " " + s2
@@ -246,14 +247,18 @@ func (m *legacyContextManager) summarizeSession(agent *AgentInstance, sessionKey
 
 	if finalSummary != "" {
 		agent.Sessions.SetSummary(sessionKey, finalSummary)
-		agent.Sessions.TruncateHistory(sessionKey, keepCount)
+		effectiveKeepCount := keepCount
+		if delta := len(agent.Sessions.GetHistory(sessionKey)) - origLen; delta > 0 {
+			effectiveKeepCount += delta
+		}
+		agent.Sessions.TruncateHistory(sessionKey, effectiveKeepCount)
 		agent.Sessions.Save(sessionKey)
 		m.al.emitEvent(
 			runtimeevents.KindAgentSessionSummarize,
 			m.al.newTurnEventScope(agent.ID, sessionKey, nil).meta(0, "summarizeSession", "turn.session.summarize"),
 			SessionSummarizePayload{
 				SummarizedMessages: len(validMessages),
-				KeptMessages:       keepCount,
+				KeptMessages:       effectiveKeepCount,
 				SummaryLen:         len(finalSummary),
 				OmittedOversized:   omitted,
 			},
@@ -354,7 +359,7 @@ func (m *legacyContextManager) summarizeBatch(
 	prompt := sb.String()
 
 	response, err := m.retryLLMCall(ctx, agent, prompt, llmMaxRetries)
-	if err == nil && response.Content != "" {
+	if err == nil && response != nil && response.Content != "" {
 		return strings.TrimSpace(response.Content), nil
 	}
 

@@ -49,11 +49,13 @@ type Store struct {
 	retention    time.Duration
 	maxFileBytes int64
 
-	queue  chan captureJob
-	ctx    context.Context
-	cancel context.CancelFunc
-	wg     sync.WaitGroup
-	once   sync.Once
+	queueMu sync.RWMutex
+	closed  bool
+	queue   chan captureJob
+	ctx     context.Context
+	cancel  context.CancelFunc
+	wg      sync.WaitGroup
+	once    sync.Once
 }
 
 // Options configures Open.
@@ -387,7 +389,10 @@ func (s *Store) Close() error {
 		if s.cancel != nil {
 			s.cancel()
 		}
+		s.queueMu.Lock()
+		s.closed = true
 		close(s.queue)
+		s.queueMu.Unlock()
 		s.wg.Wait()
 		if s.db != nil {
 			_ = s.db.Close()
@@ -407,9 +412,9 @@ func groupIDFor(channel, scope, groupID string) string {
 	return "g_" + hex.EncodeToString(sum[:12])
 }
 
-func (s *Store) ensureGroup(in Inbound, now time.Time) (string, error) {
+func (s *Store) ensureGroupTx(tx *sql.Tx, in Inbound, now time.Time) (string, error) {
 	id := groupIDFor(in.Channel, in.PlatformScope, in.GroupID)
-	_, err := s.db.Exec(`INSERT INTO groups (id, channel, platform_scope, platform_group_id, name, recording_started_at, last_received_at, capability)
+	_, err := tx.Exec(`INSERT INTO groups (id, channel, platform_scope, platform_group_id, name, recording_started_at, last_received_at, capability)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(channel, platform_scope, platform_group_id) DO UPDATE SET
 			name = COALESCE(NULLIF(excluded.name, ''), groups.name),
@@ -445,11 +450,21 @@ func (s *Store) Capture(in Inbound) error {
 		sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%s|%d|%s", in.Channel, in.GroupID, sent.UnixNano(), text)))
 		platformID = "synth_" + hex.EncodeToString(sum[:10])
 	}
-	groupID, err := s.ensureGroup(in, now)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("grouphistory: begin capture tx: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+	groupID, err := s.ensureGroupTx(tx, in, now)
 	if err != nil {
 		return err
 	}
-	res, err := s.db.Exec(`INSERT INTO messages
+	res, err := tx.Exec(`INSERT INTO messages
 		(group_id, platform_message_id, sender_id, sender_name, sent_at, received_at, type, text, thread_id, reply_to_message_id)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(group_id, platform_message_id) DO NOTHING`,
@@ -457,21 +472,32 @@ func (s *Store) Capture(in Inbound) error {
 	if err != nil {
 		return fmt.Errorf("grouphistory: insert message: %w", err)
 	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("grouphistory: rows affected: %w", err)
+	}
+	if affected == 0 {
+		// Duplicate message; commit group metadata update without attaching or queuing.
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("grouphistory: commit duplicate capture tx: %w", err)
+		}
+		committed = true
+		return nil
+	}
 	rowID, err := res.LastInsertId()
 	if err != nil || rowID == 0 {
-		// Duplicate message; do not re-queue attachments.
-		return nil
+		if err != nil {
+			return fmt.Errorf("grouphistory: last insert id: %w", err)
+		}
+		return fmt.Errorf("grouphistory: last insert id returned 0")
 	}
 	attachments := in.Attachments
 	if len(attachments) > maxAttachmentsPerMessage {
 		attachments = attachments[:maxAttachmentsPerMessage]
 	}
-	if len(attachments) == 0 {
-		return nil
-	}
 	for _, att := range attachments {
-		attID := attachmentID(platformID, att.Key)
-		_, err := s.db.Exec(`INSERT OR IGNORE INTO attachments
+		attID := attachmentID(groupID, platformID, att.Key)
+		_, err := tx.Exec(`INSERT OR IGNORE INTO attachments
 			(id, message_id, source_attachment_key, name, mime_type, size_bytes, status, created_at)
 			VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)`,
 			attID, rowID, att.Key, att.Name, att.MIMEType, att.SizeBytes, now.Unix())
@@ -479,19 +505,30 @@ func (s *Store) Capture(in Inbound) error {
 			return fmt.Errorf("grouphistory: insert attachment: %w", err)
 		}
 	}
-	select {
-	case s.queue <- captureJob{groupID: groupID, messageRow: rowID, attachments: attachments}:
-	default:
-		logger.WarnCF("group-history", "attachment queue full; skipping copy", map[string]any{
-			"group_id": groupID,
-			"row":      rowID,
-		})
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("grouphistory: commit capture tx: %w", err)
 	}
+	committed = true
+	if len(attachments) == 0 {
+		return nil
+	}
+	s.queueMu.RLock()
+	if !s.closed {
+		select {
+		case s.queue <- captureJob{groupID: groupID, messageRow: rowID, attachments: attachments}:
+		default:
+			logger.WarnCF("group-history", "attachment queue full; skipping copy", map[string]any{
+				"group_id": groupID,
+				"row":      rowID,
+			})
+		}
+	}
+	s.queueMu.RUnlock()
 	return nil
 }
 
-func attachmentID(platformMessageID, key string) string {
-	sum := sha256.Sum256([]byte(platformMessageID + "\x00" + key))
+func attachmentID(groupID, platformMessageID, key string) string {
+	sum := sha256.Sum256([]byte(groupID + "\x00" + platformMessageID + "\x00" + key))
 	return "a_" + hex.EncodeToString(sum[:12])
 }
 
@@ -521,16 +558,16 @@ func (s *Store) copyAttachments(job captureJob) {
 		return
 	}
 	for _, att := range job.attachments {
-		attID := attachmentID(fmt.Sprintf("%d", job.messageRow), att.Key)
+		attID := attachmentID(job.groupID, fmt.Sprintf("%d", job.messageRow), att.Key)
 		if att.Key == "" {
-			attID = attachmentID(fmt.Sprintf("%d", job.messageRow), "media")
+			attID = attachmentID(job.groupID, fmt.Sprintf("%d", job.messageRow), "media")
 		}
 		// The capture path uses the platform message ID for attachment IDs;
 		// resolve it from the row to stay consistent.
 		var platformID string
 		_ = s.db.QueryRow(`SELECT platform_message_id FROM messages WHERE id = ?`, job.messageRow).Scan(&platformID)
 		if platformID != "" {
-			attID = attachmentID(platformID, att.Key)
+			attID = attachmentID(job.groupID, platformID, att.Key)
 		}
 		dest := filepath.Join(dir, attID)
 		size, err := s.copyOne(att, dest)
@@ -602,7 +639,7 @@ func (s *Store) markAttachments(job captureJob, status, msg string) {
 	for _, att := range job.attachments {
 		var platformID string
 		_ = s.db.QueryRow(`SELECT platform_message_id FROM messages WHERE id = ?`, job.messageRow).Scan(&platformID)
-		s.markAttachment(attachmentID(platformID, att.Key), status, msg)
+		s.markAttachment(attachmentID(job.groupID, platformID, att.Key), status, msg)
 	}
 }
 

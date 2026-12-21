@@ -344,13 +344,6 @@ func (h *Handler) TryAutoStartGateway() {
 		return
 	}
 
-	gateway.mu.Lock()
-	defer gateway.mu.Unlock()
-
-	if gateway.cmd != nil && gateway.cmd.Process != nil {
-		gateway.cmd = nil
-	}
-
 	ready, reason, err := h.gatewayStartReady()
 	if err != nil {
 		logger.ErrorC("gateway", fmt.Sprintf("Skip auto-starting gateway: %v", err))
@@ -359,6 +352,22 @@ func (h *Handler) TryAutoStartGateway() {
 	if !ready {
 		logger.InfoC("gateway", fmt.Sprintf("Skip auto-starting gateway: %s", reason))
 		return
+	}
+
+	// Ensure Pico Channel before acquiring gateway.mu to avoid configMu <-> gateway.mu inversion.
+	changed, ensureErr := h.EnsurePicoChannel()
+	if ensureErr != nil {
+		logger.ErrorC("gateway", fmt.Sprintf("Warning: failed to ensure pico channel: %v", ensureErr))
+	}
+
+	gateway.mu.Lock()
+	defer gateway.mu.Unlock()
+
+	if gateway.cmd != nil && gateway.cmd.Process != nil {
+		gateway.cmd = nil
+	}
+	if changed {
+		refreshPicoTokensLocked(h.configPath)
 	}
 
 	pid, err := h.startGatewayLocked("starting", 0)
@@ -1199,23 +1208,6 @@ func (h *Handler) startGatewayLocked(initialStatus string, existingPid int) (int
 	// Clear old logs for this new run
 	gateway.logs.Reset()
 
-	// Ensure Pico Channel is configured before starting gateway
-	changed, err := h.EnsurePicoChannel()
-	if err != nil {
-		logger.ErrorC("gateway", fmt.Sprintf("Warning: failed to ensure pico channel: %v", err))
-		// Non-fatal: gateway can still start without pico channel
-	}
-	// Refresh cached pico token in case EnsurePicoChannel generated a new one.
-	// Already holding gateway.mu from caller.
-	if changed {
-		refreshPicoTokensLocked(h.configPath)
-		cfg, err = config.LoadConfig(h.configPath)
-		if err != nil {
-			return 0, fmt.Errorf("failed to reload config after ensuring pico channel: %w", err)
-		}
-		defaultModelName = strings.TrimSpace(cfg.Agents.Defaults.GetModelName())
-	}
-
 	if err := cmd.Start(); err != nil {
 		return 0, fmt.Errorf("failed to start gateway: %w", err)
 	}
@@ -1357,14 +1349,6 @@ func (h *Handler) handleGatewayStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	gateway.mu.Lock()
-	defer gateway.mu.Unlock()
-
-	if gateway.cmd != nil && gateway.cmd.Process != nil {
-		gateway.cmd = nil
-		setGatewayRuntimeStatusLocked("stopped")
-	}
-
 	ready, reason, err := h.gatewayStartReady()
 	if err != nil {
 		http.Error(
@@ -1382,6 +1366,23 @@ func (h *Handler) handleGatewayStart(w http.ResponseWriter, r *http.Request) {
 			"message": reason,
 		})
 		return
+	}
+
+	// Ensure Pico Channel before acquiring gateway.mu to avoid configMu <-> gateway.mu inversion.
+	changed, ensureErr := h.EnsurePicoChannel()
+	if ensureErr != nil {
+		logger.ErrorC("gateway", fmt.Sprintf("Warning: failed to ensure pico channel: %v", ensureErr))
+	}
+
+	gateway.mu.Lock()
+	defer gateway.mu.Unlock()
+
+	if gateway.cmd != nil && gateway.cmd.Process != nil {
+		gateway.cmd = nil
+		setGatewayRuntimeStatusLocked("stopped")
+	}
+	if changed {
+		refreshPicoTokensLocked(h.configPath)
 	}
 
 	pid, err := h.startGatewayLocked("starting", 0)
@@ -1483,10 +1484,19 @@ func (h *Handler) RestartGateway() (int, error) {
 		return 0, fmt.Errorf("apply pending memory restore: %w", err)
 	}
 
+	// Ensure Pico Channel before acquiring gateway.mu to avoid configMu <-> gateway.mu inversion.
+	changed, ensureErr := h.EnsurePicoChannel()
+	if ensureErr != nil {
+		logger.ErrorC("gateway", fmt.Sprintf("Warning: failed to ensure pico channel: %v", ensureErr))
+	}
+
 	gateway.mu.Lock()
 	if gateway.cmd == previousCmd {
 		gateway.cmd = nil
 		gateway.bootDefaultModel = ""
+	}
+	if changed {
+		refreshPicoTokensLocked(h.configPath)
 	}
 	pid, err := h.startGatewayLocked("restarting", 0)
 	if err != nil {

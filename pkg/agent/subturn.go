@@ -360,6 +360,9 @@ func spawnSubTurn(
 	}
 	ephemeralStore := newEphemeralSession(nil)
 	agent := *baseAgent // shallow copy
+	// Give the child turn its own modelMu so parent model switching cannot
+	// deadlock with the child turn holding the mutex.
+	agent.modelMu = &sync.RWMutex{}
 	agent.Sessions = ephemeralStore
 	// Clone the tool registry so child turn's tool registrations
 	// don't pollute the parent's registry.

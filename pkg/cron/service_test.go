@@ -805,3 +805,126 @@ func TestComputeNextRunUsesScheduleTimezone(t *testing.T) {
 		t.Fatalf("next = %v, want %v", got, want)
 	}
 }
+
+func TestCronService_RapidAddJobsDoNotLoseWake(t *testing.T) {
+	cs, _ := setupService(t, nil)
+	if cap(cs.wakeChan) < 1 {
+		t.Fatalf("wakeChan capacity = %d, want >= 1", cap(cs.wakeChan))
+	}
+
+	const count = 10
+	everyMS := int64(60_000)
+	for i := range count {
+		if _, err := cs.AddJob(
+			fmt.Sprintf("rapid-%d", i),
+			CronSchedule{Kind: "every", EveryMS: &everyMS},
+			"msg",
+			"cli",
+			"direct",
+		); err != nil {
+			t.Fatalf("AddJob %d failed: %v", i, err)
+		}
+	}
+
+	select {
+	case <-cs.wakeChan:
+	default:
+		t.Fatal("expected buffered wake notification after rapid AddJob calls")
+	}
+}
+
+func TestCronService_SlowJobDoesNotBlockConcurrentDueJobs(t *testing.T) {
+	slowStarted := make(chan struct{})
+	releaseSlow := make(chan struct{})
+	fastDone := make(chan struct{}, 1)
+
+	cs, _ := setupService(t, func(job *CronJob) (string, error) {
+		switch job.Name {
+		case "slow":
+			close(slowStarted)
+			<-releaseSlow
+		case "fast":
+			fastDone <- struct{}{}
+		}
+		return "ok", nil
+	})
+	if err := cs.Start(); err != nil {
+		t.Fatalf("Start failed: %v", err)
+	}
+	defer func() {
+		close(releaseSlow)
+		cs.Stop()
+	}()
+
+	due := time.Now().Add(-50 * time.Millisecond).UnixMilli()
+	if _, err := cs.AddJob("slow", CronSchedule{Kind: "at", AtMS: &due}, "slow", "cli", "direct"); err != nil {
+		t.Fatalf("AddJob slow failed: %v", err)
+	}
+	if _, err := cs.AddJob("fast", CronSchedule{Kind: "at", AtMS: &due}, "fast", "cli", "direct"); err != nil {
+		t.Fatalf("AddJob fast failed: %v", err)
+	}
+
+	select {
+	case <-slowStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("slow job did not start")
+	}
+	select {
+	case <-fastDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("fast due job was blocked by slow job")
+	}
+}
+
+func TestCronService_ListAndEnableReturnDeepCopies(t *testing.T) {
+	cs, _ := setupService(t, nil)
+	everyMS := int64(60_000)
+	job, err := cs.AddJob("copy-test", CronSchedule{Kind: "every", EveryMS: &everyMS}, "msg", "cli", "direct")
+	if err != nil {
+		t.Fatalf("AddJob failed: %v", err)
+	}
+
+	list := cs.ListJobs(true)
+	if len(list) != 1 || list[0].Schedule.EveryMS == nil || list[0].State.NextRunAtMS == nil {
+		t.Fatalf("unexpected list: %+v", list)
+	}
+	*list[0].Schedule.EveryMS = 999
+	*list[0].State.NextRunAtMS = 123
+
+	enabled := cs.EnableJob(job.ID, true)
+	if enabled == nil || enabled.Schedule.EveryMS == nil || enabled.State.NextRunAtMS == nil {
+		t.Fatalf("unexpected enabled job: %+v", enabled)
+	}
+	if *enabled.Schedule.EveryMS != 60_000 {
+		t.Fatalf("ListJobs mutation leaked into store: got %d", *enabled.Schedule.EveryMS)
+	}
+	*enabled.Schedule.EveryMS = 888
+	*enabled.State.NextRunAtMS = 456
+
+	stored, ok := cs.GetJob(job.ID)
+	if !ok {
+		t.Fatal("job not found")
+	}
+	if *stored.Schedule.EveryMS != 60_000 {
+		t.Fatalf("EnableJob mutation leaked into store: got %d", *stored.Schedule.EveryMS)
+	}
+
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Add(1)
+		go func(n int) {
+			defer wg.Done()
+			for j := range 20 {
+				jobs := cs.ListJobs(j%2 == 0)
+				for k := range jobs {
+					_ = jobs[k].Name
+					if jobs[k].State.NextRunAtMS != nil {
+						_ = *jobs[k].State.NextRunAtMS
+					}
+				}
+				_ = cs.EnableJob(job.ID, (n+j)%2 == 0)
+			}
+		}(i)
+	}
+	wg.Wait()
+}

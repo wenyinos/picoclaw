@@ -313,11 +313,53 @@ func TestExecuteHeartbeatUsesPrivateDestinationSnapshot(t *testing.T) {
 	}
 	select {
 	case msg := <-msgBus.OutboundChan():
-		if msg.Context.Channel != "telegram" || msg.Context.ChatID != "42" || msg.Content != "hello" {
+		if msg.Context.Channel != "telegram" || msg.Context.ChatID != "42" || msg.Context.ChatType != "direct" ||
+			msg.Content != "hello" {
 			t.Fatalf("outbound = %+v", msg)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("heartbeat response was not published")
+	}
+}
+
+func TestExecuteHeartbeatBusFallbackReturnsUnknownAndPreservesChatType(t *testing.T) {
+	tmpDir := t.TempDir()
+	hs := NewHeartbeatService(tmpDir, 30, true)
+	hs.stopChan = make(chan struct{})
+	msgBus := bus.NewMessageBus()
+	hs.SetBus(msgBus)
+	if err := hs.state.SetLastChannel("telegram:42"); err != nil {
+		t.Fatal(err)
+	}
+	if err := hs.state.SetLastChatType("direct"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "HEARTBEAT.md"), []byte("Test task"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hs.SetMetaHandler(func(prompt string, dest Destination) *tools.ToolResult {
+		return &tools.ToolResult{ForUser: "fallback reply"}
+	})
+	var settled *ProactiveOutcome
+	hs.SetProactiveProvider(func(ctx context.Context) (string, func(ProactiveOutcome)) {
+		return "section", func(o ProactiveOutcome) { v := o; settled = &v }
+	})
+
+	hs.executeHeartbeat()
+
+	if settled == nil || *settled != ProactiveUnknown {
+		t.Fatalf("settled = %v, want %v", settled, ProactiveUnknown)
+	}
+	select {
+	case msg := <-msgBus.OutboundChan():
+		if msg.Context.Channel != "telegram" || msg.Context.ChatID != "42" || msg.Context.ChatType != "direct" {
+			t.Fatalf("outbound context = %+v", msg.Context)
+		}
+		if msg.Content != "fallback reply" {
+			t.Fatalf("outbound content = %q, want %q", msg.Content, "fallback reply")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("heartbeat fallback response was not published")
 	}
 }
 

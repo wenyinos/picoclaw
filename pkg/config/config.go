@@ -2688,6 +2688,19 @@ func (c *Config) SecurityCopyFrom(path string) error {
 // preserves security credentials from the existing config, and saves it.
 func ResetToDefaults(configPath string) error {
 	return WithConfigWriteLock(context.Background(), configPath, func() error {
+		var previousModelName string
+		if data, err := os.ReadFile(configPath); err == nil {
+			var prev struct {
+				Agents struct {
+					Defaults struct {
+						ModelName string `json:"model_name"`
+					} `json:"defaults"`
+				} `json:"agents"`
+			}
+			if err := json.Unmarshal(data, &prev); err == nil {
+				previousModelName = strings.TrimSpace(prev.Agents.Defaults.ModelName)
+			}
+		}
 		if err := MakeBackup(configPath); err != nil {
 			return fmt.Errorf("backup before reset: %w", err)
 		}
@@ -2697,6 +2710,32 @@ func ResetToDefaults(configPath string) error {
 		if err := cfg.SecurityCopyFrom(configPath); err != nil {
 			logger.WarnF("could not preserve security config", map[string]any{"error": err})
 		}
+		restoredModel := ""
+		if previousModelName != "" {
+			for _, m := range cfg.ModelList {
+				if m != nil && m.ModelName == previousModelName {
+					restoredModel = previousModelName
+					break
+				}
+			}
+		}
+		if restoredModel == "" {
+			for _, m := range cfg.ModelList {
+				if m == nil || len(m.APIKeys) == 0 {
+					continue
+				}
+				for _, k := range m.APIKeys {
+					if k != nil && strings.TrimSpace(k.String()) != "" {
+						restoredModel = m.ModelName
+						break
+					}
+				}
+				if restoredModel != "" {
+					break
+				}
+			}
+		}
+		cfg.Agents.Defaults.ModelName = restoredModel
 		return saveConfigWithoutLock(configPath, cfg)
 	})
 }

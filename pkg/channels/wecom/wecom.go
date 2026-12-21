@@ -538,6 +538,9 @@ func (c *WeComChannel) dispatchIncoming(reqID string, msg wecomIncomingMessage) 
 		CanonicalID: identity.BuildCanonicalID("wecom", senderID),
 		DisplayName: senderID,
 	}
+	if !c.IsAllowedSender(sender) {
+		return nil
+	}
 
 	var (
 		content   string
@@ -594,9 +597,6 @@ func (c *WeComChannel) dispatchIncoming(reqID string, msg wecomIncomingMessage) 
 	// The channel answers the command menu itself so it also works when the
 	// agent is busy or the platform cannot render template cards.
 	if isWeComMenuCommand(content) {
-		if !c.IsAllowedSender(sender) {
-			return nil
-		}
 		return c.respondImmediate(reqID, wecomMenuText(c.BotLanguage()))
 	}
 

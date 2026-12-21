@@ -1259,3 +1259,57 @@ func BenchmarkGetHistory_1000(b *testing.B) {
 		_, _ = store.GetHistory(ctx, "bench")
 	}
 }
+
+func TestJSONLStore_LockSessionPair_NoDeadlockOppositeOrder(t *testing.T) {
+	// Find two keys where lexicographical order is opposite to shard index order.
+	keyA := "session-a"
+	var keyB string
+	idxA := sessionLockIndex(keyA)
+	for i := 0; i < 10000; i++ {
+		cand := "session-z-" + string(rune('a'+(i%26))) + string(rune('0'+(i/26)%10))
+		if cand > keyA && sessionLockIndex(cand) < idxA {
+			keyB = cand
+			break
+		}
+	}
+	if keyB == "" {
+		t.Fatal("failed to find session key pair with opposite lexical and shard order")
+	}
+
+	store := newTestStore(t)
+	ctx := context.Background()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		var wg sync.WaitGroup
+		const workers = 8
+		const iterations = 200
+		for w := 0; w < workers; w++ {
+			wg.Add(2)
+			go func() {
+				defer wg.Done()
+				for i := 0; i < iterations; i++ {
+					unlock := store.lockSessionPair(keyA, keyB)
+					unlock()
+					_, _ = store.PromoteAliasHistory(ctx, keyA, nil, []string{keyB})
+				}
+			}()
+			go func() {
+				defer wg.Done()
+				for i := 0; i < iterations; i++ {
+					unlock := store.lockSessionPair(keyB, keyA)
+					unlock()
+					_, _ = store.PromoteAliasHistory(ctx, keyB, nil, []string{keyA})
+				}
+			}()
+		}
+		wg.Wait()
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatalf("deadlock detected locking opposite-order pair (%q idx=%d, %q idx=%d)",
+			keyA, sessionLockIndex(keyA), keyB, sessionLockIndex(keyB))
+	}
+}

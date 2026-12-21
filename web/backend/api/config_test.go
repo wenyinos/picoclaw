@@ -7,10 +7,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
@@ -1780,5 +1782,72 @@ func TestHandlePatchConfigConcurrentWritersDoNotLoseEdits(t *testing.T) {
 	if cfg.Agents.Defaults.MaxTokens < 1000 || cfg.Agents.Defaults.MaxToolIterations < 50 {
 		t.Fatalf("lost concurrent edit: max_tokens=%d max_tool_iterations=%d",
 			cfg.Agents.Defaults.MaxTokens, cfg.Agents.Defaults.MaxToolIterations)
+	}
+}
+
+func TestHandleResetConfig_WithRunningGateway_NoDeadlock(t *testing.T) {
+	resetGatewayTestState(t)
+
+	configPath := filepath.Join(t.TempDir(), "config.json")
+	cfg := config.DefaultConfig()
+	targetModel := cfg.ModelList[0].ModelName
+	cfg.Agents.Defaults.ModelName = targetModel
+	cfg.ModelList[0].SetAPIKey("sk-reset-gateway-test")
+	if err := config.SaveConfig(configPath, cfg); err != nil {
+		t.Fatalf("SaveConfig() error = %v", err)
+	}
+
+	h := NewHandler(configPath)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	process, err := os.FindProcess(os.Getpid())
+	if err != nil {
+		t.Fatalf("FindProcess() error = %v", err)
+	}
+	gateway.mu.Lock()
+	gateway.cmd = &exec.Cmd{Process: process}
+	gateway.owned = false
+	gateway.bootDefaultModel = targetModel
+	gateway.bootConfigSignature = computeConfigSignature(cfg)
+	setGatewayRuntimeStatusLocked("running")
+	gateway.mu.Unlock()
+
+	// Refuse killing the test process itself so RestartGateway returns an error cleanly.
+	gatewayProcessMatcher = func(int) (bool, bool) { return false, true }
+	gatewayHealthGet = func(string, time.Duration) (*http.Response, error) {
+		return mockGatewayHealthResponse(http.StatusOK, os.Getpid()), nil
+	}
+
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/config/reset", nil)
+		mux.ServeHTTP(rec, req)
+		done <- rec
+	}()
+
+	var rec *httptest.ResponseRecorder
+	select {
+	case rec = <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("POST /api/config/reset deadlocked with running gateway")
+	}
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var resp map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if resp["status"] != "ok" {
+		t.Fatalf("status field = %#v, want ok", resp["status"])
+	}
+	if resp["gateway_restarted"] != false {
+		t.Fatalf("gateway_restarted = %#v, want false", resp["gateway_restarted"])
+	}
+	if warning, _ := resp["gateway_warning"].(string); warning == "" {
+		t.Fatalf("expected non-empty gateway_warning, got %#v", resp)
 	}
 }

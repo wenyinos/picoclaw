@@ -3584,8 +3584,10 @@ func TestStopAllTimeoutAccountsForUndelivered(t *testing.T) {
 	t.Cleanup(func() { workerDrainTimeout = oldTimeout })
 
 	m := newTestManager()
-	var failures atomic.Int32
-	m.SetOutboundFailureHandler(func(bus.OutboundMessage) { failures.Add(1) })
+	var legacyFailures atomic.Int32
+	var resultFailures atomic.Int32
+	m.SetOutboundFailureHandler(func(bus.OutboundMessage) { legacyFailures.Add(1) })
+	m.SetOutboundFailureResultHandler(func(_ bus.OutboundMessage, _ DeliveryResult) { resultFailures.Add(1) })
 	ch := &mockChannel{
 		sendFn: func(ctx context.Context, _ bus.OutboundMessage) error {
 			<-ctx.Done()
@@ -3616,7 +3618,174 @@ func TestStopAllTimeoutAccountsForUndelivered(t *testing.T) {
 	if elapsed := time.Since(start); elapsed > 2*time.Second {
 		t.Fatalf("StopAll took %s", elapsed)
 	}
-	if failures.Load() != 2 {
-		t.Fatalf("undelivered final messages recorded = %d, want 2", failures.Load())
+	if resultFailures.Load() != 2 {
+		t.Fatalf("undelivered final result events recorded = %d, want 2", resultFailures.Load())
+	}
+	if legacyFailures.Load() != 1 {
+		t.Fatalf("legacy DeliveryFailed events recorded = %d, want 1", legacyFailures.Load())
+	}
+}
+
+func TestConcurrentSendDispatchAndUnregister(t *testing.T) {
+	m := newTestManager()
+	ch := &mockChannel{
+		sendFn:  func(context.Context, bus.OutboundMessage) error { return nil },
+		startFn: func(context.Context) error { return nil },
+		stopFn:  func(context.Context) error { return nil },
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	register := func() {
+		m.mu.Lock()
+		w := newChannelWorker("race", ch, "race")
+		m.channels["race"] = ch
+		m.workers["race"] = w
+		go m.runWorker(w.ctx, "race", w)
+		go m.runMediaWorker(w.ctx, "race", w)
+		m.mu.Unlock()
+	}
+	register()
+
+	go m.dispatchOutbound(ctx)
+	go m.dispatchOutboundMedia(ctx)
+
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for j := 0; j < 40; j++ {
+				_ = m.SendToChannel(ctx, "race", "chat", fmt.Sprintf("s-%d-%d", id, j))
+				_ = m.bus.PublishOutbound(ctx, bus.OutboundMessage{
+					Context: bus.NewOutboundContext("race", "chat", ""),
+					Content: fmt.Sprintf("b-%d-%d", id, j),
+				})
+			}
+		}(i)
+	}
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for j := 0; j < 15; j++ {
+			m.UnregisterChannel("race")
+			register()
+		}
+	}()
+
+	wg.Wait()
+	m.UnregisterChannel("race")
+}
+
+func TestRunWorkerMultiChunkPartialDelivery(t *testing.T) {
+	m := newTestManager()
+	m.config = &config.Config{}
+	m.config.Agents.Defaults.SplitOnMarker = true
+
+	var sent []string
+	ch := &mockChannel{
+		sendFn: func(_ context.Context, msg bus.OutboundMessage) error {
+			sent = append(sent, msg.Content)
+			if len(sent) == 2 {
+				return fmt.Errorf("permanent reject: %w", ErrSendFailed)
+			}
+			return nil
+		},
+		startFn: func(context.Context) error { return nil },
+		stopFn:  func(context.Context) error { return nil },
+	}
+	w := newChannelWorker("partial", ch, "partial")
+
+	var (
+		gotMu     sync.Mutex
+		gotRes    []DeliveryResult
+		legacyCnt atomic.Int32
+	)
+	m.SetOutboundFailureResultHandler(func(_ bus.OutboundMessage, res DeliveryResult) {
+		gotMu.Lock()
+		gotRes = append(gotRes, res)
+		gotMu.Unlock()
+	})
+	m.SetOutboundFailureHandler(func(bus.OutboundMessage) {
+		legacyCnt.Add(1)
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go m.runWorker(ctx, "partial", w)
+
+	msg := bus.OutboundMessage{
+		Context: bus.InboundContext{
+			Channel: "partial",
+			ChatID:  "c1",
+			Raw:     map[string]string{"outbound_kind": "final"},
+		},
+		Content: "part1" + MessageSplitMarker + "part2" + MessageSplitMarker + "part3",
+	}
+	if !w.enqueue(ctx, msg) {
+		t.Fatal("failed to enqueue message")
+	}
+	w.closeQueues()
+	<-w.done
+
+	if len(sent) != 2 {
+		t.Fatalf("sent chunks = %v, want exactly 2 (must stop before part3)", sent)
+	}
+	gotMu.Lock()
+	defer gotMu.Unlock()
+	if len(gotRes) != 1 {
+		t.Fatalf("result handler calls = %d, want 1", len(gotRes))
+	}
+	if gotRes[0].State != DeliveryPartial {
+		t.Fatalf("state = %q, want %q", gotRes[0].State, DeliveryPartial)
+	}
+	if gotRes[0].FailedPart != 1 {
+		t.Fatalf("failed_part = %d, want 1", gotRes[0].FailedPart)
+	}
+	if legacyCnt.Load() != 0 {
+		t.Fatalf("legacy failure handler called %d times for partial delivery, want 0", legacyCnt.Load())
+	}
+}
+
+func TestSendWithRetryOutcomeUnknownDoesNotCallLegacyHandler(t *testing.T) {
+	m := newTestManager()
+	ch := &mockChannel{
+		sendFn: func(context.Context, bus.OutboundMessage) error {
+			return fmt.Errorf("transport dropped: %w", ErrOutcomeUnknown)
+		},
+		startFn: func(context.Context) error { return nil },
+		stopFn:  func(context.Context) error { return nil },
+	}
+	w := newChannelWorker("unknown", ch, "unknown")
+
+	var (
+		gotResults []DeliveryResult
+		legacyCnt  atomic.Int32
+	)
+	m.SetOutboundFailureResultHandler(func(_ bus.OutboundMessage, res DeliveryResult) {
+		gotResults = append(gotResults, res)
+	})
+	m.SetOutboundFailureHandler(func(bus.OutboundMessage) {
+		legacyCnt.Add(1)
+	})
+
+	msg := bus.OutboundMessage{
+		Context: bus.InboundContext{
+			Channel: "unknown",
+			ChatID:  "c1",
+			Raw:     map[string]string{"outbound_kind": "final"},
+		},
+		Content: "hello",
+	}
+	res := m.sendWithRetry(context.Background(), "unknown", w, msg)
+	if res.State != DeliveryUnknown {
+		t.Fatalf("state = %q, want %q", res.State, DeliveryUnknown)
+	}
+	if len(gotResults) != 1 || gotResults[0].State != DeliveryUnknown {
+		t.Fatalf("result handler got %+v, want single DeliveryUnknown", gotResults)
+	}
+	if legacyCnt.Load() != 0 {
+		t.Fatalf("legacy failure handler called %d times for DeliveryUnknown, want 0", legacyCnt.Load())
 	}
 }

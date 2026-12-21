@@ -27,6 +27,12 @@ func TestOutboundOutboxPersistsLimitsAndDrains(t *testing.T) {
 	if len(entries) != outboundOutboxMaxPerChat {
 		t.Fatalf("entries = %d, want %d", len(entries), outboundOutboxMaxPerChat)
 	}
+	for i, entry := range entries {
+		want := fmt.Sprintf("reply-%d", i+2)
+		if entry.Content != want {
+			t.Fatalf("entries[%d].Content = %q, want %q", i, entry.Content, want)
+		}
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		t.Fatalf("Stat: %v", err)
@@ -113,5 +119,35 @@ func TestOutboundOutboxDoesNotAutoRetryUnknownOrPartial(t *testing.T) {
 				t.Fatalf("entries = %+v", entries)
 			}
 		})
+	}
+}
+
+func TestOutboundOutboxAddWithOutcomeReplaysOnlyFailed(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state", "outbound-failed.json")
+	o := newOutboundOutbox(path)
+	o.AddWithOutcome(
+		bus.OutboundMessage{Channel: "telegram", ChatID: "chat-1", Content: "unknown-msg"},
+		string(channels.DeliveryUnknown),
+	)
+	o.AddWithOutcome(
+		bus.OutboundMessage{Channel: "telegram", ChatID: "chat-1", Content: "partial-msg"},
+		string(channels.DeliveryPartial),
+	)
+	o.AddWithOutcome(
+		bus.OutboundMessage{Channel: "telegram", ChatID: "chat-1", Content: "failed-msg"},
+		string(channels.DeliveryFailed),
+	)
+
+	var replayed []string
+	got := o.Drain(context.Background(), func(_ context.Context, msg bus.OutboundMessage) error {
+		replayed = append(replayed, msg.Content)
+		return nil
+	})
+	if got != 1 || len(replayed) != 1 || replayed[0] != "failed-msg" {
+		t.Fatalf("got = %d, replayed = %v, want [failed-msg]", got, replayed)
+	}
+	entries := o.loadLocked()
+	if len(entries) != 2 {
+		t.Fatalf("remaining entries = %+v, want 2 (unknown and partial)", entries)
 	}
 }

@@ -470,16 +470,18 @@ func (hs *HeartbeatService) sendResponse(dest Destination, response string, send
 
 	pubCtx, pubCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer pubCancel()
+	outCtx := bus.NewOutboundContext(dest.Channel, dest.ChatID, "")
+	outCtx.ChatType = dest.ChatType
 	if err := msgBus.PublishOutbound(pubCtx, bus.OutboundMessage{
-		Context: bus.NewOutboundContext(dest.Channel, dest.ChatID, ""),
+		Context: outCtx,
 		Content: response,
 	}); err != nil {
 		hs.logErrorf("Heartbeat publish failed: %v", err)
 		return ProactiveFailed
 	}
 
-	hs.logInfof("Heartbeat result sent to %s", dest.Channel)
-	return ProactiveSent
+	hs.logInfof("Heartbeat result queued via bus to %s (delivery outcome unknown)", dest.Channel)
+	return ProactiveUnknown
 }
 
 // parseLastChannel parses the last channel string into platform and userID.

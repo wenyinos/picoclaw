@@ -74,6 +74,7 @@ type CronService struct {
 	watchStop chan struct{}
 	watchWG   sync.WaitGroup
 	runWG     sync.WaitGroup
+	jobWG     sync.WaitGroup
 
 	lastStoreModTime time.Time
 	lastStoreSize    int64
@@ -133,7 +134,7 @@ func NewCronService(storePath string, onJob JobHandler) *CronService {
 		storePath: storePath,
 		onJob:     onJob,
 		gronx:     gronx.New(),
-		wakeChan:  make(chan struct{}),
+		wakeChan:  make(chan struct{}, 1),
 	}
 	// Initialize and load store on creation
 	cs.loadStore()
@@ -167,7 +168,7 @@ func (cs *CronService) Start() error {
 	cs.stopChan = stopChan
 	cs.watchStop = make(chan struct{})
 	if cs.wakeChan == nil {
-		cs.wakeChan = make(chan struct{})
+		cs.wakeChan = make(chan struct{}, 1)
 	}
 	cs.running = true
 	cs.runWG.Add(1)
@@ -205,6 +206,7 @@ func (cs *CronService) Stop() {
 		cs.watchWG.Wait()
 	}
 	cs.runWG.Wait()
+	cs.jobWG.Wait()
 }
 
 func (cs *CronService) runLoop(stopChan chan struct{}) {
@@ -304,9 +306,13 @@ func (cs *CronService) checkJobs() {
 	lock.Release()
 	cs.mu.Unlock()
 
-	// Execute jobs outside lock.
+	// Execute jobs asynchronously outside lock so a slow job does not block other due jobs.
 	for _, jobID := range dueJobIDs {
-		cs.executeJobByID(jobID)
+		cs.jobWG.Add(1)
+		go func(id string) {
+			defer cs.jobWG.Done()
+			cs.executeJobByID(id)
+		}(jobID)
 	}
 }
 
@@ -929,7 +935,8 @@ func (cs *CronService) EnableJob(jobID string, enabled bool) *CronJob {
 
 			cs.notify()
 
-			return job
+			result := cloneCronJob(*job)
+			return &result
 		}
 	}
 
@@ -940,18 +947,14 @@ func (cs *CronService) ListJobs(includeDisabled bool) []CronJob {
 	cs.mu.RLock()
 	defer cs.mu.RUnlock()
 
-	if includeDisabled {
-		return cs.store.Jobs
-	}
-
-	var enabled []CronJob
+	jobs := make([]CronJob, 0, len(cs.store.Jobs))
 	for _, job := range cs.store.Jobs {
-		if job.Enabled {
-			enabled = append(enabled, job)
+		if includeDisabled || job.Enabled {
+			jobs = append(jobs, cloneCronJob(job))
 		}
 	}
 
-	return enabled
+	return jobs
 }
 
 func (cs *CronService) Status() map[string]any {

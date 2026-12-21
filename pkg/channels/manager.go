@@ -82,9 +82,12 @@ type channelWorker struct {
 	mediaQueue chan bus.OutboundMediaMessage
 	done       chan struct{}
 	mediaDone  chan struct{}
+	closing    chan struct{}
 	limiter    *rate.Limiter
 	ctx        context.Context
 	cancel     context.CancelFunc
+	enqueueMu  sync.RWMutex
+	closed     bool
 	closeOnce  sync.Once
 }
 
@@ -93,9 +96,51 @@ func (w *channelWorker) closeQueues() {
 		return
 	}
 	w.closeOnce.Do(func() {
+		close(w.closing)
+		w.enqueueMu.Lock()
+		w.closed = true
 		close(w.queue)
 		close(w.mediaQueue)
+		w.enqueueMu.Unlock()
 	})
+}
+
+func (w *channelWorker) enqueue(ctx context.Context, msg bus.OutboundMessage) bool {
+	if w == nil {
+		return false
+	}
+	w.enqueueMu.RLock()
+	defer w.enqueueMu.RUnlock()
+	if w.closed {
+		return false
+	}
+	select {
+	case w.queue <- msg:
+		return true
+	case <-w.closing:
+		return false
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func (w *channelWorker) enqueueMedia(ctx context.Context, msg bus.OutboundMediaMessage) bool {
+	if w == nil {
+		return false
+	}
+	w.enqueueMu.RLock()
+	defer w.enqueueMu.RUnlock()
+	if w.closed {
+		return false
+	}
+	select {
+	case w.mediaQueue <- msg:
+		return true
+	case <-w.closing:
+		return false
+	case <-ctx.Done():
+		return false
+	}
 }
 
 type Manager struct {
@@ -117,8 +162,9 @@ type Manager struct {
 	reactionUndos             sync.Map          // "channel:chatID" → reactionEntry
 	streamActive              sync.Map          // streamSuppressionKey → true (set when streamer.Finalize sent the message)
 	streamAuxiliaryTombstones sync.Map          // streamSuppressionKey → time.Time (drops late auxiliary messages after stream final)
-	channelHashes             map[string]string // channel name → config hash
-	outboundFailureHandler    func(bus.OutboundMessage)
+	channelHashes                map[string]string // channel name → config hash
+	outboundFailureHandler       func(bus.OutboundMessage)
+	outboundFailureResultHandler func(bus.OutboundMessage, DeliveryResult)
 }
 
 type mediaStoreSetter interface {
@@ -141,7 +187,21 @@ func (m *Manager) SetOutboundFailureHandler(handler func(bus.OutboundMessage)) {
 	if m == nil {
 		return
 	}
+	m.mu.Lock()
 	m.outboundFailureHandler = handler
+	m.mu.Unlock()
+}
+
+// SetOutboundFailureResultHandler registers a best-effort callback for final
+// text messages that did not reach DeliveryConfirmed, preserving the terminal
+// DeliveryResult state and partial progress.
+func (m *Manager) SetOutboundFailureResultHandler(handler func(bus.OutboundMessage, DeliveryResult)) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.outboundFailureResultHandler = handler
+	m.mu.Unlock()
 }
 
 // ChannelLifecyclePayload describes channel lifecycle runtime events.
@@ -1532,7 +1592,10 @@ func (m *Manager) StopAll(ctx context.Context) error {
 	if timedOut {
 		for _, nw := range workers {
 			for msg := range nw.w.queue {
-				m.publishOutboundFailed(nw.name, msg, errShutdownDrainTimeout, false)
+				m.publishOutboundFailed(nw.name, msg, DeliveryResult{
+					State: DeliveryFailed,
+					Err:   errShutdownDrainTimeout,
+				}, false)
 			}
 			for msg := range nw.w.mediaQueue {
 				m.publishOutboundMediaFailed(nw.name, msg, errShutdownDrainTimeout)
@@ -1581,6 +1644,7 @@ func newChannelWorker(name string, ch Channel, channelType string) *channelWorke
 		mediaQueue: make(chan bus.OutboundMediaMessage, defaultChannelQueueSize),
 		done:       make(chan struct{}),
 		mediaDone:  make(chan struct{}),
+		closing:    make(chan struct{}),
 		limiter:    rate.NewLimiter(rate.Limit(rateVal), burst),
 		ctx:        workerCtx,
 		cancel:     workerCancel,
@@ -1629,10 +1693,34 @@ func (m *Manager) runWorker(ctx context.Context, name string, w *channelWorker) 
 			}
 
 			// Step 3: Send all chunks
-			for _, chunk := range chunks {
+			if len(chunks) > 1 {
+				confirmedIDs := make([]string, 0, len(chunks))
+				confirmedParts := 0
+				for i, chunk := range chunks {
+					chunkMsg := msg
+					chunkMsg.Content = chunk
+					result := m.sendWithRetryOpts(ctx, name, w, chunkMsg, false)
+					if result.State == DeliveryConfirmed {
+						confirmedParts++
+						confirmedIDs = append(confirmedIDs, result.MessageIDs...)
+						continue
+					}
+					state := result.State
+					if confirmedParts > 0 {
+						state = DeliveryPartial
+					}
+					m.publishOutboundFailed(name, msg, DeliveryResult{
+						State:      state,
+						MessageIDs: confirmedIDs,
+						FailedPart: i,
+						Err:        result.Err,
+					}, false)
+					break
+				}
+			} else if len(chunks) == 1 {
 				chunkMsg := msg
-				chunkMsg.Content = chunk
-				m.sendWithRetry(ctx, name, w, chunkMsg)
+				chunkMsg.Content = chunks[0]
+				m.sendWithRetryOpts(ctx, name, w, chunkMsg, true)
 			}
 		case <-ctx.Done():
 			return
@@ -1684,6 +1772,16 @@ func (m *Manager) sendWithRetry(
 	w *channelWorker,
 	msg bus.OutboundMessage,
 ) DeliveryResult {
+	return m.sendWithRetryOpts(ctx, name, w, msg, true)
+}
+
+func (m *Manager) sendWithRetryOpts(
+	ctx context.Context,
+	name string,
+	w *channelWorker,
+	msg bus.OutboundMessage,
+	emitFailure bool,
+) DeliveryResult {
 	// Rate limit: wait for token
 	if err := w.limiter.Wait(ctx); err != nil {
 		// ctx canceled before a send was attempted
@@ -1698,8 +1796,11 @@ func (m *Manager) sendWithRetry(
 				Error:            err.Error(),
 			},
 		)
-		m.publishOutboundFailed(name, msg, err, false)
-		return DeliveryResult{State: DeliveryFailed, Err: err}
+		res := DeliveryResult{State: DeliveryFailed, Err: err}
+		if emitFailure {
+			m.publishOutboundFailed(name, msg, res, false)
+		}
+		return res
 	}
 
 	// Pre-send: stop typing and try to edit placeholder
@@ -1734,8 +1835,11 @@ func (m *Manager) sendWithRetry(
 			case <-time.After(rateLimitDelay):
 				continue
 			case <-ctx.Done():
-				m.publishOutboundFailed(name, msg, lastErr, false)
-				return DeliveryResult{State: DeliveryUnknown, Err: lastErr}
+				res := DeliveryResult{State: DeliveryUnknown, Err: lastErr}
+				if emitFailure {
+					m.publishOutboundFailed(name, msg, res, false)
+				}
+				return res
 			}
 		}
 
@@ -1744,8 +1848,11 @@ func (m *Manager) sendWithRetry(
 		select {
 		case <-time.After(backoff):
 		case <-ctx.Done():
-			m.publishOutboundFailed(name, msg, lastErr, false)
-			return DeliveryResult{State: DeliveryUnknown, Err: lastErr}
+			res := DeliveryResult{State: DeliveryUnknown, Err: lastErr}
+			if emitFailure {
+				m.publishOutboundFailed(name, msg, res, false)
+			}
+			return res
 		}
 	}
 
@@ -1756,9 +1863,11 @@ func (m *Manager) sendWithRetry(
 		"error":   lastErr.Error(),
 		"retries": maxRetries,
 	})
-	m.publishOutboundFailed(name, msg, lastErr, false)
-	state := classifyDeliveryFailure(lastErr)
-	return DeliveryResult{State: state, Err: lastErr}
+	res := DeliveryResult{State: classifyDeliveryFailure(lastErr), Err: lastErr}
+	if emitFailure {
+		m.publishOutboundFailed(name, msg, res, false)
+	}
+	return res
 }
 
 func dispatchLoop[M any](
@@ -1817,13 +1926,11 @@ func (m *Manager) dispatchOutbound(ctx context.Context) {
 		m.bus.OutboundChan(),
 		func(msg bus.OutboundMessage) string { return outboundMessageChannel(msg) },
 		func(ctx context.Context, w *channelWorker, msg bus.OutboundMessage) bool {
-			select {
-			case w.queue <- msg:
+			if w.enqueue(ctx, msg) {
 				m.publishOutboundQueued(outboundMessageChannel(msg), msg)
 				return true
-			case <-ctx.Done():
-				return false
 			}
+			return ctx.Err() == nil
 		},
 		"Outbound dispatcher started",
 		"Outbound dispatcher stopped",
@@ -1838,13 +1945,11 @@ func (m *Manager) dispatchOutboundMedia(ctx context.Context) {
 		m.bus.OutboundMediaChan(),
 		func(msg bus.OutboundMediaMessage) string { return outboundMediaChannel(msg) },
 		func(ctx context.Context, w *channelWorker, msg bus.OutboundMediaMessage) bool {
-			select {
-			case w.mediaQueue <- msg:
+			if w.enqueueMedia(ctx, msg) {
 				m.publishOutboundMediaQueued(outboundMediaChannel(msg), msg)
 				return true
-			case <-ctx.Done():
-				return false
 			}
+			return ctx.Err() == nil
 		},
 		"Outbound media dispatcher started",
 		"Outbound media dispatcher stopped",
@@ -2404,20 +2509,36 @@ func (m *Manager) RegisterChannel(name string, channel Channel) {
 
 func (m *Manager) UnregisterChannel(name string) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	if ch, ok := m.channels[name]; ok && m.mux != nil {
 		m.unregisterChannelHTTPHandler(name, ch)
 	}
-	if w, ok := m.workers[name]; ok && w != nil {
-		w.closeQueues()
-		<-w.done
-		<-w.mediaDone
-		if w.cancel != nil {
-			w.cancel()
-		}
-	}
+	w := m.workers[name]
 	delete(m.workers, name)
 	delete(m.channels, name)
+	m.mu.Unlock()
+
+	if w == nil {
+		return
+	}
+	w.closeQueues()
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	waitDone := func(ch <-chan struct{}) bool {
+		select {
+		case <-ch:
+			return true
+		case <-timer.C:
+			return false
+		}
+	}
+	if !waitDone(w.done) || !waitDone(w.mediaDone) {
+		logger.WarnCF("channels", "Timed out waiting for channel worker drain on unregister", map[string]any{
+			"channel": name,
+		})
+	}
+	if w.cancel != nil {
+		w.cancel()
+	}
 }
 
 // SendMessage sends an outbound message synchronously and returns an error
@@ -2517,7 +2638,7 @@ func (m *Manager) SendMediaResult(ctx context.Context, msg bus.OutboundMediaMess
 
 func (m *Manager) SendToChannel(ctx context.Context, channelName, chatID, content string) error {
 	m.mu.RLock()
-	_, exists := m.channels[channelName]
+	channel, exists := m.channels[channelName]
 	w, wExists := m.workers[channelName]
 	m.mu.RUnlock()
 
@@ -2532,17 +2653,17 @@ func (m *Manager) SendToChannel(ctx context.Context, channelName, chatID, conten
 	msg = bus.NormalizeOutboundMessage(msg)
 
 	if wExists && w != nil {
-		select {
-		case w.queue <- msg:
+		if w.enqueue(ctx, msg) {
 			m.publishOutboundQueued(channelName, msg)
 			return nil
-		case <-ctx.Done():
-			return ctx.Err()
 		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return fmt.Errorf("channel %s worker closed", channelName)
 	}
 
 	// Fallback: direct send (should not happen)
-	channel, _ := m.channels[channelName]
 	_, err := channel.Send(ctx, msg)
 	return err
 }
