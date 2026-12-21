@@ -154,11 +154,13 @@ func keywordScore(e Entry, queryNorm string) float64 {
 		return overlap * 0.9
 	}
 	score := 0.20 + float64(minInt(tf, 3))*0.08
-	if len([]rune(textNorm)) <= 200 {
+	runeLen := utf8.RuneCountInString(textNorm)
+	if runeLen <= 200 {
 		score += 0.10
 	}
 	if idx := strings.Index(textNorm, queryNorm); idx >= 0 {
-		position := float64(idx) / float64(maxInt(len([]rune(textNorm)), 1))
+		runeIdx := utf8.RuneCountInString(textNorm[:idx])
+		position := float64(runeIdx) / float64(maxInt(runeLen, 1))
 		if position < 0.20 {
 			score += 0.08
 		} else if position > 0.90 {
@@ -262,8 +264,18 @@ func meaningfulRunes(s string) map[rune]struct{} {
 // at the front; the rest are selected greedily by relevance minus similarity
 // to already selected results.
 func applyMMR(in []scoredEntry, lambda float64) []scoredEntry {
+	return applyMMRTopK(in, lambda, len(in))
+}
+
+// applyMMRTopK selects up to topK entries using incremental max-similarity
+// tracking to avoid recomputing pairwise similarities against all previously
+// selected items on every iteration.
+func applyMMRTopK(in []scoredEntry, lambda float64, topK int) []scoredEntry {
 	if len(in) < 3 || lambda <= 0 || lambda > 1 {
 		return in
+	}
+	if topK <= 0 || topK > len(in) {
+		topK = len(in)
 	}
 	var pinned, rest []scoredEntry
 	for _, item := range in {
@@ -274,29 +286,58 @@ func applyMMR(in []scoredEntry, lambda float64) []scoredEntry {
 		}
 	}
 	if len(rest) < 2 {
+		if len(in) > topK {
+			return in[:topK]
+		}
 		return in
 	}
-	selected := make([]scoredEntry, 0, len(in))
+	selected := make([]scoredEntry, 0, topK)
+	if len(pinned) >= topK {
+		return append(selected, pinned[:topK]...)
+	}
 	selected = append(selected, pinned...)
-	remaining := append([]scoredEntry(nil), rest...)
-	for len(remaining) > 0 {
-		bestIdx := 0
-		bestVal := -1.0e9
-		for i, candidate := range remaining {
-			maxSim := 0.0
-			for _, kept := range selected {
-				if sim := entrySimilarity(candidate, kept); sim > maxSim {
-					maxSim = sim
-				}
+
+	n := len(rest)
+	used := make([]bool, n)
+	maxSim := make([]float64, n)
+	for _, p := range pinned {
+		for i := 0; i < n; i++ {
+			if sim := entrySimilarity(rest[i], p); sim > maxSim[i] {
+				maxSim[i] = sim
 			}
-			value := lambda*candidate.score - (1-lambda)*maxSim
-			if value > bestVal {
+		}
+	}
+
+	for len(selected) < topK {
+		bestIdx := -1
+		bestVal := -1.0e9
+		for i := 0; i < n; i++ {
+			if used[i] {
+				continue
+			}
+			value := lambda*rest[i].score - (1-lambda)*maxSim[i]
+			if bestIdx < 0 || value > bestVal {
 				bestVal = value
 				bestIdx = i
 			}
 		}
-		selected = append(selected, remaining[bestIdx])
-		remaining = append(remaining[:bestIdx], remaining[bestIdx+1:]...)
+		if bestIdx < 0 {
+			break
+		}
+		used[bestIdx] = true
+		picked := rest[bestIdx]
+		selected = append(selected, picked)
+		if len(selected) >= topK {
+			break
+		}
+		for i := 0; i < n; i++ {
+			if used[i] {
+				continue
+			}
+			if sim := entrySimilarity(rest[i], picked); sim > maxSim[i] {
+				maxSim[i] = sim
+			}
+		}
 	}
 	return selected
 }

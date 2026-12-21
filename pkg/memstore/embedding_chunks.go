@@ -38,10 +38,31 @@ func (s *Store) HasEmbeddingChunkTable(ctx context.Context) bool {
 }
 
 func (s *Store) embeddingChunkTableExists(ctx context.Context) bool {
+	rev := s.revision.Load()
+	s.embedCacheMu.RLock()
+	if s.embedChunkTableExists {
+		s.embedCacheMu.RUnlock()
+		return true
+	}
+	if s.embedChunkTableChecked && s.embedChunkTableCheckedRev == rev {
+		s.embedCacheMu.RUnlock()
+		return false
+	}
+	s.embedCacheMu.RUnlock()
+
 	var one int
 	err := s.db.QueryRowContext(ctx,
 		`SELECT 1 FROM sqlite_master WHERE type='table' AND name='entry_embedding_chunks'`).Scan(&one)
-	return err == nil
+	exists := err == nil
+
+	s.embedCacheMu.Lock()
+	if exists {
+		s.embedChunkTableExists = true
+	}
+	s.embedChunkTableChecked = true
+	s.embedChunkTableCheckedRev = rev
+	s.embedCacheMu.Unlock()
+	return exists
 }
 
 // embeddingChunkRowsExist reports whether any chunk rows exist for a model.
@@ -298,6 +319,7 @@ func (s *Store) searchSemanticChunks(
 		return nil, true, err
 	}
 	defer rows.Close()
+	queryNorm := vectorNorm(queryVector)
 	best := map[string]semanticHit{}
 	for rows.Next() {
 		var id string
@@ -306,13 +328,12 @@ func (s *Store) searchSemanticChunks(
 		if err := rows.Scan(&id, &chunkIndex, &blob); err != nil {
 			return nil, true, err
 		}
-		vec := decodeVector(blob)
-		score := cosineSimilarity(queryVector, vec)
+		score := cosineSimilarityBlob(queryVector, queryNorm, blob)
 		if score < minScore {
 			continue
 		}
 		if prev, ok := best[id]; !ok || score > prev.Score {
-			best[id] = semanticHit{Score: score, Vector: vec, ChunkIndex: chunkIndex}
+			best[id] = semanticHit{Score: score, Vector: decodeVector(blob), ChunkIndex: chunkIndex}
 		}
 	}
 	if err := rows.Err(); err != nil {

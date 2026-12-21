@@ -86,6 +86,12 @@ type JSONLStore struct {
 	// lock; sync.Map only guards the key set.
 	pending sync.Map // string -> *pendingWrites
 
+	metaIndexMu      sync.RWMutex
+	metaIndexLoaded  bool
+	metaIndexModTime time.Time
+	aliasToCanonical map[string]string
+	directMetaKeys   map[string]struct{}
+
 	flushSignal chan struct{}
 	stopCh      chan struct{}
 	flushWG     sync.WaitGroup
@@ -216,7 +222,86 @@ func (s *JSONLStore) writeMeta(key string, meta SessionMeta) error {
 	if err != nil {
 		return fmt.Errorf("memory: encode meta: %w", err)
 	}
-	return fileutil.WriteFileAtomic(s.metaPath(key), data, 0o600)
+	if err := fileutil.WriteFileAtomic(s.metaPath(key), data, 0o600); err != nil {
+		return err
+	}
+	s.invalidateMetaIndex()
+	return nil
+}
+
+func (s *JSONLStore) invalidateMetaIndex() {
+	s.metaIndexMu.Lock()
+	s.metaIndexLoaded = false
+	s.metaIndexMu.Unlock()
+}
+
+func (s *JSONLStore) loadMetaIndex() (map[string]string, map[string]struct{}, error) {
+	dirInfo, statErr := os.Stat(s.dir)
+	var dirModTime time.Time
+	if statErr == nil {
+		dirModTime = dirInfo.ModTime()
+		s.metaIndexMu.RLock()
+		if s.metaIndexLoaded && s.metaIndexModTime.Equal(dirModTime) {
+			aliases := s.aliasToCanonical
+			directKeys := s.directMetaKeys
+			s.metaIndexMu.RUnlock()
+			return aliases, directKeys, nil
+		}
+		s.metaIndexMu.RUnlock()
+	}
+
+	s.metaIndexMu.Lock()
+	defer s.metaIndexMu.Unlock()
+
+	if statErr == nil && s.metaIndexLoaded && s.metaIndexModTime.Equal(dirModTime) {
+		return s.aliasToCanonical, s.directMetaKeys, nil
+	}
+
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		return nil, nil, fmt.Errorf("memory: read sessions dir: %w", err)
+	}
+
+	aliases := make(map[string]string)
+	directKeys := make(map[string]struct{})
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".meta.json") {
+			continue
+		}
+
+		data, readErr := os.ReadFile(filepath.Join(s.dir, entry.Name()))
+		if readErr != nil {
+			log.Printf("memory: skipping unreadable meta %s: %v", entry.Name(), readErr)
+			continue
+		}
+
+		var meta SessionMeta
+		if err := json.Unmarshal(data, &meta); err != nil {
+			log.Printf("memory: skipping corrupt meta %s: %v", entry.Name(), err)
+			continue
+		}
+
+		if meta.Key == "" {
+			continue
+		}
+
+		directKeys[meta.Key] = struct{}{}
+		for _, alias := range meta.Aliases {
+			if alias != "" && alias != meta.Key {
+				if _, exists := aliases[alias]; !exists {
+					aliases[alias] = meta.Key
+				}
+			}
+		}
+	}
+
+	if statErr == nil {
+		s.aliasToCanonical = aliases
+		s.directMetaKeys = directKeys
+		s.metaIndexModTime = dirModTime
+		s.metaIndexLoaded = true
+	}
+	return aliases, directKeys, nil
 }
 
 func cloneRawJSON(data json.RawMessage) json.RawMessage {
@@ -399,46 +484,17 @@ func (s *JSONLStore) ResolveSessionKey(_ context.Context, sessionKey string) (st
 		return sessionKey, true, nil
 	}
 
-	entries, err := os.ReadDir(s.dir)
+	aliases, directKeys, err := s.loadMetaIndex()
 	if err != nil {
-		return "", false, fmt.Errorf("memory: read sessions dir: %w", err)
+		return "", false, err
 	}
 
-	var directMetaMatch string
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".meta.json") {
-			continue
-		}
-
-		data, readErr := os.ReadFile(filepath.Join(s.dir, entry.Name()))
-		if readErr != nil {
-			log.Printf("memory: skipping unreadable meta %s: %v", entry.Name(), readErr)
-			continue
-		}
-
-		var meta SessionMeta
-		if err := json.Unmarshal(data, &meta); err != nil {
-			log.Printf("memory: skipping corrupt meta %s: %v", entry.Name(), err)
-			continue
-		}
-
-		if meta.Key == "" {
-			continue
-		}
-
-		if meta.Key == sessionKey {
-			directMetaMatch = meta.Key
-		}
-
-		for _, alias := range meta.Aliases {
-			if alias == sessionKey && meta.Key != sessionKey {
-				return meta.Key, true, nil
-			}
-		}
+	if canonical, ok := aliases[sessionKey]; ok {
+		return canonical, true, nil
 	}
 
-	if directMetaMatch != "" {
-		return directMetaMatch, true, nil
+	if _, ok := directKeys[sessionKey]; ok {
+		return sessionKey, true, nil
 	}
 
 	if hasDirectSession {
@@ -639,10 +695,12 @@ func readMessages(path string, skip int) ([]providers.Message, error) {
 }
 
 // scanRetainedMessageLines returns the total number of non-empty raw JSONL
-// lines plus the raw line numbers that survive readMessages filtering.
-// TruncateHistory uses this to compute keepLast against retained messages
-// while preserving the raw-line skip offset stored in metadata.
-func scanRetainedMessageLines(path string) (int, []int, error) {
+// lines plus the raw line numbers (strictly after skip) that survive
+// readMessages filtering. Lines at or before skip are only counted without
+// unmarshaling or filtering. TruncateHistory uses this to compute keepLast
+// against retained messages while preserving the raw-line skip offset stored
+// in metadata.
+func scanRetainedMessageLines(path string, skip int) (int, []int, error) {
 	f, err := os.Open(path)
 	if os.IsNotExist(err) {
 		return 0, []int{}, nil
@@ -662,6 +720,9 @@ func scanRetainedMessageLines(path string) (int, []int, error) {
 			continue
 		}
 		rawCount++
+		if rawCount <= skip {
+			continue
+		}
 
 		var msg providers.Message
 		if err := json.Unmarshal(line, &msg); err != nil {
@@ -1012,7 +1073,7 @@ func (s *JSONLStore) TruncateHistory(
 		return err
 	}
 
-	rawCount, retainedRawLines, scanErr := scanRetainedMessageLines(s.jsonlPath(sessionKey))
+	rawCount, retainedRawLines, scanErr := scanRetainedMessageLines(s.jsonlPath(sessionKey), meta.Skip)
 	if scanErr != nil {
 		return scanErr
 	}
@@ -1049,9 +1110,9 @@ func (s *JSONLStore) SetHistory(
 	l.Lock()
 	defer l.Unlock()
 
-	if err := s.flushLocked(sessionKey); err != nil {
-		return err
-	}
+	// Discard buffered appends instead of flushing data that is about to be
+	// overwritten by rewriteJSONL.
+	s.pending.Delete(sessionKey)
 	meta, err := s.readMeta(sessionKey)
 	if err != nil {
 		return err

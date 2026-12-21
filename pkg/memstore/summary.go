@@ -354,6 +354,104 @@ func (s *Store) ListSummaries(ctx context.Context, clusterID string, limit int) 
 	return out, rows.Err()
 }
 
+// getEntriesByIDsBatch fetches entries and their sources in batched queries to
+// avoid N+1 round trips. Returned entries preserve the order of ids; missing
+// entries are omitted.
+func (s *Store) getEntriesByIDsBatch(ctx context.Context, ids []string) ([]Entry, error) {
+	if len(ids) == 0 {
+		return []Entry{}, nil
+	}
+	if err := s.checkReady(); err != nil {
+		return nil, err
+	}
+	unique := make([]string, 0, len(ids))
+	seen := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		unique = append(unique, id)
+	}
+	if len(unique) == 0 {
+		return []Entry{}, nil
+	}
+	byID := make(map[string]Entry, len(unique))
+	const batchSize = 400
+	for start := 0; start < len(unique); start += batchSize {
+		end := start + batchSize
+		if end > len(unique) {
+			end = len(unique)
+		}
+		chunk := unique[start:end]
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			args[i] = id
+		}
+		inClause := placeholders(len(chunk))
+		rows, err := s.db.QueryContext(ctx,
+			`SELECT `+entryColumns+` FROM entries WHERE id IN (`+inClause+`)`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			e, err := scanEntry(rows)
+			if err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			byID[e.ID] = e
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		_ = rows.Close()
+
+		srcRows, err := s.db.QueryContext(ctx,
+			`SELECT id,entry_id,conversation_id,session_key,message_id,source_id,source_type,
+			        evidence_text,extraction_model,prompt_version,confidence,user_confirmed,
+			        origin_event_id,origin_revision,confirmation_event_id,evidence_root,created_at
+			 FROM sources WHERE entry_id IN (`+inClause+`) ORDER BY entry_id, created_at`, args...)
+		if err == nil {
+			for srcRows.Next() {
+				var src Source
+				var messageID sql.NullInt64
+				var confirmed int
+				if err := srcRows.Scan(
+					&src.ID, &src.EntryID, &src.ConversationID, &src.SessionKey, &messageID,
+					&src.SourceID, &src.SourceType, &src.EvidenceText, &src.ExtractionModel,
+					&src.PromptVersion, &src.Confidence, &confirmed,
+					&src.OriginEventID, &src.OriginRevision, &src.ConfirmationEventID,
+					&src.EvidenceRoot, &src.CreatedAt,
+				); err == nil {
+					if messageID.Valid {
+						v := messageID.Int64
+						src.MessageID = &v
+					}
+					src.UserConfirmed = confirmed == 1
+					if e, ok := byID[src.EntryID]; ok {
+						e.Sources = append(e.Sources, src)
+						byID[src.EntryID] = e
+					}
+				}
+			}
+			if err := srcRows.Err(); err != nil {
+				_ = srcRows.Close()
+				return nil, err
+			}
+			_ = srcRows.Close()
+		}
+	}
+	out := make([]Entry, 0, len(ids))
+	for _, id := range ids {
+		if e, ok := byID[id]; ok {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
 // ExpandSummaryEvidence returns the live entries behind a summary version.
 // Invalidated summaries still expand for audit, but their status is visible.
 func (s *Store) ExpandSummaryEvidence(ctx context.Context, summaryVersionID int64) ([]Entry, error) {
@@ -376,15 +474,7 @@ func (s *Store) ExpandSummaryEvidence(ctx context.Context, summaryVersionID int6
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	out := []Entry{}
-	for _, id := range ids {
-		e, err := s.Get(ctx, id)
-		if err != nil {
-			continue // evidence removed: the claim no longer expands to it
-		}
-		out = append(out, *e)
-	}
-	return out, nil
+	return s.getEntriesByIDsBatch(ctx, ids)
 }
 
 // GenerateSummary asks a Summarizer for draft claims for a cluster, then
@@ -580,15 +670,7 @@ func (s *Store) ClusterEntries(ctx context.Context, clusterID string) ([]Entry, 
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	out := []Entry{}
-	for _, id := range ids {
-		e, err := s.Get(ctx, id)
-		if err != nil {
-			continue
-		}
-		out = append(out, *e)
-	}
-	return out, nil
+	return s.getEntriesByIDsBatch(ctx, ids)
 }
 
 // getLocked loads one entry without taking the store lock (callers hold it).
@@ -611,7 +693,14 @@ func (s *Store) TouchFreshness(ctx context.Context, domainID string, staleAfterD
 	if strings.TrimSpace(domainID) == "" {
 		domainID = DomainLegacyUnassigned
 	}
-	res, err := s.db.ExecContext(ctx,
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx,
 		`UPDATE entries SET freshness=? WHERE domain_id=? AND status='active'
 		   AND freshness<>? AND updated_at < ? AND layer='profile'`,
 		FreshnessStale, domainID, FreshnessStale, cutoff)
@@ -620,9 +709,12 @@ func (s *Store) TouchFreshness(ctx context.Context, domainID string, staleAfterD
 	}
 	n, _ := res.RowsAffected()
 	if n > 0 {
-		if err := s.bumpRevisionLocked(ctx); err != nil {
+		if err := s.bumpRevision(ctx, tx); err != nil {
 			return int(n), err
 		}
+	}
+	if err := tx.Commit(); err != nil {
+		return int(n), err
 	}
 	return int(n), nil
 }

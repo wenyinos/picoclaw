@@ -84,6 +84,24 @@ func (c *LocatorCleaner) CleanLocators(ctx context.Context, locators []memstore.
 		if err := rows.Err(); err != nil {
 			return out, err
 		}
+		var partsByMsg map[int64][]MessagePart
+		needParts := false
+		for _, loc := range locs {
+			if loc.RootType == "seahorse.tool_use_args" || loc.RootType == "seahorse.tool_result" {
+				needParts = true
+				break
+			}
+		}
+		if needParts && len(messages) > 0 {
+			msgIDs := make([]int64, len(messages))
+			for i, m := range messages {
+				msgIDs[i] = m.id
+			}
+			partsByMsg, err = c.engine.store.loadMessagePartsBatch(ctx, msgIDs)
+			if err != nil {
+				return out, err
+			}
+		}
 		for _, m := range messages {
 			for i, loc := range locs {
 				switch loc.RootType {
@@ -98,16 +116,18 @@ func (c *LocatorCleaner) CleanLocators(ctx context.Context, locators []memstore.
 						matched[i] = true
 					}
 				case "seahorse.tool_use_args", "seahorse.tool_result":
-					parts, err := c.engine.store.getMessageParts(ctx, m.id)
-					if err != nil {
-						continue
-					}
-					for _, part := range parts {
-						text := part.Text
-						if loc.RootType == "seahorse.tool_use_args" && part.Type == "tool_use" {
+					for _, part := range partsByMsg[m.id] {
+						var text string
+						if loc.RootType == "seahorse.tool_use_args" {
+							if part.Type != "tool_use" {
+								continue
+							}
 							text = part.Arguments
-						} else if loc.RootType == "seahorse.tool_result" && part.Type != "tool_result" {
-							continue
+						} else {
+							if part.Type != "tool_result" {
+								continue
+							}
+							text = part.Text
 						}
 						if text != "" && c.digest(text) == loc.EvidenceHMAC {
 							remove[m.id] = true
@@ -137,9 +157,12 @@ func (c *LocatorCleaner) CleanLocators(ctx context.Context, locators []memstore.
 		}
 		removed, err := c.engine.DeleteMessagesBySession(ctx, sessionKey, ids)
 		if err != nil {
-			out.Unavailable += len(locs)
 			out.Details = append(out.Details, fmt.Sprintf("seahorse session %q: delete failed: %v", sessionKey, err))
-			for _, loc := range locs {
+			for i, loc := range locs {
+				if !matched[i] {
+					continue
+				}
+				out.Unavailable++
 				out.Receipts = append(out.Receipts, memstore.LocatorReceipt{
 					Backend: "seahorse", LocatorKey: memstore.LocatorReceiptKey(loc),
 					State: memstore.ReceiptUnavailable, ReasonCode: "delete_failed",
@@ -159,23 +182,4 @@ func (c *LocatorCleaner) CleanLocators(ctx context.Context, locators []memstore.
 		out.Sessions++
 	}
 	return out, nil
-}
-
-func (s *Store) getMessageParts(ctx context.Context, messageID int64) ([]MessagePart, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT type, text, name, arguments, tool_call_id, media_uri, mime_type
-		 FROM message_parts WHERE message_id=? ORDER BY ordinal`, messageID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []MessagePart
-	for rows.Next() {
-		var p MessagePart
-		if err := rows.Scan(&p.Type, &p.Text, &p.Name, &p.Arguments, &p.ToolCallID, &p.MediaURI, &p.MimeType); err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
 }

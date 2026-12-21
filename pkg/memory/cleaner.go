@@ -70,19 +70,13 @@ func (c *LocatorCleaner) CleanLocators(
 			// absent lets the composite decide whether any backend covered it.
 			continue
 		}
+		idx := buildLocatorIndex(locs)
 		matched := make([]bool, len(locs))
 		removed := 0
 		err := mutator.MutateHistory(ctx, sessionKey, func(history []providers.Message) ([]providers.Message, error) {
 			keep := make([]providers.Message, 0, len(history))
 			for _, msg := range history {
-				remove := false
-				for i, loc := range locs {
-					if c.matches(msg, loc) {
-						matched[i] = true
-						remove = true
-					}
-				}
-				if remove {
+				if c.matchMessage(msg, idx, matched) {
 					removed++
 					continue
 				}
@@ -134,55 +128,93 @@ func rootLabel(loc memstore.SourceLocator) string {
 	return "legacy-content"
 }
 
-func (c *LocatorCleaner) matches(msg providers.Message, loc memstore.SourceLocator) bool {
-	want := loc.EvidenceHMAC
-	if want == "" {
+type locatorIndex struct {
+	content   map[string][]int
+	reasoning map[string][]int
+	toolArgs  map[string][]int
+	toolText  map[string][]int
+}
+
+func buildLocatorIndex(locs []memstore.SourceLocator) locatorIndex {
+	var idx locatorIndex
+	add := func(m *map[string][]int, want string, pos int) {
+		if *m == nil {
+			*m = make(map[string][]int)
+		}
+		(*m)[want] = append((*m)[want], pos)
+	}
+	for i, loc := range locs {
+		want := loc.EvidenceHMAC
+		if want == "" {
+			continue
+		}
+		switch loc.RootType {
+		case "jsonl.reasoning":
+			add(&idx.reasoning, want, i)
+		case "jsonl.tool_args":
+			add(&idx.toolArgs, want, i)
+		case "jsonl.tool_text":
+			add(&idx.toolText, want, i)
+		case "jsonl.tool_result":
+			add(&idx.content, want, i)
+		default:
+			// Legacy locators were built from the whole evidence text. Match
+			// complete message fields; never compare a fragment with a longer field.
+			add(&idx.content, want, i)
+			add(&idx.reasoning, want, i)
+			add(&idx.toolArgs, want, i)
+		}
+	}
+	return idx
+}
+
+func markMatched(table map[string][]int, digest string, matched []bool) bool {
+	indices, ok := table[digest]
+	if !ok {
 		return false
 	}
-	switch loc.RootType {
-	case "jsonl.reasoning":
-		return msg.ReasoningContent != "" && c.digest(msg.ReasoningContent) == want
-	case "jsonl.tool_args":
-		for _, call := range msg.ToolCalls {
-			if call.Function != nil && call.Function.Arguments != "" &&
-				c.digest(call.Function.Arguments) == want {
-				return true
-			}
+	for _, i := range indices {
+		matched[i] = true
+	}
+	return true
+}
+
+func (c *LocatorCleaner) matchMessage(msg providers.Message, idx locatorIndex, matched []bool) bool {
+	remove := false
+	if len(idx.content) > 0 && msg.Content != "" {
+		if markMatched(idx.content, c.digest(msg.Content), matched) {
+			remove = true
 		}
-		return false
-	case "jsonl.tool_text":
+	}
+	if len(idx.reasoning) > 0 && msg.ReasoningContent != "" {
+		if markMatched(idx.reasoning, c.digest(msg.ReasoningContent), matched) {
+			remove = true
+		}
+	}
+	if (len(idx.toolArgs) > 0 || len(idx.toolText) > 0) && len(msg.ToolCalls) > 0 {
 		for _, call := range msg.ToolCalls {
 			if call.Function == nil || call.Function.Arguments == "" {
 				continue
 			}
-			var args map[string]any
-			if err := json.Unmarshal([]byte(call.Function.Arguments), &args); err != nil {
-				continue
+			if len(idx.toolArgs) > 0 {
+				if markMatched(idx.toolArgs, c.digest(call.Function.Arguments), matched) {
+					remove = true
+				}
 			}
-			for _, value := range args {
-				if text, ok := value.(string); ok && text != "" && c.digest(text) == want {
-					return true
+			if len(idx.toolText) > 0 {
+				var args map[string]any
+				if err := json.Unmarshal([]byte(call.Function.Arguments), &args); err != nil {
+					continue
+				}
+				for _, value := range args {
+					if text, ok := value.(string); ok && text != "" {
+						if markMatched(idx.toolText, c.digest(text), matched) {
+							remove = true
+						}
+					}
 				}
 			}
 		}
-		return false
-	case "jsonl.tool_result":
-		return msg.Content != "" && c.digest(msg.Content) == want
-	default:
-		// Legacy locators were built from the whole evidence text. Match both
-		// complete message fields; never compare a fragment with a longer field.
-		if msg.Content != "" && c.digest(msg.Content) == want {
-			return true
-		}
-		if msg.ReasoningContent != "" && c.digest(msg.ReasoningContent) == want {
-			return true
-		}
-		for _, call := range msg.ToolCalls {
-			if call.Function != nil && call.Function.Arguments != "" &&
-				c.digest(call.Function.Arguments) == want {
-				return true
-			}
-		}
-		return false
 	}
+	return remove
 }

@@ -21,14 +21,14 @@ import (
 
 func TestQueryEmbeddingCache_PutGetEvict(t *testing.T) {
 	c := newQueryEmbeddingCache()
-	c.put("k1", []float32{1, 2})
-	if v, ok := c.get("k1"); !ok || len(v) != 2 {
-		t.Fatalf("cache miss after put: %v %v", v, ok)
+	c.put("k1", []float32{1, 2}, "text-embedding-3-small")
+	if v, model, ok := c.get("k1"); !ok || len(v) != 2 || model != "text-embedding-3-small" {
+		t.Fatalf("cache miss after put: %v %q %v", v, model, ok)
 	}
 	for i := 0; i < embeddingCacheLimit+5; i++ {
-		c.put(fmt.Sprintf("k%d", i), []float32{float32(i)})
+		c.put(fmt.Sprintf("k%d", i), []float32{float32(i)}, "text-embedding-3-small")
 	}
-	if _, ok := c.get("k1"); ok {
+	if _, _, ok := c.get("k1"); ok {
 		t.Fatal("oldest keys must be evicted")
 	}
 }
@@ -105,14 +105,66 @@ func TestQueryEmbeddingVector_ModelNotFound(t *testing.T) {
 
 func TestQueryEmbeddingCache_TTL(t *testing.T) {
 	c := newQueryEmbeddingCache()
-	c.put("k", []float32{1})
+	c.put("k", []float32{1}, "m")
 	c.mu.Lock()
 	entry := c.entries["k"]
 	entry.expires = time.Now().Add(-time.Second)
 	c.entries["k"] = entry
 	c.mu.Unlock()
-	if _, ok := c.get("k"); ok {
+	if _, _, ok := c.get("k"); ok {
 		t.Fatal("expired entries must miss")
+	}
+}
+
+func TestMemoryEmbeddingCacheReturnsEffectiveModel(t *testing.T) {
+	var calls atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/embeddings" {
+			http.NotFound(w, r)
+			return
+		}
+		calls.Add(1)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"data": []map[string]any{
+				{"index": 0, "embedding": []float32{0.2, 0.4, 0.6}},
+			},
+		})
+	}))
+	defer server.Close()
+
+	cfg := &config.Config{
+		Agents: config.AgentsConfig{Defaults: config.AgentDefaults{Workspace: t.TempDir()}},
+		Memory: config.MemoryConfig{
+			Enabled:                  true,
+			SemanticRetrievalEnabled: true,
+			EmbeddingModel:           "embed-alias",
+		},
+		ModelList: []*config.ModelConfig{{
+			ModelName: "embed-alias",
+			Provider:  "openai",
+			Model:     "text-embedding-3-small",
+			APIBase:   server.URL,
+			APIKeys:   config.SimpleSecureStrings("test-key"),
+		}},
+	}
+	cache := newQueryEmbeddingCache()
+
+	_, model1, ok := queryEmbeddingVector(context.Background(), cfg, cache, "缓存命中模型ID")
+	if !ok || model1 != "text-embedding-3-small" {
+		t.Fatalf("first call = (%q, %v), want (text-embedding-3-small, true)", model1, ok)
+	}
+	_, model2, ok := queryEmbeddingVector(context.Background(), cfg, cache, "缓存命中模型ID")
+	if !ok || model2 != "text-embedding-3-small" {
+		t.Fatalf("cached call = (%q, %v), want (text-embedding-3-small, true)", model2, ok)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("provider calls = %d, want 1", calls.Load())
+	}
+
+	// Egress policy changes must also block cached vectors.
+	cfg.Memory.AllowedChatRecipients = []string{"openai/other-model"}
+	if _, _, ok := queryEmbeddingVector(context.Background(), cfg, cache, "缓存命中模型ID"); ok {
+		t.Fatal("cached vector must be blocked when egress policy denies the resolved model")
 	}
 }
 

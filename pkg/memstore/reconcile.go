@@ -81,31 +81,62 @@ func (s *Store) ReconcilePendingIntents(ctx context.Context, dryRun bool) (Pendi
 			report.Blocked++
 			continue
 		}
-		clusters := map[string][]string{}
-		for _, id := range manifest.EntryIDs {
-			cs, err := s.clusterIDsLocked(ctx, id)
-			if err != nil {
-				return report, err
-			}
-			clusters[id] = cs
-		}
 		domainID := strings.TrimSpace(intent.DomainID)
 		if domainID == "" {
 			domainID = DomainLegacyUnassigned
 		}
 
-		// Verify every target revision before touching anything.
+		s.mu.Lock()
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			s.mu.Unlock()
+			return report, err
+		}
+
+		clusters := map[string][]string{}
+		for _, id := range manifest.EntryIDs {
+			cRows, err := tx.QueryContext(ctx,
+				`SELECT cluster_id FROM memory_cluster_members WHERE entry_id=? ORDER BY cluster_id`, id)
+			if err != nil {
+				_ = tx.Rollback()
+				s.mu.Unlock()
+				return report, err
+			}
+			var cs []string
+			for cRows.Next() {
+				var c string
+				if err := cRows.Scan(&c); err != nil {
+					_ = cRows.Close()
+					_ = tx.Rollback()
+					s.mu.Unlock()
+					return report, err
+				}
+				cs = append(cs, c)
+			}
+			if err := cRows.Err(); err != nil {
+				_ = cRows.Close()
+				_ = tx.Rollback()
+				s.mu.Unlock()
+				return report, err
+			}
+			_ = cRows.Close()
+			clusters[id] = cs
+		}
+
+		// Verify every target revision inside the locked transaction before touching anything.
 		conflict := false
 		for _, id := range manifest.EntryIDs {
 			var revision int64
 			var rowDomain string
-			err := s.db.QueryRowContext(ctx,
+			err := tx.QueryRowContext(ctx,
 				`SELECT row_revision,domain_id FROM entries WHERE id=?`, id).
 				Scan(&revision, &rowDomain)
 			if errors.Is(err, sql.ErrNoRows) {
 				continue
 			}
 			if err != nil {
+				_ = tx.Rollback()
+				s.mu.Unlock()
 				return report, err
 			}
 			if rowDomain != domainID ||
@@ -115,6 +146,8 @@ func (s *Store) ReconcilePendingIntents(ctx context.Context, dryRun bool) (Pendi
 			}
 		}
 		if conflict {
+			_ = tx.Rollback()
+			s.mu.Unlock()
 			if !dryRun {
 				if err := s.ledger.MarkBlocked(ctx, intent.Seq, "target changed since approval"); err != nil {
 					return report, fmt.Errorf("memstore: mark pending intent blocked: %w", err)
@@ -124,18 +157,28 @@ func (s *Store) ReconcilePendingIntents(ctx context.Context, dryRun bool) (Pendi
 			continue
 		}
 		if dryRun {
+			_ = tx.Rollback()
+			s.mu.Unlock()
 			report.Replayed++
 			continue
 		}
 
-		s.mu.Lock()
-		tx, err := s.db.BeginTx(ctx, nil)
-		if err != nil {
-			s.mu.Unlock()
-			return report, err
-		}
 		now := s.now()
 		affected := 0
+		for _, key := range manifest.RelationshipKeys {
+			if _, err := tx.ExecContext(ctx,
+				`DELETE FROM relationship_state WHERE key=?`, key); err != nil {
+				_ = tx.Rollback()
+				s.mu.Unlock()
+				return report, err
+			}
+			if _, err := tx.ExecContext(ctx,
+				`DELETE FROM relationship_state_history WHERE key=?`, key); err != nil {
+				_ = tx.Rollback()
+				s.mu.Unlock()
+				return report, err
+			}
+		}
 		for _, id := range manifest.EntryIDs {
 			if err := s.redactSummariesForEntryTx(ctx, tx, id, clusters[id], now); err != nil {
 				_ = tx.Rollback()

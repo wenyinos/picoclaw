@@ -44,14 +44,71 @@ func (a *Assembler) Assemble(ctx context.Context, convID int64, input AssembleIn
 		return &AssembleResult{}, nil
 	}
 
-	// Resolve all items
+	// Batch-load all referenced messages and summaries to avoid N+1 queries.
+	var msgIDs []int64
+	var summaryIDs []string
+	for _, item := range items {
+		switch item.ItemType {
+		case "message":
+			if item.MessageID > 0 {
+				msgIDs = append(msgIDs, item.MessageID)
+			}
+		case "summary":
+			if item.SummaryID != "" {
+				summaryIDs = append(summaryIDs, item.SummaryID)
+			}
+		}
+	}
+	msgsByID, err := a.store.GetMessagesByIDs(ctx, msgIDs)
+	if err != nil {
+		return nil, fmt.Errorf("get messages by ids: %w", err)
+	}
+	sumsByID, err := a.store.GetSummariesByIDs(ctx, summaryIDs)
+	if err != nil {
+		return nil, fmt.Errorf("get summaries by ids: %w", err)
+	}
+
+	// Resolve all items from preloaded maps
 	resolved := make([]resolvedItem, len(items))
 	for i, item := range items {
-		r, err := a.resolveItem(ctx, item)
-		if err != nil {
-			return nil, err
+		switch item.ItemType {
+		case "message":
+			msg, ok := msgsByID[item.MessageID]
+			if !ok {
+				return nil, fmt.Errorf("message %d not found", item.MessageID)
+			}
+			tokens := item.TokenCount
+			if tokens == 0 {
+				tokens = msg.TokenCount
+			}
+			resolved[i] = resolvedItem{
+				ordinal:    item.Ordinal,
+				itemType:   "message",
+				message:    msg,
+				tokenCount: tokens,
+			}
+		case "summary":
+			sum, ok := sumsByID[item.SummaryID]
+			if !ok {
+				return nil, fmt.Errorf("summary not found")
+			}
+			tokens := item.TokenCount
+			if tokens == 0 {
+				tokens = sum.TokenCount
+			}
+			resolved[i] = resolvedItem{
+				ordinal:    item.Ordinal,
+				itemType:   "summary",
+				summary:    sum,
+				tokenCount: tokens,
+			}
+		default:
+			resolved[i] = resolvedItem{
+				ordinal:    item.Ordinal,
+				itemType:   item.ItemType,
+				tokenCount: item.TokenCount,
+			}
 		}
-		resolved[i] = r
 	}
 
 	// Split into evictable prefix and protected fresh tail

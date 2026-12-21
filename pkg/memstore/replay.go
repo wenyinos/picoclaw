@@ -161,6 +161,10 @@ func (s *Store) ExecuteForgetReplay(ctx context.Context) (*ForgetReplayResult, e
 			n, _ := res.RowsAffected()
 			affected += int(n)
 		}
+		if err := enqueueReplayCleanupJobTx(ctx, tx, item.intent.RequestID,
+			MarshalManifest(item.manifest)); err != nil {
+			return nil, err
+		}
 		if affected > 0 {
 			result.Removed += affected
 			if err := s.logOperation(ctx, tx, OperationLog{
@@ -170,10 +174,14 @@ func (s *Store) ExecuteForgetReplay(ctx context.Context) (*ForgetReplayResult, e
 			}); err != nil {
 				return nil, err
 			}
-		}
-		if err := enqueueReplayCleanupJobTx(ctx, tx, item.intent.RequestID,
-			MarshalManifest(item.manifest)); err != nil {
-			return nil, err
+		} else {
+			if err := s.logOperation(ctx, tx, OperationLog{
+				Operation: "replay_forget", Reason: "ledger manifest replay (cleanup only)",
+				AffectedCount: 0, CreatedAt: now,
+				RequestID: item.intent.RequestID, ReasonCode: "recovery_cleanup_only",
+			}); err != nil {
+				return nil, err
+			}
 		}
 		result.CleanupJobs++
 		appliedSeqs = append(appliedSeqs, item.intent.Seq)

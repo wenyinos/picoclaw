@@ -41,14 +41,27 @@ func (s *Store) Inspect(ctx context.Context, id string) (*InspectResult, error) 
 		return nil, err
 	}
 
-	ops, err := s.ListOperations(ctx, 200)
+	opRows, err := s.db.QueryContext(ctx,
+		`SELECT id,operation,target_entry_id,replacement_entry_id,content_hash,
+		        reason,affected_count,created_at,request_id,actor_ref,reason_code,policy_revision
+		 FROM memory_operations
+		 WHERE target_entry_id=? OR replacement_entry_id=?
+		 ORDER BY id DESC LIMIT 200`, id, id)
 	if err != nil {
 		return nil, err
 	}
-	for _, op := range ops {
-		if op.TargetEntryID == id || op.ReplacementEntryID == id {
-			out.Operations = append(out.Operations, op)
+	defer opRows.Close()
+	for opRows.Next() {
+		var op OperationLog
+		if err := opRows.Scan(&op.ID, &op.Operation, &op.TargetEntryID, &op.ReplacementEntryID,
+			&op.ContentHash, &op.Reason, &op.AffectedCount, &op.CreatedAt,
+			&op.RequestID, &op.ActorRef, &op.ReasonCode, &op.PolicyRevision); err != nil {
+			return nil, err
 		}
+		out.Operations = append(out.Operations, op)
+	}
+	if err := opRows.Err(); err != nil {
+		return nil, err
 	}
 
 	clusterRows, err := s.db.QueryContext(ctx,
@@ -120,21 +133,38 @@ func (s *Store) Correct(ctx context.Context, id string, in AddInput) (*AddResult
 }
 
 // CorrectAtRevision replaces a memory with corrected text only if the target
-// still has expectedRevision (when expectedRevision > 0). The revision check
-// and replacement execute inside one locked transaction.
+// still has expectedRevision (when expectedRevision > 0). The target load,
+// revision check and replacement execute inside one locked transaction.
 func (s *Store) CorrectAtRevision(ctx context.Context, id string, in AddInput, expectedRevision int64) (*AddResult, error) {
 	if err := s.checkReady(); err != nil {
 		return nil, err
 	}
-	old, err := s.Get(ctx, id)
+	if strings.TrimSpace(in.Text) == "" {
+		return nil, fmt.Errorf("memstore: correct needs text")
+	}
+
+	now := time.Now().UnixMilli()
+	requestID := auditRequest(ctx)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
+	defer func() { _ = tx.Rollback() }()
+
+	old, err := scanEntry(tx.QueryRowContext(ctx, `SELECT `+entryColumns+` FROM entries WHERE id=?`, id))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("memstore: memory not found")
+		}
+		return nil, err
+	}
+	if expectedRevision > 0 && old.RowRevision != expectedRevision {
+		return nil, fmt.Errorf("memstore: entry %q revision mismatch (got %d, expected %d)", id, old.RowRevision, expectedRevision)
+	}
 	if old.PinnedCore && !in.Force {
 		return nil, fmt.Errorf("memstore: entry %q is pinned_core, pass force=true", id)
-	}
-	if strings.TrimSpace(in.Text) == "" {
-		return nil, fmt.Errorf("memstore: correct needs text")
 	}
 	if in.DomainID != "" && in.DomainID != old.DomainID {
 		return nil, fmt.Errorf("memstore: cannot correct an entry across permission domains")
@@ -182,29 +212,6 @@ func (s *Store) CorrectAtRevision(ctx context.Context, id string, in AddInput, e
 	}
 	if err := s.prepareEvidenceRoot(&in); err != nil {
 		return nil, err
-	}
-
-	now := time.Now().UnixMilli()
-	requestID := auditRequest(ctx)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	if expectedRevision > 0 {
-		var curRev int64
-		if err := tx.QueryRowContext(ctx, `SELECT row_revision FROM entries WHERE id=?`, id).Scan(&curRev); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return nil, fmt.Errorf("memstore: memory not found")
-			}
-			return nil, err
-		}
-		if curRev != expectedRevision {
-			return nil, fmt.Errorf("memstore: entry %q revision mismatch (got %d, expected %d)", id, curRev, expectedRevision)
-		}
 	}
 
 	if err := s.validateOriginTx(ctx, tx, in); err != nil {

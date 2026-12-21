@@ -152,6 +152,19 @@ func (s *Store) ExpandOneHop(ctx context.Context, seeds []Entry, perSeed int, fi
 		if err := rows.Err(); err != nil {
 			return nil, err
 		}
+		if len(edges) == 0 {
+			continue
+		}
+		edgeIDs := make([]string, 0, len(edges))
+		for _, e := range edges {
+			if !seen[e.id] {
+				edgeIDs = append(edgeIDs, e.id)
+			}
+		}
+		loaded, err := s.loadEntriesByIDs(ctx, edgeIDs, "1=1", nil)
+		if err != nil {
+			return nil, err
+		}
 		for _, e := range edges {
 			if len(out) >= globalCap {
 				return out, nil
@@ -159,12 +172,9 @@ func (s *Store) ExpandOneHop(ctx context.Context, seeds []Entry, perSeed int, fi
 			if seen[e.id] {
 				continue
 			}
-			target, err := s.Get(ctx, e.id)
-			if errors.Is(err, sql.ErrNoRows) {
+			target, ok := loaded[e.id]
+			if !ok {
 				continue
-			}
-			if err != nil {
-				return nil, err
 			}
 			if target.Status != StatusActive {
 				continue
@@ -199,11 +209,17 @@ func (s *Store) ExpandOneHop(ctx context.Context, seeds []Entry, perSeed int, fi
 			}
 			if target.Attributes == nil {
 				target.Attributes = map[string]any{}
+			} else {
+				attrs := make(map[string]any, len(target.Attributes)+2)
+				for k, v := range target.Attributes {
+					attrs[k] = v
+				}
+				target.Attributes = attrs
 			}
 			target.Attributes["relation_source"] = e.sourceType
 			target.Attributes["relation_type"] = e.relType
 			seen[target.ID] = true
-			out = append(out, *target)
+			out = append(out, target)
 		}
 	}
 	return out, nil
@@ -287,9 +303,18 @@ func (s *Store) LoadCapsuleFor(
 		return CapsuleResult{}, err
 	}
 
+	memberIDs := make([]string, 0, len(members))
 	for _, m := range members {
-		e, err := s.Get(ctx, m.id)
-		if err != nil {
+		memberIDs = append(memberIDs, m.id)
+	}
+	loaded, err := s.loadEntriesByIDs(ctx, memberIDs, "1=1", nil)
+	if err != nil {
+		return CapsuleResult{}, err
+	}
+
+	for _, m := range members {
+		e, ok := loaded[m.id]
+		if !ok {
 			continue
 		}
 		if e.Status != StatusActive {

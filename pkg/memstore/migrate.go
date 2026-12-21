@@ -3,6 +3,7 @@ package memstore
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -126,10 +127,11 @@ func (s *Store) triggerExistsLocked(ctx context.Context, trigger string) bool {
 	return err == nil
 }
 
-func (s *Store) hasColumnLocked(ctx context.Context, table, column string) bool {
+func (s *Store) tableColumnsLocked(ctx context.Context, table string) map[string]bool {
+	cols := map[string]bool{}
 	rows, err := s.db.QueryContext(ctx, `PRAGMA table_info(`+table+`)`)
 	if err != nil {
-		return false
+		return cols
 	}
 	defer rows.Close()
 	for rows.Next() {
@@ -137,13 +139,18 @@ func (s *Store) hasColumnLocked(ctx context.Context, table, column string) bool 
 		var name, typ string
 		var dflt sql.NullString
 		if err := rows.Scan(&cid, &name, &typ, &notNull, &dflt, &pk); err != nil {
-			return false
+			return cols
 		}
-		if name == column {
-			return true
-		}
+		cols[name] = true
 	}
-	return false
+	if err := rows.Err(); err != nil {
+		return cols
+	}
+	return cols
+}
+
+func (s *Store) hasColumnLocked(ctx context.Context, table, column string) bool {
+	return s.tableColumnsLocked(ctx, table)[column]
 }
 
 // tableSQLLocked returns the CREATE statement recorded in sqlite_master.
@@ -169,24 +176,30 @@ func (s *Store) backupWithRotation(ctx context.Context, label string) (string, e
 		return "", fmt.Errorf("memstore: backup requires a healthy forget ledger: %v", s.ledgerErr)
 	}
 	stamp := time.Now().Format("20060102-150405")
-	dst := filepath.Join(dir, "memory.db.bak-"+stamp)
+	base := filepath.Join(dir, "memory.db.bak-"+stamp)
+	dst := base
 	for i := 1; ; i++ {
-		if _, err := os.Stat(dst); os.IsNotExist(err) {
+		if _, err := os.Stat(dst); errors.Is(err, os.ErrNotExist) {
 			break
+		} else if err != nil {
+			return "", fmt.Errorf("memstore: stat backup destination: %w", err)
 		}
-		dst = fmt.Sprintf("%s-%d", dst, i)
+		dst = fmt.Sprintf("%s-%d", base, i)
 	}
 	if _, err := s.db.ExecContext(ctx, `VACUUM INTO ?`, dst); err != nil {
 		return "", fmt.Errorf("memstore: backup %s: %w", label, err)
 	}
 	warnChmodFailure("memory.db.bak", os.Chmod(dst, 0o600))
 
-	ledgerDst := filepath.Join(dir, "forget-ledger.db.bak-"+stamp)
+	ledgerBase := filepath.Join(dir, "forget-ledger.db.bak-"+stamp)
+	ledgerDst := ledgerBase
 	for i := 1; ; i++ {
-		if _, err := os.Stat(ledgerDst); os.IsNotExist(err) {
+		if _, err := os.Stat(ledgerDst); errors.Is(err, os.ErrNotExist) {
 			break
+		} else if err != nil {
+			return "", fmt.Errorf("memstore: stat ledger backup destination: %w", err)
 		}
-		ledgerDst = fmt.Sprintf("%s-%d", ledgerDst, i)
+		ledgerDst = fmt.Sprintf("%s-%d", ledgerBase, i)
 	}
 	if err := s.ledger.BackupTo(ctx, ledgerDst); err != nil {
 		return "", fmt.Errorf("memstore: backup ledger: %w", err)
@@ -327,33 +340,41 @@ func (s *Store) planV4(ctx context.Context) v4Plan {
 		missingTables:  map[string]bool{},
 		missingIndexes: map[string]bool{},
 	}
+	entrySet := s.tableColumnsLocked(ctx, "entries")
 	for _, c := range append(append([]string{}, v3EntryColumns...), v4EntryColumns...) {
-		p.entryCols[c] = s.hasColumnLocked(ctx, "entries", c)
+		p.entryCols[c] = entrySet[c]
 	}
+	relSet := s.tableColumnsLocked(ctx, "relationship_state")
 	for _, c := range v4RelationshipColumns {
-		p.relCols[c] = s.hasColumnLocked(ctx, "relationship_state", c)
+		p.relCols[c] = relSet[c]
 	}
+	relHistSet := s.tableColumnsLocked(ctx, "relationship_state_history")
 	for _, c := range v4RelationshipHistoryColumns {
-		p.relHistCols[c] = s.hasColumnLocked(ctx, "relationship_state_history", c)
+		p.relHistCols[c] = relHistSet[c]
 	}
+	opSet := s.tableColumnsLocked(ctx, "memory_operations")
 	for _, c := range v4OperationColumns {
-		p.opCols[c] = s.hasColumnLocked(ctx, "memory_operations", c)
+		p.opCols[c] = opSet[c]
 	}
+	clusterSet := s.tableColumnsLocked(ctx, "memory_clusters")
 	for _, c := range v4ClusterColumns {
-		p.clusterCols[c] = s.hasColumnLocked(ctx, "memory_clusters", c)
+		p.clusterCols[c] = clusterSet[c]
 	}
+	summarySet := s.tableColumnsLocked(ctx, "memory_summary_versions")
 	for _, c := range v4SummaryColumns {
-		p.summaryCols[c] = s.hasColumnLocked(ctx, "memory_summary_versions", c)
+		p.summaryCols[c] = summarySet[c]
 	}
+	personaSet := s.tableColumnsLocked(ctx, "personas")
 	for _, c := range v4PersonaColumns {
-		p.personaCols[c] = s.hasColumnLocked(ctx, "personas", c)
+		p.personaCols[c] = personaSet[c]
 	}
+	sourceSet := s.tableColumnsLocked(ctx, "sources")
 	for _, c := range []string{
 		"entry_id", "conversation_id", "session_key", "message_id", "source_id",
 		"source_type", "evidence_text", "extraction_model", "prompt_version",
 		"confidence", "user_confirmed", "created_at",
 	} {
-		p.sourceCols[c] = s.hasColumnLocked(ctx, "sources", c)
+		p.sourceCols[c] = sourceSet[c]
 	}
 	p.sourcesHasOrigin = strings.Contains(s.tableSQLLocked(ctx, "sources"), "origin_event_id")
 	for _, t := range v4Tables {
@@ -487,6 +508,7 @@ func (s *Store) migrateSchemaLocked(ctx context.Context) (int, string, error) {
 	if err := tx.Commit(); err != nil {
 		return previous, backup, err
 	}
+	s.invalidateEmbeddingCache()
 	return previous, backup, nil
 }
 
@@ -1107,7 +1129,7 @@ func (s *Store) ApplyMigration(ctx context.Context) (MigrationReport, error) {
 	}
 
 	report := MigrationReport{PreviousSchemaVersion: previous}
-	s.pendingMigration = false
+	s.pendingMigration.Store(false)
 	report.SchemaVersion = s.schemaVersionLocked(ctx)
 	report.Backup = s.metaValueLocked(ctx, "last_migration_backup")
 	report.FTSTokenizer = s.metaValueLocked(ctx, "fts_tokenizer")
@@ -1214,7 +1236,7 @@ func (s *Store) RepairData(ctx context.Context) (MigrationReport, error) {
 	// migrateSchema created the required pre-change snapshot when any v4
 	// repair was necessary. Never take the backup after mutating the database.
 	report.SchemaVersion = s.schemaVersionLocked(ctx)
-	s.pendingMigration = false
+	s.pendingMigration.Store(false)
 	report.Backup = s.metaValueLocked(ctx, "last_migration_backup")
 	report.FTSTokenizer = s.metaValueLocked(ctx, "fts_tokenizer")
 	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM entries`).Scan(&report.Total)

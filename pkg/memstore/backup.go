@@ -846,8 +846,12 @@ func extractBackupArchive(archivePath, dstDir string) (extractedBackup, error) {
 			return extractedBackup{}, fmt.Errorf("memstore: unexpected backup entry %q", name)
 		}
 	}
-	if _, err := io.Copy(io.Discard, gz); err != nil {
+	tail, err := io.Copy(io.Discard, io.LimitReader(gz, (1<<20)+1))
+	if err != nil {
 		return extractedBackup{}, fmt.Errorf("memstore: verify backup gzip checksum: %w", err)
+	}
+	if tail > 1<<20 {
+		return extractedBackup{}, fmt.Errorf("memstore: backup gzip trailing data exceeds limit")
 	}
 	if err := gz.Close(); err != nil {
 		return extractedBackup{}, fmt.Errorf("memstore: close backup gzip: %w", err)

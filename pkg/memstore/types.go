@@ -560,7 +560,10 @@ func OpenForWorkspace(workspace string, cfg Config) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	actual, _ := stores.LoadOrStore(path, s)
+	actual, loaded := stores.LoadOrStore(path, s)
+	if loaded {
+		_ = s.Close()
+	}
 	st := actual.(*Store)
 	applyCompanionConfig(st, cfg)
 	return st, nil

@@ -151,9 +151,16 @@ func (s *Store) readCompanionMood(ctx context.Context, domainID string) (Compani
 		return CompanionMood{}, false, err
 	}
 	domainID = normalizeCompanionDomain(domainID)
-	row := s.db.QueryRowContext(ctx,
-		`SELECT value FROM relationship_state WHERE key=? AND (domain_id=? OR domain_id=? OR domain_id='')`,
-		RelationshipKeyCompanionMood, domainID, DomainLegacyUnassigned)
+	var row *sql.Row
+	if domainID == DomainLegacyUnassigned {
+		row = s.db.QueryRowContext(ctx,
+			`SELECT value FROM relationship_state WHERE key=? AND (domain_id=? OR domain_id='')`,
+			RelationshipKeyCompanionMood, domainID)
+	} else {
+		row = s.db.QueryRowContext(ctx,
+			`SELECT value FROM relationship_state WHERE key=? AND domain_id=?`,
+			RelationshipKeyCompanionMood, domainID)
+	}
 	var raw string
 	if err := row.Scan(&raw); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -254,9 +261,16 @@ func (s *Store) GetRelationshipEvidence(ctx context.Context, domainID string) (R
 		return RelationshipEvidence{}, err
 	}
 	domainID = normalizeCompanionDomain(domainID)
-	row := s.db.QueryRowContext(ctx,
-		`SELECT value FROM relationship_state WHERE key=? AND (domain_id=? OR domain_id=? OR domain_id='')`,
-		RelationshipKeyEvidence, domainID, DomainLegacyUnassigned)
+	var row *sql.Row
+	if domainID == DomainLegacyUnassigned {
+		row = s.db.QueryRowContext(ctx,
+			`SELECT value FROM relationship_state WHERE key=? AND (domain_id=? OR domain_id='')`,
+			RelationshipKeyEvidence, domainID)
+	} else {
+		row = s.db.QueryRowContext(ctx,
+			`SELECT value FROM relationship_state WHERE key=? AND domain_id=?`,
+			RelationshipKeyEvidence, domainID)
+	}
 	var raw string
 	if err := row.Scan(&raw); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -374,9 +388,16 @@ func (s *Store) GetRelationshipStage(ctx context.Context, domainID string) (Rela
 		return RelationshipStage{}, err
 	}
 	domainID = normalizeCompanionDomain(domainID)
-	row := s.db.QueryRowContext(ctx,
-		`SELECT value FROM relationship_state WHERE key=? AND (domain_id=? OR domain_id=? OR domain_id='')`,
-		RelationshipKeyStage, domainID, DomainLegacyUnassigned)
+	var row *sql.Row
+	if domainID == DomainLegacyUnassigned {
+		row = s.db.QueryRowContext(ctx,
+			`SELECT value FROM relationship_state WHERE key=? AND (domain_id=? OR domain_id='')`,
+			RelationshipKeyStage, domainID)
+	} else {
+		row = s.db.QueryRowContext(ctx,
+			`SELECT value FROM relationship_state WHERE key=? AND domain_id=?`,
+			RelationshipKeyStage, domainID)
+	}
 	var raw string
 	if err := row.Scan(&raw); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -398,9 +419,16 @@ func (s *Store) GetRelationshipStageCandidate(ctx context.Context, domainID stri
 		return nil, err
 	}
 	domainID = normalizeCompanionDomain(domainID)
-	row := s.db.QueryRowContext(ctx,
-		`SELECT value FROM relationship_state WHERE key=? AND (domain_id=? OR domain_id=? OR domain_id='')`,
-		RelationshipKeyStageCandidate, domainID, DomainLegacyUnassigned)
+	var row *sql.Row
+	if domainID == DomainLegacyUnassigned {
+		row = s.db.QueryRowContext(ctx,
+			`SELECT value FROM relationship_state WHERE key=? AND (domain_id=? OR domain_id='')`,
+			RelationshipKeyStageCandidate, domainID)
+	} else {
+		row = s.db.QueryRowContext(ctx,
+			`SELECT value FROM relationship_state WHERE key=? AND domain_id=?`,
+			RelationshipKeyStageCandidate, domainID)
+	}
 	var raw string
 	if err := row.Scan(&raw); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -790,10 +818,27 @@ func (s *Store) readCandidateTx(ctx context.Context, tx *sql.Tx, domainID string
 	return &cand, nil
 }
 
+func companionDomainMatches(storedDomain, reqDomain string) bool {
+	storedDomain = strings.TrimSpace(storedDomain)
+	reqDomain = normalizeCompanionDomain(reqDomain)
+	if reqDomain == DomainLegacyUnassigned {
+		return storedDomain == "" || storedDomain == DomainLegacyUnassigned
+	}
+	return storedDomain == reqDomain
+}
+
 func (s *Store) readRelationshipTx(ctx context.Context, tx *sql.Tx, key, domainID string) (string, bool, error) {
-	row := tx.QueryRowContext(ctx,
-		`SELECT value FROM relationship_state WHERE key=? AND (domain_id=? OR domain_id=? OR domain_id='')`,
-		key, domainID, DomainLegacyUnassigned)
+	domainID = normalizeCompanionDomain(domainID)
+	var row *sql.Row
+	if domainID == DomainLegacyUnassigned {
+		row = tx.QueryRowContext(ctx,
+			`SELECT value FROM relationship_state WHERE key=? AND (domain_id=? OR domain_id='')`,
+			key, domainID)
+	} else {
+		row = tx.QueryRowContext(ctx,
+			`SELECT value FROM relationship_state WHERE key=? AND domain_id=?`,
+			key, domainID)
+	}
 	var value string
 	if err := row.Scan(&value); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -819,20 +864,24 @@ func (s *Store) writeStageTx(ctx context.Context, tx *sql.Tx, domainID string, s
 // upsertRelationshipTx archives the previous row and writes the new value. The
 // transaction is owned by the caller; this helper never touches s.db.
 func (s *Store) upsertRelationshipTx(ctx context.Context, tx *sql.Tx, domainID, key, value string, confidence float64, exists bool, nowMS int64) error {
-	if exists {
-		var oldValue, oldRealm, oldAudience, oldSource, oldDomain string
-		var oldValidFrom, oldUpdated int64
-		var oldConfidence float64
-		var oldExpires sql.NullInt64
-		err := tx.QueryRowContext(ctx,
-			`SELECT value,valid_from,confidence,updated_at,expires_at,realm,audience,source_event_id,domain_id
-			 FROM relationship_state WHERE key=?`, key).
-			Scan(&oldValue, &oldValidFrom, &oldConfidence, &oldUpdated, &oldExpires,
-				&oldRealm, &oldAudience, &oldSource, &oldDomain)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
+	domainID = normalizeCompanionDomain(domainID)
+	var oldValue, oldRealm, oldAudience, oldSource, oldDomain string
+	var oldValidFrom, oldUpdated int64
+	var oldConfidence float64
+	var oldExpires sql.NullInt64
+	err := tx.QueryRowContext(ctx,
+		`SELECT value,valid_from,confidence,updated_at,expires_at,realm,audience,source_event_id,domain_id
+		 FROM relationship_state WHERE key=?`, key).
+		Scan(&oldValue, &oldValidFrom, &oldConfidence, &oldUpdated, &oldExpires,
+			&oldRealm, &oldAudience, &oldSource, &oldDomain)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if err == nil {
+		if !companionDomainMatches(oldDomain, domainID) {
+			return fmt.Errorf("memstore: companion key %q belongs to another domain", key)
 		}
-		if err == nil {
+		if exists {
 			if _, err := tx.ExecContext(ctx,
 				`INSERT OR REPLACE INTO relationship_state_history
 				 (key,value,valid_from,valid_to,confidence,updated_at,domain_id,realm,audience,source_event_id)
@@ -843,7 +892,7 @@ func (s *Store) upsertRelationshipTx(ctx context.Context, tx *sql.Tx, domainID, 
 			}
 		}
 	}
-	_, err := tx.ExecContext(ctx,
+	_, err = tx.ExecContext(ctx,
 		`INSERT INTO relationship_state
 		 (key,value,valid_from,valid_to,confidence,updated_at,expires_at,domain_id,realm,audience,source_event_id)
 		 VALUES(?,?,?,NULL,?,?,NULL,?,'real','private','')
@@ -857,6 +906,7 @@ func (s *Store) upsertRelationshipTx(ctx context.Context, tx *sql.Tx, domainID, 
 }
 
 func (s *Store) clearKeyTx(ctx context.Context, tx *sql.Tx, domainID, key string, nowMS int64) error {
+	domainID = normalizeCompanionDomain(domainID)
 	var oldValue, oldRealm, oldAudience, oldSource, oldDomain string
 	var oldValidFrom, oldUpdated int64
 	var oldConfidence float64
@@ -872,6 +922,9 @@ func (s *Store) clearKeyTx(ctx context.Context, tx *sql.Tx, domainID, key string
 		}
 		return err
 	}
+	if !companionDomainMatches(oldDomain, domainID) {
+		return fmt.Errorf("memstore: companion key %q belongs to another domain", key)
+	}
 	if _, err := tx.ExecContext(ctx,
 		`INSERT OR REPLACE INTO relationship_state_history
 		 (key,value,valid_from,valid_to,confidence,updated_at,domain_id,realm,audience,source_event_id)
@@ -880,7 +933,13 @@ func (s *Store) clearKeyTx(ctx context.Context, tx *sql.Tx, domainID, key string
 		oldDomain, oldRealm, oldAudience, oldSource); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `DELETE FROM relationship_state WHERE key=?`, key)
+	if domainID == DomainLegacyUnassigned {
+		_, err = tx.ExecContext(ctx,
+			`DELETE FROM relationship_state WHERE key=? AND (domain_id=? OR domain_id='')`, key, domainID)
+	} else {
+		_, err = tx.ExecContext(ctx,
+			`DELETE FROM relationship_state WHERE key=? AND domain_id=?`, key, domainID)
+	}
 	return err
 }
 

@@ -316,7 +316,7 @@ func (s *Store) BlockJob(ctx context.Context, jobID, leaseToken, reason string) 
 	if n, _ := res.RowsAffected(); n == 0 {
 		return s.jobLeaseWriteErrorLocked(ctx, jobID)
 	}
-	return nil
+	return s.bumpRevisionLocked(ctx)
 }
 
 // RequeueJob creates a successor projection for a blocked, cancelled or failed

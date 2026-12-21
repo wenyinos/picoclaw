@@ -1313,3 +1313,83 @@ func TestJSONLStore_LockSessionPair_NoDeadlockOppositeOrder(t *testing.T) {
 			keyA, sessionLockIndex(keyA), keyB, sessionLockIndex(keyB))
 	}
 }
+
+func TestStore_ResolveSessionKeyAliasCacheAndInvalidation(t *testing.T) {
+	store := newTestStore(t)
+	ctx := context.Background()
+
+	if err := store.UpsertSessionMeta(ctx, "agent:main:canonical", nil, []string{"alias-one"}); err != nil {
+		t.Fatalf("UpsertSessionMeta: %v", err)
+	}
+
+	got, ok, err := store.ResolveSessionKey(ctx, "alias-one")
+	if err != nil {
+		t.Fatalf("ResolveSessionKey alias-one: %v", err)
+	}
+	if !ok || got != "agent:main:canonical" {
+		t.Fatalf("ResolveSessionKey(alias-one) = (%q, %v), want (agent:main:canonical, true)", got, ok)
+	}
+
+	store.metaIndexMu.RLock()
+	loaded := store.metaIndexLoaded
+	store.metaIndexMu.RUnlock()
+	if !loaded {
+		t.Fatal("expected meta index cache to be populated after ResolveSessionKey")
+	}
+
+	// Second call hits the cache and returns the same canonical key.
+	got, ok, err = store.ResolveSessionKey(ctx, "alias-one")
+	if err != nil || !ok || got != "agent:main:canonical" {
+		t.Fatalf("cached ResolveSessionKey(alias-one) = (%q, %v, %v)", got, ok, err)
+	}
+
+	// Updating metadata must invalidate the cache immediately.
+	if err := store.UpsertSessionMeta(ctx, "agent:main:canonical", nil, []string{"alias-two"}); err != nil {
+		t.Fatalf("UpsertSessionMeta update: %v", err)
+	}
+	store.metaIndexMu.RLock()
+	loaded = store.metaIndexLoaded
+	store.metaIndexMu.RUnlock()
+	if loaded {
+		t.Fatal("expected writeMeta to invalidate meta index cache")
+	}
+
+	if got, ok, err := store.ResolveSessionKey(ctx, "alias-one"); err != nil || ok || got != "" {
+		t.Fatalf("old alias after update = (%q, %v, %v), want ('', false, nil)", got, ok, err)
+	}
+	if got, ok, err := store.ResolveSessionKey(ctx, "alias-two"); err != nil || !ok || got != "agent:main:canonical" {
+		t.Fatalf("new alias after update = (%q, %v, %v), want (agent:main:canonical, true, nil)", got, ok, err)
+	}
+}
+
+func TestStore_SetHistoryDiscardsPending(t *testing.T) {
+	store := newTestStore(t)
+	ctx := context.Background()
+	key := "discard-pending"
+
+	if err := store.AddMessage(ctx, key, "user", "stale pending 1"); err != nil {
+		t.Fatalf("AddMessage 1: %v", err)
+	}
+	if err := store.AddMessage(ctx, key, "assistant", "stale pending 2"); err != nil {
+		t.Fatalf("AddMessage 2: %v", err)
+	}
+
+	replacement := []providers.Message{
+		{Role: "user", Content: "fresh 1"},
+	}
+	if err := store.SetHistory(ctx, key, replacement); err != nil {
+		t.Fatalf("SetHistory: %v", err)
+	}
+
+	if _, stillPending := store.pending.Load(key); stillPending {
+		t.Fatal("expected SetHistory to discard pending writes")
+	}
+
+	history, err := store.GetHistory(ctx, key)
+	if err != nil {
+		t.Fatalf("GetHistory: %v", err)
+	}
+	if len(history) != 1 || history[0].Content != "fresh 1" {
+		t.Fatalf("history = %+v, want single 'fresh 1' message", history)
+	}
+}

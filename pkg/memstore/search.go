@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 )
 
 // SearchEntries is the administrative/tool search path. Unlike Search, it is
@@ -16,6 +15,9 @@ import (
 // filtering unless the caller explicitly asks for an audience. This lets the
 // memory tool find profile, relationship, boundary, and private memories.
 func (s *Store) SearchEntries(ctx context.Context, opts SearchOptions) ([]Entry, error) {
+	if err := s.checkReady(); err != nil {
+		return nil, err
+	}
 	scored, err := s.retrieveCandidates(ctx, opts, true)
 	if err != nil {
 		return nil, err
@@ -145,6 +147,9 @@ func validateRepairTarget(target RepairTarget) error {
 
 // PreviewRepair counts matching entries and returns up to 20 examples.
 func (s *Store) PreviewRepair(ctx context.Context, filter RepairFilter) (RepairPreview, error) {
+	if err := s.checkReady(); err != nil {
+		return RepairPreview{}, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	where, args := repairWhere(filter)
@@ -192,6 +197,9 @@ func (s *Store) ApplyRepairGuarded(
 	target RepairTarget,
 	guard *RepairGuard,
 ) (int, string, error) {
+	if err := s.checkReady(); err != nil {
+		return 0, "", err
+	}
 	if err := validateRepairTarget(target); err != nil {
 		return 0, "", err
 	}
@@ -224,11 +232,12 @@ func (s *Store) ApplyRepairGuarded(
 		return 0, "", err
 	}
 
-	set := "realm=?, layer=?, updated_at=?"
-	updateArgs := []any{target.Realm, target.Layer, time.Now().UnixMilli()}
+	now := s.now()
+	set := "realm=?, layer=?, updated_at=?, row_revision=row_revision+1"
+	updateArgs := []any{target.Realm, target.Layer, now}
 	if target.Audience != "" {
-		set = "realm=?, layer=?, audience=?, updated_at=?"
-		updateArgs = []any{target.Realm, target.Layer, target.Audience, time.Now().UnixMilli()}
+		set = "realm=?, layer=?, audience=?, updated_at=?, row_revision=row_revision+1"
+		updateArgs = []any{target.Realm, target.Layer, target.Audience, now}
 	}
 	updateArgs = append(updateArgs, args...)
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -236,12 +245,42 @@ func (s *Store) ApplyRepairGuarded(
 		return 0, backupPath, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	idRows, err := tx.QueryContext(ctx, `SELECT id FROM entries WHERE `+where, args...)
+	if err != nil {
+		return 0, backupPath, err
+	}
+	var affectedIDs []string
+	for idRows.Next() {
+		var id string
+		if err := idRows.Scan(&id); err != nil {
+			_ = idRows.Close()
+			return 0, backupPath, err
+		}
+		affectedIDs = append(affectedIDs, id)
+	}
+	_ = idRows.Close()
+	if err := idRows.Err(); err != nil {
+		return 0, backupPath, err
+	}
 	res, err := tx.ExecContext(ctx,
 		`UPDATE entries SET `+set+` WHERE `+where, updateArgs...)
 	if err != nil {
 		return 0, backupPath, err
 	}
 	n, _ := res.RowsAffected()
+	for _, id := range affectedIDs {
+		if err := s.invalidateSummariesForEntryTx(ctx, tx, id, "repair"); err != nil {
+			return 0, backupPath, err
+		}
+	}
+	if err := s.logOperation(ctx, tx, OperationLog{
+		Operation:     "repair",
+		Reason:        fmt.Sprintf("reclassify to realm=%s layer=%s", target.Realm, target.Layer),
+		AffectedCount: int(n),
+		CreatedAt:     now,
+	}); err != nil {
+		return 0, backupPath, err
+	}
 	if err := s.bumpRevision(ctx, tx); err != nil {
 		return 0, backupPath, err
 	}

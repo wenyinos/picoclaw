@@ -109,3 +109,76 @@ func TestLocatorCleanerReportsUnverifiableWithoutDeleting(t *testing.T) {
 		t.Fatalf("unverifiable cleanup changed history: %+v", history)
 	}
 }
+
+func TestLocatorCleanerIndexMultipleLocatorsAndSingleDigestPerField(t *testing.T) {
+	store, err := NewJSONLStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	ctx := context.Background()
+	key := "session-index"
+
+	msgs := []providers.Message{
+		{Role: "user", Content: "keep me"},
+		{Role: "user", Content: "remove content"},
+		{Role: "assistant", Content: "final answer", ReasoningContent: "remove reasoning"},
+		{Role: "assistant", ToolCalls: []providers.ToolCall{{
+			ID:       "call-args",
+			Function: &providers.FunctionCall{Name: "tool", Arguments: `{"k":"args-val"}`},
+		}}},
+		{Role: "assistant", ToolCalls: []providers.ToolCall{{
+			ID:       "call-text",
+			Function: &providers.FunctionCall{Name: "memory", Arguments: `{"text":"tool-text-val"}`},
+		}}},
+	}
+	for _, msg := range msgs {
+		if err := store.AddFullMessage(ctx, key, msg); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	digestCalls := 0
+	countingDigest := func(text string) string {
+		digestCalls++
+		return testDigest(text)
+	}
+	cleaner := NewLocatorCleaner(store, countingDigest)
+	locators := []memstore.SourceLocator{
+		{SessionKey: key, EvidenceHMAC: testDigest("remove content"), RootType: "jsonl.content"},
+		{SessionKey: key, EvidenceHMAC: testDigest("remove reasoning"), RootType: "jsonl.reasoning"},
+		{SessionKey: key, EvidenceHMAC: testDigest(`{"k":"args-val"}`), RootType: "jsonl.tool_args"},
+		{SessionKey: key, EvidenceHMAC: testDigest("tool-text-val"), RootType: "jsonl.tool_text"},
+		{SessionKey: key, EvidenceHMAC: testDigest("missing"), RootType: "jsonl.content"},
+	}
+	outcome, err := cleaner.CleanLocators(ctx, locators)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outcome.Removed != 4 || outcome.Unavailable != 1 || outcome.Sessions != 1 {
+		t.Fatalf("outcome = %+v", outcome)
+	}
+	if len(outcome.Receipts) != len(locators) {
+		t.Fatalf("receipts len = %d, want %d", len(outcome.Receipts), len(locators))
+	}
+	for i := 0; i < 4; i++ {
+		if outcome.Receipts[i].State != memstore.ReceiptRemoved {
+			t.Fatalf("receipt[%d] = %+v, want removed", i, outcome.Receipts[i])
+		}
+	}
+	if outcome.Receipts[4].State != memstore.ReceiptUnavailable {
+		t.Fatalf("receipt[4] = %+v, want unavailable", outcome.Receipts[4])
+	}
+	// With O(M+L) indexing each field is hashed at most once per message.
+	// Expected: 3 contents + 1 reasoning + 2 tool_args + 2 tool_text string values = 8.
+	if digestCalls != 8 {
+		t.Fatalf("digestCalls = %d, want 8", digestCalls)
+	}
+	history, err := store.GetHistory(ctx, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(history) != 1 || history[0].Content != "keep me" {
+		t.Fatalf("history = %+v", history)
+	}
+}

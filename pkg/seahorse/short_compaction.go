@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"time"
+	"unicode/utf8"
 
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/providers"
@@ -35,11 +36,12 @@ func (e *CompactionEngine) NeedsCompaction(ctx context.Context, convID int64, co
 	return tokens >= threshold, nil
 }
 
-// Close cancels the shutdown context, stopping async goroutines.
+// Close cancels the shutdown context and waits for async compaction goroutines.
 func (e *CompactionEngine) Close() {
 	if e.shutdownCancel != nil {
 		e.shutdownCancel()
 	}
+	e.wg.Wait()
 }
 
 // Compact runs leaf compaction (sync) and optionally condensed compaction.
@@ -77,7 +79,9 @@ func (e *CompactionEngine) Compact(ctx context.Context, convID int64, input Comp
 	if input.Force || (tokensBefore > budget && budget > 0) {
 		// Launch async condensed compaction with dedup
 		if _, loaded := e.condensing.LoadOrStore(convID, struct{}{}); !loaded {
+			e.wg.Add(1)
 			go func() {
+				defer e.wg.Done()
 				defer e.condensing.Delete(convID)
 				sessionKey, lookupErr := e.store.GetSessionKeyByConversation(e.shutdownCtx, convID)
 				if lookupErr != nil {
@@ -489,8 +493,8 @@ func (e *CompactionEngine) selectShallowestCondensationCandidate(
 		minFanout = CondensedMinFanoutHard
 	}
 
-	// Track depth groups
-	depthGroups := make(map[int][]ContextItem)
+	// Track depth groups with loaded summaries to avoid fetching each summary twice.
+	depthGroups := make(map[int][]Summary)
 	for i := 0; i < tailStartIdx; i++ {
 		item := items[i]
 		if item.ItemType != "summary" {
@@ -500,7 +504,7 @@ func (e *CompactionEngine) selectShallowestCondensationCandidate(
 		if err != nil {
 			continue
 		}
-		depthGroups[sum.Depth] = append(depthGroups[sum.Depth], item)
+		depthGroups[sum.Depth] = append(depthGroups[sum.Depth], *sum)
 	}
 
 	// Find shallowest depth with enough candidates
@@ -514,16 +518,7 @@ func (e *CompactionEngine) selectShallowestCondensationCandidate(
 	for _, depth := range depths {
 		group := depthGroups[depth]
 		if len(group) >= minFanout {
-			// Load summaries
-			var result []Summary
-			for _, item := range group[:minFanout] {
-				sum, err := e.store.GetSummary(ctx, item.SummaryID)
-				if err != nil {
-					continue
-				}
-				result = append(result, *sum)
-			}
-			return result, nil
+			return group[:minFanout], nil
 		}
 	}
 
@@ -860,6 +855,20 @@ Output requirements:
 </conversation_segment>`, targetTokens, prev, sourceText)
 }
 
+func truncateUTF8Bytes(s string, maxBytes int) string {
+	if maxBytes <= 0 {
+		return ""
+	}
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
+}
+
 func truncateSummary(messages []Message) string {
 	content := ""
 	for _, m := range messages {
@@ -869,9 +878,7 @@ func truncateSummary(messages []Message) string {
 		}
 		content += c + "\n"
 	}
-	if len(content) > 2048 {
-		content = content[:2048]
-	}
+	content = truncateUTF8Bytes(content, 2048)
 	content += fmt.Sprintf("\n[Truncated from %d messages]", len(messages))
 	return content
 }
@@ -881,9 +888,7 @@ func truncateCondensedSummaries(summaries []Summary) string {
 	for _, s := range summaries {
 		content += s.Content + "\n"
 	}
-	if len(content) > 2048 {
-		content = content[:2048]
-	}
+	content = truncateUTF8Bytes(content, 2048)
 	content += fmt.Sprintf("\n[Condensed from %d summaries]", len(summaries))
 	return content
 }

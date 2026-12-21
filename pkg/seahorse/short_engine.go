@@ -74,6 +74,7 @@ type CompactionEngine struct {
 	config         Config
 	complete       CompleteFn
 	condensing     sync.Map // map[int64]struct{} — dedup for async condensed goroutines
+	wg             sync.WaitGroup
 	shutdownCtx    context.Context
 	shutdownCancel context.CancelFunc
 	sessionLock    func(string) *sync.Mutex
@@ -109,6 +110,7 @@ func NewEngine(config Config, completeFn CompleteFn) (*Engine, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open db: %w", err)
 	}
+	db.SetMaxOpenConns(1)
 
 	// Configure SQLite for concurrent access
 	if _, err := db.Exec("PRAGMA journal_mode = WAL;"); err != nil {
@@ -269,6 +271,10 @@ func (e *Engine) Ingest(ctx context.Context, sessionKey string, messages []Messa
 	mu.Lock()
 	defer mu.Unlock()
 
+	return e.ingestLocked(ctx, sessionKey, messages)
+}
+
+func (e *Engine) ingestLocked(ctx context.Context, sessionKey string, messages []Message) (*IngestResult, error) {
 	conv, err := e.store.GetOrCreateConversation(ctx, sessionKey)
 	if err != nil {
 		return nil, fmt.Errorf("get conversation: %w", err)
@@ -444,6 +450,10 @@ func (e *Engine) Bootstrap(ctx context.Context, sessionKey string, messages []Me
 		return nil
 	}
 
+	mu := e.getSessionMutex(sessionKey)
+	mu.Lock()
+	defer mu.Unlock()
+
 	conv, err := e.store.GetOrCreateConversation(ctx, sessionKey)
 	if err != nil {
 		return fmt.Errorf("bootstrap: get conversation: %w", err)
@@ -506,18 +516,18 @@ func (e *Engine) Bootstrap(ctx context.Context, sessionKey string, messages []Me
 		if messagesMatch(dbMsgs[i], messages[i], messageMatchOptions{}) {
 			anchor = i
 		} else {
-			// Mismatch detected - log details and rebuild
+			// Mismatch detected - log metadata only (do not log message body)
 			logger.InfoCF("seahorse", "bootstrap: mismatch detected", map[string]any{
-				"conv_id":        conv.ConversationID,
-				"index":          i,
-				"db_role":        dbMsgs[i].Role,
-				"db_content":     truncate(dbMsgs[i].Content, 50),
-				"db_parts":       len(dbMsgs[i].Parts),
-				"db_model_name":  dbMsgs[i].ModelName,
-				"msg_role":       messages[i].Role,
-				"msg_content":    truncate(messages[i].Content, 50),
-				"msg_parts":      len(messages[i].Parts),
-				"msg_model_name": messages[i].ModelName,
+				"conv_id":         conv.ConversationID,
+				"index":           i,
+				"db_role":         dbMsgs[i].Role,
+				"db_content_len":  len(dbMsgs[i].Content),
+				"db_parts":        len(dbMsgs[i].Parts),
+				"db_model_name":   dbMsgs[i].ModelName,
+				"msg_role":        messages[i].Role,
+				"msg_content_len": len(messages[i].Content),
+				"msg_parts":       len(messages[i].Parts),
+				"msg_model_name":  messages[i].ModelName,
 			})
 			break
 		}
@@ -544,7 +554,7 @@ func (e *Engine) Bootstrap(ctx context.Context, sessionKey string, messages []Me
 		// Re-ingest from anchor+1 to end
 		delta := messages[anchor+1:]
 		if len(delta) > 0 {
-			_, err := e.Ingest(ctx, sessionKey, delta)
+			_, err := e.ingestLocked(ctx, sessionKey, delta)
 			if err != nil {
 				return fmt.Errorf("bootstrap: re-ingest: %w", err)
 			}
@@ -556,7 +566,7 @@ func (e *Engine) Bootstrap(ctx context.Context, sessionKey string, messages []Me
 	if anchor >= 0 && anchor < len(messages)-1 {
 		delta := messages[anchor+1:]
 		if len(delta) > 0 {
-			_, err := e.Ingest(ctx, sessionKey, delta)
+			_, err := e.ingestLocked(ctx, sessionKey, delta)
 			if err != nil {
 				return fmt.Errorf("bootstrap: ingest delta: %w", err)
 			}
@@ -574,14 +584,14 @@ func (e *Engine) Bootstrap(ctx context.Context, sessionKey string, messages []Me
 		}
 		// Re-ingest everything
 		if len(messages) > 0 {
-			_, err := e.Ingest(ctx, sessionKey, messages)
+			_, err := e.ingestLocked(ctx, sessionKey, messages)
 			if err != nil {
 				return fmt.Errorf("bootstrap: re-ingest all: %w", err)
 			}
 		}
 	} else if anchor == -1 && len(dbMsgs) == 0 {
 		// DB is empty, ingest everything
-		_, err := e.Ingest(ctx, sessionKey, messages)
+		_, err := e.ingestLocked(ctx, sessionKey, messages)
 		if err != nil {
 			return fmt.Errorf("bootstrap: ingest all: %w", err)
 		}
@@ -758,12 +768,16 @@ func (e *Engine) repairBootstrapCreatedAt(ctx context.Context, dbMsgs, messages 
 	return true, nil
 }
 
-// truncate shortens a string for logging.
+// truncate shortens a string for logging without splitting multi-byte UTF-8 runes.
 func truncate(s string, maxLen int) string {
-	if len(s) <= maxLen {
+	if maxLen <= 0 {
+		return ""
+	}
+	runes := []rune(s)
+	if len(runes) <= maxLen {
 		return s
 	}
-	return s[:maxLen] + "..."
+	return string(runes[:maxLen]) + "..."
 }
 
 type messageMatchOptions struct {

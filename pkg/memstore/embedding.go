@@ -31,11 +31,83 @@ func (s *Store) HasEmbeddingTable(ctx context.Context) bool {
 	return s.embeddingTableExists(ctx)
 }
 
+func (s *Store) invalidateEmbeddingCache() {
+	s.embedCacheMu.Lock()
+	s.embedTableExists = false
+	s.embedTableChecked = false
+	s.embedTableCheckedRev = 0
+	s.embedChunkTableExists = false
+	s.embedChunkTableChecked = false
+	s.embedChunkTableCheckedRev = 0
+	s.unchunkedCacheRev = 0
+	s.unchunkedCache = nil
+	s.embedCacheMu.Unlock()
+}
+
 func (s *Store) embeddingTableExists(ctx context.Context) bool {
+	rev := s.revision.Load()
+	s.embedCacheMu.RLock()
+	if s.embedTableExists {
+		s.embedCacheMu.RUnlock()
+		return true
+	}
+	if s.embedTableChecked && s.embedTableCheckedRev == rev {
+		s.embedCacheMu.RUnlock()
+		return false
+	}
+	s.embedCacheMu.RUnlock()
+
 	var one int
 	err := s.db.QueryRowContext(ctx,
 		`SELECT 1 FROM sqlite_master WHERE type='table' AND name='entry_embeddings'`).Scan(&one)
-	return err == nil
+	exists := err == nil
+
+	s.embedCacheMu.Lock()
+	if exists {
+		s.embedTableExists = true
+	}
+	s.embedTableChecked = true
+	s.embedTableCheckedRev = rev
+	s.embedCacheMu.Unlock()
+	return exists
+}
+
+// hasUnchunkedEntries reports whether any active entry still has a current
+// whole-entry embedding without a corresponding chunk set for the model. The
+// result is cached per (revision, model) so fully chunked stores skip the
+// secondary full-table scan.
+func (s *Store) hasUnchunkedEntries(ctx context.Context, model string) bool {
+	rev := s.revision.Load()
+	s.embedCacheMu.RLock()
+	if s.unchunkedCacheRev == rev && s.unchunkedCache != nil {
+		if v, ok := s.unchunkedCache[model]; ok {
+			s.embedCacheMu.RUnlock()
+			return v
+		}
+	}
+	s.embedCacheMu.RUnlock()
+
+	var one int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT 1
+		 FROM entry_embeddings ee
+		 JOIN entries e ON e.id=ee.entry_id
+		 WHERE e.status='active' AND ee.model=? AND ee.content_hash=e.content_hash
+		   AND NOT EXISTS (
+		     SELECT 1 FROM entry_embedding_chunks c
+		     WHERE c.entry_id=e.id AND c.model=ee.model AND c.content_hash=e.content_hash
+		   )
+		 LIMIT 1`, model).Scan(&one)
+	has := err == nil
+
+	s.embedCacheMu.Lock()
+	if s.unchunkedCacheRev != rev || s.unchunkedCache == nil {
+		s.unchunkedCacheRev = rev
+		s.unchunkedCache = make(map[string]bool)
+	}
+	s.unchunkedCache[model] = has
+	s.embedCacheMu.Unlock()
+	return has
 }
 
 // PendingEmbeddingEntries lists active entries whose stored vector for the
@@ -182,7 +254,7 @@ func (s *Store) searchSemantic(
 		// Entries that do not have a current chunk set yet keep using their
 		// whole-entry vector during the gradual backfill. Once an entry has
 		// chunks, only chunk scores participate (the threshold is not bypassed).
-		if hasEntryTable {
+		if hasEntryTable && s.hasUnchunkedEntries(ctx, model) {
 			fallback, err := s.searchSemanticEntryVectors(
 				ctx, queryVector, model, topK, minScore, base, args, true)
 			if err != nil {
@@ -234,6 +306,7 @@ func (s *Store) searchSemanticEntryVectors(
 		return nil, err
 	}
 	defer rows.Close()
+	queryNorm := vectorNorm(queryVector)
 	hits := []struct {
 		id  string
 		hit semanticHit
@@ -244,11 +317,11 @@ func (s *Store) searchSemanticEntryVectors(
 		if err := rows.Scan(&id, &blob); err != nil {
 			return nil, err
 		}
-		vec := decodeVector(blob)
-		score := cosineSimilarity(queryVector, vec)
+		score := cosineSimilarityBlob(queryVector, queryNorm, blob)
 		if score < minScore {
 			continue
 		}
+		vec := decodeVector(blob)
 		hits = append(hits, struct {
 			id  string
 			hit semanticHit
@@ -309,6 +382,34 @@ func decodeVector(blob []byte) []float32 {
 		out[i] = math.Float32frombits(binary.LittleEndian.Uint32(blob[i*4:]))
 	}
 	return out
+}
+
+// vectorNorm returns the L2 norm of a float32 vector.
+func vectorNorm(v []float32) float64 {
+	var sum float64
+	for i := range v {
+		x := float64(v[i])
+		sum += x * x
+	}
+	return math.Sqrt(sum)
+}
+
+// cosineSimilarityBlob computes cosine similarity directly from a little-endian
+// float32 BLOB without allocating a decoded []float32 slice.
+func cosineSimilarityBlob(query []float32, queryNorm float64, blob []byte) float64 {
+	if len(query) == 0 || queryNorm == 0 || len(blob) != len(query)*4 {
+		return 0
+	}
+	var dot, nb float64
+	for i := range query {
+		vb := float64(math.Float32frombits(binary.LittleEndian.Uint32(blob[i*4:])))
+		dot += float64(query[i]) * vb
+		nb += vb * vb
+	}
+	if nb == 0 {
+		return 0
+	}
+	return dot / (queryNorm * math.Sqrt(nb))
 }
 
 // cosineSimilarity returns the cosine similarity of two vectors, or 0 when

@@ -170,12 +170,32 @@ func ApplyPendingFullRestore(ctx context.Context, home, configPath string) (Rest
 	if pending == nil {
 		return RestoreReport{}, nil
 	}
-	baseLock, err := acquireFullRestoreBaseLock(ctx, home, restoreLockWait)
+	targetWorkspace := resolveTargetWorkspace(home, pending.TargetWorkspace)
+	restoreDBPath := memstore.ResolveDBPath(targetWorkspace, pending.MemoryDBPath)
+	acquireRestoreLock := func(workspace, dbPath string) (*resourcelock.Handle, error) {
+		handle, lockErr := resourcelock.Acquire(ctx, fullLockDir(home), restoreLockWait,
+			resourcelock.PathSpec(home, resourcelock.Exclusive),
+			resourcelock.PathSpec(filepath.Join(home, backupDirName), resourcelock.Exclusive),
+			resourcelock.PathSpec(configPath, resourcelock.Exclusive),
+			resourcelock.PathSpec(workspace, resourcelock.Exclusive),
+			resourcelock.PathSpec(filepath.Dir(dbPath), resourcelock.Exclusive),
+			resourcelock.PathSpec(dbPath, resourcelock.Exclusive),
+		)
+		if lockErr != nil {
+			return nil, fmt.Errorf("statebackup: another full backup or restore is running: %w", lockErr)
+		}
+		return handle, nil
+	}
+	restoreLock, err := acquireRestoreLock(targetWorkspace, restoreDBPath)
 	if err != nil {
 		return RestoreReport{}, err
 	}
-	defer baseLock.Release()
-	// Re-read under the lock: another process may have consumed the request.
+	defer func() {
+		if restoreLock != nil {
+			restoreLock.Release()
+		}
+	}()
+	// Re-read under the lock: another process may have consumed or updated the request.
 	pending, err = readPending(home)
 	if err != nil {
 		return RestoreReport{}, err
@@ -183,18 +203,24 @@ func ApplyPendingFullRestore(ctx context.Context, home, configPath string) (Rest
 	if pending == nil {
 		return RestoreReport{}, nil
 	}
-	targetWorkspace := resolveTargetWorkspace(home, pending.TargetWorkspace)
-	restoreDBPath := memstore.ResolveDBPath(targetWorkspace, pending.MemoryDBPath)
-	restoreDataLock, err := resourcelock.Acquire(ctx, fullLockDir(home), restoreLockWait,
-		resourcelock.PathSpec(configPath, resourcelock.Exclusive),
-		resourcelock.PathSpec(targetWorkspace, resourcelock.Exclusive),
-		resourcelock.PathSpec(filepath.Dir(restoreDBPath), resourcelock.Exclusive),
-		resourcelock.PathSpec(restoreDBPath, resourcelock.Exclusive),
-	)
-	if err != nil {
-		return RestoreReport{}, fmt.Errorf("statebackup: another full backup or restore is running: %w", err)
+	nextWorkspace := resolveTargetWorkspace(home, pending.TargetWorkspace)
+	nextDBPath := memstore.ResolveDBPath(nextWorkspace, pending.MemoryDBPath)
+	if nextWorkspace != targetWorkspace || nextDBPath != restoreDBPath {
+		restoreLock.Release()
+		restoreLock = nil
+		targetWorkspace, restoreDBPath = nextWorkspace, nextDBPath
+		restoreLock, err = acquireRestoreLock(targetWorkspace, restoreDBPath)
+		if err != nil {
+			return RestoreReport{}, err
+		}
+		pending, err = readPending(home)
+		if err != nil {
+			return RestoreReport{}, err
+		}
+		if pending == nil {
+			return RestoreReport{}, nil
+		}
 	}
-	defer restoreDataLock.Release()
 	configWriteLock, err := config.AcquireConfigLock(ctx, configPath, resourcelock.Exclusive, restoreLockWait)
 	if err != nil {
 		return RestoreReport{}, fmt.Errorf("statebackup: wait for config writer before restore: %w", err)

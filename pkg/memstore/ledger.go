@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -25,12 +26,22 @@ import (
 // The ledger never stores memory text. Selectors are versioned HMAC digests;
 // target manifests only carry identifiers and locating hints.
 type ForgetLedger struct {
-	db    *sql.DB
-	path  string
-	uuid  string
-	keyID string
-	key   []byte
-	mu    sync.Mutex
+	db        *sql.DB
+	path      string
+	uuid      string
+	keyID     string
+	key       []byte
+	mu        sync.Mutex
+	changeSeq atomic.Int64
+}
+
+// ChangeSeq increases after every committed write to forget_journal or
+// forget_receipts, allowing callers to invalidate read caches safely.
+func (l *ForgetLedger) ChangeSeq() int64 {
+	if l == nil {
+		return 0
+	}
+	return l.changeSeq.Load()
 }
 
 // ForgetIntent is one journal row.
@@ -407,6 +418,7 @@ func (l *ForgetLedger) RecordIntent(ctx context.Context, in ForgetIntent) (Forge
 	if err := tx.Commit(); err != nil {
 		return ForgetIntent{}, err
 	}
+	l.changeSeq.Add(1)
 	return in, nil
 }
 
@@ -427,6 +439,7 @@ func (l *ForgetLedger) MarkApplied(ctx context.Context, seq, appliedSeq int64) e
 	if n == 0 {
 		return fmt.Errorf("memstore: forget intent %d is not markable applied", seq)
 	}
+	l.changeSeq.Add(1)
 	return nil
 }
 
@@ -445,6 +458,7 @@ func (l *ForgetLedger) MarkBlocked(ctx context.Context, seq int64, reason string
 	if n == 0 {
 		return fmt.Errorf("memstore: forget intent %d is not markable blocked", seq)
 	}
+	l.changeSeq.Add(1)
 	return nil
 }
 
@@ -633,7 +647,11 @@ func (l *ForgetLedger) SaveReceipts(ctx context.Context, intent ForgetIntent, re
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	l.changeSeq.Add(1)
+	return nil
 }
 
 // HasDigest reports whether a digest was ever forgotten. It is the cross-
@@ -694,12 +712,23 @@ func (s *Store) VerifyLedgerBackup(backupPath string) (map[string]any, error) {
 		return nil, fmt.Errorf("memstore: read ledger backup: %w", err)
 	}
 	// Verify a copy so a read-only backup directory and sidecar files are not
-	// touched by opening the ledger in WAL mode.
-	tmpDir, err := os.MkdirTemp("", "picoclaw-ledger-verify-*")
+	// touched by opening the ledger in WAL mode. Keep the copy beside the
+	// ledger (or database) instead of the shared system temp directory.
+	baseDir := filepath.Dir(s.ledgerPath)
+	if strings.TrimSpace(s.ledgerPath) == "" {
+		baseDir = filepath.Dir(s.path)
+	}
+	if err := os.MkdirAll(baseDir, 0o700); err != nil {
+		return nil, err
+	}
+	tmpDir, err := os.MkdirTemp(baseDir, ".picoclaw-ledger-verify-*")
 	if err != nil {
 		return nil, err
 	}
 	defer os.RemoveAll(tmpDir)
+	if err := os.Chmod(tmpDir, 0o700); err != nil {
+		return nil, err
+	}
 	tmpPath := filepath.Join(tmpDir, "forget-ledger.db")
 	if err := os.WriteFile(tmpPath, data, 0o600); err != nil {
 		return nil, err

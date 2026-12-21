@@ -36,7 +36,24 @@ type Store struct {
 	clock          func() int64
 	// pendingMigration marks an existing database that needs an explicit
 	// v3→v4 upgrade. Every read/write path fails closed while it is set.
-	pendingMigration bool
+	pendingMigration atomic.Bool
+
+	embedCacheMu              sync.RWMutex
+	embedTableExists          bool
+	embedTableChecked         bool
+	embedTableCheckedRev      int64
+	embedChunkTableExists     bool
+	embedChunkTableChecked    bool
+	embedChunkTableCheckedRev int64
+	unchunkedCacheRev         int64
+	unchunkedCache            map[string]bool
+
+	recoveryCacheMu    sync.RWMutex
+	recoveryCacheValid bool
+	recoveryCacheKey   recoveryCacheKey
+	recoveryCacheVal   RecoveryStatus
+
+	usageClosed bool
 	// companionMoodHalfLife is refreshed by OpenForWorkspace so config changes
 	// apply to cached stores without reopening the database.
 	companionMoodHalfLife    atomic.Int64
@@ -55,12 +72,12 @@ var ErrMigrationRequired = errors.New(
 // PendingMigration reports whether the store opened in fail-closed mode
 // because the database needs an explicit migration.
 func (s *Store) PendingMigration() bool {
-	return s != nil && s.pendingMigration
+	return s != nil && s.pendingMigration.Load()
 }
 
 // checkReady gates ordinary memory operations on a migrated schema.
 func (s *Store) checkReady() error {
-	if s != nil && s.pendingMigration {
+	if s != nil && s.pendingMigration.Load() {
 		return ErrMigrationRequired
 	}
 	return nil
@@ -365,7 +382,8 @@ func (s *Store) bootstrapFresh(ctx context.Context) error {
 		return err
 	}
 	s.openedSchema = CurrentSchemaVersion
-	s.pendingMigration = false
+	s.pendingMigration.Store(false)
+	s.invalidateEmbeddingCache()
 	return nil
 }
 
@@ -389,10 +407,10 @@ func (s *Store) checkReadiness(ctx context.Context) error {
 	fts := ftsPlan{available: tokenizer != "none", tokenizer: tokenizer}
 	plan := s.planV4(ctx)
 	if version == CurrentSchemaVersion && plan.complete() && s.ftsCompleteLocked(ctx, fts) {
-		s.pendingMigration = false
+		s.pendingMigration.Store(false)
 		return nil
 	}
-	s.pendingMigration = true
+	s.pendingMigration.Store(true)
 	return nil
 }
 
@@ -432,6 +450,9 @@ func (s *Store) Close() error {
 	if s == nil || s.db == nil {
 		return nil
 	}
+	s.usageMu.Lock()
+	s.usageClosed = true
+	s.usageMu.Unlock()
 	s.usageWG.Wait()
 	s.flushUsage(context.Background())
 	_, _ = s.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -532,7 +553,9 @@ func scanEntry(row scanner) (Entry, error) {
 	}
 	e.PinnedCore = pinned == 1
 	e.Attributes = map[string]any{}
-	_ = json.Unmarshal([]byte(attrs), &e.Attributes)
+	if attrs != "" && attrs != "{}" {
+		_ = json.Unmarshal([]byte(attrs), &e.Attributes)
+	}
 	return e, nil
 }
 
@@ -1111,6 +1134,9 @@ func (s *Store) Get(ctx context.Context, id string) (*Entry, error) {
 				src.UserConfirmed = confirmed == 1
 				e.Sources = append(e.Sources, src)
 			}
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
 		}
 	}
 	return &e, nil

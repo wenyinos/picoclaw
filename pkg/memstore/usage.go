@@ -12,6 +12,10 @@ func (s *Store) RecordUsage(ids []string) {
 		return
 	}
 	s.usageMu.Lock()
+	if s.usageClosed {
+		s.usageMu.Unlock()
+		return
+	}
 	if s.usage == nil {
 		s.usage = make(map[string]int)
 	}
@@ -24,11 +28,11 @@ func (s *Store) RecordUsage(ids []string) {
 	startFlush := shouldFlush && !s.usageFlushing
 	if startFlush {
 		s.usageFlushing = true
+		s.usageWG.Add(1)
 	}
 	s.usageMu.Unlock()
 
 	if startFlush {
-		s.usageWG.Add(1)
 		go func() {
 			defer s.usageWG.Done()
 			s.flushUsage(context.Background())

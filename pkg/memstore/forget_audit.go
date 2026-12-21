@@ -2,8 +2,6 @@ package memstore
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 )
 
 // ForgetAuditItem is metadata-only: it never includes memory text.
@@ -60,6 +58,51 @@ func (s *Store) AuditHistoricalForgets(ctx context.Context, limit int) (ForgetAu
 		return ForgetAuditReport{}, err
 	}
 	report := ForgetAuditReport{Items: items}
+	type entryMeta struct {
+		domainID string
+		revision int64
+	}
+	uniqueIDs := make([]string, 0, len(report.Items))
+	seen := make(map[string]bool, len(report.Items))
+	for _, item := range report.Items {
+		if item.TargetID == "" || seen[item.TargetID] {
+			continue
+		}
+		seen[item.TargetID] = true
+		uniqueIDs = append(uniqueIDs, item.TargetID)
+	}
+	metaByID := make(map[string]entryMeta, len(uniqueIDs))
+	const batchSize = 400
+	for start := 0; start < len(uniqueIDs); start += batchSize {
+		end := start + batchSize
+		if end > len(uniqueIDs) {
+			end = len(uniqueIDs)
+		}
+		chunk := uniqueIDs[start:end]
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			args[i] = id
+		}
+		eRows, err := s.db.QueryContext(ctx,
+			`SELECT id,domain_id,row_revision FROM entries WHERE id IN (`+placeholders(len(chunk))+`)`, args...)
+		if err != nil {
+			return ForgetAuditReport{}, err
+		}
+		for eRows.Next() {
+			var id, domainID string
+			var revision int64
+			if err := eRows.Scan(&id, &domainID, &revision); err != nil {
+				_ = eRows.Close()
+				return ForgetAuditReport{}, err
+			}
+			metaByID[id] = entryMeta{domainID: domainID, revision: revision}
+		}
+		if err := eRows.Err(); err != nil {
+			_ = eRows.Close()
+			return ForgetAuditReport{}, err
+		}
+		_ = eRows.Close()
+	}
 	for i := range report.Items {
 		item := &report.Items[i]
 		report.Total++
@@ -67,23 +110,16 @@ func (s *Store) AuditHistoricalForgets(ctx context.Context, limit int) (ForgetAu
 			report.MissingTarget++
 			continue
 		}
-		var domainID string
-		var revision int64
-		err := s.db.QueryRowContext(ctx,
-			`SELECT domain_id,row_revision FROM entries WHERE id=?`, item.TargetID).
-			Scan(&domainID, &revision)
-		if errors.Is(err, sql.ErrNoRows) {
+		meta, ok := metaByID[item.TargetID]
+		if !ok {
 			report.TargetsGone++
 			continue
 		}
-		if err != nil {
-			return ForgetAuditReport{}, err
-		}
 		item.TargetExists = true
-		item.DomainID = domainID
-		item.RowRevision = revision
+		item.DomainID = meta.domainID
+		item.RowRevision = meta.revision
 		report.TargetsPresent++
-		if domainID != DomainLegacyUnassigned {
+		if meta.domainID != DomainLegacyUnassigned {
 			report.NonLegacy++
 		}
 	}

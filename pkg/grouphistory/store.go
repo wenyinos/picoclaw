@@ -427,6 +427,25 @@ func (s *Store) ensureGroupTx(tx *sql.Tx, in Inbound, now time.Time) (string, er
 	return id, nil
 }
 
+// truncateRunes truncates s to at most maxRunes Unicode code points without
+// splitting a multi-byte UTF-8 sequence.
+func truncateRunes(s string, maxRunes int) (string, bool) {
+	if maxRunes <= 0 {
+		return "", s != ""
+	}
+	if len(s) <= maxRunes {
+		return s, false
+	}
+	count := 0
+	for i := range s {
+		if count == maxRunes {
+			return s[:i], true
+		}
+		count++
+	}
+	return s, false
+}
+
 // Capture stores one message and queues attachment copies.
 func (s *Store) Capture(in Inbound) error {
 	if s == nil {
@@ -441,10 +460,7 @@ func (s *Store) Capture(in Inbound) error {
 	if sent.Before(cutoff) {
 		return nil
 	}
-	text := in.Text
-	if len(text) > maxMessageChars {
-		text = text[:maxMessageChars]
-	}
+	text, _ := truncateRunes(in.Text, maxMessageChars)
 	platformID := strings.TrimSpace(in.PlatformMessageID)
 	if platformID == "" {
 		sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%s|%d|%s", in.Channel, in.GroupID, sent.UnixNano(), text)))
@@ -557,15 +573,15 @@ func (s *Store) copyAttachments(job captureJob) {
 		s.markAttachments(job, "failed", err.Error())
 		return
 	}
+	// The capture path uses the platform message ID for attachment IDs;
+	// resolve it once from the row to stay consistent without querying per attachment.
+	var platformID string
+	_ = s.db.QueryRow(`SELECT platform_message_id FROM messages WHERE id = ?`, job.messageRow).Scan(&platformID)
 	for _, att := range job.attachments {
 		attID := attachmentID(job.groupID, fmt.Sprintf("%d", job.messageRow), att.Key)
 		if att.Key == "" {
 			attID = attachmentID(job.groupID, fmt.Sprintf("%d", job.messageRow), "media")
 		}
-		// The capture path uses the platform message ID for attachment IDs;
-		// resolve it from the row to stay consistent.
-		var platformID string
-		_ = s.db.QueryRow(`SELECT platform_message_id FROM messages WHERE id = ?`, job.messageRow).Scan(&platformID)
 		if platformID != "" {
 			attID = attachmentID(job.groupID, platformID, att.Key)
 		}
@@ -636,9 +652,9 @@ func (s *Store) writeLimited(dest string, src io.Reader) (int64, error) {
 }
 
 func (s *Store) markAttachments(job captureJob, status, msg string) {
+	var platformID string
+	_ = s.db.QueryRow(`SELECT platform_message_id FROM messages WHERE id = ?`, job.messageRow).Scan(&platformID)
 	for _, att := range job.attachments {
-		var platformID string
-		_ = s.db.QueryRow(`SELECT platform_message_id FROM messages WHERE id = ?`, job.messageRow).Scan(&platformID)
 		s.markAttachment(attachmentID(job.groupID, platformID, att.Key), status, msg)
 	}
 }
@@ -785,10 +801,7 @@ func (s *Store) Query(channel, scope, platformGroupID string, q Query) (Result, 
 			return res, err
 		}
 		m.SentAt = time.Unix(sent, 0)
-		if len(m.Text) > maxMessageChars {
-			m.Text = m.Text[:maxMessageChars]
-			m.TextTruncated = true
-		}
+		m.Text, m.TextTruncated = truncateRunes(m.Text, maxMessageChars)
 		if payload+len(m.Text) > maxQueryPayload && len(res.Messages) > 0 {
 			res.Truncated = true
 			break
@@ -800,6 +813,9 @@ func (s *Store) Query(channel, scope, platformGroupID string, q Query) (Result, 
 	if err := rows.Err(); err != nil {
 		return res, err
 	}
+	// Release the single SQLite connection before querying attachments; early
+	// break on maxQueryPayload leaves rows open until defer runs otherwise.
+	rows.Close()
 	if len(res.Messages) > limit {
 		res.Messages = res.Messages[:limit]
 		last = res.Messages[len(res.Messages)-1]
@@ -1012,6 +1028,10 @@ func (s *Store) Sweep(now time.Time) error {
 		if rel != "" {
 			files = append(files, rel)
 		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
 	}
 	rows.Close()
 	if _, err := s.db.Exec(`DELETE FROM messages WHERE sent_at < ?`, cutoff); err != nil {

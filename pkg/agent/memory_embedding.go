@@ -51,8 +51,9 @@ var (
 )
 
 type embeddingCacheEntry struct {
-	vector  []float32
-	expires time.Time
+	vector         []float32
+	effectiveModel string
+	expires        time.Time
 }
 
 // queryEmbeddingCache is a small FIFO cache keyed by model+query. Semantic
@@ -67,24 +68,24 @@ func newQueryEmbeddingCache() *queryEmbeddingCache {
 	return &queryEmbeddingCache{entries: map[string]embeddingCacheEntry{}}
 }
 
-func (c *queryEmbeddingCache) get(key string) ([]float32, bool) {
+func (c *queryEmbeddingCache) get(key string) ([]float32, string, bool) {
 	if c == nil {
-		return nil, false
+		return nil, "", false
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	entry, ok := c.entries[key]
 	if !ok {
-		return nil, false
+		return nil, "", false
 	}
 	if time.Now().After(entry.expires) {
 		delete(c.entries, key)
-		return nil, false
+		return nil, "", false
 	}
-	return entry.vector, true
+	return entry.vector, entry.effectiveModel, true
 }
 
-func (c *queryEmbeddingCache) put(key string, vector []float32) {
+func (c *queryEmbeddingCache) put(key string, vector []float32, effectiveModel string) {
 	if c == nil || len(vector) == 0 {
 		return
 	}
@@ -98,7 +99,11 @@ func (c *queryEmbeddingCache) put(key string, vector []float32) {
 		}
 		c.order = append(c.order, key)
 	}
-	c.entries[key] = embeddingCacheEntry{vector: vector, expires: time.Now().Add(embeddingCacheTTL)}
+	c.entries[key] = embeddingCacheEntry{
+		vector:         vector,
+		effectiveModel: effectiveModel,
+		expires:        time.Now().Add(embeddingCacheTTL),
+	}
 }
 
 // queryEmbeddingVector resolves the query vector for the semantic channel. It
@@ -112,16 +117,28 @@ func queryEmbeddingVector(ctx context.Context, cfg *config.Config, cache *queryE
 	if model == "" || strings.TrimSpace(query) == "" {
 		return nil, "", false
 	}
-	cacheKey := model + "\x00" + query
-	if vector, ok := cache.get(cacheKey); ok {
-		return vector, model, true
-	}
-	provider, providerName, effectiveModel, ok := embeddingProviderForConfig(cfg, model)
+	modelCfg, providerName, resolvedModelID, ok := resolveEmbeddingTarget(cfg, model)
 	if !ok {
 		return nil, "", false
 	}
-	if err := checkMemoryEgressFor(cfg, providerName, effectiveModel, true); err != nil {
+	if err := checkMemoryEgressFor(cfg, providerName, resolvedModelID, true); err != nil {
 		return nil, "", false
+	}
+	cacheKey := model + "\x00" + query
+	if vector, effectiveModel, ok := cache.get(cacheKey); ok {
+		if effectiveModel == "" {
+			effectiveModel = resolvedModelID
+		}
+		return vector, effectiveModel, true
+	}
+	provider, effectiveModel, ok := createEmbeddingProvider(modelCfg, model)
+	if !ok {
+		return nil, "", false
+	}
+	if effectiveModel != resolvedModelID {
+		if err := checkMemoryEgressFor(cfg, providerName, effectiveModel, true); err != nil {
+			return nil, "", false
+		}
 	}
 	callCtx, cancel := context.WithTimeout(ctx, embeddingQueryTimeout)
 	defer cancel()
@@ -134,16 +151,14 @@ func queryEmbeddingVector(ctx context.Context, cfg *config.Config, cache *queryE
 		}
 		return nil, "", false
 	}
-	cache.put(cacheKey, vectors[0])
+	cache.put(cacheKey, vectors[0], effectiveModel)
 	return vectors[0], effectiveModel, true
 }
 
-// embeddingProviderForConfig resolves a model_list entry into a provider that
-// supports the OpenAI-compatible /embeddings endpoint. Non-compatible
-// protocols fail the type assertion and disable the channel gracefully. The
-// returned model ID is the value that must be sent to /embeddings (aliases in
-// memory.embedding_model are resolved through model_list first).
-func embeddingProviderForConfig(cfg *config.Config, model string) (providers.EmbeddingProvider, string, string, bool) {
+// resolveEmbeddingTarget resolves model_list metadata without constructing a
+// provider, so cache hits avoid allocating a temporary client while still
+// enforcing egress checks against the effective model ID.
+func resolveEmbeddingTarget(cfg *config.Config, model string) (*config.ModelConfig, string, string, bool) {
 	workspace := strings.TrimSpace(cfg.Agents.Defaults.Workspace)
 	if workspace == "" {
 		return nil, "", "", false
@@ -157,16 +172,41 @@ func embeddingProviderForConfig(cfg *config.Config, model string) (providers.Emb
 	if err != nil {
 		return nil, "", "", false
 	}
+	_, modelID := providers.ExtractProtocol(modelCfg)
+	if strings.TrimSpace(modelID) == "" {
+		return nil, "", "", false
+	}
+	return modelCfg, resolved[0].Provider, modelID, true
+}
+
+func createEmbeddingProvider(modelCfg *config.ModelConfig, model string) (providers.EmbeddingProvider, string, bool) {
 	provider, modelID, err := providers.CreateProviderFromConfig(modelCfg)
 	if err != nil {
-		return nil, "", "", false
+		return nil, "", false
 	}
 	embedder, ok := provider.(providers.EmbeddingProvider)
 	if !ok {
 		logger.DebugCF("memory", "provider does not support embeddings", map[string]any{"model": model})
+		return nil, "", false
+	}
+	return embedder, modelID, true
+}
+
+// embeddingProviderForConfig resolves a model_list entry into a provider that
+// supports the OpenAI-compatible /embeddings endpoint. Non-compatible
+// protocols fail the type assertion and disable the channel gracefully. The
+// returned model ID is the value that must be sent to /embeddings (aliases in
+// memory.embedding_model are resolved through model_list first).
+func embeddingProviderForConfig(cfg *config.Config, model string) (providers.EmbeddingProvider, string, string, bool) {
+	modelCfg, providerName, _, ok := resolveEmbeddingTarget(cfg, model)
+	if !ok {
 		return nil, "", "", false
 	}
-	return embedder, resolved[0].Provider, modelID, true
+	embedder, modelID, ok := createEmbeddingProvider(modelCfg, model)
+	if !ok {
+		return nil, "", "", false
+	}
+	return embedder, providerName, modelID, true
 }
 
 // runEmbeddingJobs backfills and refreshes vectors in small batches. It is

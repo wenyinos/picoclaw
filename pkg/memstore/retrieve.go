@@ -167,13 +167,16 @@ func (s *Store) retrieveCandidates(ctx context.Context, opts SearchOptions, admi
 			hits, err := s.searchFTS(ctx, opts.Query, 100, base, args)
 			if err == nil {
 				ftsHits = len(hits)
+				missingIDs := make([]string, 0, len(hits))
 				for _, hit := range hits {
 					ftsRanks[hit.EntryID] = hit.Rank
-					if _, ok := byID[hit.EntryID]; ok {
-						continue
+					if _, ok := byID[hit.EntryID]; !ok {
+						missingIDs = append(missingIDs, hit.EntryID)
 					}
-					if e, err := s.loadOne(ctx, hit.EntryID, base, args); err == nil {
-						addEntry(*e)
+				}
+				if loaded, err := s.loadEntriesByIDs(ctx, missingIDs, base, args); err == nil {
+					for _, e := range loaded {
+						addEntry(e)
 					}
 				}
 			}
@@ -182,18 +185,21 @@ func (s *Store) retrieveCandidates(ctx context.Context, opts SearchOptions, admi
 		// real fallback too (B09). The filter runs in SQL, so the LIMIT counts
 		// visible rows.
 		if len(likeTerms) > 0 || ftsHits < 5 {
+			var missingIDs []string
 			for _, term := range likeTerms {
 				ids, err := s.searchLike(ctx, term, 100, base, args)
 				if err != nil {
 					return nil, err
 				}
 				for _, id := range ids {
-					if _, ok := byID[id]; ok {
-						continue
+					if _, ok := byID[id]; !ok {
+						missingIDs = append(missingIDs, id)
 					}
-					if e, err := s.loadOne(ctx, id, base, args); err == nil {
-						addEntry(*e)
-					}
+				}
+			}
+			if loaded, err := s.loadEntriesByIDs(ctx, missingIDs, base, args); err == nil {
+				for _, e := range loaded {
+					addEntry(e)
 				}
 			}
 		}
@@ -212,12 +218,16 @@ func (s *Store) retrieveCandidates(ctx context.Context, opts SearchOptions, admi
 					for trows.Next() {
 						e, err := scanEntry(trows)
 						if err != nil {
-							break
+							_ = trows.Close()
+							return nil, err
 						}
 						addEntry(e)
 						temporalIDs[e.ID] = true
 					}
 					_ = trows.Close()
+					if err := trows.Err(); err != nil {
+						return nil, err
+					}
 				}
 			}
 		}
@@ -255,13 +265,17 @@ func (s *Store) retrieveCandidates(ctx context.Context, opts SearchOptions, admi
 			hits, err := s.searchSemantic(
 				ctx, opts.QueryVector, opts.EmbeddingModel, 20, semanticMin, base, args)
 			if err == nil {
+				missingIDs := make([]string, 0, len(hits))
 				for id, hit := range hits {
 					if _, ok := byID[id]; !ok {
-						if e, err := s.loadOne(ctx, id, base, args); err == nil {
-							addEntry(*e)
-						}
+						missingIDs = append(missingIDs, id)
 					}
 					semanticHits[id] = hit
+				}
+				if loaded, err := s.loadEntriesByIDs(ctx, missingIDs, base, args); err == nil {
+					for _, e := range loaded {
+						addEntry(e)
+					}
 				}
 			}
 		}
@@ -369,7 +383,17 @@ func (s *Store) retrieveCandidates(ctx context.Context, opts SearchOptions, admi
 		return scored[i].entry.ID < scored[j].entry.ID
 	})
 	scored = dedupeScored(scored)
-	scored = applyMMR(scored, 0.75)
+	mmrTopK := len(scored)
+	if opts.Limit > 0 {
+		offset := opts.Offset
+		if offset < 0 {
+			offset = 0
+		}
+		if k := maxInt((offset+opts.Limit)*4, 64); k < mmrTopK {
+			mmrTopK = k
+		}
+	}
+	scored = applyMMRTopK(scored, 0.75, mmrTopK)
 	if !admin && opts.IncludeFic {
 		scored = interleaveRealms(scored)
 	}
@@ -379,14 +403,59 @@ func (s *Store) retrieveCandidates(ctx context.Context, opts SearchOptions, admi
 	return scored, nil
 }
 
-func (s *Store) loadOne(ctx context.Context, id, base string, args []any) (*Entry, error) {
-	row := s.db.QueryRowContext(ctx,
-		`SELECT `+entryColumns+` FROM entries e WHERE e.id=? AND `+base, append([]any{id}, args...)...)
-	e, err := scanEntry(row)
-	if err != nil {
-		return nil, err
+func (s *Store) loadEntriesByIDs(ctx context.Context, ids []string, base string, args []any) (map[string]Entry, error) {
+	out := make(map[string]Entry, len(ids))
+	if len(ids) == 0 {
+		return out, nil
 	}
-	return &e, nil
+	unique := make([]string, 0, len(ids))
+	seen := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		unique = append(unique, id)
+	}
+	if len(unique) == 0 {
+		return out, nil
+	}
+	const batchSize = 200
+	for start := 0; start < len(unique); start += batchSize {
+		end := start + batchSize
+		if end > len(unique) {
+			end = len(unique)
+		}
+		batch := unique[start:end]
+		placeholders := strings.Repeat("?,", len(batch))
+		placeholders = placeholders[:len(placeholders)-1]
+		qargs := make([]any, 0, len(batch)+len(args))
+		for _, id := range batch {
+			qargs = append(qargs, id)
+		}
+		qargs = append(qargs, args...)
+		query := `SELECT ` + entryColumns + ` FROM entries e WHERE e.id IN (` + placeholders + `) AND ` + base
+		rows, err := s.db.QueryContext(ctx, query, qargs...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			e, err := scanEntry(rows)
+			if err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			out[e.ID] = e
+		}
+		_ = rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 func hintRange(h *TemporalHint) (int64, int64) {
@@ -437,10 +506,11 @@ func titleContains(text, queryNorm string) bool {
 	}
 	start := strings.Index(line, "【")
 	end := strings.Index(line, "】")
-	if start < 0 || end <= start {
+	prefixLen := len("【")
+	if start < 0 || end <= start+prefixLen {
 		return false
 	}
-	return strings.Contains(Normalize(line[start+1:end]), queryNorm)
+	return strings.Contains(Normalize(line[start+prefixLen:end]), queryNorm)
 }
 
 func entryTime(e Entry) int64 {

@@ -385,6 +385,7 @@ func (s *Store) RunCleanupJobs(ctx context.Context, cleaner MessageCleaner, maxJ
 			}
 			continue
 		}
+		cleanCtx, cleanCancel := context.WithCancel(ctx)
 		leaseStop := make(chan struct{})
 		leaseDone := make(chan struct{})
 		var leaseErrs []error
@@ -394,13 +395,14 @@ func (s *Store) RunCleanupJobs(ctx context.Context, cleaner MessageCleaner, maxJ
 			defer ticker.Stop()
 			for {
 				select {
-				case <-ctx.Done():
+				case <-cleanCtx.Done():
 					return
 				case <-leaseStop:
 					return
 				case <-ticker.C:
 					if err := s.RenewJobLease(ctx, job.JobID, job.LeaseToken, cleanupLeaseDuration); err != nil {
 						if errors.Is(err, ErrJobLeaseLost) {
+							cleanCancel()
 							return
 						}
 						leaseErrs = append(leaseErrs, err)
@@ -408,9 +410,10 @@ func (s *Store) RunCleanupJobs(ctx context.Context, cleaner MessageCleaner, maxJ
 				}
 			}
 		}()
-		outcome, err := cleaner.CleanLocators(ctx, manifest.Locators)
+		outcome, err := cleaner.CleanLocators(cleanCtx, manifest.Locators)
 		close(leaseStop)
 		<-leaseDone
+		cleanCancel()
 		for _, leaseErr := range leaseErrs {
 			total.notePersistenceFailure(job.JobID, "renew job lease", leaseErr)
 		}

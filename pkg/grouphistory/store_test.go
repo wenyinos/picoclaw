@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 )
@@ -268,4 +269,63 @@ func TestCaptureAndCloseConcurrentNoPanic(t *testing.T) {
 	time.Sleep(2 * time.Millisecond)
 	_ = store.Close()
 	wg.Wait()
+}
+
+func TestTruncateRunesUTF8SafeInCaptureAndQuery(t *testing.T) {
+	store := openTestStore(t)
+	longZH := strings.Repeat("中", maxMessageChars+25)
+	if err := store.Capture(Inbound{
+		Channel:           "telegram",
+		GroupID:           "chat-utf8",
+		PlatformMessageID: "zh-1",
+		SentAt:            time.Now(),
+		Type:              "text",
+		Text:              longZH,
+	}); err != nil {
+		t.Fatalf("Capture: %v", err)
+	}
+	res, err := store.Query("telegram", "", "chat-utf8", Query{Kind: "messages", Limit: 10})
+	if err != nil {
+		t.Fatalf("Query: %v", err)
+	}
+	if len(res.Messages) != 1 {
+		t.Fatalf("messages = %d, want 1", len(res.Messages))
+	}
+	got := res.Messages[0].Text
+	if !utf8.ValidString(got) {
+		t.Fatalf("truncated text is not valid UTF-8")
+	}
+	if rc := utf8.RuneCountInString(got); rc != maxMessageChars {
+		t.Fatalf("rune count = %d, want %d", rc, maxMessageChars)
+	}
+
+	// Insert an overlong UTF-8 message directly to verify Query truncation too.
+	if _, err := store.db.Exec(
+		`INSERT INTO messages (group_id, platform_message_id, sent_at, received_at, type, text) VALUES (?, ?, ?, ?, ?, ?)`,
+		groupIDFor("telegram", "", "chat-utf8"), "zh-2", time.Now().Unix(), time.Now().Unix(), "text", longZH,
+	); err != nil {
+		t.Fatalf("direct insert: %v", err)
+	}
+	res, err = store.Query("telegram", "", "chat-utf8", Query{Kind: "messages", Limit: 10})
+	if err != nil {
+		t.Fatalf("Query 2: %v", err)
+	}
+	var found bool
+	for _, m := range res.Messages {
+		if m.MessageID == "zh-2" {
+			found = true
+			if !m.TextTruncated {
+				t.Fatal("expected TextTruncated=true for overlong DB row")
+			}
+			if !utf8.ValidString(m.Text) {
+				t.Fatal("Query truncated text is not valid UTF-8")
+			}
+			if rc := utf8.RuneCountInString(m.Text); rc != maxMessageChars {
+				t.Fatalf("Query rune count = %d, want %d", rc, maxMessageChars)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("did not find zh-2 in query result")
+	}
 }

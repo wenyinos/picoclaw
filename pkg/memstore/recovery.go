@@ -48,8 +48,44 @@ func (s *Store) RecoveryPreflight(ctx context.Context) (RecoveryStatus, error) {
 	return status, err
 }
 
+type recoveryCacheKey struct {
+	revision         int64
+	ledgerSeq        int64
+	pendingMigration bool
+	ledger           *ForgetLedger
+}
+
+func (s *Store) currentRecoveryCacheKey() recoveryCacheKey {
+	return recoveryCacheKey{
+		revision:         s.revision.Load(),
+		ledgerSeq:        s.ledger.ChangeSeq(),
+		pendingMigration: s.PendingMigration(),
+		ledger:           s.ledger,
+	}
+}
+
+func cloneRecoveryStatus(st RecoveryStatus) RecoveryStatus {
+	if len(st.Issues) > 0 {
+		st.Issues = append([]string(nil), st.Issues...)
+	}
+	return st
+}
+
+func (s *Store) cachedRecoveryStatus(ctx context.Context) (RecoveryStatus, error) {
+	key := s.currentRecoveryCacheKey()
+	s.recoveryCacheMu.RLock()
+	if s.recoveryCacheValid && s.recoveryCacheKey == key && s.recoveryCacheVal.Ready {
+		cached := cloneRecoveryStatus(s.recoveryCacheVal)
+		s.recoveryCacheMu.RUnlock()
+		return cached, nil
+	}
+	s.recoveryCacheMu.RUnlock()
+	return s.RecoveryStatus(ctx)
+}
+
 // RecoveryStatus evaluates readiness without mutating either database.
 func (s *Store) RecoveryStatus(ctx context.Context) (RecoveryStatus, error) {
+	cacheKey := s.currentRecoveryCacheKey()
 	status := RecoveryStatus{SchemaReady: true, LedgerReady: s.ledger != nil,
 		DomainRegistryOK: true, CheckedAt: time.Now().UnixMilli()}
 	if err := s.checkReady(); err != nil {
@@ -181,6 +217,15 @@ func (s *Store) RecoveryStatus(ctx context.Context) (RecoveryStatus, error) {
 		status.AppliedUnverified == 0 &&
 		status.PendingCleanup == 0 && status.RunningCleanup == 0 &&
 		status.BlockedCleanup == 0 && status.InertCleanup == 0
+	s.recoveryCacheMu.Lock()
+	if status.Ready {
+		s.recoveryCacheValid = true
+		s.recoveryCacheKey = cacheKey
+		s.recoveryCacheVal = cloneRecoveryStatus(status)
+	} else {
+		s.recoveryCacheValid = false
+	}
+	s.recoveryCacheMu.Unlock()
 	return status, nil
 }
 
@@ -188,7 +233,7 @@ func (s *Store) RecoveryStatus(ctx context.Context) (RecoveryStatus, error) {
 // deletion obligations and domain invariants are resolved. Management paths use
 // Store methods directly so the owner can still inspect and repair the state.
 func (s *Store) RequireOperational(ctx context.Context) error {
-	status, err := s.RecoveryStatus(ctx)
+	status, err := s.cachedRecoveryStatus(ctx)
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrMemoryNotReady, err)
 	}

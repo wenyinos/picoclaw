@@ -2,13 +2,19 @@ package seahorse
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"fmt"
 	"strings"
 	"time"
 )
 
-const sqliteTimeLayout = "2006-01-02 15:04:05"
+const (
+	sqliteTimeLayout = "2006-01-02 15:04:05"
+	sqlBatchSize     = 500
+)
 
 // Store provides SQLite storage for seahorse.
 type Store struct {
@@ -118,14 +124,23 @@ func (s *Store) GetAllSessionStatuses(ctx context.Context) ([]SessionStatus, err
 	if err != nil {
 		return nil, fmt.Errorf("list sessions: %w", err)
 	}
-	defer rows.Close()
 
-	var statuses []SessionStatus
+	var sessionKeys []string
 	for rows.Next() {
 		var sessionKey string
 		if err := rows.Scan(&sessionKey); err != nil {
 			continue
 		}
+		sessionKeys = append(sessionKeys, sessionKey)
+	}
+	rowsErr := rows.Err()
+	_ = rows.Close()
+	if rowsErr != nil {
+		return nil, fmt.Errorf("iterate sessions: %w", rowsErr)
+	}
+
+	var statuses []SessionStatus
+	for _, sessionKey := range sessionKeys {
 		status, err := s.GetSessionStatus(ctx, sessionKey)
 		if err != nil {
 			continue
@@ -133,9 +148,6 @@ func (s *Store) GetAllSessionStatuses(ctx context.Context) ([]SessionStatus, err
 		if status != nil {
 			statuses = append(statuses, *status)
 		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate sessions: %w", err)
 	}
 	return statuses, nil
 }
@@ -352,9 +364,9 @@ func (s *Store) GetMessages(ctx context.Context, convID int64, limit int, before
 	if err != nil {
 		return nil, fmt.Errorf("get messages: %w", err)
 	}
-	defer rows.Close()
 
 	var msgs []Message
+	var msgIDs []int64
 	for rows.Next() {
 		var msg Message
 		var createdAt string
@@ -368,22 +380,26 @@ func (s *Store) GetMessages(ctx context.Context, convID int64, limit int, before
 			&msg.TokenCount,
 			&createdAt,
 		); err != nil {
+			_ = rows.Close()
 			return nil, err
 		}
 		msg.CreatedAt = parseSQLiteTime(createdAt)
 		msgs = append(msgs, msg)
+		msgIDs = append(msgIDs, msg.ID)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
+	rowsErr := rows.Err()
+	_ = rows.Close()
+	if rowsErr != nil {
+		return nil, rowsErr
 	}
 
-	// Load parts for all messages
+	// Load parts for all messages in batch to avoid N+1 queries and nested rows.
+	partsByMsg, err := s.loadMessagePartsBatch(ctx, msgIDs)
+	if err != nil {
+		return nil, err
+	}
 	for i := range msgs {
-		parts, err := s.loadMessageParts(ctx, msgs[i].ID)
-		if err != nil {
-			return nil, err
-		}
-		msgs[i].Parts = parts
+		msgs[i].Parts = partsByMsg[msgs[i].ID]
 	}
 
 	return msgs, nil
@@ -534,6 +550,169 @@ func (s *Store) loadMessageParts(ctx context.Context, msgID int64) ([]MessagePar
 		return nil, err
 	}
 	return parts, nil
+}
+
+func (s *Store) loadMessagePartsBatch(ctx context.Context, msgIDs []int64) (map[int64][]MessagePart, error) {
+	result := make(map[int64][]MessagePart, len(msgIDs))
+	if len(msgIDs) == 0 {
+		return result, nil
+	}
+
+	for start := 0; start < len(msgIDs); start += sqlBatchSize {
+		end := start + sqlBatchSize
+		if end > len(msgIDs) {
+			end = len(msgIDs)
+		}
+		chunk := msgIDs[start:end]
+		ph := strings.TrimSuffix(strings.Repeat("?,", len(chunk)), ",")
+		rows, err := s.db.QueryContext(ctx,
+			`SELECT part_id, message_id, type, text, name, arguments, tool_call_id, media_uri, mime_type
+			 FROM message_parts WHERE message_id IN (`+ph+`) ORDER BY message_id, ordinal`,
+			int64Args(chunk)...,
+		)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var p MessagePart
+			if err := rows.Scan(&p.ID, &p.MessageID, &p.Type, &p.Text, &p.Name, &p.Arguments,
+				&p.ToolCallID, &p.MediaURI, &p.MimeType); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			result[p.MessageID] = append(result[p.MessageID], p)
+		}
+		rowsErr := rows.Err()
+		_ = rows.Close()
+		if rowsErr != nil {
+			return nil, rowsErr
+		}
+	}
+	return result, nil
+}
+
+// GetMessagesByIDs retrieves multiple messages (with parts) keyed by message ID.
+func (s *Store) GetMessagesByIDs(ctx context.Context, messageIDs []int64) (map[int64]*Message, error) {
+	result := make(map[int64]*Message, len(messageIDs))
+	if len(messageIDs) == 0 {
+		return result, nil
+	}
+
+	unique := make([]int64, 0, len(messageIDs))
+	seen := make(map[int64]bool, len(messageIDs))
+	for _, id := range messageIDs {
+		if id > 0 && !seen[id] {
+			seen[id] = true
+			unique = append(unique, id)
+		}
+	}
+	if len(unique) == 0 {
+		return result, nil
+	}
+
+	for start := 0; start < len(unique); start += sqlBatchSize {
+		end := start + sqlBatchSize
+		if end > len(unique) {
+			end = len(unique)
+		}
+		chunk := unique[start:end]
+		ph := strings.TrimSuffix(strings.Repeat("?,", len(chunk)), ",")
+		rows, err := s.db.QueryContext(ctx,
+			`SELECT message_id, conversation_id, role, content, model_name, reasoning_content, token_count, created_at
+			 FROM messages WHERE message_id IN (`+ph+`)`,
+			int64Args(chunk)...,
+		)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var msg Message
+			var createdAt string
+			if err := rows.Scan(
+				&msg.ID,
+				&msg.ConversationID,
+				&msg.Role,
+				&msg.Content,
+				&msg.ModelName,
+				&msg.ReasoningContent,
+				&msg.TokenCount,
+				&createdAt,
+			); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			msg.CreatedAt = parseSQLiteTime(createdAt)
+			copied := msg
+			result[msg.ID] = &copied
+		}
+		rowsErr := rows.Err()
+		_ = rows.Close()
+		if rowsErr != nil {
+			return nil, rowsErr
+		}
+	}
+
+	partsByMsg, err := s.loadMessagePartsBatch(ctx, unique)
+	if err != nil {
+		return nil, err
+	}
+	for id, msg := range result {
+		msg.Parts = partsByMsg[id]
+	}
+	return result, nil
+}
+
+// GetSummariesByIDs retrieves multiple summaries keyed by summary ID.
+func (s *Store) GetSummariesByIDs(ctx context.Context, summaryIDs []string) (map[string]*Summary, error) {
+	result := make(map[string]*Summary, len(summaryIDs))
+	if len(summaryIDs) == 0 {
+		return result, nil
+	}
+
+	unique := make([]string, 0, len(summaryIDs))
+	seen := make(map[string]bool, len(summaryIDs))
+	for _, id := range summaryIDs {
+		if id != "" && !seen[id] {
+			seen[id] = true
+			unique = append(unique, id)
+		}
+	}
+	if len(unique) == 0 {
+		return result, nil
+	}
+
+	for start := 0; start < len(unique); start += sqlBatchSize {
+		end := start + sqlBatchSize
+		if end > len(unique) {
+			end = len(unique)
+		}
+		chunk := unique[start:end]
+		ph := strings.TrimSuffix(strings.Repeat("?,", len(chunk)), ",")
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			args[i] = id
+		}
+		rows, err := s.db.QueryContext(ctx,
+			`SELECT summary_id, conversation_id, kind, depth, content, token_count,
+				earliest_at, latest_at, descendant_count, descendant_token_count,
+				source_message_token_count, model, created_at
+			 FROM summaries WHERE summary_id IN (`+ph+`)`,
+			args...,
+		)
+		if err != nil {
+			return nil, err
+		}
+		summaries, scanErr := s.scanSummaries(rows)
+		_ = rows.Close()
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		for i := range summaries {
+			copied := summaries[i]
+			result[copied.SummaryID] = &copied
+		}
+	}
+	return result, nil
 }
 
 // --- Summary Operations ---
@@ -986,18 +1165,20 @@ func (s *Store) DeleteMessagesAfterID(ctx context.Context, convID int64, afterID
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
 
 	var msgIDs []int64
 	for rows.Next() {
 		var id int64
 		if scanErr := rows.Scan(&id); scanErr != nil {
+			_ = rows.Close()
 			return scanErr
 		}
 		msgIDs = append(msgIDs, id)
 	}
-	if rows.Err() != nil {
-		return rows.Err()
+	rowsErr := rows.Err()
+	_ = rows.Close()
+	if rowsErr != nil {
+		return rowsErr
 	}
 
 	// Delete context_items referencing these messages
@@ -1255,18 +1436,20 @@ func (s *Store) ReplaceContextItemsWithSummary(
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
 
 	var ordinals []int
 	for rows.Next() {
 		var ord int
 		if scanErr := rows.Scan(&ord); scanErr != nil {
+			_ = rows.Close()
 			return scanErr
 		}
 		ordinals = append(ordinals, ord)
 	}
-	if err = rows.Err(); err != nil {
-		return err
+	rowsErr := rows.Err()
+	_ = rows.Close()
+	if rowsErr != nil {
+		return rowsErr
 	}
 
 	if len(ordinals) == 0 {
@@ -1329,7 +1512,6 @@ func (s *Store) resequenceContextItemsTx(ctx context.Context, tx *sql.Tx, convID
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
 
 	type item struct {
 		ordinal    int
@@ -1345,6 +1527,7 @@ func (s *Store) resequenceContextItemsTx(ctx context.Context, tx *sql.Tx, convID
 		var mid sql.NullInt64
 		var scanErr error
 		if scanErr = rows.Scan(&i.ordinal, &i.itemType, &sid, &mid, &i.tokenCount); scanErr != nil {
+			_ = rows.Close()
 			return scanErr
 		}
 		if sid.Valid {
@@ -1355,7 +1538,9 @@ func (s *Store) resequenceContextItemsTx(ctx context.Context, tx *sql.Tx, convID
 		}
 		items = append(items, i)
 	}
-	if rowsErr := rows.Err(); rowsErr != nil {
+	rowsErr := rows.Err()
+	_ = rows.Close()
+	if rowsErr != nil {
 		return rowsErr
 	}
 
@@ -1544,11 +1729,11 @@ func (s *Store) searchSummariesFTS(ctx context.Context, input SearchInput) ([]Se
 
 	if input.Since != nil {
 		whereClauses = append(whereClauses, "s.created_at >= ?")
-		args = append(args, input.Since.Format("2006-01-02 15:04:05"))
+		args = append(args, input.Since.UTC().Format(sqliteTimeLayout))
 	}
 	if input.Before != nil {
 		whereClauses = append(whereClauses, "s.created_at < ?")
-		args = append(args, input.Before.Format("2006-01-02 15:04:05"))
+		args = append(args, input.Before.UTC().Format(sqliteTimeLayout))
 	}
 
 	whereStr := strings.Join(whereClauses, " AND ")
@@ -1563,7 +1748,7 @@ func (s *Store) searchSummariesFTS(ctx context.Context, input SearchInput) ([]Se
 	}
 
 	// Then, get actual results with bm25 ranking
-	dataQuery := `SELECT s.summary_id, s.conversation_id, s.kind, s.content, s.created_at, bm25(summaries_fts) as rank
+	dataQuery := `SELECT s.summary_id, s.conversation_id, s.kind, s.depth, s.content, s.created_at, bm25(summaries_fts) as rank
 		FROM summaries_fts fts
 		JOIN summaries s ON s.summary_id = fts.summary_id
 		WHERE ` + whereStr + ` ORDER BY rank`
@@ -1602,11 +1787,11 @@ func buildLikeQuery(query string, args []any, input SearchInput) (string, []any)
 	}
 	if input.Since != nil {
 		query += " AND created_at >= ?"
-		args = append(args, input.Since.Format("2006-01-02 15:04:05"))
+		args = append(args, input.Since.UTC().Format(sqliteTimeLayout))
 	}
 	if input.Before != nil {
 		query += " AND created_at < ?"
-		args = append(args, input.Before.Format("2006-01-02 15:04:05"))
+		args = append(args, input.Before.UTC().Format(sqliteTimeLayout))
 	}
 	// Order by newest first for LIKE mode
 	query += " ORDER BY created_at DESC"
@@ -1627,7 +1812,7 @@ func buildMessagesLikeQuery(query string, args []any, input SearchInput) (string
 }
 
 func (s *Store) searchSummariesLike(ctx context.Context, input SearchInput) ([]SearchResult, error) {
-	query := `SELECT summary_id, conversation_id, kind, content, created_at, COUNT(*) OVER() as total_count
+	query := `SELECT summary_id, conversation_id, kind, depth, content, created_at, COUNT(*) OVER() as total_count
 		FROM summaries WHERE content LIKE ?`
 	args := []any{"%" + input.Pattern + "%"}
 	query, args = buildLikeQuery(query, args, input)
@@ -1649,12 +1834,12 @@ func (s *Store) scanSearchResults(rows *sql.Rows, withRank bool) ([]SearchResult
 		var kind string
 		if withRank {
 			// FTS5 mode: no TotalCount in query (set by caller after COUNT)
-			if err := rows.Scan(&r.SummaryID, &r.ConversationID, &kind, &r.Content, &createdAt, &r.Rank); err != nil {
+			if err := rows.Scan(&r.SummaryID, &r.ConversationID, &kind, &r.Depth, &r.Content, &createdAt, &r.Rank); err != nil {
 				return nil, err
 			}
 		} else {
 			// LIKE mode: TotalCount from window function
-			if err := rows.Scan(&r.SummaryID, &r.ConversationID, &kind,
+			if err := rows.Scan(&r.SummaryID, &r.ConversationID, &kind, &r.Depth,
 				&r.Content, &createdAt, &r.TotalCount); err != nil {
 				return nil, err
 			}
@@ -1662,6 +1847,9 @@ func (s *Store) scanSearchResults(rows *sql.Rows, withRank bool) ([]SearchResult
 		r.Kind = SummaryKind(kind)
 		r.CreatedAt = parseSQLiteTime(createdAt)
 		results = append(results, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return results, nil
 }
@@ -1702,11 +1890,11 @@ func (s *Store) searchMessagesFTS(ctx context.Context, input SearchInput) ([]Sea
 
 	if input.Since != nil {
 		whereClauses = append(whereClauses, "m.created_at >= ?")
-		args = append(args, input.Since.Format("2006-01-02 15:04:05"))
+		args = append(args, input.Since.UTC().Format(sqliteTimeLayout))
 	}
 	if input.Before != nil {
 		whereClauses = append(whereClauses, "m.created_at < ?")
-		args = append(args, input.Before.Format("2006-01-02 15:04:05"))
+		args = append(args, input.Before.UTC().Format(sqliteTimeLayout))
 	}
 
 	whereStr := strings.Join(whereClauses, " AND ")
@@ -1862,7 +2050,10 @@ func (s *Store) scanSummaries(rows *sql.Rows) ([]Summary, error) {
 }
 
 func generateSummaryID(content string, t time.Time) string {
-	return fmt.Sprintf("sum_%x", t.UnixNano())
+	var nonce [4]byte
+	_, _ = rand.Read(nonce[:])
+	sum := sha256.Sum256([]byte(content))
+	return fmt.Sprintf("sum_%x_%s_%s", t.UTC().UnixNano(), hex.EncodeToString(sum[:4]), hex.EncodeToString(nonce[:]))
 }
 
 func isUniqueViolation(err error) bool {
