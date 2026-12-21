@@ -2551,3 +2551,24 @@ func TestModelConfigsMatchingSignatureRefUsesResolverScore(t *testing.T) {
 		t.Fatalf("matches = %#v, want resolver-selected index 1", matches)
 	}
 }
+
+func TestComputeConfigSignature_SendTTSAndSerialToggleWithoutChatScopeChange(t *testing.T) {
+	base := config.DefaultConfig()
+	base.Tools.SendTTS.Enabled = false
+	base.Tools.Serial.Enabled = false
+	baseSig := computeConfigSignature(base)
+
+	ttsCfg := config.DefaultConfig()
+	ttsCfg.Tools.SendTTS.Enabled = true
+	ttsCfg.Tools.Serial.Enabled = false
+	if computeConfigSignature(ttsCfg) == baseSig {
+		t.Fatal("toggling Tools.SendTTS.Enabled without changing ChatScope must change computeConfigSignature")
+	}
+
+	serialCfg := config.DefaultConfig()
+	serialCfg.Tools.SendTTS.Enabled = false
+	serialCfg.Tools.Serial.Enabled = true
+	if computeConfigSignature(serialCfg) == baseSig {
+		t.Fatal("toggling Tools.Serial.Enabled without changing ChatScope must change computeConfigSignature")
+	}
+}

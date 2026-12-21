@@ -1207,7 +1207,11 @@ func (h *Handler) handleMemoryBackups(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	lastRestore, _ := memstore.LastRestoreReport(cfg.Agents.Defaults.Workspace, cfg.Memory.DBPath)
+	lastRestore, err := memstore.LastRestoreReport(cfg.Agents.Defaults.Workspace, cfg.Memory.DBPath)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	fullBackups, fullErr := statebackup.ListFullBackups(config.GetHome())
 	if fullErr != nil {
 		writeError(w, http.StatusInternalServerError, fullErr.Error())
@@ -1218,7 +1222,11 @@ func (h *Handler) handleMemoryBackups(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	lastFullRestore, _ := statebackup.LastReport(config.GetHome())
+	lastFullRestore, err := statebackup.LastReport(config.GetHome())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"backups":           backups,
 		"restore":           restore,

@@ -587,9 +587,9 @@ func newCleanupCommand() *cobra.Command {
 			if err := enc.Encode(outcome); err != nil {
 				return err
 			}
-			if outcome.Unavailable > 0 || outcome.OutcomeUnknown > 0 {
-				return fmt.Errorf("cleanup incomplete: unavailable=%d outcome_unknown=%d",
-					outcome.Unavailable, outcome.OutcomeUnknown)
+			if outcome.Unavailable > 0 || outcome.OutcomeUnknown > 0 || outcome.PersistenceErrors > 0 {
+				return fmt.Errorf("cleanup incomplete: unavailable=%d outcome_unknown=%d persistence_errors=%d",
+					outcome.Unavailable, outcome.OutcomeUnknown, outcome.PersistenceErrors)
 			}
 			status, err := store.RecoveryStatus(context.Background())
 			if err != nil {

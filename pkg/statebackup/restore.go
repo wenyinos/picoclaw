@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/memstore"
 	"github.com/sipeed/picoclaw/pkg/resourcelock"
 )
@@ -295,7 +296,12 @@ func ApplyPendingFullRestore(ctx context.Context, home, configPath string) (Rest
 		UnverifiedLedgerReplacement: unverifiedReplacement,
 		Health:                      health,
 	}
-	_ = writeLastReport(home, report)
+	if err := writeLastReport(home, report); err != nil {
+		report.Warning = "write last restore report failed: " + err.Error()
+		logger.WarnCF("statebackup", "failed to write last full restore report", map[string]any{
+			"error": err.Error(),
+		})
+	}
 	return report, nil
 }
 

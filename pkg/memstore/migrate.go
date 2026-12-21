@@ -163,7 +163,7 @@ func (s *Store) tableSQLLocked(ctx context.Context, table string) string {
 func (s *Store) backupWithRotation(ctx context.Context, label string) (string, error) {
 	dir := filepath.Join(filepath.Dir(s.path), "backups")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
+		return "", fmt.Errorf("memstore: create backup dir: %w", err)
 	}
 	if s.ledger == nil {
 		return "", fmt.Errorf("memstore: backup requires a healthy forget ledger: %v", s.ledgerErr)
@@ -177,9 +177,9 @@ func (s *Store) backupWithRotation(ctx context.Context, label string) (string, e
 		dst = fmt.Sprintf("%s-%d", dst, i)
 	}
 	if _, err := s.db.ExecContext(ctx, `VACUUM INTO ?`, dst); err != nil {
-		return "", fmt.Errorf("backup %s: %w", label, err)
+		return "", fmt.Errorf("memstore: backup %s: %w", label, err)
 	}
-	_ = os.Chmod(dst, 0o600)
+	warnChmodFailure("memory.db.bak", os.Chmod(dst, 0o600))
 
 	ledgerDst := filepath.Join(dir, "forget-ledger.db.bak-"+stamp)
 	for i := 1; ; i++ {
@@ -189,7 +189,7 @@ func (s *Store) backupWithRotation(ctx context.Context, label string) (string, e
 		ledgerDst = fmt.Sprintf("%s-%d", ledgerDst, i)
 	}
 	if err := s.ledger.BackupTo(ctx, ledgerDst); err != nil {
-		return "", fmt.Errorf("backup ledger: %w", err)
+		return "", fmt.Errorf("memstore: backup ledger: %w", err)
 	}
 	s.rotateBackups(dir, 2)
 	return dst, nil
@@ -404,8 +404,9 @@ func (p v4Plan) complete() bool {
 }
 
 // migrateSchema upgrades an existing v3 database to v4. It is idempotent and
-// safe to call on every Open. Databases older than v3 are rejected: the old
-// v1 → v2 → v3 chain is intentionally gone.
+// intended only for explicit maintenance entry points (ApplyMigration and
+// RepairData); Open never migrates automatically. Databases older than v3 are
+// rejected: the old v1 → v2 → v3 chain is intentionally gone.
 func (s *Store) migrateSchema(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -476,7 +477,7 @@ func (s *Store) migrateSchemaLocked(ctx context.Context) (int, string, error) {
 			return previous, backup, err
 		}
 		if err := s.setMetaLocked(ctx, tx, "last_migration_at",
-			fmt.Sprintf("%d", time.Now().UnixMilli())); err != nil {
+			fmt.Sprintf("%d", s.now())); err != nil {
 			return previous, backup, err
 		}
 	}
@@ -494,14 +495,14 @@ func (s *Store) migrateSchemaLocked(ctx context.Context) (int, string, error) {
 // healed database. Sources are rebuilt field by field: the old v3 segment is
 // gone, and losing evidence columns was exactly the B05 defect this avoids.
 func (s *Store) migrateToV4Locked(ctx context.Context, tx *sql.Tx, plan v4Plan, fts ftsPlan) error {
-	now := time.Now().UnixMilli()
+	now := s.now()
 
 	// 0. Create the v4 tables first. On a fresh database the ALTERs below then
 	// add the governance columns; on a v3 database this is a no-op and the
 	// ALTERs do the upgrade.
 	for _, stmt := range v4Statements() {
 		if _, err := tx.ExecContext(ctx, stmt); err != nil {
-			return fmt.Errorf("v4 schema: %w", err)
+			return fmt.Errorf("memstore: v4 schema: %w", err)
 		}
 	}
 
@@ -528,7 +529,7 @@ func (s *Store) migrateToV4Locked(ctx context.Context, tx *sql.Tx, plan v4Plan, 
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, col.ddl); err != nil {
-			return fmt.Errorf("v4 add entries.%s: %w", col.name, err)
+			return fmt.Errorf("memstore: v4 add entries.%s: %w", col.name, err)
 		}
 	}
 
@@ -543,7 +544,7 @@ func (s *Store) migrateToV4Locked(ctx context.Context, tx *sql.Tx, plan v4Plan, 
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, col.ddl); err != nil {
-			return fmt.Errorf("v4 add relationship_state.%s: %w", col.name, err)
+			return fmt.Errorf("memstore: v4 add relationship_state.%s: %w", col.name, err)
 		}
 	}
 	for _, col := range []struct{ name, ddl string }{
@@ -556,7 +557,7 @@ func (s *Store) migrateToV4Locked(ctx context.Context, tx *sql.Tx, plan v4Plan, 
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, col.ddl); err != nil {
-			return fmt.Errorf("v4 add relationship_state_history.%s: %w", col.name, err)
+			return fmt.Errorf("memstore: v4 add relationship_state_history.%s: %w", col.name, err)
 		}
 	}
 
@@ -569,7 +570,7 @@ func (s *Store) migrateToV4Locked(ctx context.Context, tx *sql.Tx, plan v4Plan, 
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, col.ddl); err != nil {
-			return fmt.Errorf("v4 add personas.%s: %w", col.name, err)
+			return fmt.Errorf("memstore: v4 add personas.%s: %w", col.name, err)
 		}
 	}
 
@@ -584,7 +585,7 @@ func (s *Store) migrateToV4Locked(ctx context.Context, tx *sql.Tx, plan v4Plan, 
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, col.ddl); err != nil {
-			return fmt.Errorf("v4 add memory_operations.%s: %w", col.name, err)
+			return fmt.Errorf("memstore: v4 add memory_operations.%s: %w", col.name, err)
 		}
 	}
 
@@ -599,7 +600,7 @@ func (s *Store) migrateToV4Locked(ctx context.Context, tx *sql.Tx, plan v4Plan, 
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, col.ddl); err != nil {
-			return fmt.Errorf("v4 add memory_clusters.%s: %w", col.name, err)
+			return fmt.Errorf("memstore: v4 add memory_clusters.%s: %w", col.name, err)
 		}
 	}
 	for _, col := range []struct{ name, ddl string }{
@@ -614,7 +615,7 @@ func (s *Store) migrateToV4Locked(ctx context.Context, tx *sql.Tx, plan v4Plan, 
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, col.ddl); err != nil {
-			return fmt.Errorf("v4 add memory_summary_versions.%s: %w", col.name, err)
+			return fmt.Errorf("memstore: v4 add memory_summary_versions.%s: %w", col.name, err)
 		}
 	}
 
@@ -632,7 +633,7 @@ func (s *Store) migrateToV4Locked(ctx context.Context, tx *sql.Tx, plan v4Plan, 
 		`INSERT OR IGNORE INTO memory_domains
 		 (domain_id,owner_principal_id,scope_key,status,policy_epoch,created_at,updated_at)
 		 VALUES('legacy_unassigned','','','active',1,?,?)`, now, now); err != nil {
-		return fmt.Errorf("v4 default domain: %w", err)
+		return fmt.Errorf("memstore: v4 default domain: %w", err)
 	}
 
 	// 8. Indexes: the exact-fingerprint uniqueness is now per domain (FR-03).
@@ -660,7 +661,7 @@ func (s *Store) migrateToV4Locked(ctx context.Context, tx *sql.Tx, plan v4Plan, 
 		`CREATE INDEX IF NOT EXISTS ix_memory_recalls_domain ON memory_recalls(domain_id, status)`,
 	} {
 		if _, err := tx.ExecContext(ctx, stmt); err != nil {
-			return fmt.Errorf("v4 index: %w", err)
+			return fmt.Errorf("memstore: v4 index: %w", err)
 		}
 	}
 
@@ -685,7 +686,7 @@ func (s *Store) migrateToV4Locked(ctx context.Context, tx *sql.Tx, plan v4Plan, 
 			 SELECT rowid,subject,predicate,facet,value,text FROM entries`,
 		} {
 			if _, err := tx.ExecContext(ctx, stmt); err != nil {
-				return fmt.Errorf("v4 fts: %w", err)
+				return fmt.Errorf("memstore: v4 fts: %w", err)
 			}
 		}
 	}
@@ -697,7 +698,7 @@ func (s *Store) migrateToV4Locked(ctx context.Context, tx *sql.Tx, plan v4Plan, 
 // dropped. Orphan rows never enter the new table.
 func rebuildSourcesV4(ctx context.Context, tx *sql.Tx, plan v4Plan, now int64) error {
 	if _, err := tx.ExecContext(ctx, `DROP TABLE IF EXISTS sources_v4`); err != nil {
-		return fmt.Errorf("v4 drop sources_v4: %w", err)
+		return fmt.Errorf("memstore: v4 drop sources_v4: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `CREATE TABLE sources_v4 (
 		id               INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -720,7 +721,7 @@ func rebuildSourcesV4(ctx context.Context, tx *sql.Tx, plan v4Plan, now int64) e
 		UNIQUE(entry_id, source_type, source_id, session_key, origin_event_id),
 		FOREIGN KEY (entry_id) REFERENCES entries(id) ON DELETE CASCADE
 	)`); err != nil {
-		return fmt.Errorf("v4 create sources_v4: %w", err)
+		return fmt.Errorf("memstore: v4 create sources_v4: %w", err)
 	}
 
 	cols := []string{
@@ -761,13 +762,13 @@ func rebuildSourcesV4(ctx context.Context, tx *sql.Tx, plan v4Plan, now int64) e
 		FROM sources
 		WHERE EXISTS (SELECT 1 FROM entries e WHERE e.id = sources.entry_id)`
 	if _, err := tx.ExecContext(ctx, insert); err != nil {
-		return fmt.Errorf("v4 copy sources: %w", err)
+		return fmt.Errorf("memstore: v4 copy sources: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `DROP TABLE sources`); err != nil {
-		return fmt.Errorf("v4 drop sources: %w", err)
+		return fmt.Errorf("memstore: v4 drop sources: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `ALTER TABLE sources_v4 RENAME TO sources`); err != nil {
-		return fmt.Errorf("v4 rename sources: %w", err)
+		return fmt.Errorf("memstore: v4 rename sources: %w", err)
 	}
 	return nil
 }
@@ -1101,7 +1102,7 @@ func (s *Store) ApplyMigration(ctx context.Context) (MigrationReport, error) {
 		if _, err := s.db.ExecContext(ctx,
 			`INSERT INTO meta(key,value) VALUES('last_migration_backup',?)
 			 ON CONFLICT(key) DO UPDATE SET value=excluded.value`, backup); err != nil {
-			return MigrationReport{}, err
+			return MigrationReport{}, fmt.Errorf("memstore: persist last_migration_backup: %w", err)
 		}
 	}
 

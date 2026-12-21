@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -514,5 +515,47 @@ func TestRelationshipTTLStillFiltersExpired(t *testing.T) {
 		if r.Key == "mood" {
 			t.Fatalf("expired relationship state leaked: %+v", r)
 		}
+	}
+}
+
+func TestMigrationUsesStoreClockAndErrorPrefix(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "memory.db")
+	createV3DB(t, path)
+
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	fixed := time.Date(2026, 12, 18, 10, 20, 30, 0, time.UTC).UnixMilli()
+	s.SetClock(func() int64 { return fixed })
+
+	if _, err := s.ApplyMigration(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got := s.metaValueLocked(context.Background(), "last_migration_at")
+	want := fmt.Sprintf("%d", fixed)
+	if got != want {
+		t.Fatalf("last_migration_at = %q, want %q", got, want)
+	}
+
+	// Verify typical migration/validation errors carry the memstore: prefix.
+	badTarget := RepairTarget{Realm: "invalid-realm", Layer: LayerProfile}
+	if err := validateRepairTarget(badTarget); err == nil || !strings.HasPrefix(err.Error(), "memstore:") {
+		t.Fatalf("validateRepairTarget error = %v, want memstore: prefix", err)
+	}
+	// Replace backups directory with a regular file in a separate store to trigger MkdirAll error.
+	badDir := t.TempDir()
+	badStore, err := Open(filepath.Join(badDir, "memory.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer badStore.Close()
+	if err := os.WriteFile(filepath.Join(badDir, "backups"), []byte("not-a-dir"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := badStore.backupWithRotation(context.Background(), "test"); err == nil || !strings.HasPrefix(err.Error(), "memstore:") {
+		t.Fatalf("backupWithRotation error = %v, want memstore: prefix", err)
 	}
 }

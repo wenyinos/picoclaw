@@ -169,10 +169,11 @@ func (al *AgentLoop) runForgetCleanup(ctx context.Context) {
 		}
 		if outcome.Removed > 0 || outcome.Unavailable > 0 || len(outcome.Details) > 0 {
 			logger.InfoCF("memory", "forget cleanup finished", map[string]any{
-				"removed":     outcome.Removed,
-				"unavailable": outcome.Unavailable,
-				"sessions":    outcome.Sessions,
-				"details":     len(outcome.Details),
+				"removed":            outcome.Removed,
+				"unavailable":        outcome.Unavailable,
+				"sessions":           outcome.Sessions,
+				"details":            len(outcome.Details),
+				"persistence_errors": outcome.PersistenceErrors,
 			})
 		}
 		al.runExtractionJobs(runCtx)

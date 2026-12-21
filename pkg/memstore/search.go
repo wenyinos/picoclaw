@@ -130,15 +130,15 @@ func validateRepairTarget(target RepairTarget) error {
 	switch target.Realm {
 	case RealmReal, RealmFictional, RealmWork, RealmUnknown:
 	default:
-		return fmt.Errorf("invalid target realm %q", target.Realm)
+		return fmt.Errorf("memstore: invalid target realm %q", target.Realm)
 	}
 	switch target.Layer {
 	case LayerPersona, LayerProfile, LayerRelationship, LayerEpisodic, LayerProcedural, LayerBoundary:
 	default:
-		return fmt.Errorf("invalid target layer %q", target.Layer)
+		return fmt.Errorf("memstore: invalid target layer %q", target.Layer)
 	}
 	if target.Audience != "" && target.Audience != "all" && target.Audience != "private" && !strings.HasPrefix(target.Audience, "channel:") {
-		return fmt.Errorf("invalid target audience %q", target.Audience)
+		return fmt.Errorf("memstore: invalid target audience %q", target.Audience)
 	}
 	return nil
 }
@@ -196,7 +196,7 @@ func (s *Store) ApplyRepairGuarded(
 		return 0, "", err
 	}
 	if filter.Realm == "" && filter.Layer == "" && filter.Audience == "" && strings.TrimSpace(filter.Query) == "" {
-		return 0, "", fmt.Errorf("refusing to reclassify without a realm, layer, audience, or query filter")
+		return 0, "", fmt.Errorf("memstore: refusing to reclassify without a realm, layer, audience, or query filter")
 	}
 	where, args := repairWhere(filter)
 

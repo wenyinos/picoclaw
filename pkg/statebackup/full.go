@@ -102,6 +102,7 @@ type RestoreReport struct {
 	Workspace                   string                  `json:"workspace,omitempty"`
 	Migrated                    bool                    `json:"migrated,omitempty"`
 	UnverifiedLedgerReplacement bool                    `json:"unverified_ledger_replacement,omitempty"`
+	Warning                     string                  `json:"warning,omitempty"`
 	Health                      *memstore.RestoreHealth `json:"health,omitempty"`
 }
 

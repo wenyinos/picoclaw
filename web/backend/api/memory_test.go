@@ -765,3 +765,27 @@ func TestMemoryAPI_ClusterAndCompactThroughService(t *testing.T) {
 		t.Fatalf("expected service audit operations after cluster/compact, got none: %s", rec.Body.String())
 	}
 }
+
+func TestHandleMemoryBackups_CorruptLastRestoreReturns500(t *testing.T) {
+	h, cfgPath := newMemoryTestHandler(t)
+	cfg, err := config.LoadConfig(cfgPath)
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	memDir := filepath.Dir(memstore.ResolveDBPath(cfg.Agents.Defaults.Workspace, cfg.Memory.DBPath))
+	if err := os.MkdirAll(memDir, 0o700); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	reportPath := filepath.Join(memDir, "last-restore.json")
+	if err := os.WriteFile(reportPath, []byte("{corrupt-json"), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	rec := doJSON(t, mux, http.MethodGet, "/api/memory/backups", nil)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500, body=%s", rec.Code, rec.Body.String())
+	}
+}

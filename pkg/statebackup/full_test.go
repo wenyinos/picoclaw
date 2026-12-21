@@ -320,3 +320,59 @@ func TestFullBackupCustomMemoryDBPath(t *testing.T) {
 		t.Fatalf("custom db count = %d, want 1", count)
 	}
 }
+
+func TestFullRestoreReportWriteFailureSetsWarning(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv(config.EnvHome, home)
+	workspace := filepath.Join(home, "workspace")
+	if err := os.MkdirAll(workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.DefaultConfig()
+	cfg.Agents.Defaults.Workspace = workspace
+	configPath := filepath.Join(home, "config.json")
+	if err := config.SaveConfig(configPath, cfg); err != nil {
+		t.Fatal(err)
+	}
+	dbPath := memstore.ResolveDBPath(workspace, cfg.Memory.DBPath)
+	store, err := memstore.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Add(context.Background(), memstore.AddInput{
+		Text: "full-report-warn-token", Realm: memstore.RealmReal, Layer: memstore.LayerProfile,
+		Audience: "private", DomainID: memstore.DomainLegacyUnassigned, SourceType: "test",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	info, err := CreateFullBackup(context.Background(), BackupOptions{
+		Home: home, ConfigPath: configPath, Workspace: workspace,
+		MemoryDBPath: cfg.Memory.DBPath, Retention: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RequestFullRestore(context.Background(), BackupOptions{
+		Home: home, ConfigPath: configPath, Workspace: workspace, MemoryDBPath: cfg.Memory.DBPath,
+	}, info.Name, false); err != nil {
+		t.Fatal(err)
+	}
+	// Place a non-empty directory at last-full-restore.json so os.Remove fails.
+	reportDir := filepath.Join(home, "last-full-restore.json")
+	if err := os.MkdirAll(filepath.Join(reportDir, "nested"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	report, err := ApplyPendingFullRestore(context.Background(), home, configPath)
+	if err != nil {
+		t.Fatalf("full restore should succeed even if report write fails: %v", err)
+	}
+	if !report.Applied {
+		t.Fatalf("report.Applied = false, want true: %+v", report)
+	}
+	if !strings.Contains(report.Warning, "write last restore report failed:") {
+		t.Fatalf("expected warning about report write failure, got %+v", report)
+	}
+}

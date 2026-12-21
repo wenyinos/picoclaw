@@ -308,3 +308,33 @@ func TestRestoreWritesHealthReport(t *testing.T) {
 		t.Fatalf("unexpected health: %+v", report.Health)
 	}
 }
+
+func TestRestoreReportWriteFailureSetsWarning(t *testing.T) {
+	store, workspace, dbPath := openBackupTestStore(t)
+	addBackupTestEntry(t, store, "report-warn-token")
+	info, err := store.CreateBackup(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.RequestRestore(context.Background(), info.Name, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Place a non-empty directory at last-restore.json so os.Remove fails.
+	reportDir := filepath.Join(filepath.Dir(ResolveDBPath(workspace, dbPath)), "last-restore.json")
+	if err := os.MkdirAll(filepath.Join(reportDir, "nested"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	report, err := ApplyPendingRestore(context.Background(), workspace, dbPath)
+	if err != nil {
+		t.Fatalf("restore should succeed even if report write fails: %v", err)
+	}
+	if !report.Applied {
+		t.Fatalf("report.Applied = false, want true: %+v", report)
+	}
+	if !strings.Contains(report.Warning, "write last restore report failed:") {
+		t.Fatalf("expected warning about report write failure, got %+v", report)
+	}
+}

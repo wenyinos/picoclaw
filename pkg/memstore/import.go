@@ -99,7 +99,7 @@ func (s *Store) ImportLegacy(ctx context.Context, workspace string, report io.Wr
 			r.TaskUnique = r.TaskImported
 		}
 		if err := scanner.Err(); err != nil {
-			return r, fmt.Errorf("import task records: %w", err)
+			return r, fmt.Errorf("memstore: import task records: %w", err)
 		}
 	}
 

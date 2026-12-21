@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/resourcelock"
 )
 
@@ -148,6 +149,7 @@ type RestoreReport struct {
 	UnverifiedLedgerReplacement bool           `json:"unverified_ledger_replacement,omitempty"`
 	RollbackDir                 string         `json:"rollback_dir,omitempty"`
 	RestoredAt                  string         `json:"restored_at,omitempty"`
+	Warning                     string         `json:"warning,omitempty"`
 	Health                      *RestoreHealth `json:"health,omitempty"`
 }
 
@@ -625,8 +627,13 @@ func ApplyPendingRestore(ctx context.Context, workspace, dbPath string) (Restore
 		Health:                      health,
 	}
 	// The report is informational; a failed report write must not fail an
-	// otherwise successful restore.
-	_ = writeLastRestoreReport(memoryDir, report)
+	// otherwise successful restore, but must be surfaced via Warning and logs.
+	if err := writeLastRestoreReport(memoryDir, report); err != nil {
+		report.Warning = "write last restore report failed: " + err.Error()
+		logger.WarnCF("memstore", "failed to write last restore report", map[string]any{
+			"error": err.Error(),
+		})
+	}
 	return report, nil
 }
 
@@ -984,7 +991,7 @@ func inspectSQLiteSchema(path string) (int, error) {
 	}
 	var version int
 	if _, err := fmt.Sscanf(raw, "%d", &version); err != nil {
-		return 0, fmt.Errorf("invalid schema_version %q", raw)
+		return 0, fmt.Errorf("memstore: invalid schema_version %q", raw)
 	}
 	return version, nil
 }
@@ -1001,7 +1008,7 @@ func checkSQLiteIntegrity(path string) error {
 		return err
 	}
 	if result != "ok" {
-		return fmt.Errorf("integrity_check returned %q", result)
+		return fmt.Errorf("memstore: integrity_check returned %q", result)
 	}
 	return nil
 }
@@ -1044,21 +1051,21 @@ func readBackupManifest(path string) (BackupManifest, error) {
 		return BackupManifest{}, err
 	}
 	if filepath.Clean(hdr.Name) != backupManifestName {
-		return BackupManifest{}, fmt.Errorf("backup manifest is not the first entry")
+		return BackupManifest{}, fmt.Errorf("memstore: backup manifest is not the first entry")
 	}
 	data, err := io.ReadAll(io.LimitReader(tr, maxBackupManifestSize+1))
 	if err != nil {
 		return BackupManifest{}, err
 	}
 	if int64(len(data)) > maxBackupManifestSize {
-		return BackupManifest{}, fmt.Errorf("backup manifest is too large")
+		return BackupManifest{}, fmt.Errorf("memstore: backup manifest is too large")
 	}
 	var manifest BackupManifest
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		return BackupManifest{}, err
 	}
 	if manifest.FormatVersion != backupFormatVersion {
-		return BackupManifest{}, fmt.Errorf("unsupported backup format %d", manifest.FormatVersion)
+		return BackupManifest{}, fmt.Errorf("memstore: unsupported backup format %d", manifest.FormatVersion)
 	}
 	return manifest, nil
 }

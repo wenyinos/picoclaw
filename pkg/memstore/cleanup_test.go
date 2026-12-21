@@ -2,6 +2,8 @@ package memstore
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 )
 
@@ -103,5 +105,56 @@ func TestCleanupJobWithoutLocatorReportsPartial(t *testing.T) {
 	}
 	if len(blocked) != 1 {
 		t.Fatalf("partial cleanup job must be blocked, got %+v", blocked)
+	}
+}
+
+func TestCleanupOutcomeNotePersistenceFailure(t *testing.T) {
+	var outcome CleanupOutcome
+	outcome.notePersistenceFailure("job-1", "save receipts", errors.New("disk full"))
+	if outcome.PersistenceErrors != 1 {
+		t.Fatalf("PersistenceErrors = %d, want 1", outcome.PersistenceErrors)
+	}
+	if len(outcome.Details) != 1 || !strings.Contains(outcome.Details[0], "cannot persist save receipts") {
+		t.Fatalf("Details = %+v", outcome.Details)
+	}
+}
+
+type failingCleaner struct {
+	err error
+}
+
+func (f *failingCleaner) CleanLocators(_ context.Context, _ []SourceLocator) (CleanupOutcome, error) {
+	return CleanupOutcome{}, f.err
+}
+
+func TestRunCleanupJobsSaveReceiptsFailure(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	added, err := s.Add(ctx, AddInput{
+		Text: "回执写入失败测试记忆", Layer: LayerProfile,
+		SessionKey: "sess-fail", SourceType: SourceExplicit,
+		EvidenceText: "回执写入失败测试记忆",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Forget(ctx, added.Entry.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	ledger := s.ForgetLedgerRef()
+	if _, err := ledger.db.ExecContext(ctx, `PRAGMA query_only=ON`); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = ledger.db.ExecContext(context.Background(), `PRAGMA query_only=OFF`) })
+
+	outcome, err := s.RunCleanupJobs(ctx, &failingCleaner{err: errors.New("backend boom")}, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outcome.Unavailable == 0 {
+		t.Fatalf("expected unavailable > 0, got %+v", outcome)
+	}
+	if !strings.Contains(strings.Join(outcome.Details, "; "), "cannot persist running receipts") {
+		t.Fatalf("expected running receipt persistence error in details, got %+v", outcome.Details)
 	}
 }

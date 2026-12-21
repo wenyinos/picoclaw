@@ -227,7 +227,7 @@ func openForgetLedger(path string, allowCreate bool) (*ForgetLedger, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("memstore: ledger column commit: %w", err)
 	}
-	_ = os.Chmod(path, 0o600)
+	warnChmodFailure("forget-ledger.db", os.Chmod(path, 0o600))
 
 	l := &ForgetLedger{db: db, path: path}
 	if err := l.loadOrCreateIdentity(allowCreate); err != nil {

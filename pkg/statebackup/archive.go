@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/memstore"
 )
 
@@ -38,7 +39,12 @@ func CreateFullBackup(ctx context.Context, opts BackupOptions) (BackupInfo, erro
 	if err := os.MkdirAll(backupDir, 0o700); err != nil {
 		return BackupInfo{}, fmt.Errorf("statebackup: create backup dir: %w", err)
 	}
-	_ = os.Chmod(backupDir, 0o700)
+	if err := os.Chmod(backupDir, 0o700); err != nil {
+		logger.WarnCF("statebackup", "failed to restrict backup dir permissions", map[string]any{
+			"path":  backupDir,
+			"error": err.Error(),
+		})
+	}
 	lock, err := acquireFullOperationLock(ctx, opts.Home, opts.ConfigPath, opts.Workspace, opts.MemoryDBPath, restoreLockWait, false)
 	if err != nil {
 		return BackupInfo{}, err
@@ -83,7 +89,12 @@ func CreateFullBackup(ctx context.Context, opts BackupOptions) (BackupInfo, erro
 		_ = os.Remove(tmpArchive)
 		return BackupInfo{}, err
 	}
-	_ = os.Chmod(finalPath, 0o600)
+	if err := os.Chmod(finalPath, 0o600); err != nil {
+		logger.WarnCF("statebackup", "failed to restrict archive permissions", map[string]any{
+			"path":  finalPath,
+			"error": err.Error(),
+		})
+	}
 	if _, err := VerifyArchive(finalPath); err != nil {
 		_ = os.Remove(finalPath)
 		return BackupInfo{}, fmt.Errorf("statebackup: verify new archive: %w", err)

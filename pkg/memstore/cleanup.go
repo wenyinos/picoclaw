@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
 // SourceLocator identifies one message that fed a forgotten memory. It stores
@@ -72,14 +74,23 @@ func LocatorReceiptKey(loc SourceLocator) string {
 // CleanupOutcome reports what a backend could and could not clean. Unavailable
 // locators are reported as partial, never as success.
 type CleanupOutcome struct {
-	Backend        string           `json:"backend,omitempty"`
-	Removed        int              `json:"removed"`
-	AlreadyAbsent  int              `json:"already_absent"`
-	Unavailable    int              `json:"unavailable"`
-	OutcomeUnknown int              `json:"outcome_unknown"`
-	Sessions       int              `json:"sessions"`
-	Details        []string         `json:"details,omitempty"`
-	Receipts       []LocatorReceipt `json:"receipts,omitempty"`
+	Backend           string           `json:"backend,omitempty"`
+	Removed           int              `json:"removed"`
+	AlreadyAbsent     int              `json:"already_absent"`
+	Unavailable       int              `json:"unavailable"`
+	OutcomeUnknown    int              `json:"outcome_unknown"`
+	PersistenceErrors int              `json:"persistence_errors,omitempty"`
+	Sessions          int              `json:"sessions"`
+	Details           []string         `json:"details,omitempty"`
+	Receipts          []LocatorReceipt `json:"receipts,omitempty"`
+}
+
+func (o *CleanupOutcome) notePersistenceFailure(jobID, action string, err error) {
+	o.PersistenceErrors++
+	o.Details = append(o.Details, fmt.Sprintf("job %s: cannot persist %s: %v", jobID, action, err))
+	logger.WarnCF("memstore", "cleanup persistence failed", map[string]any{
+		"job_id": jobID, "action": action, "error": err.Error(),
+	})
 }
 
 // EvidenceRootV1 is the host-generated locator for one complete source unit.
@@ -312,7 +323,9 @@ func (s *Store) RunCleanupJobs(ctx context.Context, cleaner MessageCleaner, maxJ
 		if s.ledger == nil {
 			total.Unavailable++
 			total.Details = append(total.Details, fmt.Sprintf("job %s: forget ledger unavailable", job.JobID))
-			_ = s.BlockJob(ctx, job.JobID, job.LeaseToken, "forget ledger unavailable; cleanup cannot persist receipts")
+			if err := s.BlockJob(ctx, job.JobID, job.LeaseToken, "forget ledger unavailable; cleanup cannot persist receipts"); err != nil {
+				total.notePersistenceFailure(job.JobID, "block job", err)
+			}
 			continue
 		}
 		requestID := strings.TrimSpace(job.InputFingerprint)
@@ -323,13 +336,17 @@ func (s *Store) RunCleanupJobs(ctx context.Context, cleaner MessageCleaner, maxJ
 		if err != nil {
 			total.Unavailable++
 			total.Details = append(total.Details, fmt.Sprintf("job %s: receipt lookup failed: %v", job.JobID, err))
-			_ = s.FailJob(ctx, job.JobID, job.LeaseToken, "receipt lookup failed", 0, 5)
+			if err := s.FailJob(ctx, job.JobID, job.LeaseToken, "receipt lookup failed", 0, 5); err != nil {
+				total.notePersistenceFailure(job.JobID, "fail job", err)
+			}
 			continue
 		}
 		if intent == nil {
 			total.Unavailable++
 			total.Details = append(total.Details, fmt.Sprintf("job %s: ledger intent missing", job.JobID))
-			_ = s.BlockJob(ctx, job.JobID, job.LeaseToken, "ledger intent missing; cleanup cannot be attributed")
+			if err := s.BlockJob(ctx, job.JobID, job.LeaseToken, "ledger intent missing; cleanup cannot be attributed"); err != nil {
+				total.notePersistenceFailure(job.JobID, "block job", err)
+			}
 			continue
 		}
 		manifest, err := ParseManifest(job.Payload)
@@ -337,7 +354,9 @@ func (s *Store) RunCleanupJobs(ctx context.Context, cleaner MessageCleaner, maxJ
 			total.Unavailable++
 			total.Details = append(total.Details,
 				fmt.Sprintf("job %s: invalid manifest: %v", job.JobID, err))
-			_ = s.BlockJob(ctx, job.JobID, job.LeaseToken, "invalid manifest: "+err.Error())
+			if err := s.BlockJob(ctx, job.JobID, job.LeaseToken, "invalid manifest: "+err.Error()); err != nil {
+				total.notePersistenceFailure(job.JobID, "block job", err)
+			}
 			continue
 		}
 		if len(manifest.Locators) == 0 {
@@ -346,7 +365,9 @@ func (s *Store) RunCleanupJobs(ctx context.Context, cleaner MessageCleaner, maxJ
 			total.Unavailable++
 			total.Details = append(total.Details,
 				fmt.Sprintf("job %s: no locator recorded (partial)", job.JobID))
-			_ = s.BlockJob(ctx, job.JobID, job.LeaseToken, "no locator recorded; cleanup is partial")
+			if err := s.BlockJob(ctx, job.JobID, job.LeaseToken, "no locator recorded; cleanup is partial"); err != nil {
+				total.notePersistenceFailure(job.JobID, "block job", err)
+			}
 			continue
 		}
 		running := make([]LocatorReceipt, 0, len(manifest.Locators))
@@ -359,11 +380,14 @@ func (s *Store) RunCleanupJobs(ctx context.Context, cleaner MessageCleaner, maxJ
 		if err := s.ledger.SaveReceipts(ctx, *intent, running, job.Attempts); err != nil {
 			total.Unavailable += len(manifest.Locators)
 			total.Details = append(total.Details, fmt.Sprintf("job %s: cannot persist running receipts", job.JobID))
-			_ = s.FailJob(ctx, job.JobID, job.LeaseToken, "cannot persist cleanup receipts", 0, 5)
+			if err := s.FailJob(ctx, job.JobID, job.LeaseToken, "cannot persist cleanup receipts", 0, 5); err != nil {
+				total.notePersistenceFailure(job.JobID, "fail job", err)
+			}
 			continue
 		}
 		leaseStop := make(chan struct{})
 		leaseDone := make(chan struct{})
+		var leaseErrs []error
 		go func() {
 			defer close(leaseDone)
 			ticker := time.NewTicker(30 * time.Second)
@@ -375,8 +399,11 @@ func (s *Store) RunCleanupJobs(ctx context.Context, cleaner MessageCleaner, maxJ
 				case <-leaseStop:
 					return
 				case <-ticker.C:
-					if err := s.RenewJobLease(ctx, job.JobID, job.LeaseToken, cleanupLeaseDuration); errors.Is(err, ErrJobLeaseLost) {
-						return
+					if err := s.RenewJobLease(ctx, job.JobID, job.LeaseToken, cleanupLeaseDuration); err != nil {
+						if errors.Is(err, ErrJobLeaseLost) {
+							return
+						}
+						leaseErrs = append(leaseErrs, err)
 					}
 				}
 			}
@@ -384,6 +411,9 @@ func (s *Store) RunCleanupJobs(ctx context.Context, cleaner MessageCleaner, maxJ
 		outcome, err := cleaner.CleanLocators(ctx, manifest.Locators)
 		close(leaseStop)
 		<-leaseDone
+		for _, leaseErr := range leaseErrs {
+			total.notePersistenceFailure(job.JobID, "renew job lease", leaseErr)
+		}
 		if err != nil {
 			total.Unavailable += len(manifest.Locators)
 			total.Details = append(total.Details,
@@ -395,8 +425,12 @@ func (s *Store) RunCleanupJobs(ctx context.Context, cleaner MessageCleaner, maxJ
 					State: ReceiptUnavailable, ReasonCode: "backend_error",
 				})
 			}
-			_ = s.ledger.SaveReceipts(ctx, *intent, failed, job.Attempts)
-			_ = s.FailJob(ctx, job.JobID, job.LeaseToken, err.Error(), 0, 5)
+			if saveErr := s.ledger.SaveReceipts(ctx, *intent, failed, job.Attempts); saveErr != nil {
+				total.notePersistenceFailure(job.JobID, "save receipts", saveErr)
+			}
+			if failErr := s.FailJob(ctx, job.JobID, job.LeaseToken, err.Error(), 0, 5); failErr != nil {
+				total.notePersistenceFailure(job.JobID, "fail job", failErr)
+			}
 			continue
 		}
 
@@ -422,21 +456,27 @@ func (s *Store) RunCleanupJobs(ctx context.Context, cleaner MessageCleaner, maxJ
 			total.Unavailable += len(manifest.Locators)
 			total.Details = append(total.Details,
 				fmt.Sprintf("job %s: cannot persist final receipts", job.JobID))
-			_ = s.FailJob(ctx, job.JobID, job.LeaseToken, "cannot persist cleanup receipts", 0, 5)
+			if failErr := s.FailJob(ctx, job.JobID, job.LeaseToken, "cannot persist cleanup receipts", 0, 5); failErr != nil {
+				total.notePersistenceFailure(job.JobID, "fail job", failErr)
+			}
 			continue
 		}
 		unknown, unavailable := cleanupReceiptsIncomplete(receipts)
 		if unknown > 0 {
 			reason := fmt.Sprintf("%d locator(s) have an indeterminate backend outcome", unknown)
 			total.Details = append(total.Details, fmt.Sprintf("job %s: %s", job.JobID, reason))
-			_ = s.BlockJob(ctx, job.JobID, job.LeaseToken, reason)
+			if err := s.BlockJob(ctx, job.JobID, job.LeaseToken, reason); err != nil {
+				total.notePersistenceFailure(job.JobID, "block job", err)
+			}
 			continue
 		}
 		if unavailable > 0 {
 			reason := fmt.Sprintf("%d locator(s) unverifiable; cleanup is partial", unavailable)
 			total.Details = append(total.Details,
 				fmt.Sprintf("job %s: %s", job.JobID, reason))
-			_ = s.BlockJob(ctx, job.JobID, job.LeaseToken, reason)
+			if err := s.BlockJob(ctx, job.JobID, job.LeaseToken, reason); err != nil {
+				total.notePersistenceFailure(job.JobID, "block job", err)
+			}
 			continue
 		}
 		if err := s.CompleteJob(ctx, job.JobID, job.LeaseToken); err != nil {

@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg/logger"
 	_ "modernc.org/sqlite"
 )
 
@@ -265,8 +266,18 @@ func Open(path string) (*Store, error) {
 	if err := s.ensureLedger(); err != nil {
 		s.ledgerErr = err
 	}
-	_ = os.Chmod(path, 0o600)
+	warnChmodFailure("memory.db", os.Chmod(path, 0o600))
 	return s, nil
+}
+
+func warnChmodFailure(role string, err error) {
+	if err == nil {
+		return
+	}
+	logger.WarnCF("memstore", "failed to restrict file permissions", map[string]any{
+		"role":  role,
+		"error": err.Error(),
+	})
 }
 
 // isFreshDatabase reports whether the file has no memory schema at all.

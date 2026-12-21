@@ -3,6 +3,7 @@ package memstore
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -121,5 +122,44 @@ func TestReconcilePendingIntentBlocksChangedRevision(t *testing.T) {
 	}
 	if _, err := s.Get(ctx, entry.Entry.ID); err != nil {
 		t.Fatal("newer corrected entry was deleted by stale approval")
+	}
+}
+
+func TestReconcilePendingIntentMarkBlockedFailure(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	entry, err := s.Add(ctx, AddInput{Text: "mark blocked failure target", Layer: LayerProfile})
+	if err != nil {
+		t.Fatal(err)
+	}
+	originalRevision := entry.Entry.RowRevision
+	if _, err := s.Update(ctx, entry.Entry.ID, AddInput{Importance: 0.95}); err != nil {
+		t.Fatal(err)
+	}
+	ledger := s.ForgetLedgerRef()
+	digest, keyID, version := ledger.Digest(entry.Entry.Text)
+	if _, err := ledger.RecordIntent(ctx, ForgetIntent{
+		RequestID: "mark-blocked-fail", DomainID: DomainLegacyUnassigned,
+		SelectorType: "entry+content_hmac", SelectorDigest: digest,
+		HashVersion: version, KeyID: keyID,
+		ScopeJSON:      fmt.Sprintf(`{"actor":"dashboard@test","expected_revision":%d}`, originalRevision),
+		TargetManifest: MarshalManifest(ForgetTargetManifest{EntryIDs: []string{entry.Entry.ID}}),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ledger.db.ExecContext(ctx, `PRAGMA query_only=ON`); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = ledger.db.ExecContext(context.Background(), `PRAGMA query_only=OFF`) })
+
+	report, err := s.ReconcilePendingIntents(ctx, false)
+	if err == nil {
+		t.Fatal("expected MarkBlocked error, got nil")
+	}
+	if !strings.Contains(err.Error(), "memstore: mark pending intent blocked:") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if report.Blocked != 0 {
+		t.Fatalf("report.Blocked = %d, want 0 when MarkBlocked fails", report.Blocked)
 	}
 }

@@ -7,10 +7,10 @@ import (
 	"os"
 )
 
-// Fallback for platforms without a native advisory file lock: use an
-// exclusive token file and treat shared requests as exclusive.
+// Fallback for platforms without a native advisory file lock: fail closed
+// rather than reporting an unlocked critical section as locked.
 func tryLockFile(f *os.File, _ Mode) error {
-	return nil
+	return errors.New("resourcelock: file locking is not supported on this platform")
 }
 
 func unlockFile(_ *os.File) error { return nil }
