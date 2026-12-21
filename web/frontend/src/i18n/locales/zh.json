@@ -199,7 +199,8 @@
     "logout": {
       "tooltip": "退出登录",
       "confirm": "退出登录",
-      "description": "确定要退出仪表盘登录吗？"
+      "description": "确定要退出仪表盘登录吗？",
+      "failed": "退出登录失败，请重试。"
     },
     "gateway": {
       "stopDialog": {
@@ -218,6 +219,13 @@
         "stopping": "服务停止中..."
       },
       "restartRequired": "配置变更后需要重启服务才能生效。"
+    },
+    "language": {
+      "label": "语言"
+    },
+    "theme": {
+      "light": "切换到浅色模式",
+      "dark": "切换到深色模式"
     }
   },
   "common": {
@@ -230,7 +238,10 @@
     "saveChangesTitle": "有未保存的配置更改",
     "restartRequiredTitle": "需要重启服务",
     "restartRequiredDesc": "{{name}} 的最新配置已保存。重启服务后才能正式生效。",
-    "fix": "修复"
+    "fix": "修复",
+    "delete": "删除",
+    "retry": "重试",
+    "dismiss": "关闭"
   },
   "labels": {
     "loading": "加载中..."
@@ -671,7 +682,8 @@
         "feishuCardMenu": "把 /menu 渲染为交互卡片，而不是纯文本。",
         "autoTopicOnMention": "群聊中被提及时自动开启话题线程，后续同线程消息无需再次 @。",
         "nativeCommandPanel": "让 /menu 卡片按钮真正执行命令；不可用时回退 /menu 文本菜单。",
-        "assistantCenterCard": "/new 之后发送命令菜单卡片。"
+        "assistantCenterCard": "/new 之后发送命令菜单卡片。",
+        "homeserver": "Matrix 主服务器地址（例如 https://matrix.org）。"
       }
     },
     "validation": {
@@ -1129,7 +1141,45 @@
       "factory_reset_success": "配置已重置为出厂默认值。",
       "factory_reset_error": "重置配置失败。",
       "bot_language": "菜单语言",
-      "bot_language_hint": "机器人命令、菜单、帮助和固定命令回复使用的语言，默认简体中文。"
+      "bot_language_hint": "机器人命令、菜单、帮助和固定命令回复使用的语言，默认简体中文。",
+      "validation": {
+        "workspace_required": "工作区路径不能为空。",
+        "session_scope_required": "会话作用域不能为空。",
+        "mcp_discovery_method_required": "MCP 发现至少需要启用一种搜索方式（BM25 或正则）。",
+        "mcp_duplicate_names": "MCP 服务器名称必须唯一，重复项：{{names}}。",
+        "mcp_url_required": "MCP 服务器 {{name}} 需要填写 URL。",
+        "mcp_url_invalid": "MCP 服务器 {{name}} 需要有效的 HTTP(S) URL。",
+        "mcp_command_required": "MCP 服务器 {{name}} 需要填写命令。",
+        "must_be_integer": "{{field}} 必须是整数。",
+        "must_be_number": "{{field}} 必须是数字。",
+        "must_be_gte": "{{field}} 必须 >= {{min}}。",
+        "must_be_lte": "{{field}} 必须 <= {{max}}。",
+        "must_be_valid_json": "{{field}} 必须是有效的 JSON。",
+        "must_be_json_object": "{{field}} 必须是 JSON 对象。",
+        "json_value_must_be_string": "{{field}}.{{key}} 必须是字符串。",
+        "fields": {
+          "max_tokens": "最大 Token 数",
+          "temperature": "温度",
+          "context_window": "上下文窗口",
+          "max_tool_iterations": "最大工具迭代次数",
+          "max_parallel_turns": "最大并行会话数",
+          "tool_feedback_max_args_length": "工具反馈最大参数长度",
+          "summarize_message_threshold": "摘要消息阈值",
+          "summarize_token_percent": "摘要 Token 百分比",
+          "heartbeat_interval": "心跳间隔",
+          "cron_exec_timeout": "定时任务执行超时",
+          "evolution_min_task_count": "进化最小任务数",
+          "evolution_min_success_ratio": "进化最小成功率",
+          "mcp_discovery_ttl": "MCP 发现 TTL",
+          "mcp_discovery_max_search_results": "MCP 发现最大搜索结果数",
+          "mcp_saved_headers": "已保存的 MCP 服务器 {{name}} 请求头",
+          "mcp_headers": "MCP 服务器 {{name}} 请求头",
+          "mcp_saved_env": "已保存的 MCP 服务器 {{name}} 环境变量",
+          "mcp_env": "MCP 服务器 {{name}} 环境变量",
+          "exec_timeout": "命令执行超时",
+          "service_port": "服务端口"
+        }
+      }
     },
     "logs": {
       "log_level_error": "更新日志等级失败。",
@@ -1584,5 +1634,9 @@
     "runAt": "执行时间",
     "deliver": "直接发送消息",
     "deliverHint": "跳过智能体回合，按原样发送已保存的消息。"
+  },
+  "auth": {
+    "serviceUnavailable": "认证服务不可用。请重置控制台密码存储后重启应用。",
+    "serviceError": "认证服务错误：{{message}}"
   }
 }

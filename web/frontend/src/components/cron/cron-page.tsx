@@ -31,6 +31,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import {
   Dialog,
   DialogContent,
@@ -157,6 +158,7 @@ export function CronPage() {
   const [draft, setDraft] = useState<JobDraft>(emptyDraft)
   const [saving, setSaving] = useState(false)
   const [busyID, setBusyID] = useState("")
+  const [deletingJob, setDeletingJob] = useState<CronJob | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -310,13 +312,17 @@ export function CronPage() {
     }
   }
 
-  const handleDelete = async (job: CronJob) => {
-    if (!window.confirm(t("cron.deleteConfirm", { name: job.name }))) {
-      return
-    }
-    setBusyID(job.id)
+  const handleDelete = (job: CronJob) => {
+    setDeletingJob(job)
+  }
+
+  const confirmDelete = async () => {
+    if (!deletingJob) return
+    const targetJob = deletingJob
+    setBusyID(targetJob.id)
     try {
-      await deleteCronJob(job.id)
+      await deleteCronJob(targetJob.id)
+      setDeletingJob(null)
       toast.success(t("cron.deleteSuccess"))
       await load()
     } catch (err) {
@@ -418,7 +424,7 @@ export function CronPage() {
                           variant="outline"
                           size="icon"
                           disabled={busyID === job.id}
-                          onClick={() => void handleDelete(job)}
+                          onClick={() => handleDelete(job)}
                           aria-label={t("cron.deleteJob")}
                         >
                           <IconTrash className="size-4" />
@@ -655,6 +661,24 @@ export function CronPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={deletingJob !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeletingJob(null)
+        }}
+        title={t("cron.deleteJob")}
+        description={
+          deletingJob
+            ? t("cron.deleteConfirm", { name: deletingJob.name })
+            : undefined
+        }
+        confirmLabel={t("common.confirm")}
+        cancelLabel={t("common.cancel")}
+        confirmVariant="destructive"
+        busy={deletingJob !== null && busyID === deletingJob.id}
+        onConfirm={() => void confirmDelete()}
+      />
     </div>
   )
 }

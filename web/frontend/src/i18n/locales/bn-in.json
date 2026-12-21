@@ -130,7 +130,8 @@
     "logout": {
       "tooltip": "সাইন আউট",
       "confirm": "সাইন আউট",
-      "description": "আপনি কি ড্যাশবোর্ড থেকে সাইন আউট করতে চান?"
+      "description": "আপনি কি ড্যাশবোর্ড থেকে সাইন আউট করতে চান?",
+      "failed": "সাইন আউট করতে ব্যর্থ হয়েছে। আবার চেষ্টা করুন।"
     },
     "gateway": {
       "stopDialog": {
@@ -149,6 +150,13 @@
         "stopping": "গেটওয়ে বন্ধ হচ্ছে..."
       },
       "restartRequired": "কনফিগারেশনের পরিবর্তন কার্যকর হতে গেটওয়ে পুনরায় চালু করা প্রয়োজন।"
+    },
+    "language": {
+      "label": "ভাষা"
+    },
+    "theme": {
+      "light": "হালকা মোডে যান",
+      "dark": "গাঢ় মোডে যান"
     }
   },
   "common": {
@@ -161,7 +169,10 @@
     "fix": "ঠিক করুন",
     "saveChangesTitle": "আপনার অসংরক্ষিত কনফিগারেশন পরিবর্তন রয়েছে",
     "restartRequiredTitle": "গেটওয়ে পুনরায় চালু করা প্রয়োজন",
-    "restartRequiredDesc": "সর্বশেষ {{name}} কনফিগারেশন সংরক্ষিত হয়েছে। কার্যকর হতে গেটওয়ে পুনরায় চালু করুন।"
+    "restartRequiredDesc": "সর্বশেষ {{name}} কনফিগারেশন সংরক্ষিত হয়েছে। কার্যকর হতে গেটওয়ে পুনরায় চালু করুন।",
+    "delete": "মুছুন",
+    "retry": "আবার চেষ্টা করুন",
+    "dismiss": "বন্ধ করুন"
   },
   "labels": {
     "loading": "লোড হচ্ছে..."
@@ -602,7 +613,8 @@
         "notifyGroupEvents": "গ্রুপ সদস্যপদ, যোগদান অনুরোধ, বন্ধু ও C2C গ্রহণ পরিবর্তনের জন্য বিজ্ঞপ্তি পাঠান। মেমরি এক্সট্র্যাকশনে প্রবেশ করে না।",
         "receiveAllGroupMessages": "শুধু @উল্লেখ নয়, প্রতিটি গ্রুপ বার্তা গ্রহণ করুন। আগে QQ-এর receive-all অনুমতি সক্রিয় করুন; group_trigger এখনও প্রযোজ্য।",
         "sendMarkdown": "সাধারণ টেক্সটের বদলে Markdown বার্তা পাঠান।",
-        "transport": "WebSocket (ডিফল্ট) বা Webhook কলব্যাক ট্রান্সপোর্ট। Webhook-এর জন্য শেয়ার করা গেটওয়ে HTTP সার্ভার এবং পাবলিক HTTPS কলব্যাক URL প্রয়োজন।"
+        "transport": "WebSocket (ডিফল্ট) বা Webhook কলব্যাক ট্রান্সপোর্ট। Webhook-এর জন্য শেয়ার করা গেটওয়ে HTTP সার্ভার এবং পাবলিক HTTPS কলব্যাক URL প্রয়োজন।",
+        "homeserver": "Matrix হোমসার্ভার URL (যেমন https://matrix.org)।"
       }
     },
     "validation": {
@@ -1060,7 +1072,45 @@
       "factory_reset_success": "কনফিগারেশন ফ্যাক্টরি ডিফল্টে রিসেট করা হয়েছে।",
       "factory_reset_error": "কনফিগারেশন রিসেট করতে ব্যর্থ।",
       "bot_language": "মেনু ভাষা",
-      "bot_language_hint": "বট কমান্ড, মেনু, সহায়তা ও নির্দিষ্ট উত্তরের ভাষা। ডিফল্ট: সরলীকৃত চীনা।"
+      "bot_language_hint": "বট কমান্ড, মেনু, সহায়তা ও নির্দিষ্ট উত্তরের ভাষা। ডিফল্ট: সরলীকৃত চীনা।",
+      "validation": {
+        "workspace_required": "ওয়ার্কস্পেস পাথ প্রয়োজন।",
+        "session_scope_required": "সেশন স্কোপ প্রয়োজন।",
+        "mcp_discovery_method_required": "MCP ডিসকভারির জন্য অন্তত একটি অনুসন্ধান পদ্ধতি (BM25 বা regex) প্রয়োজন।",
+        "mcp_duplicate_names": "MCP সার্ভারের নাম অনন্য হতে হবে। ডুপ্লিকেট: {{names}}।",
+        "mcp_url_required": "MCP সার্ভার {{name}}-এর জন্য একটি URL প্রয়োজন।",
+        "mcp_url_invalid": "MCP সার্ভার {{name}}-এর জন্য একটি বৈধ HTTP(S) URL প্রয়োজন।",
+        "mcp_command_required": "MCP সার্ভার {{name}}-এর জন্য একটি কমান্ড প্রয়োজন।",
+        "must_be_integer": "{{field}} একটি পূর্ণসংখ্যা হতে হবে।",
+        "must_be_number": "{{field}} একটি সংখ্যা হতে হবে।",
+        "must_be_gte": "{{field}} অবশ্যই >= {{min}} হতে হবে।",
+        "must_be_lte": "{{field}} অবশ্যই <= {{max}} হতে হবে।",
+        "must_be_valid_json": "{{field}} একটি বৈধ JSON হতে হবে।",
+        "must_be_json_object": "{{field}} একটি JSON অবজেক্ট হতে হবে।",
+        "json_value_must_be_string": "{{field}}.{{key}} একটি স্ট্রিং হতে হবে।",
+        "fields": {
+          "max_tokens": "সর্বোচ্চ টোকেন",
+          "temperature": "টেম্পারেচার",
+          "context_window": "কনটেক্সট উইন্ডো",
+          "max_tool_iterations": "সর্বোচ্চ টুল ইটারেশন",
+          "max_parallel_turns": "সর্বোচ্চ সমান্তরাল সেশন",
+          "tool_feedback_max_args_length": "টুল ফিডব্যাক সর্বোচ্চ আর্গস দৈর্ঘ্য",
+          "summarize_message_threshold": "সারাংশ মেসেজ থ্রেশহোল্ড",
+          "summarize_token_percent": "সারাংশ টোকেন শতাংশ",
+          "heartbeat_interval": "হার্টবিট বিরতি",
+          "cron_exec_timeout": "ক্রন এক্সিকিউশন টাইমআউট",
+          "evolution_min_task_count": "ইভোলিউশন ন্যূনতম টাস্ক সংখ্যা",
+          "evolution_min_success_ratio": "ইভোলিউশন ন্যূনতম সাফল্যের হার",
+          "mcp_discovery_ttl": "MCP ডিসকভারি TTL",
+          "mcp_discovery_max_search_results": "MCP ডিসকভারি সর্বোচ্চ অনুসন্ধান ফলাফল",
+          "mcp_saved_headers": "সংরক্ষিত MCP সার্ভার {{name}} হেডার",
+          "mcp_headers": "MCP সার্ভার {{name}} হেডার",
+          "mcp_saved_env": "সংরক্ষিত MCP সার্ভার {{name}} এনভ",
+          "mcp_env": "MCP সার্ভার {{name}} এনভ",
+          "exec_timeout": "এক্সিকিউশন টাইমআউট",
+          "service_port": "পরিষেবা পোর্ট"
+        }
+      }
     },
     "logs": {
       "log_level_error": "লগ লেভেল আপডেট করতে ব্যর্থ।",
@@ -1584,5 +1634,9 @@
     "runAt": "চালানোর সময়",
     "deliver": "বার্তা সরাসরি পাঠান",
     "deliverHint": "এজেন্ট টার্ন এড়িয়ে সংরক্ষিত বার্তা যেমন আছে পাঠান।"
+  },
+  "auth": {
+    "serviceUnavailable": "প্রমাণীকরণ পরিষেবা অনুপলব্ধ। ড্যাশবোর্ড পাসওয়ার্ড স্টোরেজ রিসেট করে অ্যাপ্লিকেশন পুনরায় চালু করুন।",
+    "serviceError": "প্রমাণীকরণ পরিষেবা ত্রুটি: {{message}}"
   }
 }

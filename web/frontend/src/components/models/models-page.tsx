@@ -22,7 +22,6 @@ import {
   getModels,
   updateDefaultChain,
 } from "@/api/models"
-import { ConfigChangeNotice } from "@/components/config-change-notice"
 import { PageHeader } from "@/components/page-header"
 import { Button } from "@/components/ui/button"
 import { showSaveSuccessOrRestartToast } from "@/lib/restart-required"
@@ -31,432 +30,25 @@ import { refreshGatewayState } from "@/store/gateway"
 import { AddModelSheet } from "./add-model-sheet"
 import { CatalogDialog } from "./catalog-dialog"
 import { DefaultChainDialog } from "./default-chain-dialog"
+import {
+  type ModelUpdateRecord,
+  buildProviderGroups,
+  computeDefaultChainAllowedModelNames,
+  computeFallbackDefaultConflictModelNames,
+  deriveModelUpdateRenames,
+  modelNameAllowedInDefaultChain,
+  modelReferenceIdentity,
+  rebaseDefaultChainDraft,
+  sortModelList,
+} from "./default-chain-logic"
 import { DeleteModelDialog } from "./delete-model-dialog"
 import { EditModelSheet } from "./edit-model-sheet"
 import {
-  getCanonicalProviderKey,
-  getProviderCatalogMap,
-  getProviderDefaultAPIBase,
-} from "./provider-registry"
-import type { ProviderCatalogEntry } from "./provider-registry"
-import { ProviderSection } from "./provider-section"
-
-interface ProviderGroup {
-  key: string
-  provider: Pick<ProviderCatalogEntry, "key" | "label" | "iconSlug" | "domain">
-  models: ModelInfo[]
-  hasDefault: boolean
-  availableCount: number
-}
-
-function modelEntryAllowedInDefaultChain(model: ModelInfo) {
-  return (
-    !model.is_virtual &&
-    model.default_model_allowed !== false &&
-    model.status !== "unconfigured"
-  )
-}
-
-function sortModelList(models: ModelInfo[], defaultModelName: string) {
-  return [...models].sort((a, b) => {
-    const aDefault = a.model_name === defaultModelName
-    const bDefault = b.model_name === defaultModelName
-    if (aDefault && !bDefault) return -1
-    if (!aDefault && bDefault) return 1
-    if (a.available && !b.available) return -1
-    if (!a.available && b.available) return 1
-    return a.model_name.localeCompare(b.model_name)
-  })
-}
-
-function modelNameAllowedInDefaultChain(
-  modelName: string,
-  models: ModelInfo[],
-) {
-  const matchingModels = models.filter(
-    (model) => model.model_name === modelName,
-  )
-  return (
-    matchingModels.length > 0 &&
-    matchingModels.every(modelEntryAllowedInDefaultChain)
-  )
-}
-
-function modelReferenceAllowedAfterModelChange(
-  modelName: string,
-  previousModels: ModelInfo[],
-  models: ModelInfo[],
-  providerOptions: ModelProviderOption[],
-  defaultProvider: string,
-) {
-  const matchingModels = models.filter(
-    (model) => model.model_name === modelName,
-  )
-  if (matchingModels.length > 0) {
-    return matchingModels.every(modelEntryAllowedInDefaultChain)
-  }
-
-  if (
-    previousModels.some((model) => model.model_name === modelName) ||
-    modelName.trim() === ""
-  ) {
-    return false
-  }
-
-  const raw = modelName.trim()
-  const slashIndex = raw.indexOf("/")
-  const prefix = slashIndex > 0 ? raw.slice(0, slashIndex) : ""
-  const explicitProvider = providerOptions.find(
-    (option) =>
-      getCanonicalProviderKey(option.id, providerOptions) ===
-      getCanonicalProviderKey(prefix, providerOptions),
-  )
-  if (explicitProvider) {
-    const exactLegacyMatches = models.filter(
-      (model) => !model.is_virtual && model.model.trim() === raw,
-    )
-    if (exactLegacyMatches.length > 0) {
-      const selected = selectBestRawModelMatch(
-        exactLegacyMatches,
-        providerOptions,
-      )
-      return (
-        selected.default_model_allowed !== false &&
-        modelInfoCanConfigureRawTemplate(selected, providerOptions)
-      )
-    }
-  }
-  const provider = explicitProvider ? prefix : defaultProvider || "openai"
-  const modelId = explicitProvider ? raw.slice(slashIndex + 1).trim() : raw
-  if (!modelId) return false
-
-  const providerKey = getCanonicalProviderKey(provider, providerOptions)
-  const matchingRawModels = models.filter(
-    (model) =>
-      !model.is_virtual &&
-      getCanonicalProviderKey(model.provider, providerOptions) ===
-        providerKey &&
-      model.model.trim() === modelId,
-  )
-  if (matchingRawModels.length > 0) {
-    const selected = selectBestRawModelMatch(matchingRawModels, providerOptions)
-    return (
-      selected.default_model_allowed !== false &&
-      modelInfoCanConfigureRawTemplate(selected, providerOptions)
-    )
-  }
-
-  const providerAllowed = providerOptions.some(
-    (option) =>
-      getCanonicalProviderKey(option.id, providerOptions) === providerKey &&
-      option.default_model_allowed !== false,
-  )
-  return (
-    providerAllowed &&
-    models.some(
-      (model) =>
-        !model.is_virtual &&
-        getCanonicalProviderKey(model.provider, providerOptions) ===
-          providerKey &&
-        modelInfoCanConfigureRawTemplate(model, providerOptions),
-    )
-  )
-}
-
-function modelInfoCanConfigureRawTemplate(
-  model: ModelInfo,
-  providerOptions: ModelProviderOption[],
-) {
-  if (model.status !== "unconfigured") return true
-  if (!model.api_base?.trim()) return false
-  const provider = getCanonicalProviderKey(model.provider, providerOptions)
-  if (
-    ["anthropic", "anthropic-messages", "alibaba-coding-anthropic"].includes(
-      provider,
-    )
-  ) {
-    return false
-  }
-  const normalizeBase = (value: string) =>
-    value.trim().replace(/\/+$/, "").toLowerCase()
-  const defaultBase = getProviderDefaultAPIBase(provider, providerOptions)
-  return (
-    !defaultBase || normalizeBase(model.api_base) !== normalizeBase(defaultBase)
-  )
-}
-
-function rawModelTemplateScore(
-  model: ModelInfo,
-  providerOptions: ModelProviderOption[],
-) {
-  let score = 0
-  if (model.api_key?.trim()) score += 32
-  const provider = getCanonicalProviderKey(model.provider, providerOptions)
-  const normalizeBase = (value: string) =>
-    value.trim().replace(/\/+$/, "").toLowerCase()
-  const defaultBase = getProviderDefaultAPIBase(provider, providerOptions)
-  if (
-    model.api_base?.trim() &&
-    (!defaultBase ||
-      normalizeBase(model.api_base) !== normalizeBase(defaultBase))
-  ) {
-    score += 16
-  }
-  if (model.connect_mode?.trim()) score += 8
-  if (model.enabled) score += 1
-  return score
-}
-
-function selectBestRawModelMatch(
-  models: ModelInfo[],
-  providerOptions: ModelProviderOption[],
-) {
-  return [...models].sort(
-    (a, b) =>
-      rawModelTemplateScore(b, providerOptions) -
-        rawModelTemplateScore(a, providerOptions) || a.index - b.index,
-  )[0]
-}
-
-function modelReferenceIdentity(
-  modelName: string,
-  models: ModelInfo[],
-  providerOptions: ModelProviderOption[],
-  defaultProvider: string,
-) {
-  const aliasMatches = models.filter(
-    (model) => model.model_name === modelName.trim(),
-  )
-  if (aliasMatches.length > 0) return `model_name:${modelName.trim()}`
-
-  const raw = modelName.trim()
-  if (!raw) return ""
-  const slashIndex = raw.indexOf("/")
-  const prefix = slashIndex > 0 ? raw.slice(0, slashIndex) : ""
-  const explicitProvider = providerOptions.find(
-    (option) =>
-      getCanonicalProviderKey(option.id, providerOptions) ===
-      getCanonicalProviderKey(prefix, providerOptions),
-  )
-  if (explicitProvider) {
-    const exactLegacyMatches = models.filter(
-      (model) => !model.is_virtual && model.model.trim() === raw,
-    )
-    const exactLegacyMatch = exactLegacyMatches.length
-      ? selectBestRawModelMatch(exactLegacyMatches, providerOptions)
-      : undefined
-    if (exactLegacyMatch) {
-      return `model_name:${exactLegacyMatch.model_name}`
-    }
-  }
-  const provider = explicitProvider ? prefix : defaultProvider || "openai"
-  const modelId = explicitProvider ? raw.slice(slashIndex + 1).trim() : raw
-  const providerKey = getCanonicalProviderKey(provider, providerOptions)
-  const configuredMatches = models.filter(
-    (model) =>
-      !model.is_virtual &&
-      getCanonicalProviderKey(model.provider, providerOptions) ===
-        providerKey &&
-      model.model.trim() === modelId,
-  )
-  const configuredMatch = configuredMatches.length
-    ? selectBestRawModelMatch(configuredMatches, providerOptions)
-    : undefined
-  if (configuredMatch) return `model_name:${configuredMatch.model_name}`
-  return `${providerKey}/${modelId}`
-}
-
-function applyReferenceRename(
-  modelName: string,
-  renames: ModelReferenceRename[],
-  role: "default" | "fallback",
-) {
-  let renamedModelName = modelName
-  for (const rename of renames) {
-    if (renamedModelName === rename.from && rename[role]) {
-      renamedModelName = rename.to
-    }
-  }
-  return renamedModelName
-}
-
-function applyReferenceRenames(
-  names: string[],
-  renames: ModelReferenceRename[],
-) {
-  const renamed: string[] = []
-  for (const modelName of names) {
-    const nextModelName = applyReferenceRename(modelName, renames, "fallback")
-    if (!renamed.includes(nextModelName)) renamed.push(nextModelName)
-  }
-  return renamed
-}
-
-function deriveModelUpdateRenames(
-  updates: {
-    index: number
-    from: string
-    stableAliases: { index: number; modelName: string }[]
-  }[],
-  models: ModelInfo[],
-): ModelReferenceRename[] {
-  const aliases = new Set(models.map((model) => model.model_name))
-  return updates.flatMap((update) => {
-    const updated = models.find((model) => model.index === update.index)
-    const indexesStayedStable = update.stableAliases.every((stable) =>
-      models.some(
-        (model) =>
-          model.index === stable.index && model.model_name === stable.modelName,
-      ),
-    )
-    if (
-      !updated ||
-      !indexesStayedStable ||
-      updated.model_name === update.from ||
-      aliases.has(update.from)
-    ) {
-      return []
-    }
-    return [
-      {
-        from: update.from,
-        to: updated.model_name,
-        default: true,
-        fallback: true,
-      },
-    ]
-  })
-}
-
-function insertByPersistedOrder(
-  result: string[],
-  modelName: string,
-  persistedChain: string[],
-) {
-  const persistedIndex = persistedChain.indexOf(modelName)
-  for (let index = persistedIndex + 1; index < persistedChain.length; index++) {
-    const nextIndex = result.indexOf(persistedChain[index])
-    if (nextIndex !== -1) {
-      result.splice(nextIndex, 0, modelName)
-      return
-    }
-  }
-  for (let index = persistedIndex - 1; index >= 0; index--) {
-    const previousIndex = result.indexOf(persistedChain[index])
-    if (previousIndex !== -1) {
-      result.splice(previousIndex + 1, 0, modelName)
-      return
-    }
-  }
-  result.push(modelName)
-}
-
-function rebaseDefaultChainDraft(
-  previousBaseline: { defaultModelName: string; fallbackChain: string[] },
-  draft: { defaultModelName: string; fallbackChain: string[] },
-  persisted: { defaultModelName: string; fallbackChain: string[] },
-  previousModels: ModelInfo[],
-  models: ModelInfo[],
-  referenceRenames: ModelReferenceRename[],
-  providerOptions: ModelProviderOption[],
-  defaultProvider: string,
-) {
-  const previousDefaultModelName = applyReferenceRename(
-    previousBaseline.defaultModelName,
-    referenceRenames,
-    "default",
-  )
-  const draftDefaultModelName = applyReferenceRename(
-    draft.defaultModelName,
-    referenceRenames,
-    "default",
-  )
-  const defaultModelChanged = draftDefaultModelName !== previousDefaultModelName
-  const keepDraftDefault =
-    defaultModelChanged &&
-    modelReferenceAllowedAfterModelChange(
-      draftDefaultModelName,
-      previousModels,
-      models,
-      providerOptions,
-      defaultProvider,
-    )
-  const defaultModelName = keepDraftDefault
-    ? draftDefaultModelName
-    : persisted.defaultModelName
-  if (!defaultModelName) {
-    return { defaultModelName: "", fallbackChain: [] }
-  }
-
-  const previousFallbackChain = applyReferenceRenames(
-    previousBaseline.fallbackChain,
-    referenceRenames,
-  )
-  const draftFallbackChain = applyReferenceRenames(
-    draft.fallbackChain,
-    referenceRenames,
-  )
-  const previousBaselineNames = new Set(previousFallbackChain)
-  const persistedNames = new Set(persisted.fallbackChain)
-  const userRemovedNames = new Set(
-    previousFallbackChain.filter(
-      (modelName) => !draftFallbackChain.includes(modelName),
-    ),
-  )
-  const seenFallbackIdentities = new Set<string>()
-  const fallbackChain = draftFallbackChain.filter((modelName, index, names) => {
-    const identity = modelReferenceIdentity(
-      modelName,
-      models,
-      providerOptions,
-      defaultProvider,
-    )
-    if (identity && seenFallbackIdentities.has(identity)) return false
-    const keep =
-      modelName !== defaultModelName &&
-      identity !==
-        modelReferenceIdentity(
-          defaultModelName,
-          models,
-          providerOptions,
-          defaultProvider,
-        ) &&
-      names.indexOf(modelName) === index &&
-      (keepDraftDefault ||
-        persistedNames.has(modelName) ||
-        !previousBaselineNames.has(modelName)) &&
-      modelReferenceAllowedAfterModelChange(
-        modelName,
-        previousModels,
-        models,
-        providerOptions,
-        defaultProvider,
-      )
-    if (keep && identity) seenFallbackIdentities.add(identity)
-    return keep
-  })
-
-  for (const modelName of persisted.fallbackChain) {
-    const identity = modelReferenceIdentity(
-      modelName,
-      models,
-      providerOptions,
-      defaultProvider,
-    )
-    if (
-      modelName === defaultModelName ||
-      fallbackChain.includes(modelName) ||
-      userRemovedNames.has(modelName) ||
-      (identity && seenFallbackIdentities.has(identity))
-    ) {
-      continue
-    }
-    insertByPersistedOrder(fallbackChain, modelName, persisted.fallbackChain)
-    if (identity) seenFallbackIdentities.add(identity)
-  }
-
-  return { defaultModelName, fallbackChain }
-}
+  DefaultChainSummaryCard,
+  ModelsProviderList,
+  UnsavedChainNoticeBar,
+} from "./models-list-sections"
+import { getProviderCatalogMap } from "./provider-registry"
 
 export function ModelsPage() {
   const { t } = useTranslation()
@@ -488,13 +80,7 @@ export function ModelsPage() {
   const modelReconcileInFlight = useRef(false)
   const modelReconcileSequence = useRef(0)
   const pendingReferenceRenames = useRef<ModelReferenceRename[]>([])
-  const pendingModelUpdates = useRef<
-    {
-      index: number
-      from: string
-      stableAliases: { index: number; modelName: string }[]
-    }[]
-  >([])
+  const pendingModelUpdates = useRef<ModelUpdateRecord[]>([])
   const providerMap = getProviderCatalogMap(providerOptions)
   const chainDirty =
     defaultModelDraft !== defaultModelBaseline ||
@@ -531,14 +117,7 @@ export function ModelsPage() {
     defaultProvider,
   ])
 
-  const fetchModels = useCallback(async () => {
-    if (modelReconcileInFlight.current) {
-      return
-    }
-    if (savingChainRef.current || modelUpdateInFlight.current > 0) {
-      refreshQueuedDuringSave.current = true
-      return
-    }
+  const loadModelsFromServer = useCallback(async () => {
     const requestSequence = ++refreshRequestSequence.current
     setLoading(true)
     try {
@@ -595,6 +174,17 @@ export function ModelsPage() {
       }
     }
   }, [t])
+
+  const fetchModels = useCallback(async () => {
+    if (modelReconcileInFlight.current) {
+      return
+    }
+    if (savingChainRef.current || modelUpdateInFlight.current > 0) {
+      refreshQueuedDuringSave.current = true
+      return
+    }
+    await loadModelsFromServer()
+  }, [loadModelsFromServer])
 
   useEffect(() => {
     fetchModels()
@@ -605,62 +195,8 @@ export function ModelsPage() {
       refreshQueuedDuringSave.current = true
       return
     }
-    const requestSequence = ++refreshRequestSequence.current
-    setLoading(true)
-    try {
-      const data = await getModels()
-      if (requestSequence !== refreshRequestSequence.current) return
-      const persisted = {
-        defaultModelName: data.default_model || "",
-        fallbackChain: data.fallback_chain || [],
-      }
-      const latest = latestEditorState.current
-      const renameCount = pendingReferenceRenames.current.length
-      const modelUpdateCount = pendingModelUpdates.current.length
-      const referenceRenames = [
-        ...pendingReferenceRenames.current.slice(0, renameCount),
-        ...deriveModelUpdateRenames(
-          pendingModelUpdates.current.slice(0, modelUpdateCount),
-          data.models,
-        ),
-      ]
-      const rebased = latest.chainDirty
-        ? rebaseDefaultChainDraft(
-            {
-              defaultModelName: latest.defaultModelBaseline,
-              fallbackChain: latest.fallbackChainBaseline,
-            },
-            {
-              defaultModelName: latest.defaultModelDraft,
-              fallbackChain: latest.fallbackChainDraft,
-            },
-            persisted,
-            latest.models,
-            data.models,
-            referenceRenames,
-            data.provider_options || [],
-            data.default_provider || "openai",
-          )
-        : persisted
-      pendingReferenceRenames.current.splice(0, renameCount)
-      pendingModelUpdates.current.splice(0, modelUpdateCount)
-      setModels(sortModelList(data.models, rebased.defaultModelName))
-      setProviderOptions(data.provider_options || [])
-      setDefaultProvider(data.default_provider || "openai")
-      setDefaultModelDraft(rebased.defaultModelName)
-      setDefaultModelBaseline(persisted.defaultModelName)
-      setFallbackChainDraft(rebased.fallbackChain)
-      setFallbackChainBaseline(persisted.fallbackChain)
-      setFetchError("")
-    } catch (e) {
-      if (requestSequence !== refreshRequestSequence.current) return
-      setFetchError(e instanceof Error ? e.message : t("models.loadError"))
-    } finally {
-      if (requestSequence === refreshRequestSequence.current) {
-        setLoading(false)
-      }
-    }
-  }, [t])
+    await loadModelsFromServer()
+  }, [loadModelsFromServer])
 
   const beginModelMutation = useCallback(() => {
     modelUpdateInFlight.current += 1
@@ -842,112 +378,30 @@ export function ModelsPage() {
     setFallbackChainDraft(fallbackChainBaseline)
   }
 
-  const grouped: Record<
-    string,
-    {
-      provider: Pick<
-        ProviderCatalogEntry,
-        "key" | "label" | "iconSlug" | "domain"
-      >
-      models: ModelInfo[]
-    }
-  > = {}
-  for (const model of models) {
-    const providerKey = getCanonicalProviderKey(model.provider, providerOptions)
-    const providerDef = providerKey ? providerMap.get(providerKey) : undefined
-    if (!grouped[providerKey]) {
-      grouped[providerKey] = {
-        provider: {
-          key: providerKey,
-          label: providerDef?.label || providerKey,
-          iconSlug: providerDef?.iconSlug,
-          domain: providerDef?.domain,
-        },
-        models: [],
-      }
-    }
-    grouped[providerKey].models.push(model)
-  }
-
-  const providerGroups: ProviderGroup[] = Object.entries(grouped)
-    .map(([key, group]) => {
-      const availableCount = group.models.filter(
-        (model) => model.available,
-      ).length
-      return {
-        key,
-        provider: group.provider,
-        models: group.models,
-        hasDefault: group.models.some(
-          (model) => model.model_name === defaultModelDraft,
-        ),
-        availableCount,
-      }
-    })
-    .sort((a, b) => {
-      if (a.hasDefault && !b.hasDefault) return -1
-      if (!a.hasDefault && b.hasDefault) return 1
-
-      if (a.availableCount !== b.availableCount) {
-        return b.availableCount - a.availableCount
-      }
-
-      const aPriority = -(providerMap.get(a.key)?.priority ?? 0)
-      const bPriority = -(providerMap.get(b.key)?.priority ?? 0)
-      if (aPriority !== bPriority) {
-        return aPriority - bPriority
-      }
-
-      return a.provider.label.localeCompare(b.provider.label)
-    })
-
+  const providerGroups = buildProviderGroups(
+    models,
+    providerOptions,
+    providerMap,
+    defaultModelDraft,
+  )
   const defaultModel = models.find(
     (model) => model.model_name === defaultModelDraft,
   )
   const defaultModelEntryCount = models.filter(
     (model) => model.model_name === defaultModelDraft,
   ).length
-  const defaultModelIdentity = modelReferenceIdentity(
-    defaultModelDraft,
-    models,
-    providerOptions,
-    defaultProvider,
-  )
-  const fallbackIdentities = new Set(
-    fallbackChainDraft.map((modelName) =>
-      modelReferenceIdentity(
-        modelName,
-        models,
-        providerOptions,
-        defaultProvider,
-      ),
-    ),
-  )
-  const fallbackDefaultConflictModelNames = new Set(
-    models
-      .filter((model) => {
-        const identity = modelReferenceIdentity(
-          model.model_name,
-          models,
-          providerOptions,
-          defaultProvider,
-        )
-        return (
-          identity === defaultModelIdentity ||
-          (!fallbackChainDraft.includes(model.model_name) &&
-            fallbackIdentities.has(identity))
-        )
-      })
-      .map((model) => model.model_name),
-  )
+  const fallbackDefaultConflictModelNames =
+    computeFallbackDefaultConflictModelNames(
+      models,
+      defaultModelDraft,
+      fallbackChainDraft,
+      providerOptions,
+      defaultProvider,
+    )
   const defaultModelLabel = defaultModel?.model_name ?? defaultModelDraft
-  const defaultChainAllowedModelNames = new Set(
-    models
-      .filter((model) =>
-        modelNameAllowedInDefaultChain(model.model_name, models),
-      )
-      .map((model) => model.model_name),
-  )
+  const defaultChainAllowedModelNames =
+    computeDefaultChainAllowedModelNames(models)
+
   return (
     <div className="flex h-full flex-col">
       <PageHeader title={t("navigation.models")}>
@@ -1003,31 +457,11 @@ export function ModelsPage() {
             {t("models.description")}
           </p>
           {!loading && (models.length > 0 || defaultModelDraft) && (
-            <div className="bg-muted/30 mt-4 rounded-xl border px-4 py-3">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <p className="text-sm font-medium">
-                    {t("models.defaultChain.title")}
-                  </p>
-                  <p className="text-muted-foreground mt-1 text-sm">
-                    {defaultModelLabel
-                      ? t("models.defaultChain.summary", {
-                          model: defaultModelLabel,
-                          count: fallbackChainDraft.length,
-                        })
-                      : t("models.defaultChain.noDefault")}
-                  </p>
-                </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setDefaultChainOpen(true)}
-                >
-                  <IconArrowsSort className="size-4" />
-                  {t("models.defaultChain.manage")}
-                </Button>
-              </div>
-            </div>
+            <DefaultChainSummaryCard
+              defaultModelLabel={defaultModelLabel}
+              fallbackCount={fallbackChainDraft.length}
+              onManage={() => setDefaultChainOpen(true)}
+            />
           )}
           {!loading && providerOptions.length === 0 && (
             <p className="text-muted-foreground mt-1 text-sm">
@@ -1060,26 +494,20 @@ export function ModelsPage() {
         )}
 
         {!loading && !savingChain && !modelUpdatePending && !fetchError && (
-          <div className="pb-8">
-            {providerGroups.map((providerGroup) => (
-              <ProviderSection
-                key={providerGroup.key}
-                provider={providerGroup.provider}
-                models={providerGroup.models}
-                onEdit={setEditingModel}
-                onSetDefault={handleSetDefault}
-                onToggleFallback={handleToggleFallback}
-                onDelete={setDeletingModel}
-                fallbackChain={fallbackChainDraft}
-                defaultModelName={defaultModelDraft}
-                defaultModelEntryCount={defaultModelEntryCount}
-                defaultChainAllowedModelNames={defaultChainAllowedModelNames}
-                fallbackDefaultConflictModelNames={
-                  fallbackDefaultConflictModelNames
-                }
-              />
-            ))}
-          </div>
+          <ModelsProviderList
+            providerGroups={providerGroups}
+            onEdit={setEditingModel}
+            onSetDefault={handleSetDefault}
+            onToggleFallback={handleToggleFallback}
+            onDelete={setDeletingModel}
+            fallbackChain={fallbackChainDraft}
+            defaultModelName={defaultModelDraft}
+            defaultModelEntryCount={defaultModelEntryCount}
+            defaultChainAllowedModelNames={defaultChainAllowedModelNames}
+            fallbackDefaultConflictModelNames={
+              fallbackDefaultConflictModelNames
+            }
+          />
         )}
       </div>
 
@@ -1187,32 +615,12 @@ export function ModelsPage() {
       />
 
       {chainDirty && (
-        <div className="border-border/70 bg-background/95 supports-backdrop-filter:bg-background/80 shrink-0 border-t px-4 py-3 shadow-[0_-12px_30px_rgba(15,23,42,0.10)] backdrop-blur">
-          <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex-1">
-              <ConfigChangeNotice
-                kind="save"
-                title={t("common.saveChangesTitle")}
-                description={t("models.defaultChain.unsaved")}
-              />
-            </div>
-            <div className="flex items-center justify-end gap-2">
-              <Button
-                variant="outline"
-                onClick={handleResetChain}
-                disabled={savingChain || modelUpdatePending}
-              >
-                {t("common.reset")}
-              </Button>
-              <Button
-                onClick={handleSaveChain}
-                disabled={savingChain || modelUpdatePending}
-              >
-                {savingChain ? t("common.saving") : t("common.save")}
-              </Button>
-            </div>
-          </div>
-        </div>
+        <UnsavedChainNoticeBar
+          disabled={savingChain || modelUpdatePending}
+          saving={savingChain}
+          onReset={handleResetChain}
+          onSave={handleSaveChain}
+        />
       )}
     </div>
   )

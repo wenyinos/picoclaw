@@ -1,6 +1,5 @@
 import {
   IconBook,
-  IconLanguage,
   IconLoader2,
   IconLogout,
   IconMenu2,
@@ -16,6 +15,7 @@ import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
 import { postLauncherDashboardLogout } from "@/api/launcher-auth"
+import { LanguageSwitcher } from "@/components/language-switcher"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -27,12 +27,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog.tsx"
 import { Button } from "@/components/ui/button.tsx"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu.tsx"
 import { Separator } from "@/components/ui/separator.tsx"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import {
@@ -86,21 +80,13 @@ export function AppHeader() {
     try {
       const ok = await postLauncherDashboardLogout()
       if (!ok) {
-        toast.error(
-          t("header.logout.failed", {
-            defaultValue: "Failed to sign out. Please try again.",
-          }),
-        )
+        toast.error(t("header.logout.failed"))
         return
       }
       globalThis.location.assign("/launcher-login")
     } catch (err) {
       toast.error(
-        err instanceof Error
-          ? err.message
-          : t("header.logout.failed", {
-              defaultValue: "Failed to sign out. Please try again.",
-            }),
+        err instanceof Error ? err.message : t("header.logout.failed"),
       )
     }
   }
@@ -307,30 +293,7 @@ export function AppHeader() {
         </Button>
 
         {/* Language Switcher */}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="size-8">
-              <IconLanguage className="size-4.5" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={() => i18n.changeLanguage("en")}>
-              English
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => i18n.changeLanguage("pt-BR")}>
-              Português (Brasil)
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => i18n.changeLanguage("bn-IN")}>
-              বাংলা
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => i18n.changeLanguage("zh")}>
-              简体中文
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => i18n.changeLanguage("cs")}>
-              Čeština
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <LanguageSwitcher className="size-8" />
 
         {/* Theme Toggle */}
         <Button
@@ -338,6 +301,9 @@ export function AppHeader() {
           size="icon"
           className="size-8"
           onClick={toggleTheme}
+          aria-label={
+            theme === "dark" ? t("header.theme.light") : t("header.theme.dark")
+          }
         >
           {theme === "dark" ? (
             <IconSun className="size-4.5" />

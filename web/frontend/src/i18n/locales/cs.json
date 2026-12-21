@@ -130,7 +130,8 @@
     "logout": {
       "tooltip": "Odhlásit se",
       "confirm": "Odhlásit se",
-      "description": "Opravdu se chcete odhlásit z dashboardu?"
+      "description": "Opravdu se chcete odhlásit z dashboardu?",
+      "failed": "Odhlášení se nezdařilo. Zkuste to prosím znovu."
     },
     "gateway": {
       "stopDialog": {
@@ -149,6 +150,13 @@
         "stopping": "Zastavování gateway..."
       },
       "restartRequired": "Změny konfigurace se projeví až po restartu gateway."
+    },
+    "language": {
+      "label": "Jazyk"
+    },
+    "theme": {
+      "light": "Přepnout na světlý režim",
+      "dark": "Přepnout na tmavý režim"
     }
   },
   "common": {
@@ -161,7 +169,10 @@
     "fix": "Opravit",
     "saveChangesTitle": "Máte neuložené změny konfigurace",
     "restartRequiredTitle": "Vyžadován restart gateway",
-    "restartRequiredDesc": "Nejnovější konfigurace {{name}} byla uložena. Pro aktivaci restartujte gateway."
+    "restartRequiredDesc": "Nejnovější konfigurace {{name}} byla uložena. Pro aktivaci restartujte gateway.",
+    "delete": "Smazat",
+    "retry": "Zkusit znovu",
+    "dismiss": "Zavřít"
   },
   "labels": {
     "loading": "Načítám..."
@@ -602,7 +613,8 @@
         "notifyGroupEvents": "Posílat upozornění na členství ve skupině, žádosti o připojení, přátele a změny příjmu C2C. Nevstupuje do extrakce paměti.",
         "receiveAllGroupMessages": "Přijímat každou zprávu skupiny, nejen @zmínky. Nejprve povolte oprávnění receive-all v QQ; group_trigger stále platí.",
         "sendMarkdown": "Odesílat zprávy Markdown místo prostého textu.",
-        "transport": "Přeprava WebSocket (výchozí) nebo webhook callback. Webhook vyžaduje sdílený HTTP server brány a veřejnou HTTPS URL callbacku."
+        "transport": "Přeprava WebSocket (výchozí) nebo webhook callback. Webhook vyžaduje sdílený HTTP server brány a veřejnou HTTPS URL callbacku.",
+        "homeserver": "URL domovského serveru Matrix (např. https://matrix.org)."
       }
     },
     "validation": {
@@ -1060,7 +1072,45 @@
       "factory_reset_success": "Konfigurace byla obnovena na tovární nastavení.",
       "factory_reset_error": "Obnovení konfigurace selhalo.",
       "bot_language": "Jazyk menu",
-      "bot_language_hint": "Jazyk příkazů, nabídek, nápovědy a pevných odpovědí bota. Výchozí: zjednodušená čínština."
+      "bot_language_hint": "Jazyk příkazů, nabídek, nápovědy a pevných odpovědí bota. Výchozí: zjednodušená čínština.",
+      "validation": {
+        "workspace_required": "Cesta k pracovnímu prostoru je povinná.",
+        "session_scope_required": "Rozsah relace je povinný.",
+        "mcp_discovery_method_required": "Vyhledávání MCP vyžaduje alespoň jednu metodu (BM25 nebo regex).",
+        "mcp_duplicate_names": "Názvy serverů MCP musí být jedinečné. Duplicity: {{names}}.",
+        "mcp_url_required": "Server MCP {{name}} vyžaduje URL.",
+        "mcp_url_invalid": "Server MCP {{name}} vyžaduje platnou URL HTTP(S).",
+        "mcp_command_required": "Server MCP {{name}} vyžaduje příkaz.",
+        "must_be_integer": "{{field}} musí být celé číslo.",
+        "must_be_number": "{{field}} musí být číslo.",
+        "must_be_gte": "{{field}} musí být >= {{min}}.",
+        "must_be_lte": "{{field}} musí být <= {{max}}.",
+        "must_be_valid_json": "{{field}} musí být platný JSON.",
+        "must_be_json_object": "{{field}} musí být objekt JSON.",
+        "json_value_must_be_string": "{{field}}.{{key}} musí být řetězec.",
+        "fields": {
+          "max_tokens": "Max. počet tokenů",
+          "temperature": "Teplota",
+          "context_window": "Kontextové okno",
+          "max_tool_iterations": "Max. iterací nástrojů",
+          "max_parallel_turns": "Max. paralelních relací",
+          "tool_feedback_max_args_length": "Max. délka argumentů zpětné vazby nástroje",
+          "summarize_message_threshold": "Práh zpráv pro shrnutí",
+          "summarize_token_percent": "Procento tokenů pro shrnutí",
+          "heartbeat_interval": "Interval heartbeat",
+          "cron_exec_timeout": "Časový limit spuštění cronu",
+          "evolution_min_task_count": "Minimální počet úloh evoluce",
+          "evolution_min_success_ratio": "Minimální úspěšnost evoluce",
+          "mcp_discovery_ttl": "TTL vyhledávání MCP",
+          "mcp_discovery_max_search_results": "Max. počet výsledků vyhledávání MCP",
+          "mcp_saved_headers": "Uložené hlavičky serveru MCP {{name}}",
+          "mcp_headers": "Hlavičky serveru MCP {{name}}",
+          "mcp_saved_env": "Uložené env serveru MCP {{name}}",
+          "mcp_env": "Env serveru MCP {{name}}",
+          "exec_timeout": "Časový limit spuštění",
+          "service_port": "Port služby"
+        }
+      }
     },
     "logs": {
       "log_level_error": "Aktualizace úrovně logování selhala.",
@@ -1584,5 +1634,9 @@
     "runAt": "Spustit v",
     "deliver": "Odeslat zprávu přímo",
     "deliverHint": "Přeskočí tah agenta a odešle uloženou zprávu tak, jak je."
+  },
+  "auth": {
+    "serviceUnavailable": "Ověřovací služba není dostupná. Obnovte úložiště hesla nástěnky a restartujte aplikaci.",
+    "serviceError": "Chyba ověřovací služby: {{message}}"
   }
 }

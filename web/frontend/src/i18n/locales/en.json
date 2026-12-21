@@ -199,7 +199,8 @@
     "logout": {
       "tooltip": "Sign out",
       "confirm": "Sign out",
-      "description": "Are you sure you want to sign out of the dashboard?"
+      "description": "Are you sure you want to sign out of the dashboard?",
+      "failed": "Failed to sign out. Please try again."
     },
     "gateway": {
       "stopDialog": {
@@ -218,6 +219,13 @@
         "stopping": "Stopping Gateway..."
       },
       "restartRequired": "Configuration changes require a gateway restart to take effect."
+    },
+    "language": {
+      "label": "Language"
+    },
+    "theme": {
+      "light": "Switch to light mode",
+      "dark": "Switch to dark mode"
     }
   },
   "common": {
@@ -230,7 +238,10 @@
     "fix": "Fix",
     "saveChangesTitle": "You have unsaved configuration changes",
     "restartRequiredTitle": "Gateway restart required",
-    "restartRequiredDesc": "The latest {{name}} configuration has been saved. Restart the gateway for it to take effect."
+    "restartRequiredDesc": "The latest {{name}} configuration has been saved. Restart the gateway for it to take effect.",
+    "delete": "Delete",
+    "retry": "Retry",
+    "dismiss": "Dismiss"
   },
   "labels": {
     "loading": "Loading..."
@@ -671,7 +682,8 @@
         "feishuCardMenu": "Render /menu as an interactive card instead of plain text.",
         "autoTopicOnMention": "When the bot is mentioned in a group, open a thread and treat later messages in it as mentions.",
         "nativeCommandPanel": "Turn /menu card buttons into working command shortcuts. Falls back to /menu text when unavailable.",
-        "assistantCenterCard": "Send the command menu card after /new."
+        "assistantCenterCard": "Send the command menu card after /new.",
+        "homeserver": "Matrix homeserver URL (e.g. https://matrix.org)."
       }
     },
     "validation": {
@@ -1129,7 +1141,45 @@
       "factory_reset_success": "Configuration has been reset to factory defaults.",
       "factory_reset_error": "Failed to reset configuration.",
       "bot_language": "Menu language",
-      "bot_language_hint": "Language for bot commands, menus, help and fixed command replies. Defaults to Simplified Chinese."
+      "bot_language_hint": "Language for bot commands, menus, help and fixed command replies. Defaults to Simplified Chinese.",
+      "validation": {
+        "workspace_required": "Workspace path is required.",
+        "session_scope_required": "Session scope is required.",
+        "mcp_discovery_method_required": "MCP discovery requires at least one search method (BM25 or regex).",
+        "mcp_duplicate_names": "MCP server names must be unique. Duplicates: {{names}}.",
+        "mcp_url_required": "MCP server {{name}} requires a URL.",
+        "mcp_url_invalid": "MCP server {{name}} requires a valid HTTP(S) URL.",
+        "mcp_command_required": "MCP server {{name}} requires a command.",
+        "must_be_integer": "{{field}} must be an integer.",
+        "must_be_number": "{{field}} must be a number.",
+        "must_be_gte": "{{field}} must be >= {{min}}.",
+        "must_be_lte": "{{field}} must be <= {{max}}.",
+        "must_be_valid_json": "{{field}} must be valid JSON.",
+        "must_be_json_object": "{{field}} must be a JSON object.",
+        "json_value_must_be_string": "{{field}}.{{key}} must be a string.",
+        "fields": {
+          "max_tokens": "Max tokens",
+          "temperature": "Temperature",
+          "context_window": "Context window",
+          "max_tool_iterations": "Max tool iterations",
+          "max_parallel_turns": "Max parallel turns",
+          "tool_feedback_max_args_length": "Tool feedback max args length",
+          "summarize_message_threshold": "Summarize message threshold",
+          "summarize_token_percent": "Summarize token percent",
+          "heartbeat_interval": "Heartbeat interval",
+          "cron_exec_timeout": "Cron exec timeout",
+          "evolution_min_task_count": "Evolution minimum task count",
+          "evolution_min_success_ratio": "Evolution minimum success ratio",
+          "mcp_discovery_ttl": "MCP discovery TTL",
+          "mcp_discovery_max_search_results": "MCP discovery max search results",
+          "mcp_saved_headers": "Saved MCP server {{name}} headers",
+          "mcp_headers": "MCP server {{name}} headers",
+          "mcp_saved_env": "Saved MCP server {{name}} env",
+          "mcp_env": "MCP server {{name}} env",
+          "exec_timeout": "Exec timeout",
+          "service_port": "Service port"
+        }
+      }
     },
     "logs": {
       "log_level_error": "Failed to update log level.",
@@ -1584,5 +1634,9 @@
     "runAt": "Run at",
     "deliver": "Deliver message directly",
     "deliverHint": "Skip the agent turn and send the stored message as-is."
+  },
+  "auth": {
+    "serviceUnavailable": "Auth service unavailable. Reset dashboard password storage and restart the application.",
+    "serviceError": "Auth service error: {{message}}"
   }
 }

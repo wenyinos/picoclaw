@@ -130,7 +130,8 @@
     "logout": {
       "tooltip": "Sair",
       "confirm": "Sair",
-      "description": "Tem certeza de que deseja sair do dashboard?"
+      "description": "Tem certeza de que deseja sair do dashboard?",
+      "failed": "Falha ao sair. Tente novamente."
     },
     "gateway": {
       "stopDialog": {
@@ -149,6 +150,13 @@
         "stopping": "Parando Gateway..."
       },
       "restartRequired": "Alterações de configuração requerem reiniciar o gateway para ter efeito."
+    },
+    "language": {
+      "label": "Idioma"
+    },
+    "theme": {
+      "light": "Mudar para modo claro",
+      "dark": "Mudar para modo escuro"
     }
   },
   "common": {
@@ -161,7 +169,10 @@
     "fix": "Corrigir",
     "saveChangesTitle": "Você tem alterações de configuração não salvas",
     "restartRequiredTitle": "Reinício do gateway necessário",
-    "restartRequiredDesc": "A configuração mais recente de {{name}} foi salva. Reinicie o gateway para que tenha efeito."
+    "restartRequiredDesc": "A configuração mais recente de {{name}} foi salva. Reinicie o gateway para que tenha efeito.",
+    "delete": "Excluir",
+    "retry": "Tentar novamente",
+    "dismiss": "Dispensar"
   },
   "labels": {
     "loading": "Carregando..."
@@ -602,7 +613,8 @@
         "notifyGroupEvents": "Enviar avisos para participação em grupo, pedidos de entrada, amigos e mudanças de recebimento C2C. Não entra na extração de memória.",
         "receiveAllGroupMessages": "Receber todas as mensagens do grupo, não apenas @menções. Ative primeiro a permissão receive-all do QQ; group_trigger ainda se aplica.",
         "sendMarkdown": "Enviar mensagens Markdown em vez de texto simples.",
-        "transport": "Transporte WebSocket (padrão) ou callback Webhook. Webhook requer o servidor HTTP compartilhado do gateway e uma URL HTTPS pública de callback."
+        "transport": "Transporte WebSocket (padrão) ou callback Webhook. Webhook requer o servidor HTTP compartilhado do gateway e uma URL HTTPS pública de callback.",
+        "homeserver": "URL do servidor Matrix (ex.: https://matrix.org)."
       }
     },
     "mqtt": {
@@ -1060,7 +1072,45 @@
       "factory_reset_success": "A configuração foi redefinida para os padrões de fábrica.",
       "factory_reset_error": "Falha ao redefinir a configuração.",
       "bot_language": "Idioma do menu",
-      "bot_language_hint": "Idioma dos comandos, menus, ajuda e respostas fixas do bot. Padrão: chinês simplificado."
+      "bot_language_hint": "Idioma dos comandos, menus, ajuda e respostas fixas do bot. Padrão: chinês simplificado.",
+      "validation": {
+        "workspace_required": "O caminho do workspace é obrigatório.",
+        "session_scope_required": "O escopo da sessão é obrigatório.",
+        "mcp_discovery_method_required": "A descoberta MCP requer pelo menos um método de busca (BM25 ou regex).",
+        "mcp_duplicate_names": "Os nomes dos servidores MCP devem ser únicos. Duplicados: {{names}}.",
+        "mcp_url_required": "O servidor MCP {{name}} requer uma URL.",
+        "mcp_url_invalid": "O servidor MCP {{name}} requer uma URL HTTP(S) válida.",
+        "mcp_command_required": "O servidor MCP {{name}} requer um comando.",
+        "must_be_integer": "{{field}} deve ser um número inteiro.",
+        "must_be_number": "{{field}} deve ser um número.",
+        "must_be_gte": "{{field}} deve ser >= {{min}}.",
+        "must_be_lte": "{{field}} deve ser <= {{max}}.",
+        "must_be_valid_json": "{{field}} deve ser um JSON válido.",
+        "must_be_json_object": "{{field}} deve ser um objeto JSON.",
+        "json_value_must_be_string": "{{field}}.{{key}} deve ser uma string.",
+        "fields": {
+          "max_tokens": "Máx. de tokens",
+          "temperature": "Temperatura",
+          "context_window": "Janela de contexto",
+          "max_tool_iterations": "Máx. de iterações de ferramentas",
+          "max_parallel_turns": "Máx. de turnos paralelos",
+          "tool_feedback_max_args_length": "Tamanho máx. dos argumentos de feedback",
+          "summarize_message_threshold": "Limite de mensagens para resumo",
+          "summarize_token_percent": "Porcentagem de tokens para resumo",
+          "heartbeat_interval": "Intervalo de heartbeat",
+          "cron_exec_timeout": "Tempo limite de execução do cron",
+          "evolution_min_task_count": "Quantidade mínima de tarefas de evolução",
+          "evolution_min_success_ratio": "Taxa mínima de sucesso de evolução",
+          "mcp_discovery_ttl": "TTL da descoberta MCP",
+          "mcp_discovery_max_search_results": "Máx. de resultados de busca da descoberta MCP",
+          "mcp_saved_headers": "Cabeçalhos salvos do servidor MCP {{name}}",
+          "mcp_headers": "Cabeçalhos do servidor MCP {{name}}",
+          "mcp_saved_env": "Env salvo do servidor MCP {{name}}",
+          "mcp_env": "Env do servidor MCP {{name}}",
+          "exec_timeout": "Tempo limite de execução",
+          "service_port": "Porta do serviço"
+        }
+      }
     },
     "logs": {
       "log_level_error": "Falha ao atualizar nível de log.",
@@ -1584,5 +1634,9 @@
     "runAt": "Executar em",
     "deliver": "Enviar mensagem diretamente",
     "deliverHint": "Pula o turno do agente e envia a mensagem salva como está."
+  },
+  "auth": {
+    "serviceUnavailable": "Serviço de autenticação indisponível. Redefina o armazenamento de senha do painel e reinicie o aplicativo.",
+    "serviceError": "Erro no serviço de autenticação: {{message}}"
   }
 }

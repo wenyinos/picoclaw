@@ -123,7 +123,7 @@ export function ConfigPage() {
           signal: controller.signal,
         })
         if (!res.ok) {
-          throw new Error("Failed to load config")
+          throw new Error(t("pages.config.load_error"))
         }
         return res.json()
       } finally {
@@ -323,10 +323,10 @@ export function ConfigPage() {
           (form.dmScopeMode === "preset" && dmScope !== baseline.dmScope.trim())
 
         if (!workspace) {
-          throw new Error("Workspace path is required.")
+          throw new Error(t("pages.config.validation.workspace_required"))
         }
         if (dmScopeDirty && form.dmScopeMode === "preset" && !dmScope) {
-          throw new Error("Session scope is required.")
+          throw new Error(t("pages.config.validation.session_scope_required"))
         }
 
         if (
@@ -336,69 +336,88 @@ export function ConfigPage() {
           !form.mcpDiscoveryUseRegex
         ) {
           throw new Error(
-            "MCP discovery requires at least one search method (BM25 or regex).",
+            t("pages.config.validation.mcp_discovery_method_required"),
           )
         }
 
-        const maxTokens = parseIntField(form.maxTokens, "Max tokens", {
-          min: 1,
-        })
+        const maxTokens = parseIntField(
+          form.maxTokens,
+          t("pages.config.validation.fields.max_tokens"),
+          { min: 1 },
+          t,
+        )
         const temperature = form.temperature.trim()
-          ? parseFloatField(form.temperature, "Temperature", {
-              min: 0,
-              max: 2,
-            })
+          ? parseFloatField(
+              form.temperature,
+              t("pages.config.validation.fields.temperature"),
+              { min: 0, max: 2 },
+              t,
+            )
           : baseline.temperature.trim() !== ""
             ? null
             : undefined
         const contextWindow = form.contextWindow.trim()
-          ? parseIntField(form.contextWindow, "Context window", { min: 1 })
+          ? parseIntField(
+              form.contextWindow,
+              t("pages.config.validation.fields.context_window"),
+              { min: 1 },
+              t,
+            )
           : undefined
         const maxToolIterations = parseIntField(
           form.maxToolIterations,
-          "Max tool iterations",
+          t("pages.config.validation.fields.max_tool_iterations"),
           { min: 1 },
+          t,
         )
         const maxParallelTurns = parseIntField(
           form.maxParallelTurns,
-          "Max parallel turns",
+          t("pages.config.validation.fields.max_parallel_turns"),
           { min: 1, max: 8 },
+          t,
         )
         const toolFeedbackMaxArgsLength = parseIntField(
           form.toolFeedbackMaxArgsLength,
-          "Tool feedback max args length",
+          t("pages.config.validation.fields.tool_feedback_max_args_length"),
           { min: 0 },
+          t,
         )
         const summarizeMessageThreshold = parseIntField(
           form.summarizeMessageThreshold,
-          "Summarize message threshold",
+          t("pages.config.validation.fields.summarize_message_threshold"),
           { min: 1 },
+          t,
         )
         const summarizeTokenPercent = parseIntField(
           form.summarizeTokenPercent,
-          "Summarize token percent",
+          t("pages.config.validation.fields.summarize_token_percent"),
           { min: 1, max: 100 },
+          t,
         )
         const turnProfile = buildTurnProfilePatch(form.turnProfile)
         const heartbeatInterval = parseIntField(
           form.heartbeatInterval,
-          "Heartbeat interval",
+          t("pages.config.validation.fields.heartbeat_interval"),
           { min: 1 },
+          t,
         )
         const cronExecTimeoutMinutes = parseIntField(
           form.cronExecTimeoutMinutes,
-          "Cron exec timeout",
+          t("pages.config.validation.fields.cron_exec_timeout"),
           { min: 0 },
+          t,
         )
         const evolutionMinTaskCount = parseIntField(
           form.evolutionMinTaskCount,
-          "Evolution minimum task count",
+          t("pages.config.validation.fields.evolution_min_task_count"),
           { min: 1 },
+          t,
         )
         const evolutionMinSuccessRatio = parseFloatField(
           form.evolutionMinSuccessRatio,
-          "Evolution minimum success ratio",
+          t("pages.config.validation.fields.evolution_min_success_ratio"),
           { min: 0.01, max: 1 },
+          t,
         )
         const mcpDiscoveryValidationEnabled =
           form.mcpEnabled && form.mcpDiscoveryEnabled
@@ -411,15 +430,17 @@ export function ConfigPage() {
         if (mcpDiscoveryValidationEnabled) {
           mcpDiscoveryPatch.ttl = parseIntField(
             form.mcpDiscoveryTTL,
-            "MCP discovery ttl",
-            {
-              min: 1,
-            },
+            t("pages.config.validation.fields.mcp_discovery_ttl"),
+            { min: 1 },
+            t,
           )
           mcpDiscoveryPatch.max_search_results = parseIntField(
             form.mcpDiscoveryMaxSearchResults,
-            "MCP discovery max search results",
+            t(
+              "pages.config.validation.fields.mcp_discovery_max_search_results",
+            ),
             { min: 1 },
+            t,
           )
         }
         const execConfigPatch: Record<string, unknown> = {
@@ -459,7 +480,9 @@ export function ConfigPage() {
 
           if (duplicateNames.length > 0) {
             throw new Error(
-              `MCP server names must be unique. Duplicates: ${duplicateNames.join(", ")}.`,
+              t("pages.config.validation.mcp_duplicate_names", {
+                names: duplicateNames.join(", "),
+              }),
             )
           }
 
@@ -488,7 +511,11 @@ export function ConfigPage() {
 
             if (server.type !== "stdio") {
               if (shouldValidateServer && server.url === "") {
-                throw new Error(`MCP server ${server.name} requires a URL.`)
+                throw new Error(
+                  t("pages.config.validation.mcp_url_required", {
+                    name: server.name,
+                  }),
+                )
               }
 
               if (shouldValidateServer) {
@@ -502,7 +529,9 @@ export function ConfigPage() {
                   }
                 } catch {
                   throw new Error(
-                    `MCP server ${server.name} requires a valid HTTP(S) URL.`,
+                    t("pages.config.validation.mcp_url_invalid", {
+                      name: server.name,
+                    }),
                   )
                 }
               }
@@ -510,7 +539,10 @@ export function ConfigPage() {
               const baselineHeaders = baselineServer
                 ? parseJSONObjectField(
                     baselineServer.headersText,
-                    `Saved MCP server ${server.name} headers`,
+                    t("pages.config.validation.fields.mcp_saved_headers", {
+                      name: server.name,
+                    }),
+                    t,
                   )
                 : {}
 
@@ -524,7 +556,10 @@ export function ConfigPage() {
                   headers: buildStringMapMergePatch(
                     parseJSONObjectField(
                       server.headersText,
-                      `MCP server ${server.name} headers`,
+                      t("pages.config.validation.fields.mcp_headers", {
+                        name: server.name,
+                      }),
+                      t,
                     ),
                     baselineHeaders,
                   ),
@@ -537,13 +572,20 @@ export function ConfigPage() {
             }
 
             if (shouldValidateServer && server.command === "") {
-              throw new Error(`MCP server ${server.name} requires a command.`)
+              throw new Error(
+                t("pages.config.validation.mcp_command_required", {
+                  name: server.name,
+                }),
+              )
             }
 
             const baselineEnv = baselineServer
               ? parseJSONObjectField(
                   baselineServer.envText,
-                  `Saved MCP server ${server.name} env`,
+                  t("pages.config.validation.fields.mcp_saved_env", {
+                    name: server.name,
+                  }),
+                  t,
                 )
               : {}
 
@@ -558,7 +600,10 @@ export function ConfigPage() {
                 env: buildStringMapMergePatch(
                   parseJSONObjectField(
                     server.envText,
-                    `MCP server ${server.name} env`,
+                    t("pages.config.validation.fields.mcp_env", {
+                      name: server.name,
+                    }),
+                    t,
                   ),
                   baselineEnv,
                 ),
@@ -583,8 +628,9 @@ export function ConfigPage() {
           )
           execConfigPatch.timeout_seconds = parseIntField(
             form.execTimeoutSeconds,
-            "Exec timeout",
+            t("pages.config.validation.fields.exec_timeout"),
             { min: 0 },
+            t,
           )
 
           if (form.enableDenyPatterns) {
@@ -661,10 +707,12 @@ export function ConfigPage() {
 
       let savedLauncherForm: LauncherForm | null = null
       if (launcherSettingsDirty) {
-        const port = parseIntField(launcherForm.port, "Service port", {
-          min: 1,
-          max: 65535,
-        })
+        const port = parseIntField(
+          launcherForm.port,
+          t("pages.config.validation.fields.service_port"),
+          { min: 1, max: 65535 },
+          t,
+        )
         const allowedCIDRs = parseCIDRText(launcherForm.allowedCIDRsText)
         const trustedProxyCIDRs = parseCIDRText(
           launcherForm.trustedProxyCIDRsText,

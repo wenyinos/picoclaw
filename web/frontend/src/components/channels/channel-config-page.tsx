@@ -1,5 +1,5 @@
 import { IconLoader2 } from "@tabler/icons-react"
-import { Link } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -39,6 +39,7 @@ import { WeixinForm } from "@/components/channels/channel-forms/weixin-form"
 import { ConfigChangeNotice } from "@/components/config-change-notice"
 import { PageHeader } from "@/components/page-header"
 import { Button } from "@/components/ui/button"
+import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
 import {
   Select,
@@ -323,6 +324,7 @@ function getChannelDocSlug(channelName: string): string {
 
 export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
   const { t, i18n } = useTranslation()
+  const navigate = useNavigate()
   const { state: gatewayState } = useGateway()
 
   const [loading, setLoading] = useState(true)
@@ -339,6 +341,8 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
   const [agentIDs, setAgentIDs] = useState<string[]>([])
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<ChannelTestResult | null>(null)
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
+  const [deletingInstance, setDeletingInstance] = useState(false)
   const [arrayFieldResetVersion, setArrayFieldResetVersion] = useState(0)
   const arrayFieldFlushersRef = useRef(new Map<string, ArrayFieldFlusher>())
   const loadRequestIdRef = useRef(0)
@@ -469,29 +473,28 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
     if (!name) return
     try {
       await createChannelInstance(name, channel.type ?? channel.config_key)
-      window.location.assign(`/channels/${encodeURIComponent(name)}`)
+      void navigate({ to: "/channels/$name", params: { name } })
     } catch (err: unknown) {
       setServerError(err instanceof Error ? err.message : String(err))
     }
   }
 
-  const handleDeleteInstance = async () => {
+  const handleDeleteInstance = () => {
     if (!channel?.instance) return
-    if (
-      !window.confirm(
-        t(
-          "channels.page.deleteInstanceConfirm",
-          "Delete this bot instance from the configuration?",
-        ),
-      )
-    ) {
-      return
-    }
+    setDeleteConfirmOpen(true)
+  }
+
+  const confirmDeleteInstance = async () => {
+    if (!channel?.instance) return
+    setDeletingInstance(true)
     try {
       await deleteChannelInstance(channel.name)
-      window.location.assign("/channels")
+      setDeleteConfirmOpen(false)
+      void navigate({ to: "/channels" })
     } catch (err: unknown) {
       setServerError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setDeletingInstance(false)
     }
   }
 
@@ -899,7 +902,7 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
                   <Button
                     variant="outline"
                     className="text-destructive"
-                    onClick={() => void handleDeleteInstance()}
+                    onClick={handleDeleteInstance}
                   >
                     {t("channels.page.deleteInstance", "Delete instance")}
                   </Button>
@@ -1204,6 +1207,21 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={deleteConfirmOpen}
+        onOpenChange={setDeleteConfirmOpen}
+        title={t("channels.page.deleteInstance", "Delete instance")}
+        description={t(
+          "channels.page.deleteInstanceConfirm",
+          "Delete this bot instance from the configuration?",
+        )}
+        confirmLabel={t("common.confirm")}
+        cancelLabel={t("common.cancel")}
+        confirmVariant="destructive"
+        busy={deletingInstance}
+        onConfirm={() => void confirmDeleteInstance()}
+      />
     </div>
   )
 }

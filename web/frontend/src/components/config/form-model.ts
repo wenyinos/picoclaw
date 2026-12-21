@@ -477,20 +477,44 @@ export function buildFormFromConfig(config: unknown): CoreConfigForm {
   }
 }
 
+export type FormTranslate = (
+  key: string,
+  options?: Record<string, string | number>,
+) => string
+
 export function parseIntField(
   rawValue: string,
   label: string,
   options: { min?: number; max?: number } = {},
+  t?: FormTranslate,
 ): number {
   const value = Number(rawValue)
   if (!Number.isInteger(value)) {
-    throw new Error(`${label} must be an integer.`)
+    throw new Error(
+      t
+        ? t("pages.config.validation.must_be_integer", { field: label })
+        : `${label} must be an integer.`,
+    )
   }
   if (options.min !== undefined && value < options.min) {
-    throw new Error(`${label} must be >= ${options.min}.`)
+    throw new Error(
+      t
+        ? t("pages.config.validation.must_be_gte", {
+            field: label,
+            min: options.min,
+          })
+        : `${label} must be >= ${options.min}.`,
+    )
   }
   if (options.max !== undefined && value > options.max) {
-    throw new Error(`${label} must be <= ${options.max}.`)
+    throw new Error(
+      t
+        ? t("pages.config.validation.must_be_lte", {
+            field: label,
+            max: options.max,
+          })
+        : `${label} must be <= ${options.max}.`,
+    )
   }
   return value
 }
@@ -499,16 +523,35 @@ export function parseFloatField(
   rawValue: string,
   label: string,
   options: { min?: number; max?: number } = {},
+  t?: FormTranslate,
 ): number {
   const value = Number(rawValue)
   if (!Number.isFinite(value)) {
-    throw new Error(`${label} must be a number.`)
+    throw new Error(
+      t
+        ? t("pages.config.validation.must_be_number", { field: label })
+        : `${label} must be a number.`,
+    )
   }
   if (options.min !== undefined && value < options.min) {
-    throw new Error(`${label} must be >= ${options.min}.`)
+    throw new Error(
+      t
+        ? t("pages.config.validation.must_be_gte", {
+            field: label,
+            min: options.min,
+          })
+        : `${label} must be >= ${options.min}.`,
+    )
   }
   if (options.max !== undefined && value > options.max) {
-    throw new Error(`${label} must be <= ${options.max}.`)
+    throw new Error(
+      t
+        ? t("pages.config.validation.must_be_lte", {
+            field: label,
+            max: options.max,
+          })
+        : `${label} must be <= ${options.max}.`,
+    )
   }
   return value
 }
@@ -536,6 +579,7 @@ export function parseMultilineList(raw: string): string[] {
 export function parseJSONObjectField(
   rawValue: string,
   label: string,
+  t?: FormTranslate,
 ): Record<string, string> {
   const trimmed = rawValue.trim()
   if (trimmed === "") {
@@ -546,18 +590,33 @@ export function parseJSONObjectField(
   try {
     parsed = JSON.parse(trimmed)
   } catch {
-    throw new Error(`${label} must be valid JSON.`)
+    throw new Error(
+      t
+        ? t("pages.config.validation.must_be_valid_json", { field: label })
+        : `${label} must be valid JSON.`,
+    )
   }
 
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error(`${label} must be a JSON object.`)
+    throw new Error(
+      t
+        ? t("pages.config.validation.must_be_json_object", { field: label })
+        : `${label} must be a JSON object.`,
+    )
   }
 
   const entries = Object.entries(parsed as Record<string, unknown>)
   const result: Record<string, string> = {}
   for (const [key, value] of entries) {
     if (typeof value !== "string") {
-      throw new Error(`${label}.${key} must be a string.`)
+      throw new Error(
+        t
+          ? t("pages.config.validation.json_value_must_be_string", {
+              field: label,
+              key,
+            })
+          : `${label}.${key} must be a string.`,
+      )
     }
     result[key] = value
   }
