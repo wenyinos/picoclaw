@@ -449,11 +449,14 @@ func isMainSessionAlias(alias string) bool {
 	if alias == "" {
 		return false
 	}
-	// Legacy form: "agent:main:main" (exactly 3 colon-separated parts)
+	if strings.EqualFold(alias, "main") {
+		return true
+	}
+	// Legacy form: "agent:<agent>:main" (exactly 3 colon-separated parts)
 	// Must not match "agent:sales:direct:main" etc.
 	if strings.HasPrefix(alias, "agent:") && strings.HasSuffix(alias, ":main") {
 		parts := strings.SplitN(alias, ":", 4)
-		if len(parts) == 3 {
+		if len(parts) == 3 && strings.EqualFold(parts[1], "main") {
 			return true
 		}
 	}

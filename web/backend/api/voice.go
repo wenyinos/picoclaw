@@ -115,18 +115,9 @@ func (h *Handler) handleGetVoiceConfig(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (h *Handler) handleUpdateVoiceConfig(w http.ResponseWriter, r *http.Request) {
-	h.configMu.Lock()
-	defer h.configMu.Unlock()
-
-	var update voiceConfigUpdate
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&update); err != nil {
-		http.Error(w, fmt.Sprintf("Invalid JSON: %v", err), http.StatusBadRequest)
-		return
-	}
-
-	cfg, err := config.LoadConfig(h.configPath)
+	update, err := decodeJSONBody[voiceConfigUpdate](w, r, defaultMaxJSONBodyBytes)
 	if err != nil {
-		http.Error(w, "Failed to load config", http.StatusInternalServerError)
+		writeBodyDecodeError(w, err)
 		return
 	}
 
@@ -137,44 +128,50 @@ func (h *Handler) handleUpdateVoiceConfig(w http.ResponseWriter, r *http.Request
 			return
 		}
 	}
-
-	if cfg.Voice.TTS.Providers == nil {
-		cfg.Voice.TTS.Providers = make(map[string]config.VoiceTTSProviderConfig)
-	}
-	for providerID, requested := range update.Providers {
-		profile, err := mergeVoiceProviderConfig(cfg.Voice.TTS.Providers[providerID], providerID, requested)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		cfg.Voice.TTS.Providers[providerID] = profile
-	}
-	cfg.Voice.TTS.ActiveProvider = active
-
-	cfg.Tools.SendTTS.Enabled = update.Enabled
-	cfg.Tools.MediaCleanup.Enabled = update.MediaCleanup.Enabled
-	cfg.Tools.MediaCleanup.MaxAge = update.MediaCleanup.MaxAge
-	cfg.Tools.MediaCleanup.Interval = update.MediaCleanup.Interval
-
-	if cfg.Tools.MediaCleanup.Enabled &&
-		(cfg.Tools.MediaCleanup.MaxAge <= 0 || cfg.Tools.MediaCleanup.Interval <= 0) {
+	if update.MediaCleanup.Enabled &&
+		(update.MediaCleanup.MaxAge <= 0 || update.MediaCleanup.Interval <= 0) {
 		http.Error(w, "Media cleanup age and interval must be greater than zero", http.StatusBadRequest)
 		return
 	}
-	if update.Enabled {
-		if err := tts.ValidateConfiguredProvider(cfg); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-	}
 
-	if err := config.SaveConfig(h.configPath, cfg); err != nil {
+	var badRequestErr error
+	err = h.updateConfigLocked(r.Context(), func(cfg *config.Config) error {
+		if cfg.Voice.TTS.Providers == nil {
+			cfg.Voice.TTS.Providers = make(map[string]config.VoiceTTSProviderConfig)
+		}
+		for providerID, requested := range update.Providers {
+			profile, mergeErr := mergeVoiceProviderConfig(cfg.Voice.TTS.Providers[providerID], providerID, requested)
+			if mergeErr != nil {
+				badRequestErr = mergeErr
+				return errConfigValidationFailed
+			}
+			cfg.Voice.TTS.Providers[providerID] = profile
+		}
+		cfg.Voice.TTS.ActiveProvider = active
+
+		cfg.Tools.SendTTS.Enabled = update.Enabled
+		cfg.Tools.MediaCleanup.Enabled = update.MediaCleanup.Enabled
+		cfg.Tools.MediaCleanup.MaxAge = update.MediaCleanup.MaxAge
+		cfg.Tools.MediaCleanup.Interval = update.MediaCleanup.Interval
+
+		if update.Enabled {
+			if validateErr := tts.ValidateConfiguredProvider(cfg); validateErr != nil {
+				badRequestErr = validateErr
+				return errConfigValidationFailed
+			}
+		}
+		return nil
+	})
+	if badRequestErr != nil {
+		http.Error(w, badRequestErr.Error(), http.StatusBadRequest)
+		return
+	}
+	if err != nil {
 		http.Error(w, "Failed to save config", http.StatusInternalServerError)
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 func (h *Handler) handleCleanVoiceCache(w http.ResponseWriter, _ *http.Request) {

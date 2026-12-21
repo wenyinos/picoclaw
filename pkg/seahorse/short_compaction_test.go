@@ -651,7 +651,7 @@ func TestGenerateLeafSummaryEscalationToAggressive(t *testing.T) {
 	// Level 1 returns summary that's too large (tokens >= input), should escalate to level 2
 	var calls []string
 	escalateComplete := func(ctx context.Context, prompt string, opts CompleteOptions) (string, error) {
-		if contains(prompt, "Aggressive summary policy") {
+		if strings.Contains(prompt, "Aggressive summary policy") {
 			calls = append(calls, "aggressive")
 			return "Short aggressive summary.", nil
 		}
@@ -703,7 +703,7 @@ func TestGenerateLeafSummaryEscalatesWhenLevel1MissesTarget(t *testing.T) {
 	normalContent := strings.Repeat("n", 1000)    // ~404 tokens: below input, above target
 	aggressiveContent := strings.Repeat("a", 450) // ~184 tokens: within aggressive target
 	escalateComplete := func(ctx context.Context, prompt string, opts CompleteOptions) (string, error) {
-		if contains(prompt, "Aggressive summary policy") {
+		if strings.Contains(prompt, "Aggressive summary policy") {
 			calls = append(calls, "aggressive")
 			return aggressiveContent, nil
 		}
@@ -735,7 +735,7 @@ func TestGenerateLeafSummaryAcceptsContentAtTargetBoundary(t *testing.T) {
 	exactTargetContent := strings.Repeat("x", 488) // (488 + 12) * 2 / 5 = 200 tokens
 	var aggressiveCalled bool
 	complete := func(ctx context.Context, prompt string, opts CompleteOptions) (string, error) {
-		if contains(prompt, "Aggressive summary policy") {
+		if strings.Contains(prompt, "Aggressive summary policy") {
 			aggressiveCalled = true
 		}
 		return exactTargetContent, nil
@@ -783,7 +783,7 @@ func TestGenerateLeafSummaryEscalationToTruncation(t *testing.T) {
 	if content == "" {
 		t.Error("expected non-empty content from level 3 truncation fallback")
 	}
-	if !contains(content, "Truncated from") {
+	if !strings.Contains(content, "Truncated from") {
 		t.Errorf("expected truncation marker in content: %q", content)
 	}
 }

@@ -48,6 +48,7 @@ type Store struct {
 	root         string
 	retention    time.Duration
 	maxFileBytes int64
+	now          func() time.Time
 
 	queueMu sync.RWMutex
 	closed  bool
@@ -235,7 +236,7 @@ func CaptureInbound(channel string, msg bus.InboundMessage, store media.MediaSto
 	if text == "" && len(attachments) == 0 {
 		return
 	}
-	sentAt := time.Now()
+	sentAt := s.nowTime()
 	in := Inbound{
 		Channel: channel,
 		// Group identity is already isolated by the channel instance name; the
@@ -293,11 +294,16 @@ func Open(opts Options) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("grouphistory: pragma: %w", err)
 	}
+	nowFn := opts.Now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
 	store := &Store{
 		db:           db,
 		root:         root,
 		retention:    time.Duration(effectiveDays(opts.RetentionDays)) * 24 * time.Hour,
 		maxFileBytes: opts.MaxFileBytes,
+		now:          nowFn,
 		queue:        make(chan captureJob, 64),
 	}
 	if store.maxFileBytes <= 0 {
@@ -407,6 +413,13 @@ func (s *Store) Root() string { return s.root }
 // RetentionDays returns the current window in days.
 func (s *Store) RetentionDays() int { return int(s.retention / (24 * time.Hour)) }
 
+func (s *Store) nowTime() time.Time {
+	if s != nil && s.now != nil {
+		return s.now()
+	}
+	return time.Now()
+}
+
 func groupIDFor(channel, scope, groupID string) string {
 	sum := sha256.Sum256([]byte(strings.ToLower(channel) + "\x00" + scope + "\x00" + groupID))
 	return "g_" + hex.EncodeToString(sum[:12])
@@ -451,7 +464,7 @@ func (s *Store) Capture(in Inbound) error {
 	if s == nil {
 		return nil
 	}
-	now := time.Now()
+	now := s.nowTime()
 	cutoff := now.Add(-s.retention)
 	sent := in.SentAt
 	if sent.IsZero() {
@@ -746,7 +759,7 @@ func (s *Store) Query(channel, scope, platformGroupID string, q Query) (Result, 
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
-	now := time.Now()
+	now := s.nowTime()
 	cutoff := now.Add(-s.retention)
 	lower := cutoff
 	if !q.From.IsZero() && q.From.After(lower) {
@@ -1054,13 +1067,13 @@ func (s *Store) sweeper() {
 	defer s.wg.Done()
 	ticker := time.NewTicker(time.Hour)
 	defer ticker.Stop()
-	_ = s.Sweep(time.Now())
+	_ = s.Sweep(s.nowTime())
 	for {
 		select {
 		case <-s.ctx.Done():
 			return
-		case now := <-ticker.C:
-			if err := s.Sweep(now); err != nil {
+		case <-ticker.C:
+			if err := s.Sweep(s.nowTime()); err != nil {
 				logger.WarnCF("group-history", "sweep failed", map[string]any{"error": err.Error()})
 			}
 		}

@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -69,41 +70,48 @@ func (h *Handler) handleGetLauncherConfig(w http.ResponseWriter, r *http.Request
 }
 
 func (h *Handler) handleUpdateLauncherConfig(w http.ResponseWriter, r *http.Request) {
-	var payload launcherConfigUpdatePayload
-	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-		http.Error(w, fmt.Sprintf("Invalid JSON: %v", err), http.StatusBadRequest)
-		return
-	}
-
-	cfg, err := h.loadLauncherConfig()
+	payload, err := decodeJSONBody[launcherConfigUpdatePayload](w, r, defaultMaxJSONBodyBytes)
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to load launcher config: %v", err), http.StatusInternalServerError)
-		return
-	}
-	cfg.Port = payload.Port
-	cfg.Public = payload.Public
-	cfg.AllowedCIDRs = append([]string(nil), payload.AllowedCIDRs...)
-	if payload.AllowLocalhostBypass != nil {
-		cfg.AllowLocalhostBypass = *payload.AllowLocalhostBypass
-	}
-	cfg.TrustedProxyCIDRs = append([]string(nil), payload.TrustedProxyCIDRs...)
-	cfg.LegacyLauncherToken = ""
-	if err := launcherconfig.Validate(cfg); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		writeBodyDecodeError(w, err)
 		return
 	}
 
-	if err := launcherconfig.Save(h.launcherConfigPath(), cfg); err != nil {
+	var saved launcherconfig.Config
+	var validationErr error
+	err = launcherconfig.Update(
+		h.launcherConfigPath(),
+		h.launcherFallbackConfig(),
+		func(cfg *launcherconfig.Config) error {
+			cfg.Port = payload.Port
+			cfg.Public = payload.Public
+			cfg.AllowedCIDRs = append([]string(nil), payload.AllowedCIDRs...)
+			if payload.AllowLocalhostBypass != nil {
+				cfg.AllowLocalhostBypass = *payload.AllowLocalhostBypass
+			}
+			cfg.TrustedProxyCIDRs = append([]string(nil), payload.TrustedProxyCIDRs...)
+			cfg.LegacyLauncherToken = ""
+			if err := launcherconfig.Validate(*cfg); err != nil {
+				validationErr = err
+				return err
+			}
+			saved = *cfg
+			return nil
+		},
+	)
+	if validationErr != nil && errors.Is(err, validationErr) {
+		http.Error(w, validationErr.Error(), http.StatusBadRequest)
+		return
+	}
+	if err != nil {
 		http.Error(w, fmt.Sprintf("Failed to save launcher config: %v", err), http.StatusInternalServerError)
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(launcherConfigPayload{
-		Port:                 cfg.Port,
-		Public:               cfg.Public,
-		AllowedCIDRs:         append([]string(nil), cfg.AllowedCIDRs...),
-		AllowLocalhostBypass: cfg.AllowLocalhostBypass,
-		TrustedProxyCIDRs:    append([]string(nil), cfg.TrustedProxyCIDRs...),
+	writeJSON(w, http.StatusOK, launcherConfigPayload{
+		Port:                 saved.Port,
+		Public:               saved.Public,
+		AllowedCIDRs:         append([]string(nil), saved.AllowedCIDRs...),
+		AllowLocalhostBypass: saved.AllowLocalhostBypass,
+		TrustedProxyCIDRs:    append([]string(nil), saved.TrustedProxyCIDRs...),
 	})
 }

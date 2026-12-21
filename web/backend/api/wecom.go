@@ -179,6 +179,9 @@ func (h *Handler) handlePollWecomFlow(w http.ResponseWriter, r *http.Request) {
 			h.setWecomFlowError(flowID, "login confirmed but missing bot credentials")
 			break
 		}
+		if !h.tryClaimWecomFlowConfirm(flowID) {
+			break
+		}
 		if saveErr := h.saveWecomBinding(
 			statusResp.Data.BotInfo.BotID,
 			statusResp.Data.BotInfo.Secret,
@@ -196,7 +199,12 @@ func (h *Handler) handlePollWecomFlow(w http.ResponseWriter, r *http.Request) {
 		h.updateWecomFlowStatus(flowID, wecomStatusExpired)
 	}
 
-	flow, _ = h.getWecomFlow(flowID)
+	updated, ok := h.getWecomFlow(flowID)
+	if !ok {
+		http.Error(w, "flow not found", http.StatusNotFound)
+		return
+	}
+	flow = updated
 	w.Header().Set("Content-Type", "application/json")
 	resp := wecomFlowResponse{
 		FlowID: flow.ID,
@@ -391,6 +399,21 @@ func (h *Handler) updateWecomFlowStatus(flowID, status string) {
 		flow.Status = status
 		flow.UpdatedAt = time.Now()
 	}
+}
+
+func (h *Handler) tryClaimWecomFlowConfirm(flowID string) bool {
+	h.wecomMu.Lock()
+	defer h.wecomMu.Unlock()
+	flow, ok := h.wecomFlows[flowID]
+	if !ok {
+		return false
+	}
+	if flow.Status == wecomStatusConfirmed || flow.Status == wecomStatusExpired || flow.Status == wecomStatusError || flow.Status == "confirming" {
+		return false
+	}
+	flow.Status = "confirming"
+	flow.UpdatedAt = time.Now()
+	return true
 }
 
 func (h *Handler) setWecomFlowConfirmed(flowID, botID string) {

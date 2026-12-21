@@ -1,4 +1,4 @@
-import { launcherFetch } from "@/api/http"
+import { requestJson } from "@/api/http"
 
 export interface VoiceProviderConfig {
   base_url: string
@@ -92,31 +92,15 @@ export interface VoiceCacheCleanupResponse {
   freed_bytes: number
 }
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await launcherFetch(path, options)
-  if (!res.ok) {
-    let message = `API error: ${res.status} ${res.statusText}`
-    try {
-      const text = (await res.text()).trim()
-      if (text !== "") message = text
-    } catch {
-      // Keep the default message when the body cannot be read.
-    }
-    throw new Error(message)
-  }
-  return res.json() as Promise<T>
-}
-
 export async function getVoiceConfig(): Promise<VoiceConfig> {
-  return request<VoiceConfig>("/api/voice/config")
+  return requestJson<VoiceConfig>("/api/voice/config")
 }
 
 export async function updateVoiceConfig(
   update: VoiceConfigUpdate,
 ): Promise<{ status: string }> {
-  return request<{ status: string }>("/api/voice/config", {
+  return requestJson<{ status: string }>("/api/voice/config", {
     method: "PUT",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(update),
   })
 }
@@ -124,15 +108,14 @@ export async function updateVoiceConfig(
 export async function testVoiceConfig(
   test: VoiceTestRequest,
 ): Promise<VoiceTestResponse> {
-  return request<VoiceTestResponse>("/api/voice/test", {
+  return requestJson<VoiceTestResponse>("/api/voice/test", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(test),
   })
 }
 
 export async function cleanVoiceCache(): Promise<VoiceCacheCleanupResponse> {
-  return request<VoiceCacheCleanupResponse>("/api/voice/cache/clean", {
+  return requestJson<VoiceCacheCleanupResponse>("/api/voice/cache/clean", {
     method: "POST",
   })
 }

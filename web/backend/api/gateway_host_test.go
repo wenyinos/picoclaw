@@ -56,13 +56,6 @@ func TestBuildWsURLUsesRequestHostWhenLauncherPublicSaved(t *testing.T) {
 	if got := h.buildWsURL(req); got != "ws://192.168.1.9:18800/pico/ws" {
 		t.Fatalf("buildWsURL() = %q, want %q", got, "ws://192.168.1.9:18800/pico/ws")
 	}
-
-	if got := h.buildPicoEventsURL(req); got != "http://192.168.1.9:18800/pico/events" {
-		t.Fatalf("buildPicoEventsURL() = %q, want %q", got, "http://192.168.1.9:18800/pico/events")
-	}
-	if got := h.buildPicoSendURL(req); got != "http://192.168.1.9:18800/pico/send" {
-		t.Fatalf("buildPicoSendURL() = %q, want %q", got, "http://192.168.1.9:18800/pico/send")
-	}
 }
 
 func TestGatewayProbeHostUsesLoopbackForWildcardBind(t *testing.T) {
@@ -176,6 +169,7 @@ func TestGetGatewayHealthUsesProbeHostForPublicLauncher(t *testing.T) {
 func TestBuildWsURLUsesWSSWhenForwardedProtoIsHTTPS(t *testing.T) {
 	configPath := filepath.Join(t.TempDir(), "config.json")
 	h := NewHandler(configPath)
+	h.SetServerAccessOptions(true, []string{"127.0.0.1/32"})
 
 	cfg := config.DefaultConfig()
 	cfg.Gateway.Host = "0.0.0.0"
@@ -183,10 +177,28 @@ func TestBuildWsURLUsesWSSWhenForwardedProtoIsHTTPS(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "http://launcher.local/api/pico/info", nil)
 	req.Host = "chat.example.com"
+	req.RemoteAddr = "127.0.0.1:43210"
 	req.Header.Set("X-Forwarded-Proto", "https")
 
 	if got := h.buildWsURL(req); got != "wss://chat.example.com:443/pico/ws" {
 		t.Fatalf("buildWsURL() = %q, want %q", got, "wss://chat.example.com:443/pico/ws")
+	}
+}
+
+func TestBuildWsURLIgnoresForwardedHeadersFromUntrustedPeer(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "config.json")
+	h := NewHandler(configPath)
+	h.SetServerAccessOptions(true, []string{"10.0.0.0/8"})
+
+	req := httptest.NewRequest("GET", "http://launcher.local/api/pico/info", nil)
+	req.Host = "chat.example.com:18800"
+	req.RemoteAddr = "203.0.113.10:55555"
+	req.Header.Set("X-Forwarded-Proto", "https")
+	req.Header.Set("X-Forwarded-Host", "evil.example.com")
+	req.Header.Set("X-Forwarded-Port", "443")
+
+	if got := h.buildWsURL(req); got != "ws://chat.example.com:18800/pico/ws" {
+		t.Fatalf("buildWsURL() = %q, want %q", got, "ws://chat.example.com:18800/pico/ws")
 	}
 }
 
@@ -211,8 +223,9 @@ func TestBuildPicoURLsPreferXForwardedHost(t *testing.T) {
 	configPath := filepath.Join(t.TempDir(), "config.json")
 	launcherPath := launcherconfig.PathForAppConfig(configPath)
 	if err := launcherconfig.Save(launcherPath, launcherconfig.Config{
-		Port:   18800,
-		Public: true,
+		Port:              18800,
+		Public:            true,
+		TrustedProxyCIDRs: []string{"127.0.0.1/32"},
 	}); err != nil {
 		t.Fatalf("launcherconfig.Save() error = %v", err)
 	}
@@ -226,16 +239,11 @@ func TestBuildPicoURLsPreferXForwardedHost(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "http://127.0.0.1:18800/api/pico/info", nil)
 	req.Host = "127.0.0.1:18800"
+	req.RemoteAddr = "127.0.0.1:12345"
 	req.Header.Set("X-Forwarded-Host", "vscode-tunnel.example.com")
 	req.Header.Set("X-Forwarded-Proto", "https")
 	req.Header.Set("X-Forwarded-Port", "443")
 
-	if got := h.buildPicoEventsURL(req); got != "https://vscode-tunnel.example.com:443/pico/events" {
-		t.Fatalf("buildPicoEventsURL() = %q, want %q", got, "https://vscode-tunnel.example.com:443/pico/events")
-	}
-	if got := h.buildPicoSendURL(req); got != "https://vscode-tunnel.example.com:443/pico/send" {
-		t.Fatalf("buildPicoSendURL() = %q, want %q", got, "https://vscode-tunnel.example.com:443/pico/send")
-	}
 	if got := h.buildWsURL(req); got != "wss://vscode-tunnel.example.com:443/pico/ws" {
 		t.Fatalf("buildWsURL() = %q, want %q", got, "wss://vscode-tunnel.example.com:443/pico/ws")
 	}
@@ -244,6 +252,7 @@ func TestBuildPicoURLsPreferXForwardedHost(t *testing.T) {
 func TestBuildWsURLPrefersForwardedHTTPOverTLS(t *testing.T) {
 	configPath := filepath.Join(t.TempDir(), "config.json")
 	h := NewHandler(configPath)
+	h.SetServerAccessOptions(true, []string{"127.0.0.1/32"})
 
 	cfg := config.DefaultConfig()
 	cfg.Gateway.Host = "0.0.0.0"
@@ -251,6 +260,7 @@ func TestBuildWsURLPrefersForwardedHTTPOverTLS(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "https://launcher.local/api/pico/info", nil)
 	req.Host = "chat.example.com"
+	req.RemoteAddr = "127.0.0.1:12345"
 	req.TLS = &tls.ConnectionState{}
 	req.Header.Set("X-Forwarded-Proto", "http")
 

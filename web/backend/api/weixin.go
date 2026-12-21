@@ -141,9 +141,12 @@ func (h *Handler) handlePollWeixinFlow(w http.ResponseWriter, r *http.Request) {
 	api, err := weixin.NewApiClient(weixinBaseURL, "", "")
 	if err != nil {
 		h.setWeixinFlowError(flowID, fmt.Sprintf("client error: %v", err))
-		flow, _ = h.getWeixinFlow(flowID)
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(weixinFlowResponse{FlowID: flow.ID, Status: flow.Status, Error: flow.Error})
+		updated, ok := h.getWeixinFlow(flowID)
+		if !ok {
+			http.Error(w, "flow not found", http.StatusNotFound)
+			return
+		}
+		writeJSON(w, http.StatusOK, weixinFlowResponse{FlowID: updated.ID, Status: updated.Status, Error: updated.Error})
 		return
 	}
 
@@ -171,6 +174,9 @@ func (h *Handler) handlePollWeixinFlow(w http.ResponseWriter, r *http.Request) {
 			h.setWeixinFlowError(flowID, "login confirmed but missing bot_token")
 			break
 		}
+		if !h.tryClaimWeixinFlowConfirm(flowID) {
+			break
+		}
 		if saveErr := h.saveWeixinBinding(statusResp.BotToken, statusResp.IlinkBotID); saveErr != nil {
 			h.setWeixinFlowError(flowID, fmt.Sprintf("failed to save token: %v", saveErr))
 			logger.ErrorCF("weixin", "failed to save token", map[string]any{"error": saveErr.Error()})
@@ -189,7 +195,12 @@ func (h *Handler) handlePollWeixinFlow(w http.ResponseWriter, r *http.Request) {
 		// unknown status, keep as-is
 	}
 
-	flow, _ = h.getWeixinFlow(flowID)
+	updated, ok := h.getWeixinFlow(flowID)
+	if !ok {
+		http.Error(w, "flow not found", http.StatusNotFound)
+		return
+	}
+	flow = updated
 	w.Header().Set("Content-Type", "application/json")
 	resp := weixinFlowResponse{
 		FlowID:    flow.ID,
@@ -295,6 +306,21 @@ func (h *Handler) updateWeixinFlowStatus(flowID, status string) {
 		flow.Status = status
 		flow.UpdatedAt = time.Now()
 	}
+}
+
+func (h *Handler) tryClaimWeixinFlowConfirm(flowID string) bool {
+	h.weixinMu.Lock()
+	defer h.weixinMu.Unlock()
+	flow, ok := h.weixinFlows[flowID]
+	if !ok {
+		return false
+	}
+	if flow.Status == weixinStatusConfirmed || flow.Status == weixinStatusExpired || flow.Status == weixinStatusError || flow.Status == "confirming" {
+		return false
+	}
+	flow.Status = "confirming"
+	flow.UpdatedAt = time.Now()
+	return true
 }
 
 func (h *Handler) setWeixinFlowConfirmed(flowID, accountID string) {

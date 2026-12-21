@@ -2,6 +2,7 @@ package seahorse
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 )
@@ -41,17 +42,17 @@ func TestFormatMessagesForSummaryIncludesParts(t *testing.T) {
 	result := formatMessagesForSummary(messages)
 
 	// Must contain the plain text message
-	if !contains(result, "hello world") {
+	if !strings.Contains(result, "hello world") {
 		t.Error("formatMessagesForSummary: missing plain text content")
 	}
 
 	// Must contain tool_use info (not blank)
-	if !contains(result, "bash") || !contains(result, "ls -la") {
+	if !strings.Contains(result, "bash") || !strings.Contains(result, "ls -la") {
 		t.Errorf("formatMessagesForSummary: tool_use info missing from Parts.\nGot:\n%s", result)
 	}
 
 	// Must contain tool_result info (not blank)
-	if !contains(result, "file1.txt") {
+	if !strings.Contains(result, "file1.txt") {
 		t.Errorf("formatMessagesForSummary: tool_result text missing from Parts.\nGot:\n%s", result)
 	}
 }
@@ -82,17 +83,17 @@ func TestTruncateSummaryIncludesParts(t *testing.T) {
 	result := truncateSummary(messages)
 
 	// Must contain plain text
-	if !contains(result, "run the tests") {
+	if !strings.Contains(result, "run the tests") {
 		t.Error("truncateSummary: missing plain text content")
 	}
 
 	// Must contain tool info from Parts (not blank)
-	if !contains(result, "bash") || !contains(result, "go test") {
+	if !strings.Contains(result, "bash") || !strings.Contains(result, "go test") {
 		t.Errorf("truncateSummary: tool_use info missing from Parts.\nGot:\n%s", result)
 	}
 
 	// Must contain tool_result from Parts
-	if !contains(result, "PASS") {
+	if !strings.Contains(result, "PASS") {
 		t.Errorf("truncateSummary: tool_result text missing from Parts.\nGot:\n%s", result)
 	}
 }

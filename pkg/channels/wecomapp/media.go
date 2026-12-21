@@ -22,11 +22,7 @@ import (
 const defaultMaxAttachmentBytes = 20 << 20
 
 func sanitizeFilename(name string) string {
-	name = filepath.Base(strings.TrimSpace(name))
-	if name == "." || name == string(filepath.Separator) || name == "" {
-		return ""
-	}
-	return name
+	return channels.SanitizeOutboundFilename(name)
 }
 
 func normalizeContentType(value string) string {
@@ -174,58 +170,16 @@ func (c *WeComAppChannel) resolveOutboundPart(
 	ctx context.Context,
 	part bus.MediaPart,
 ) (localPath, filename, contentType string, cleanup func(), err error) {
-	cleanup = func() {}
-	filename = sanitizeFilename(part.Filename)
-	contentType = normalizeContentType(part.ContentType)
-	ref := strings.TrimSpace(part.Ref)
-
-	switch {
-	case ref == "":
-		return "", filename, contentType, cleanup, nil
-
-	case strings.HasPrefix(ref, "http://") || strings.HasPrefix(ref, "https://"):
-		path, name, ct, dlErr := c.downloadToTemp(ctx, ref, filename)
-		if dlErr != nil {
-			return "", "", "", cleanup, dlErr
-		}
-		return path, name, ct, func() { _ = os.Remove(path) }, nil
-
-	case strings.HasPrefix(ref, "media://"):
-		store := c.GetMediaStore()
-		if store == nil {
-			return "", "", "", cleanup, fmt.Errorf("no media store available")
-		}
-		path, meta, resolveErr := store.ResolveWithMeta(ref)
-		if resolveErr != nil {
-			return "", "", "", cleanup, resolveErr
-		}
-		if filename == "" {
-			filename = sanitizeFilename(meta.Filename)
-		}
-		if contentType == "" {
-			contentType = normalizeContentType(meta.ContentType)
-		}
-		if strings.HasPrefix(path, "http://") || strings.HasPrefix(path, "https://") {
-			tmpPath, name, ct, dlErr := c.downloadToTemp(ctx, path, filename)
-			if dlErr != nil {
-				return "", "", "", cleanup, dlErr
-			}
-			return tmpPath, name, ct, func() { _ = os.Remove(tmpPath) }, nil
-		}
-		if _, statErr := os.Stat(path); statErr != nil {
-			return "", "", "", cleanup, statErr
-		}
-		if filename == "" {
-			filename = sanitizeFilename(filepath.Base(path))
-		}
-		if contentType == "" {
-			contentType = detectLocalContentType(path, "")
-		}
-		return path, filename, contentType, cleanup, nil
-
-	default:
-		return "", "", "", cleanup, fmt.Errorf("unsupported outbound media ref: only media:// or http(s):// allowed")
-	}
+	return channels.ResolveOutboundMediaPart(ctx, part, channels.OutboundMediaResolveOptions{
+		GetMediaStore:        func() media.MediaStore { return c.GetMediaStore() },
+		AllowEmptyRef:        true,
+		StatLocal:            true,
+		TrimRef:              true,
+		NormalizeContentType: normalizeContentType,
+		DetectContentType:    detectLocalContentType,
+		SanitizeFilename:     sanitizeFilename,
+		Download:             c.downloadToTemp,
+	})
 }
 
 func (c *WeComAppChannel) downloadToTemp(

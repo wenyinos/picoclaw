@@ -716,24 +716,11 @@ func (c *DiscordChannel) startTyping(chatID string) {
 		if err := c.session.ChannelTyping(chatID, discordgo.WithContext(ctx)); err != nil {
 			logger.DebugCF("discord", "ChannelTyping error", map[string]any{"chatID": chatID, "err": err})
 		}
-		ticker := time.NewTicker(8 * time.Second)
-		defer ticker.Stop()
-		timer := time.NewTimer(5 * time.Minute)
-		defer timer.Stop()
-		for {
-			select {
-			case <-stop:
-				return
-			case <-timer.C:
-				return
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				if err := c.session.ChannelTyping(chatID, discordgo.WithContext(ctx)); err != nil {
-					logger.DebugCF("discord", "ChannelTyping error", map[string]any{"chatID": chatID, "err": err})
-				}
+		channels.RunTypingLoop(ctx, stop, 8*time.Second, 5*time.Minute, func(loopCtx context.Context) {
+			if err := c.session.ChannelTyping(chatID, discordgo.WithContext(loopCtx)); err != nil {
+				logger.DebugCF("discord", "ChannelTyping error", map[string]any{"chatID": chatID, "err": err})
 			}
-		}
+		})
 	}()
 }
 

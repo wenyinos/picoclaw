@@ -111,11 +111,6 @@ func authWeComCmdWithScanner(
 		writer = os.Stdout
 	}
 
-	cfg, err := internal.LoadConfig()
-	if err != nil {
-		return fmt.Errorf("failed to load config: %w", err)
-	}
-
 	opts := defaultWeComQRFlowOptions(timeout)
 	opts.Writer = writer
 
@@ -124,9 +119,10 @@ func authWeComCmdWithScanner(
 		return err
 	}
 
-	applyWeComAuthResult(cfg, botInfo)
-
-	if saveErr := config.SaveConfig(internal.GetConfigPath(), cfg); saveErr != nil {
+	if saveErr := config.UpdateConfig(ctx, internal.GetConfigPath(), func(cfg *config.Config) error {
+		applyWeComAuthResult(cfg, botInfo)
+		return nil
+	}); saveErr != nil {
 		return fmt.Errorf("failed to save config: %w", saveErr)
 	}
 

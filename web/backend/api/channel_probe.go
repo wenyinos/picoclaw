@@ -284,6 +284,9 @@ func probeRequest(
 		return 0, nil, err
 	}
 	defer resp.Body.Close()
+	if tr, ok := client.Transport.(*http.Transport); ok && tr != defaultProbeTransport {
+		defer tr.CloseIdleConnections()
+	}
 	payload, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if err != nil {
 		return resp.StatusCode, nil, err
@@ -291,12 +294,19 @@ func probeRequest(
 	return resp.StatusCode, payload, nil
 }
 
+var defaultProbeTransport = &http.Transport{
+	MaxIdleConnsPerHost: 4,
+	IdleConnTimeout:     30 * time.Second,
+}
+
 func probeHTTPClient(proxy string) *http.Client {
-	transport := &http.Transport{}
 	if raw := strings.TrimSpace(proxy); raw != "" {
 		if parsed, err := url.Parse(raw); err == nil {
-			transport.Proxy = http.ProxyURL(parsed)
+			transport := &http.Transport{
+				Proxy: http.ProxyURL(parsed),
+			}
+			return &http.Client{Transport: transport, Timeout: channelProbeTimeout}
 		}
 	}
-	return &http.Client{Transport: transport, Timeout: channelProbeTimeout}
+	return &http.Client{Transport: defaultProbeTransport, Timeout: channelProbeTimeout}
 }

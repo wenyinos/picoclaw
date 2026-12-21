@@ -100,14 +100,8 @@ func (h *Handler) memoryService() (*memstore.MemoryService, *memstore.Store, *co
 	return memstore.NewMemoryService(store, memoryConfigFrom(cfg)), store, cfg, nil
 }
 
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
 func writeError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, map[string]string{"error": msg})
+	writeAPIError(w, status, msg)
 }
 
 func (h *Handler) handleMemoryOverview(w http.ResponseWriter, r *http.Request) {
@@ -159,13 +153,12 @@ func (h *Handler) handleMemoryGetEntry(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, e)
 }
 
-func decodeBody[T any](r *http.Request) (T, error) {
+func decodeBody[T any](w http.ResponseWriter, r *http.Request) (T, error) {
 	var v T
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	body, err := readBodyWithLimit(w, r, defaultMaxJSONBodyBytes)
 	if err != nil {
 		return v, err
 	}
-	defer r.Body.Close()
 	dec := json.NewDecoder(strings.NewReader(string(body)))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&v); err != nil {
@@ -241,9 +234,13 @@ func (h *Handler) handleMemoryAddEntry(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	dto, err := decodeBody[memoryEntryRequest](r)
+	dto, err := decodeBody[memoryEntryRequest](w, r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		status := http.StatusBadRequest
+		if isBodyTooLarge(err) {
+			status = http.StatusRequestEntityTooLarge
+		}
+		writeError(w, status, err.Error())
 		return
 	}
 	in := dto.addInput()
@@ -297,9 +294,13 @@ func (h *Handler) handleMemoryUpdateEntry(w http.ResponseWriter, r *http.Request
 		return
 	}
 	id := r.PathValue("id")
-	dto, err := decodeBody[memoryEntryRequest](r)
+	dto, err := decodeBody[memoryEntryRequest](w, r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		status := http.StatusBadRequest
+		if isBodyTooLarge(err) {
+			status = http.StatusRequestEntityTooLarge
+		}
+		writeError(w, status, err.Error())
 		return
 	}
 	old, err := store.Get(r.Context(), id)
@@ -337,9 +338,13 @@ func (h *Handler) handleMemoryCorrectEntry(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	dto, err := decodeBody[memoryEntryRequest](r)
+	dto, err := decodeBody[memoryEntryRequest](w, r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		status := http.StatusBadRequest
+		if isBodyTooLarge(err) {
+			status = http.StatusRequestEntityTooLarge
+		}
+		writeError(w, status, err.Error())
 		return
 	}
 	res, err := svc.Correct(r.Context(), dashboardMemoryContext(), r.PathValue("id"), dto.addInput())
@@ -362,14 +367,28 @@ func (h *Handler) handleMemoryForgetEntry(w http.ResponseWriter, r *http.Request
 	}
 	dryRun := true
 	expectedRevision := int64(0)
-	if r.ContentLength > 0 {
-		parsed, err := decodeBody[struct {
+	if raw, readErr := readBodyWithLimit(w, r, defaultMaxJSONBodyBytes); readErr != nil && !errors.Is(readErr, io.EOF) {
+		status := http.StatusBadRequest
+		if isBodyTooLarge(readErr) {
+			status = http.StatusRequestEntityTooLarge
+		}
+		writeError(w, status, readErr.Error())
+		return
+	} else if len(strings.TrimSpace(string(raw))) > 0 {
+		var parsed struct {
 			DryRun           *bool `json:"dry_run"`
 			Confirm          bool  `json:"confirm"`
 			ExpectedRevision int64 `json:"expected_revision"`
-		}](r)
-		if err != nil {
+		}
+		dec := json.NewDecoder(strings.NewReader(string(raw)))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&parsed); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		var extra any
+		if err := dec.Decode(&extra); err != io.EOF {
+			writeError(w, http.StatusBadRequest, "unexpected trailing JSON value")
 			return
 		}
 		expectedRevision = parsed.ExpectedRevision
@@ -425,9 +444,13 @@ func (h *Handler) handleMemoryCreateDomain(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	in, err := decodeBody[memstore.Domain](r)
+	in, err := decodeBody[memstore.Domain](w, r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		status := http.StatusBadRequest
+		if isBodyTooLarge(err) {
+			status = http.StatusRequestEntityTooLarge
+		}
+		writeError(w, status, err.Error())
 		return
 	}
 	if err := svc.EnsureDomain(r.Context(), dashboardMemoryContext(), in); err != nil {
@@ -463,13 +486,27 @@ func (h *Handler) handleMemoryLedgerReplay(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	dryRun := true
-	if r.ContentLength > 0 {
-		parsed, err := decodeBody[struct {
+	if raw, readErr := readBodyWithLimit(w, r, defaultMaxJSONBodyBytes); readErr != nil && !errors.Is(readErr, io.EOF) {
+		status := http.StatusBadRequest
+		if isBodyTooLarge(readErr) {
+			status = http.StatusRequestEntityTooLarge
+		}
+		writeError(w, status, readErr.Error())
+		return
+	} else if len(strings.TrimSpace(string(raw))) > 0 {
+		var parsed struct {
 			DryRun  *bool `json:"dry_run"`
 			Confirm bool  `json:"confirm"`
-		}](r)
-		if err != nil {
+		}
+		dec := json.NewDecoder(strings.NewReader(string(raw)))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&parsed); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		var extra any
+		if err := dec.Decode(&extra); err != io.EOF {
+			writeError(w, http.StatusBadRequest, "unexpected trailing JSON value")
 			return
 		}
 		if parsed.Confirm {
@@ -518,7 +555,7 @@ func (h *Handler) handleMemoryCreateCluster(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	in, err := decodeBody[memstore.Cluster](r)
+	in, err := decodeBody[memstore.Cluster](w, r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -539,7 +576,7 @@ func (h *Handler) handleMemoryClusterMembers(w http.ResponseWriter, r *http.Requ
 	}
 	in, err := decodeBody[struct {
 		EntryIDs []string `json:"entry_ids"`
-	}](r)
+	}](w, r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -619,7 +656,7 @@ func (h *Handler) handleMemoryCreateCommitment(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	in, err := decodeBody[memstore.Commitment](r)
+	in, err := decodeBody[memstore.Commitment](w, r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -641,7 +678,7 @@ func (h *Handler) handleMemoryCommitmentStatus(w http.ResponseWriter, r *http.Re
 	in, err := decodeBody[struct {
 		Status   string `json:"status"`
 		Evidence string `json:"evidence"`
-	}](r)
+	}](w, r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -676,7 +713,7 @@ func (h *Handler) handleMemoryRecallFeedback(w http.ResponseWriter, r *http.Requ
 	}
 	in, err := decodeBody[struct {
 		Feedback string `json:"feedback"`
-	}](r)
+	}](w, r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -724,7 +761,7 @@ func (h *Handler) handleMemoryRequeueJob(w http.ResponseWriter, r *http.Request)
 	}
 	body, err := decodeBody[struct {
 		Confirm bool `json:"confirm"`
-	}](r)
+	}](w, r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -764,7 +801,7 @@ func (h *Handler) handleMemoryOriginUnavailable(w http.ResponseWriter, r *http.R
 	}
 	body, err := decodeBody[struct {
 		Confirm bool `json:"confirm"`
-	}](r)
+	}](w, r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -890,7 +927,7 @@ func (h *Handler) handleMemoryResolveReview(w http.ResponseWriter, r *http.Reque
 	body, err := decodeBody[struct {
 		Action   string `json:"action"`
 		TargetID string `json:"target_id"`
-	}](r)
+	}](w, r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -927,7 +964,7 @@ func (h *Handler) handleMemoryUpdateRelationship(w http.ResponseWriter, r *http.
 		Key        string  `json:"key"`
 		Value      string  `json:"value"`
 		Confidence float64 `json:"confidence"`
-	}](r)
+	}](w, r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -962,7 +999,7 @@ func (h *Handler) handleMemoryRelationshipStage(w http.ResponseWriter, r *http.R
 		Action              string `json:"action"`
 		TargetStage         string `json:"target_stage"`
 		ExpectedEvaluatedAt int64  `json:"expected_evaluated_at"`
-	}](r)
+	}](w, r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -1004,7 +1041,7 @@ func (h *Handler) handleMemoryDeleteRelationship(w http.ResponseWriter, r *http.
 	}
 	body, err := decodeBody[struct {
 		Key string `json:"key"`
-	}](r)
+	}](w, r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -1051,7 +1088,7 @@ func (h *Handler) handleMemoryUpdatePersona(w http.ResponseWriter, r *http.Reque
 		Audience string `json:"audience"`
 		Scope    string `json:"scope"`
 		DomainID string `json:"domain_id"`
-	}](r)
+	}](w, r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -1126,13 +1163,13 @@ func (h *Handler) handleMemorySettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleMemoryUpdateSettings(w http.ResponseWriter, r *http.Request) {
-	if _, _, err := h.memoryStore(); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	raw, err := readBodyWithLimit(w, r, defaultMaxJSONBodyBytes)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		status := http.StatusBadRequest
+		if isBodyTooLarge(err) {
+			status = http.StatusRequestEntityTooLarge
+		}
+		writeError(w, status, err.Error())
 		return
 	}
 	var patch map[string]json.RawMessage
@@ -1244,8 +1281,12 @@ func (h *Handler) handleMemoryCreateBackup(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	scope := "memory"
-	if raw, readErr := io.ReadAll(io.LimitReader(r.Body, 1<<16)); readErr != nil {
-		writeError(w, http.StatusBadRequest, readErr.Error())
+	if raw, readErr := readBodyWithLimit(w, r, 1<<16); readErr != nil && !errors.Is(readErr, io.EOF) {
+		status := http.StatusBadRequest
+		if isBodyTooLarge(readErr) {
+			status = http.StatusRequestEntityTooLarge
+		}
+		writeError(w, status, readErr.Error())
 		return
 	} else if len(strings.TrimSpace(string(raw))) > 0 {
 		var body struct {
@@ -1311,7 +1352,7 @@ func (h *Handler) handleMemoryRestoreBackup(w http.ResponseWriter, r *http.Reque
 		Scope   string `json:"scope"`
 		Migrate bool   `json:"migrate"`
 		Confirm bool   `json:"confirm"`
-	}](r)
+	}](w, r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -1457,7 +1498,7 @@ func (h *Handler) handleMemoryMigrationApply(w http.ResponseWriter, r *http.Requ
 	}
 	body, err := decodeBody[struct {
 		Confirm bool `json:"confirm"`
-	}](r)
+	}](w, r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -1565,7 +1606,7 @@ func (h *Handler) handleMemoryRepairPreview(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	filter, err := decodeBody[memstore.RepairFilter](r)
+	filter, err := decodeBody[memstore.RepairFilter](w, r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid repair filter: "+err.Error())
 		return
@@ -1590,7 +1631,7 @@ func (h *Handler) handleMemoryRepairApply(w http.ResponseWriter, r *http.Request
 		FilterFingerprint string                `json:"filter_fingerprint"`
 		ExpectedCount     *int                  `json:"expected_count"`
 		ExpectedRevision  int64                 `json:"expected_revision"`
-	}](r)
+	}](w, r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid repair request: "+err.Error())
 		return
@@ -1637,7 +1678,7 @@ func (h *Handler) handleMemoryUpgradeApply(w http.ResponseWriter, r *http.Reques
 	}
 	body, err := decodeBody[struct {
 		Confirm bool `json:"confirm"`
-	}](r)
+	}](w, r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return

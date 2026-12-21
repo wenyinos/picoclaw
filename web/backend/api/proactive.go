@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -47,29 +49,23 @@ func (h *Handler) handleGetProactiveSettings(w http.ResponseWriter, _ *http.Requ
 }
 
 func (h *Handler) handleUpdateProactiveSettings(w http.ResponseWriter, r *http.Request) {
-	h.configMu.Lock()
-	defer h.configMu.Unlock()
-
-	var update proactiveSettingsResponse
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&update); err != nil {
-		http.Error(w, fmt.Sprintf("Invalid JSON: %v", err), http.StatusBadRequest)
-		return
-	}
-	cfg, err := config.LoadConfig(h.configPath)
+	update, err := decodeJSONBody[proactiveSettingsResponse](w, r, defaultMaxJSONBodyBytes)
 	if err != nil {
-		http.Error(w, "Failed to load config", http.StatusInternalServerError)
+		writeBodyDecodeError(w, err)
 		return
 	}
-	cfg.ProactiveDelivery.Enabled = update.Enabled
-	cfg.ProactiveDelivery.AllowHTTP = update.AllowHTTP
-	cfg.ProactiveDelivery.MirrorUserInput = update.MirrorUserInput
-	cfg.ProactiveDelivery.DeliverModelAnswers = update.DeliverModelAnswers
-	if err := config.SaveConfig(h.configPath, cfg); err != nil {
+	err = h.updateConfigLocked(r.Context(), func(cfg *config.Config) error {
+		cfg.ProactiveDelivery.Enabled = update.Enabled
+		cfg.ProactiveDelivery.AllowHTTP = update.AllowHTTP
+		cfg.ProactiveDelivery.MirrorUserInput = update.MirrorUserInput
+		cfg.ProactiveDelivery.DeliverModelAnswers = update.DeliverModelAnswers
+		return nil
+	})
+	if err != nil {
 		http.Error(w, "Failed to save config", http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 func (h *Handler) proactiveRegistry() (*proactive.Registry, *config.Config, error) {
@@ -174,7 +170,7 @@ func (h *Handler) handleProactiveSend(w http.ResponseWriter, r *http.Request) {
 	if host == "" || host == "0.0.0.0" || host == "::" {
 		host = "127.0.0.1"
 	}
-	url := fmt.Sprintf("http://%s:%d/api/proactive/send", host, pidData.Port)
+	url := "http://" + net.JoinHostPort(host, strconv.Itoa(pidData.Port)) + "/api/proactive/send"
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		http.Error(w, "Failed to build gateway request", http.StatusInternalServerError)

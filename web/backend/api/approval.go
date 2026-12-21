@@ -2,7 +2,6 @@ package api
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strings"
 
@@ -39,12 +38,9 @@ func (h *Handler) handleGetApprovalSettings(w http.ResponseWriter, _ *http.Reque
 }
 
 func (h *Handler) handleUpdateApprovalSettings(w http.ResponseWriter, r *http.Request) {
-	h.configMu.Lock()
-	defer h.configMu.Unlock()
-
-	var update approvalSettings
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&update); err != nil {
-		http.Error(w, fmt.Sprintf("Invalid JSON: %v", err), http.StatusBadRequest)
+	update, err := decodeJSONBody[approvalSettings](w, r, defaultMaxJSONBodyBytes)
+	if err != nil {
+		writeBodyDecodeError(w, err)
 		return
 	}
 	if update.TimeoutSeconds < 0 || update.TimeoutSeconds > 600 {
@@ -57,20 +53,17 @@ func (h *Handler) handleUpdateApprovalSettings(w http.ResponseWriter, r *http.Re
 			tools = append(tools, trimmed)
 		}
 	}
-	cfg, err := config.LoadConfig(h.configPath)
+	err = h.updateConfigLocked(r.Context(), func(cfg *config.Config) error {
+		cfg.Tools.Approval = config.ApprovalConfig{
+			Enabled:        update.Enabled,
+			Tools:          tools,
+			TimeoutSeconds: update.TimeoutSeconds,
+		}
+		return nil
+	})
 	if err != nil {
-		http.Error(w, "Failed to load config", http.StatusInternalServerError)
-		return
-	}
-	cfg.Tools.Approval = config.ApprovalConfig{
-		Enabled:        update.Enabled,
-		Tools:          tools,
-		TimeoutSeconds: update.TimeoutSeconds,
-	}
-	if err := config.SaveConfig(h.configPath, cfg); err != nil {
 		http.Error(w, "Failed to save config", http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }

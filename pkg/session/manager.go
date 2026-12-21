@@ -280,7 +280,7 @@ func (sm *SessionManager) loadSessions() error {
 			continue
 		}
 
-		if filepath.Ext(file.Name()) != ".json" {
+		if filepath.Ext(file.Name()) != ".json" || strings.HasSuffix(file.Name(), ".meta.json") {
 			continue
 		}
 

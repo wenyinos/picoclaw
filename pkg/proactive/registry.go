@@ -108,43 +108,43 @@ func (r *Registry) reloadLocked() error {
 	return nil
 }
 
-// refreshLocked picks up externally committed updates (for example a target
-// revocation from the dashboard) before lookups. Corrupt files keep the last
-// known state instead of clearing it.
-func (r *Registry) refreshLocked() {
+// readSnapshotRLocked picks up externally committed updates (for example a
+// target revocation from the dashboard) without mutating cached fields, so
+// read methods can hold only a read lock. Corrupt files fall back to the last
+// known in-memory state.
+func (r *Registry) readSnapshotRLocked() ([]Target, int64) {
 	loaded, generation, err := loadRegistryFile(r.path)
 	if err != nil {
-		return
+		return r.targets, r.generation
 	}
-	r.targets = loaded
-	r.generation = generation
+	return loaded, generation
 }
 
 // Generation returns the persisted monotonic generation observed by the
 // registry. Every successful mutation increments it.
 func (r *Registry) Generation() int64 {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.refreshLocked()
-	return r.generation
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	_, generation := r.readSnapshotRLocked()
+	return generation
 }
 
 // List returns a copy of all targets in stable insertion order.
 func (r *Registry) List() []Target {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.refreshLocked()
-	return cloneTargets(r.targets)
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	targets, _ := r.readSnapshotRLocked()
+	return cloneTargets(targets)
 }
 
 // ListByBot returns a copy of the targets belonging to botID.
 func (r *Registry) ListByBot(botID string) []Target {
 	botID = normalizeBotID(botID)
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.refreshLocked()
-	out := make([]Target, 0, len(r.targets))
-	for _, t := range r.targets {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	targets, _ := r.readSnapshotRLocked()
+	out := make([]Target, 0, len(targets))
+	for _, t := range targets {
 		if t.BotID == botID {
 			out = append(out, t)
 		}
@@ -155,10 +155,10 @@ func (r *Registry) ListByBot(botID string) []Target {
 // HasBot reports whether at least one target belongs to botID.
 func (r *Registry) HasBot(botID string) bool {
 	botID = normalizeBotID(botID)
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.refreshLocked()
-	for _, t := range r.targets {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	targets, _ := r.readSnapshotRLocked()
+	for _, t := range targets {
 		if t.BotID == botID {
 			return true
 		}
@@ -170,14 +170,14 @@ func (r *Registry) HasBot(botID string) bool {
 func (r *Registry) Get(botID, targetID string) (Target, bool) {
 	botID = normalizeBotID(botID)
 	targetID = normalizeTargetID(targetID)
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.refreshLocked()
-	idx := r.indexOfLocked(botID, targetID)
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	targets, _ := r.readSnapshotRLocked()
+	idx := indexOfTargets(targets, botID, targetID)
 	if idx < 0 {
 		return Target{}, false
 	}
-	return r.targets[idx], true
+	return targets[idx], true
 }
 
 // Create stores a new target. When TargetID is empty a fresh ID is generated.
@@ -301,10 +301,6 @@ func (r *Registry) Delete(botID, targetID string) error {
 // Test validates a candidate target without persisting it.
 func (r *Registry) Test(t Target) error {
 	return ValidateTarget(t)
-}
-
-func (r *Registry) indexOfLocked(botID, targetID string) int {
-	return indexOfTargets(r.targets, botID, targetID)
 }
 
 func indexOfTargets(targets []Target, botID, targetID string) int {

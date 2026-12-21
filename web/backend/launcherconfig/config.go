@@ -1,12 +1,17 @@
 package launcherconfig
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"github.com/sipeed/picoclaw/pkg/fileutil"
+	"github.com/sipeed/picoclaw/pkg/resourcelock"
 )
 
 const (
@@ -141,7 +146,7 @@ func detectBoolFieldSource(data []byte, field string) BoolFieldSource {
 	return BoolFieldPresent
 }
 
-// Save writes launcher settings to disk.
+// Save writes launcher settings to disk atomically.
 func Save(path string, cfg Config) error {
 	cfg.AllowedCIDRs = NormalizeCIDRs(cfg.AllowedCIDRs)
 	cfg.TrustedProxyCIDRs = NormalizeCIDRs(cfg.TrustedProxyCIDRs)
@@ -158,5 +163,26 @@ func Save(path string, cfg Config) error {
 		return err
 	}
 	data = append(data, '\n')
-	return os.WriteFile(path, data, 0o600)
+	return fileutil.WriteFileAtomic(path, data, 0o600)
+}
+
+// Update serializes a load-modify-save cycle on path with a cross-process lock
+// stored in the sibling .locks directory and writes the result atomically.
+func Update(path string, fallback Config, fn func(*Config) error) error {
+	lockDir := resourcelock.LockDir(filepath.Dir(path))
+	spec := resourcelock.ScopedPathSpec("launcher-config-write", path, resourcelock.Exclusive)
+	handle, err := resourcelock.Acquire(context.Background(), lockDir, 10*time.Second, spec)
+	if err != nil {
+		return fmt.Errorf("acquire launcher config lock: %w", err)
+	}
+	defer handle.Release()
+
+	cfg, err := Load(path, fallback)
+	if err != nil {
+		return err
+	}
+	if err := fn(&cfg); err != nil {
+		return err
+	}
+	return Save(path, cfg)
 }

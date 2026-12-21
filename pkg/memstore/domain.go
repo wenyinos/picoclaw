@@ -190,7 +190,7 @@ func (s *Store) EnsureDomain(ctx context.Context, d Domain) error {
 	if d.PolicyEpoch <= 0 {
 		d.PolicyEpoch = 1
 	}
-	now := time.Now().UnixMilli()
+	now := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, err := s.db.ExecContext(ctx,
@@ -266,7 +266,7 @@ func (s *Store) BindActor(ctx context.Context, b ActorBinding) error {
 	if b.CanonicalActor == "" || b.OwnerPrincipalID == "" {
 		return fmt.Errorf("memstore: canonical actor and owner are required")
 	}
-	now := time.Now().UnixMilli()
+	now := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, err := s.db.ExecContext(ctx,
@@ -294,7 +294,7 @@ func (s *Store) RevokeActorBinding(ctx context.Context, canonicalActor, owner st
 		`UPDATE memory_actor_bindings
 		 SET revoked=1, binding_revision=binding_revision+1, updated_at=?
 		 WHERE canonical_actor=? AND owner_principal_id=? AND revoked=0`,
-		time.Now().UnixMilli(), canonicalActor, owner)
+		s.now(), canonicalActor, owner)
 	if err != nil {
 		return 0, err
 	}
@@ -374,7 +374,7 @@ func (s *Store) GrantProcessing(ctx context.Context, g ProcessingGrant) error {
 	if g.DataScope == "" {
 		g.DataScope = "long_term"
 	}
-	now := time.Now().UnixMilli()
+	now := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, err := s.db.ExecContext(ctx,
@@ -400,7 +400,7 @@ func (s *Store) RevokeProcessing(ctx context.Context, owner, domain, purpose, re
 	defer s.mu.Unlock()
 	q := `UPDATE memory_processing_grants SET revoked=1, policy_revision=policy_revision+1, updated_at=?
 	      WHERE revoked=0 AND owner_principal_id=? AND purpose=?`
-	args := []any{time.Now().UnixMilli(), owner, purpose}
+	args := []any{s.now(), owner, purpose}
 	if domain != "" {
 		q += ` AND domain_id=?`
 		args = append(args, domain)

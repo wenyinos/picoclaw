@@ -482,15 +482,11 @@ func parseMXCURI(uri string) (server, mediaID string, err error) {
 }
 
 func sanitizeFilename(name string) string {
-	name = strings.TrimSpace(name)
-	if idx := strings.LastIndexAny(name, `/\`); idx >= 0 {
-		name = name[idx+1:]
-	}
-	name = strings.ReplaceAll(name, "\x00", "")
-	if name == "" || name == "." || name == ".." {
+	cleaned := channels.SanitizeOutboundFilename(strings.ReplaceAll(name, "\x00", ""))
+	if cleaned == "" {
 		return "attachment"
 	}
-	return name
+	return cleaned
 }
 
 func escapeQuotes(value string) string {

@@ -702,7 +702,7 @@ func (s *Store) Add(ctx context.Context, in AddInput) (*AddResult, error) {
 	if err := s.prepareEvidenceRoot(&in); err != nil {
 		return nil, err
 	}
-	now := time.Now().UnixMilli()
+	now := s.now()
 	norm := Normalize(in.Text)
 	hash := ContentHash(norm)
 	sim := SimHash(norm)
@@ -1639,7 +1639,7 @@ func (s *Store) Compact(ctx context.Context, retentionDays int) (int, error) {
 		return 0, err
 	}
 
-	now := time.Now().UnixMilli()
+	now := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -1655,7 +1655,7 @@ func (s *Store) Compact(ctx context.Context, retentionDays int) (int, error) {
 	}
 	n, _ := res.RowsAffected()
 	if retentionDays > 0 {
-		cutoff := time.Now().AddDate(0, 0, -retentionDays).UnixMilli()
+		cutoff := time.UnixMilli(now).AddDate(0, 0, -retentionDays).UnixMilli()
 		res2, err := tx.ExecContext(ctx,
 			`UPDATE entries SET status='archived', updated_at=?
 			 WHERE status='active' AND layer='episodic' AND importance < 0.5 AND updated_at < ?`,

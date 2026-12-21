@@ -552,18 +552,7 @@ func (c *QQChannel) StartTyping(ctx context.Context, chatID string) (func(), err
 	sendTyping(c.ctx)
 
 	typingCtx, cancel := context.WithCancel(c.ctx)
-	go func() {
-		ticker := time.NewTicker(typingResend)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-typingCtx.Done():
-				return
-			case <-ticker.C:
-				sendTyping(typingCtx)
-			}
-		}
-	}()
+	go channels.RunTypingLoop(typingCtx, nil, typingResend, 0, sendTyping)
 
 	return cancel, nil
 }

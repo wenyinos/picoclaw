@@ -8,12 +8,15 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/fileutil"
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
+
+var catalogMu sync.Mutex
 
 // CatalogModel represents a single model entry in a saved catalog.
 type CatalogModel struct {
@@ -49,24 +52,10 @@ func generateCatalogKey(provider, apiBase, apiKey string) string {
 	return fmt.Sprintf("%s|%s|%x", provider, apiBase, hash[:6])
 }
 
-// maskAPIKeyValue masks an API key for display.
-// Keys longer than 12 chars show prefix + last 4 chars: "sk-****abcd".
-// Keys 9-12 chars show prefix + last 2 chars: "sk-****cd".
-// Shorter keys are fully masked as "****".
-// Empty keys return empty string.
-// Ensure at least 40% of the key will not be displayed.
+// maskAPIKeyValue delegates to maskAPIKey so both catalog and model APIs share
+// one masking implementation.
 func maskAPIKeyValue(key string) string {
-	key = strings.TrimSpace(key)
-	if key == "" {
-		return ""
-	}
-	if len(key) <= 8 {
-		return "****"
-	}
-	if len(key) <= 12 {
-		return key[:3] + "****" + key[len(key)-2:]
-	}
-	return key[:3] + "****" + key[len(key)-4:]
+	return maskAPIKey(strings.TrimSpace(key))
 }
 
 func loadCatalogs() (*CatalogStore, error) {
@@ -100,6 +89,9 @@ func saveCatalogs(store *CatalogStore) error {
 // SaveCatalog persists a fetched model list for a given provider+key combination.
 // If a catalog with the same key already exists, it is updated.
 func SaveCatalog(provider, apiBase, apiKey string, models []CatalogModel) error {
+	catalogMu.Lock()
+	defer catalogMu.Unlock()
+
 	store, err := loadCatalogs()
 	if err != nil {
 		return err
@@ -121,7 +113,9 @@ func SaveCatalog(provider, apiBase, apiKey string, models []CatalogModel) error 
 //
 //	GET /api/models/catalog
 func (h *Handler) handleListCatalogs(w http.ResponseWriter, r *http.Request) {
+	catalogMu.Lock()
 	store, err := loadCatalogs()
+	catalogMu.Unlock()
 	if err != nil {
 		http.Error(w, fmt.Sprintf("Failed to load catalogs: %v", err), http.StatusInternalServerError)
 		return
@@ -148,6 +142,9 @@ func (h *Handler) handleDeleteCatalog(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "id is required", http.StatusBadRequest)
 		return
 	}
+
+	catalogMu.Lock()
+	defer catalogMu.Unlock()
 
 	store, err := loadCatalogs()
 	if err != nil {

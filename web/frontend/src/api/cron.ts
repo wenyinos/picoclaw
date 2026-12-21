@@ -1,4 +1,4 @@
-import { launcherFetch } from "@/api/http"
+import { requestJson } from "@/api/http"
 
 export type CronScheduleKind = "at" | "every" | "cron"
 
@@ -52,30 +52,14 @@ export interface CronJobInput {
 
 export type CronJobUpdate = Partial<CronJobInput>
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await launcherFetch(path, options)
-  if (!res.ok) {
-    let message = `API error: ${res.status} ${res.statusText}`
-    try {
-      const text = (await res.text()).trim()
-      if (text !== "") message = text
-    } catch {
-      // Keep the default message when the body cannot be read.
-    }
-    throw new Error(message)
-  }
-  return res.json() as Promise<T>
-}
-
 export async function listCronJobs(): Promise<CronJob[]> {
-  const data = await request<{ jobs: CronJob[] }>("/api/cron/jobs")
+  const data = await requestJson<{ jobs: CronJob[] }>("/api/cron/jobs")
   return data.jobs ?? []
 }
 
 export async function createCronJob(input: CronJobInput): Promise<CronJob> {
-  const data = await request<{ job: CronJob }>("/api/cron/jobs", {
+  const data = await requestJson<{ job: CronJob }>("/api/cron/jobs", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   })
   return data.job
@@ -85,11 +69,10 @@ export async function updateCronJob(
   id: string,
   update: CronJobUpdate,
 ): Promise<CronJob> {
-  const data = await request<{ job: CronJob }>(
+  const data = await requestJson<{ job: CronJob }>(
     `/api/cron/jobs/${encodeURIComponent(id)}`,
     {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(update),
     },
   )
@@ -97,7 +80,7 @@ export async function updateCronJob(
 }
 
 export async function deleteCronJob(id: string): Promise<void> {
-  await request<{ status: string }>(
+  await requestJson<{ status: string }>(
     `/api/cron/jobs/${encodeURIComponent(id)}`,
     { method: "DELETE" },
   )

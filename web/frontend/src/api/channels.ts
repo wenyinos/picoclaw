@@ -1,4 +1,4 @@
-import { launcherFetch } from "@/api/http"
+import { requestJson } from "@/api/http"
 
 export type ChannelConfig = Record<string, unknown>
 export type AppConfig = Record<string, unknown>
@@ -39,43 +39,18 @@ interface ConfigActionResponse {
   errors?: string[]
 }
 
-const BASE_URL = ""
-
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await launcherFetch(`${BASE_URL}${path}`, options)
-  if (!res.ok) {
-    let message = `API error: ${res.status} ${res.statusText}`
-    try {
-      const body = (await res.json()) as {
-        error?: string
-        errors?: string[]
-        status?: string
-      }
-      if (Array.isArray(body.errors) && body.errors.length > 0) {
-        message = body.errors.join("; ")
-      } else if (typeof body.error === "string" && body.error.trim() !== "") {
-        message = body.error
-      }
-    } catch {
-      // Keep default fallback message if response body is not JSON.
-    }
-    throw new Error(message)
-  }
-  return res.json() as Promise<T>
-}
-
 export async function getChannelsCatalog(): Promise<ChannelsCatalogResponse> {
-  return request<ChannelsCatalogResponse>("/api/channels/catalog")
+  return requestJson<ChannelsCatalogResponse>("/api/channels/catalog")
 }
 
 export async function getAppConfig(): Promise<AppConfig> {
-  return request<AppConfig>("/api/config")
+  return requestJson<AppConfig>("/api/config")
 }
 
 export async function getChannelConfig(
   channelName: string,
 ): Promise<ChannelConfigResponse> {
-  return request<ChannelConfigResponse>(
+  return requestJson<ChannelConfigResponse>(
     `/api/channels/${encodeURIComponent(channelName)}/config`,
   )
 }
@@ -83,7 +58,7 @@ export async function getChannelConfig(
 export async function testChannel(
   channelName: string,
 ): Promise<ChannelTestResult> {
-  return request<ChannelTestResult>(
+  return requestJson<ChannelTestResult>(
     `/api/channels/${encodeURIComponent(channelName)}/test`,
     { method: "POST" },
   )
@@ -93,9 +68,8 @@ export async function createChannelInstance(
   name: string,
   type: string,
 ): Promise<{ channel: SupportedChannel }> {
-  return request<{ channel: SupportedChannel }>("/api/channels/instances", {
+  return requestJson<{ channel: SupportedChannel }>("/api/channels/instances", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name, type }),
   })
 }
@@ -103,7 +77,7 @@ export async function createChannelInstance(
 export async function deleteChannelInstance(
   name: string,
 ): Promise<{ status: string }> {
-  return request<{ status: string }>(
+  return requestJson<{ status: string }>(
     `/api/channels/instances/${encodeURIComponent(name)}`,
     { method: "DELETE" },
   )
@@ -112,15 +86,14 @@ export async function deleteChannelInstance(
 export async function patchAppConfig(
   patch: Record<string, unknown>,
 ): Promise<ConfigActionResponse> {
-  return request<ConfigActionResponse>("/api/config", {
+  return requestJson<ConfigActionResponse>("/api/config", {
     method: "PATCH",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(patch),
   })
 }
 
 export async function resetAppConfig(): Promise<ConfigActionResponse> {
-  return request<ConfigActionResponse>("/api/config/reset", {
+  return requestJson<ConfigActionResponse>("/api/config/reset", {
     method: "POST",
   })
 }
@@ -144,25 +117,27 @@ export interface WecomFlowResponse {
 }
 
 export async function startWeixinFlow(): Promise<WeixinFlowResponse> {
-  return request<WeixinFlowResponse>("/api/weixin/flows", { method: "POST" })
+  return requestJson<WeixinFlowResponse>("/api/weixin/flows", {
+    method: "POST",
+  })
 }
 
 export async function pollWeixinFlow(
   flowID: string,
 ): Promise<WeixinFlowResponse> {
-  return request<WeixinFlowResponse>(
+  return requestJson<WeixinFlowResponse>(
     `/api/weixin/flows/${encodeURIComponent(flowID)}`,
   )
 }
 
 export async function startWecomFlow(): Promise<WecomFlowResponse> {
-  return request<WecomFlowResponse>("/api/wecom/flows", { method: "POST" })
+  return requestJson<WecomFlowResponse>("/api/wecom/flows", { method: "POST" })
 }
 
 export async function pollWecomFlow(
   flowID: string,
 ): Promise<WecomFlowResponse> {
-  return request<WecomFlowResponse>(
+  return requestJson<WecomFlowResponse>(
     `/api/wecom/flows/${encodeURIComponent(flowID)}`,
   )
 }

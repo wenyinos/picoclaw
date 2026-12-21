@@ -59,21 +59,25 @@ func cronListCmd(storePath string) {
 	}
 }
 
-func cronRemoveCmd(storePath, jobID string) {
+func cronRemoveCmd(storePath, jobID string) error {
 	cs := cron.NewCronService(storePath, nil)
 	if cs.RemoveJob(jobID) {
 		fmt.Printf("✓ Removed job %s\n", jobID)
-	} else {
-		fmt.Printf("✗ Job %s not found\n", jobID)
+		return nil
 	}
+	return fmt.Errorf("job %s not found", jobID)
 }
 
-func cronSetJobEnabled(storePath, jobID string, enabled bool) {
+func cronSetJobEnabled(storePath, jobID string, enabled bool) error {
 	cs := cron.NewCronService(storePath, nil)
 	job := cs.EnableJob(jobID, enabled)
-	if job != nil {
-		fmt.Printf("✓ Job '%s' enabled\n", job.Name)
-	} else {
-		fmt.Printf("✗ Job %s not found\n", jobID)
+	if job == nil {
+		return fmt.Errorf("job %s not found", jobID)
 	}
+	action := "disabled"
+	if enabled {
+		action = "enabled"
+	}
+	fmt.Printf("✓ Job '%s' %s\n", job.Name, action)
+	return nil
 }

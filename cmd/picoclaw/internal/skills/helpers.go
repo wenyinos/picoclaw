@@ -215,11 +215,10 @@ func skillsInstallBuiltinCmd(workspace string) {
 	fmt.Println("Now you can use them in your workspace.")
 }
 
-func skillsListBuiltinCmd() {
+func skillsListBuiltinCmd() error {
 	cfg, err := internal.LoadConfig()
 	if err != nil {
-		fmt.Printf("Error loading config: %v\n", err)
-		return
+		return fmt.Errorf("error loading config: %w", err)
 	}
 	builtinSkillsDir := filepath.Join(filepath.Dir(cfg.WorkspacePath()), "picoclaw", "skills")
 
@@ -228,13 +227,12 @@ func skillsListBuiltinCmd() {
 
 	entries, err := os.ReadDir(builtinSkillsDir)
 	if err != nil {
-		fmt.Printf("Error reading builtin skills: %v\n", err)
-		return
+		return fmt.Errorf("error reading builtin skills: %w", err)
 	}
 
 	if len(entries) == 0 {
 		fmt.Println("No builtin skills available.")
-		return
+		return nil
 	}
 
 	for _, entry := range entries {
@@ -243,18 +241,16 @@ func skillsListBuiltinCmd() {
 			skillFile := filepath.Join(builtinSkillsDir, skillName, "SKILL.md")
 
 			description := "No description"
-			if _, err := os.Stat(skillFile); err == nil {
-				data, err := os.ReadFile(skillFile)
-				if err == nil {
-					content := string(data)
-					if idx := strings.Index(content, "\n"); idx > 0 {
-						firstLine := content[:idx]
-						if strings.Contains(firstLine, "description:") {
-							descLine := strings.Index(content[idx:], "\n")
-							if descLine > 0 {
-								description = strings.TrimSpace(content[idx+descLine : idx+descLine])
-							}
+			if data, err := os.ReadFile(skillFile); err == nil {
+				for _, line := range strings.Split(string(data), "\n") {
+					trimmed := strings.TrimSpace(line)
+					if strings.HasPrefix(trimmed, "description:") {
+						desc := strings.TrimSpace(strings.TrimPrefix(trimmed, "description:"))
+						desc = strings.Trim(desc, "\"'")
+						if desc != "" {
+							description = desc
 						}
+						break
 					}
 				}
 			}
@@ -265,15 +261,15 @@ func skillsListBuiltinCmd() {
 			}
 		}
 	}
+	return nil
 }
 
-func skillsSearchCmd(query string) {
+func skillsSearchCmd(query string) error {
 	fmt.Println("Searching for available skills...")
 
 	cfg, err := internal.LoadConfig()
 	if err != nil {
-		fmt.Printf("✗ Failed to load config: %v\n", err)
-		return
+		return fmt.Errorf("failed to load config: %w", err)
 	}
 
 	registryMgr := skills.NewRegistryManagerFromToolsConfig(cfg.Tools.Skills)
@@ -283,13 +279,12 @@ func skillsSearchCmd(query string) {
 
 	results, err := registryMgr.SearchAll(ctx, query, skillsSearchMaxResults)
 	if err != nil {
-		fmt.Printf("✗ Failed to fetch skills list: %v\n", err)
-		return
+		return fmt.Errorf("failed to fetch skills list: %w", err)
 	}
 
 	if len(results) == 0 {
 		fmt.Println("No skills available.")
-		return
+		return nil
 	}
 
 	fmt.Printf("\nAvailable Skills (%d):\n", len(results))
@@ -309,18 +304,19 @@ func skillsSearchCmd(query string) {
 		}
 		fmt.Println()
 	}
+	return nil
 }
 
-func skillsShowCmd(loader *skills.SkillsLoader, skillName string) {
+func skillsShowCmd(loader *skills.SkillsLoader, skillName string) error {
 	content, ok := loader.LoadSkill(skillName)
 	if !ok {
-		fmt.Printf("✗ Skill '%s' not found\n", skillName)
-		return
+		return fmt.Errorf("skill '%s' not found", skillName)
 	}
 
 	fmt.Printf("\n📦 Skill: %s\n", skillName)
 	fmt.Println("----------------------")
 	fmt.Println(content)
+	return nil
 }
 
 func copyDirectory(src, dst string) error {

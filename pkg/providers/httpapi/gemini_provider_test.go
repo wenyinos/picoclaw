@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/sipeed/picoclaw/pkg/providers/common"
 )
 
 func TestGeminiProvider_ChatSeparatesThoughtAndToolCall(t *testing.T) {
@@ -307,7 +309,7 @@ func (r *geminiBlockingReadCloser) Close() error {
 
 func TestGeminiStreamingReadIdleTimeoutClosesStalledBody(t *testing.T) {
 	body := newGeminiBlockingReadCloser()
-	wrapped := withGeminiStreamingReadIdleTimeout(body, 10*time.Millisecond)
+	wrapped := common.WithStreamingReadIdleTimeout(body, 10*time.Millisecond, "gemini stream idle timeout")
 
 	_, err := wrapped.Read(make([]byte, 1))
 	if err == nil {

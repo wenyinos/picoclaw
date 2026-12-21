@@ -64,6 +64,13 @@ func (h *Handler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !h.updateInFlight.CompareAndSwap(false, true) {
+		w.WriteHeader(http.StatusConflict)
+		_ = json.NewEncoder(w).Encode(updateResponse{Status: "error", Message: "update already in progress"})
+		return
+	}
+	defer h.updateInFlight.Store(false)
+
 	if err := applyOfficialUpdate(channel, updateTargetBinary); err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		_ = json.NewEncoder(w).Encode(updateResponse{Status: "error", Message: err.Error()})

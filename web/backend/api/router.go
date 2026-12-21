@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/sipeed/picoclaw/web/backend/launcherconfig"
 )
@@ -30,6 +31,8 @@ type Handler struct {
 	wecomFlows  map[string]*wecomFlow
 	// embeddingBackfillMu keeps manual vector indexing single-flight.
 	embeddingBackfillMu sync.Mutex
+	// updateInFlight rejects concurrent self-update triggers with 409 Conflict.
+	updateInFlight atomic.Bool
 }
 
 // NewHandler creates an instance of the API handler.

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 
@@ -60,12 +59,11 @@ func (h *Handler) handleGetInstructions(w http.ResponseWriter, r *http.Request) 
 //
 //	PUT /api/instructions
 func (h *Handler) handleUpdateInstructions(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	body, err := readBodyWithLimit(w, r, defaultMaxJSONBodyBytes)
 	if err != nil {
-		http.Error(w, "Failed to read request body", http.StatusBadRequest)
+		writeBodyDecodeError(w, err)
 		return
 	}
-	defer r.Body.Close()
 
 	var file instructions.File
 	if err = json.Unmarshal(body, &file); err != nil {

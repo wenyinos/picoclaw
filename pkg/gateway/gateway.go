@@ -1137,22 +1137,6 @@ func setupConfigWatcherPollingInterval(
 	return configChan, stopFunc
 }
 
-func getFileModTime(path string) time.Time {
-	info, err := os.Stat(path)
-	if err != nil {
-		return time.Time{}
-	}
-	return info.ModTime()
-}
-
-func getFileSize(path string) int64 {
-	info, err := os.Stat(path)
-	if err != nil {
-		return 0
-	}
-	return info.Size()
-}
-
 func buildCronService(
 	agentLoop *agent.AgentLoop,
 	msgBus *bus.MessageBus,

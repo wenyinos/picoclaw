@@ -309,9 +309,9 @@ func (h *Handler) handleListTools(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleUpdateToolState(w http.ResponseWriter, r *http.Request) {
-	var req toolStateRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, fmt.Sprintf("Invalid JSON: %v", err), http.StatusBadRequest)
+	req, err := decodeJSONBody[toolStateRequest](w, r, defaultMaxJSONBodyBytes)
+	if err != nil {
+		writeBodyDecodeError(w, err)
 		return
 	}
 
@@ -321,7 +321,7 @@ func (h *Handler) handleUpdateToolState(w http.ResponseWriter, r *http.Request) 
 	}
 	name := r.PathValue("name")
 	var badRequestErr error
-	err := h.updateConfigLocked(r.Context(), func(cfg *config.Config) error {
+	err = h.updateConfigLocked(r.Context(), func(cfg *config.Config) error {
 		if req.PrivateEnabled == nil && req.GroupEnabled == nil {
 			enabled := req.Enabled != nil && *req.Enabled
 			if err := applyToolState(cfg, name, enabled); err != nil {
@@ -641,9 +641,9 @@ func (h *Handler) handleGetWebSearchConfig(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *Handler) handleUpdateWebSearchConfig(w http.ResponseWriter, r *http.Request) {
-	var req webSearchConfigRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, fmt.Sprintf("Invalid JSON: %v", err), http.StatusBadRequest)
+	req, err := decodeJSONBody[webSearchConfigRequest](w, r, defaultMaxJSONBodyBytes)
+	if err != nil {
+		writeBodyDecodeError(w, err)
 		return
 	}
 
@@ -654,7 +654,7 @@ func (h *Handler) handleUpdateWebSearchConfig(w http.ResponseWriter, r *http.Req
 	}
 
 	var savedCfg *config.Config
-	err := h.updateConfigLocked(r.Context(), func(cfg *config.Config) error {
+	err = h.updateConfigLocked(r.Context(), func(cfg *config.Config) error {
 		cfg.Tools.Web.Provider = provider
 		cfg.Tools.Web.PreferNative = req.PreferNative
 		cfg.Tools.Web.Proxy = strings.TrimSpace(req.Proxy)

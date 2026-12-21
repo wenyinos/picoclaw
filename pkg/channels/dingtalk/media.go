@@ -302,13 +302,7 @@ func (c *DingTalkChannel) downloadMediaPart(
 }
 
 func sanitizeDingTalkFilename(name string) string {
-	name = filepath.Base(strings.TrimSpace(name))
-	switch name {
-	case ".", "/", "":
-		return ""
-	default:
-		return name
-	}
+	return channels.SanitizeOutboundFilename(name)
 }
 
 func normalizeDingTalkContentType(value string) string {

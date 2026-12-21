@@ -127,8 +127,7 @@ func randomHex(n int) string {
 func TemplateKeyForSummary(summary string) string {
 	s := strings.TrimSpace(summary)
 	switch {
-	case strings.HasPrefix(s, "请分析这段对话，判断是否包含值得长期记住"),
-		strings.HasPrefix(s, "请分析这段对话，判断是否值得长期记住"):
+	case strings.HasPrefix(s, "请分析这段对话，判断是否值得长期记住"):
 		return "memory_extract_prompt_v1"
 	case strings.HasPrefix(s, "[长期记忆·用户置顶的背景信息"):
 		return "pinned_memory_prefix_v1"

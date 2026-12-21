@@ -1,4 +1,4 @@
-import { launcherFetch } from "@/api/http"
+import { requestJson } from "@/api/http"
 
 export interface MemoryEntry {
   id: string
@@ -476,20 +476,11 @@ export interface EmbeddingBackfillResult {
   chunks_remaining?: number
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const headers = new Headers(init?.headers)
-  if (!headers.has("Content-Type")) {
-    headers.set("Content-Type", "application/json")
-  }
-  const res = await launcherFetch(path, {
+function request<T>(path: string, init?: RequestInit): Promise<T> {
+  return requestJson<T>(path, {
     ...init,
-    headers,
+    formatError: (res, rawText) => rawText || `request failed: ${res.status}`,
   })
-  if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `request failed: ${res.status}`)
-  }
-  return (await res.json()) as T
 }
 
 export const memoryApi = {

@@ -17,8 +17,7 @@ func newShowCommand(loaderFn func() (*skills.SkillsLoader, error)) *cobra.Comman
 			if err != nil {
 				return err
 			}
-			skillsShowCmd(loader, args[0])
-			return nil
+			return skillsShowCmd(loader, args[0])
 		},
 	}
 

@@ -518,22 +518,11 @@ func (c *TelegramChannel) StartTyping(ctx context.Context, chatID string) (func(
 
 	typingCtx, cancel := context.WithCancel(ctx)
 	// Cap lifetime so the goroutine cannot run indefinitely if cancel is never called
-	maxCtx, maxCancel := context.WithTimeout(typingCtx, maxTypingDuration)
-	go func() {
-		defer maxCancel()
-		ticker := time.NewTicker(4 * time.Second)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-maxCtx.Done():
-				return
-			case <-ticker.C:
-				a := tu.ChatAction(tu.ID(cid), telego.ChatActionTyping)
-				a.MessageThreadID = threadID
-				_ = c.bot.SendChatAction(typingCtx, a)
-			}
-		}
-	}()
+	go channels.RunTypingLoop(typingCtx, nil, 4*time.Second, maxTypingDuration, func(loopCtx context.Context) {
+		a := tu.ChatAction(tu.ID(cid), telego.ChatActionTyping)
+		a.MessageThreadID = threadID
+		_ = c.bot.SendChatAction(loopCtx, a)
+	})
 
 	return cancel, nil
 }

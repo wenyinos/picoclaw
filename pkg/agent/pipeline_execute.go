@@ -259,181 +259,27 @@ toolLoop:
 					}
 
 					toolDuration := time.Duration(0)
-
-					shouldSendForUser := !hookResult.Silent && hookResult.ForUser != "" &&
-						(ts.opts.SendResponse || hookResult.ResponseHandled)
-					if shouldSendForUser {
-						al.bus.PublishOutbound(ctx, bus.OutboundMessage{
-							Context: bus.InboundContext{
-								Channel: ts.channel,
-								ChatID:  ts.chatID,
-								Raw: map[string]string{
-									"is_tool_call": "true",
-								},
-							},
-							Content: hookResult.ForUser,
-						})
-					}
-
-					if len(hookResult.Media) > 0 && hookResult.ResponseHandled {
-						parts := make([]bus.MediaPart, 0, len(hookResult.Media))
-						for _, ref := range hookResult.Media {
-							part := bus.MediaPart{Ref: ref}
-							if al.mediaStore != nil {
-								if _, meta, err := al.mediaStore.ResolveWithMeta(ref); err == nil {
-									part.Filename = meta.Filename
-									part.ContentType = meta.ContentType
-									part.Type = inferOutboundMediaType(meta.Filename, meta.ContentType, meta.Source)
-								}
-							}
-							parts = append(parts, part)
-						}
-						outboundMedia := bus.OutboundMediaMessage{
-							Channel: ts.channel,
-							ChatID:  ts.chatID,
-							Context: outboundContextFromInbound(
-								ts.opts.Dispatch.InboundContext,
-								ts.channel,
-								ts.chatID,
-								ts.opts.Dispatch.ReplyToMessageID(),
-							),
-							AgentID:    ts.agent.ID,
-							SessionKey: ts.sessionKey,
-							Scope:      outboundScopeFromSessionScope(ts.opts.Dispatch.SessionScope),
-							Parts:      parts,
-						}
-						if al.channelManager != nil && ts.channel != "" && !constants.IsInternalChannel(ts.channel) {
-							if err := al.channelManager.SendMedia(ctx, outboundMedia); err != nil {
-								logger.WarnCF("agent", "Failed to deliver hook media",
-									map[string]any{
-										"agent_id": ts.agent.ID,
-										"tool":     toolName,
-										"channel":  ts.channel,
-										"chat_id":  ts.chatID,
-										"error":    err.Error(),
-									})
-								hookResult.IsError = true
-								hookResult.ForLLM = fmt.Sprintf("failed to deliver attachment: %v", err)
-							} else {
-								handledAttachments = append(
-									handledAttachments,
-									buildProviderAttachments(al.mediaStore, hookResult.Media)...,
-								)
-							}
-						} else if al.bus != nil {
-							al.bus.PublishOutboundMedia(ctx, outboundMedia)
-							hookResult.ResponseHandled = false
-						}
-					}
-
-					if !hookResult.ResponseHandled {
-						exec.allResponsesHandled = false
-					}
-
-					contentForLLM := hookResult.ContentForLLM()
-					if al.cfg.Tools.IsFilterSensitiveDataEnabled() {
-						contentForLLM = al.cfg.FilterSensitiveData(contentForLLM)
-					}
-
-					var toolResultMedia []string
-					if len(hookResult.Media) > 0 && !hookResult.ResponseHandled {
-						hookResult.ArtifactTags = buildArtifactTags(al.mediaStore, hookResult.Media)
-						contentForLLM = hookResult.ContentForLLM()
-						if al.cfg.Tools.IsFilterSensitiveDataEnabled() {
-							contentForLLM = al.cfg.FilterSensitiveData(contentForLLM)
-						}
-						toolResultMedia = append(toolResultMedia, hookResult.Media...)
-					}
-					toolResultMsg := toolResultPromptMessage(contentForLLM, tc.ID, toolResultMedia)
-
-					al.emitEvent(
-						runtimeevents.KindAgentToolExecEnd,
-						ts.eventMeta("runTurn", "turn.tool.end"),
-						ToolExecEndPayload{
-							Tool:       toolName,
-							Duration:   toolDuration,
-							ForLLMLen:  len(contentForLLM),
-							ForUserLen: len(hookResult.ForUser),
-							IsError:    hookResult.IsError,
-							Async:      hookResult.Async,
-						},
-					)
-					ts.recordToolExecution(
+					var breakLoop bool
+					messages, handledAttachments, breakLoop = p.finalizeToolExecutionResult(
+						ctx,
+						turnCtx,
+						ts,
+						exec,
+						normalizedToolCalls,
+						i,
+						tc,
 						toolName,
-						!hookResult.IsError,
-						toolErrorSummary(hookResult),
-						inferSkillNamesFromToolCall(ts, toolName, toolArgs),
+						toolArgs,
+						hookResult,
+						toolDuration,
+						messages,
+						handledAttachments,
+						"Failed to deliver hook media",
+						"Turn checkpoint: skipping remaining tools after hook respond",
+						map[string]string{"is_tool_call": "true"},
 					)
-
-					messages = append(messages, toolResultMsg)
-					if !ts.opts.NoHistory {
-						ts.agent.Sessions.AddFullMessage(ts.sessionKey, toolResultMsg)
-						ts.recordPersistedMessage(toolResultMsg)
-						ts.ingestMessage(turnCtx, al, toolResultMsg)
-					}
-
-					if steerMsgs := al.dequeueSteeringMessagesForScope(ts.sessionKey); len(steerMsgs) > 0 {
-						exec.pendingMessages = append(exec.pendingMessages, steerMsgs...)
-					}
-
-					skipReason := ""
-					skipMessage := ""
-					if len(exec.pendingMessages) > 0 {
-						skipReason = "queued user steering message"
-						skipMessage = "Skipped due to queued user message."
-					} else if gracefulPending, _ := ts.gracefulInterruptRequested(); gracefulPending {
-						skipReason = "graceful interrupt requested"
-						skipMessage = "Skipped due to graceful interrupt."
-					}
-
-					if skipReason != "" {
-						remaining := len(normalizedToolCalls) - i - 1
-						if remaining > 0 {
-							logger.InfoCF("agent", "Turn checkpoint: skipping remaining tools after hook respond",
-								map[string]any{
-									"agent_id":  ts.agent.ID,
-									"completed": i + 1,
-									"skipped":   remaining,
-									"reason":    skipReason,
-								})
-							for j := i + 1; j < len(normalizedToolCalls); j++ {
-								skippedTC := normalizedToolCalls[j]
-								al.emitEvent(
-									runtimeevents.KindAgentToolExecSkipped,
-									ts.eventMeta("runTurn", "turn.tool.skipped"),
-									ToolExecSkippedPayload{
-										Tool:   skippedTC.Name,
-										Reason: skipReason,
-									},
-								)
-								skippedMsg := providers.Message{
-									Role:       "tool",
-									Content:    skipMessage,
-									ToolCallID: skippedTC.ID,
-								}
-								messages = append(messages, skippedMsg)
-								if !ts.opts.NoHistory {
-									ts.agent.Sessions.AddFullMessage(ts.sessionKey, skippedMsg)
-									ts.recordPersistedMessage(skippedMsg)
-								}
-							}
-						}
+					if breakLoop {
 						break toolLoop
-					}
-
-					if ts.pendingResults != nil {
-						select {
-						case result, ok := <-ts.pendingResults:
-							if ok && result != nil && result.ForLLM != "" {
-								content := al.cfg.FilterSensitiveData(result.ForLLM)
-								msg := subTurnResultPromptMessage(content)
-								messages = append(messages, msg)
-								if !ts.opts.NoHistory {
-									ts.agent.Sessions.AddFullMessage(ts.sessionKey, msg)
-								}
-							}
-						default:
-						}
 					}
 
 					continue
@@ -586,7 +432,6 @@ toolLoop:
 			fbCancel()
 		}
 
-		toolCallID := tc.ID
 		asyncToolName := toolName
 		asyncCallback := func(_ context.Context, result *tools.ToolResult) {
 			if !result.Silent && result.ForUser != "" {
@@ -693,173 +538,27 @@ toolLoop:
 			toolResult = tools.ErrorResult("hook returned nil tool result")
 		}
 
-		if len(toolResult.Media) > 0 && toolResult.ResponseHandled {
-			parts := make([]bus.MediaPart, 0, len(toolResult.Media))
-			for _, ref := range toolResult.Media {
-				part := bus.MediaPart{Ref: ref}
-				if al.mediaStore != nil {
-					if _, meta, err := al.mediaStore.ResolveWithMeta(ref); err == nil {
-						part.Filename = meta.Filename
-						part.ContentType = meta.ContentType
-						part.Type = inferOutboundMediaType(meta.Filename, meta.ContentType, meta.Source)
-					}
-				}
-				parts = append(parts, part)
-			}
-			outboundMedia := bus.OutboundMediaMessage{
-				Channel: ts.channel,
-				ChatID:  ts.chatID,
-				Context: outboundContextFromInbound(
-					ts.opts.Dispatch.InboundContext,
-					ts.channel,
-					ts.chatID,
-					ts.opts.Dispatch.ReplyToMessageID(),
-				),
-				AgentID:    ts.agent.ID,
-				SessionKey: ts.sessionKey,
-				Scope:      outboundScopeFromSessionScope(ts.opts.Dispatch.SessionScope),
-				Parts:      parts,
-			}
-			if al.channelManager != nil && ts.channel != "" && !constants.IsInternalChannel(ts.channel) {
-				if err := al.channelManager.SendMedia(ctx, outboundMedia); err != nil {
-					logger.WarnCF("agent", "Failed to deliver handled tool media",
-						map[string]any{
-							"agent_id": ts.agent.ID,
-							"tool":     toolName,
-							"channel":  ts.channel,
-							"chat_id":  ts.chatID,
-							"error":    err.Error(),
-						})
-					toolResult = tools.ErrorResult(fmt.Sprintf("failed to deliver attachment: %v", err)).WithError(err)
-				} else {
-					handledAttachments = append(
-						handledAttachments,
-						buildProviderAttachments(al.mediaStore, toolResult.Media)...,
-					)
-				}
-			} else if al.bus != nil {
-				al.bus.PublishOutboundMedia(ctx, outboundMedia)
-				toolResult.ResponseHandled = false
-			}
-		}
-
-		if len(toolResult.Media) > 0 && !toolResult.ResponseHandled {
-			toolResult.ArtifactTags = buildArtifactTags(al.mediaStore, toolResult.Media)
-		}
-
-		if !toolResult.ResponseHandled {
-			exec.allResponsesHandled = false
-		}
-
-		shouldSendForUser := !toolResult.Silent &&
-			toolResult.ForUser != "" &&
-			(ts.opts.SendResponse || toolResult.ResponseHandled)
-		if shouldSendForUser {
-			al.bus.PublishOutbound(ctx, outboundMessageForTurn(ts, toolResult.ForUser))
-			logger.DebugCF("agent", "Sent tool result to user",
-				map[string]any{
-					"tool":        toolName,
-					"content_len": len(toolResult.ForUser),
-				})
-		}
-		contentForLLM := toolResult.ContentForLLM()
-
-		if al.cfg.Tools.IsFilterSensitiveDataEnabled() {
-			contentForLLM = al.cfg.FilterSensitiveData(contentForLLM)
-		}
-
-		var toolResultMedia []string
-		if len(toolResult.Media) > 0 && !toolResult.ResponseHandled {
-			toolResultMedia = append(toolResultMedia, toolResult.Media...)
-		}
-		toolResultMsg := toolResultPromptMessage(contentForLLM, toolCallID, toolResultMedia)
-		al.emitEvent(
-			runtimeevents.KindAgentToolExecEnd,
-			ts.eventMeta("runTurn", "turn.tool.end"),
-			ToolExecEndPayload{
-				Tool:       toolName,
-				Duration:   toolDuration,
-				ForLLMLen:  len(contentForLLM),
-				ForUserLen: len(toolResult.ForUser),
-				IsError:    toolResult.IsError,
-				Async:      toolResult.Async,
-			},
-		)
-		ts.recordToolExecution(
+		var breakLoop bool
+		messages, handledAttachments, breakLoop = p.finalizeToolExecutionResult(
+			ctx,
+			turnCtx,
+			ts,
+			exec,
+			normalizedToolCalls,
+			i,
+			tc,
 			toolName,
-			!toolResult.IsError,
-			toolErrorSummary(toolResult),
-			inferSkillNamesFromToolCall(ts, toolName, toolArgs),
+			toolArgs,
+			toolResult,
+			toolDuration,
+			messages,
+			handledAttachments,
+			"Failed to deliver handled tool media",
+			"Turn checkpoint: skipping remaining tools",
+			nil,
 		)
-		messages = append(messages, toolResultMsg)
-		if !ts.opts.NoHistory {
-			ts.agent.Sessions.AddFullMessage(ts.sessionKey, toolResultMsg)
-			ts.recordPersistedMessage(toolResultMsg)
-			ts.ingestMessage(turnCtx, al, toolResultMsg)
-		}
-
-		if steerMsgs := al.dequeueSteeringMessagesForScope(ts.sessionKey); len(steerMsgs) > 0 {
-			exec.pendingMessages = append(exec.pendingMessages, steerMsgs...)
-		}
-
-		skipReason := ""
-		skipMessage := ""
-		if len(exec.pendingMessages) > 0 {
-			skipReason = "queued user steering message"
-			skipMessage = "Skipped due to queued user message."
-		} else if gracefulPending, _ := ts.gracefulInterruptRequested(); gracefulPending {
-			skipReason = "graceful interrupt requested"
-			skipMessage = "Skipped due to graceful interrupt."
-		}
-
-		if skipReason != "" {
-			remaining := len(normalizedToolCalls) - i - 1
-			if remaining > 0 {
-				logger.InfoCF("agent", "Turn checkpoint: skipping remaining tools",
-					map[string]any{
-						"agent_id":  ts.agent.ID,
-						"completed": i + 1,
-						"skipped":   remaining,
-						"reason":    skipReason,
-					})
-				for j := i + 1; j < len(normalizedToolCalls); j++ {
-					skippedTC := normalizedToolCalls[j]
-					al.emitEvent(
-						runtimeevents.KindAgentToolExecSkipped,
-						ts.eventMeta("runTurn", "turn.tool.skipped"),
-						ToolExecSkippedPayload{
-							Tool:   skippedTC.Name,
-							Reason: skipReason,
-						},
-					)
-					skippedMsg := providers.Message{
-						Role:       "tool",
-						Content:    skipMessage,
-						ToolCallID: skippedTC.ID,
-					}
-					messages = append(messages, skippedMsg)
-					if !ts.opts.NoHistory {
-						ts.agent.Sessions.AddFullMessage(ts.sessionKey, skippedMsg)
-						ts.recordPersistedMessage(skippedMsg)
-					}
-				}
-			}
+		if breakLoop {
 			break toolLoop
-		}
-
-		if ts.pendingResults != nil {
-			select {
-			case result, ok := <-ts.pendingResults:
-				if ok && result != nil && result.ForLLM != "" {
-					content := al.cfg.FilterSensitiveData(result.ForLLM)
-					msg := subTurnResultPromptMessage(content)
-					messages = append(messages, msg)
-					if !ts.opts.NoHistory {
-						ts.agent.Sessions.AddFullMessage(ts.sessionKey, msg)
-					}
-				}
-			default:
-			}
 		}
 	}
 
@@ -941,6 +640,208 @@ toolLoop:
 		"agent_id": ts.agent.ID, "iteration": iteration,
 	})
 	return ToolControlContinue
+}
+
+// finalizeToolExecutionResult handles media delivery, user-facing outbound text,
+// LLM prompt message construction, event emission, persistence, steering checks,
+// and pending sub-turn result injection for both HookActionRespond and normal
+// tool executions so outbound metadata stays consistent across both paths.
+func (p *Pipeline) finalizeToolExecutionResult(
+	ctx context.Context,
+	turnCtx context.Context,
+	ts *turnState,
+	exec *turnExecution,
+	normalizedToolCalls []providers.ToolCall,
+	toolIdx int,
+	tc providers.ToolCall,
+	toolName string,
+	toolArgs map[string]any,
+	toolResult *tools.ToolResult,
+	toolDuration time.Duration,
+	messages []providers.Message,
+	handledAttachments []providers.Attachment,
+	mediaLogMsg string,
+	skipLogMsg string,
+	outboundRaw map[string]string,
+) ([]providers.Message, []providers.Attachment, bool) {
+	al := p.al
+
+	if len(toolResult.Media) > 0 && toolResult.ResponseHandled {
+		parts := make([]bus.MediaPart, 0, len(toolResult.Media))
+		for _, ref := range toolResult.Media {
+			part := bus.MediaPart{Ref: ref}
+			if al.mediaStore != nil {
+				if _, meta, err := al.mediaStore.ResolveWithMeta(ref); err == nil {
+					part.Filename = meta.Filename
+					part.ContentType = meta.ContentType
+					part.Type = inferOutboundMediaType(meta.Filename, meta.ContentType, meta.Source)
+				}
+			}
+			parts = append(parts, part)
+		}
+		outboundMedia := bus.OutboundMediaMessage{
+			Channel: ts.channel,
+			ChatID:  ts.chatID,
+			Context: outboundContextFromInbound(
+				ts.opts.Dispatch.InboundContext,
+				ts.channel,
+				ts.chatID,
+				ts.opts.Dispatch.ReplyToMessageID(),
+			),
+			AgentID:    ts.agent.ID,
+			SessionKey: ts.sessionKey,
+			Scope:      outboundScopeFromSessionScope(ts.opts.Dispatch.SessionScope),
+			Parts:      parts,
+		}
+		if al.channelManager != nil && ts.channel != "" && !constants.IsInternalChannel(ts.channel) {
+			if err := al.channelManager.SendMedia(ctx, outboundMedia); err != nil {
+				logger.WarnCF("agent", mediaLogMsg,
+					map[string]any{
+						"agent_id": ts.agent.ID,
+						"tool":     toolName,
+						"channel":  ts.channel,
+						"chat_id":  ts.chatID,
+						"error":    err.Error(),
+					})
+				toolResult = tools.ErrorResult(fmt.Sprintf("failed to deliver attachment: %v", err)).WithError(err)
+			} else {
+				handledAttachments = append(
+					handledAttachments,
+					buildProviderAttachments(al.mediaStore, toolResult.Media)...,
+				)
+			}
+		} else if al.bus != nil {
+			al.bus.PublishOutboundMedia(ctx, outboundMedia)
+			toolResult.ResponseHandled = false
+		}
+	}
+
+	if len(toolResult.Media) > 0 && !toolResult.ResponseHandled {
+		toolResult.ArtifactTags = buildArtifactTags(al.mediaStore, toolResult.Media)
+	}
+
+	if !toolResult.ResponseHandled {
+		exec.allResponsesHandled = false
+	}
+
+	shouldSendForUser := !toolResult.Silent &&
+		toolResult.ForUser != "" &&
+		(ts.opts.SendResponse || toolResult.ResponseHandled)
+	if shouldSendForUser {
+		al.bus.PublishOutbound(ctx, outboundMessageForTurnWithOptions(
+			ts,
+			toolResult.ForUser,
+			outboundTurnMessageOptions{raw: outboundRaw},
+		))
+		logger.DebugCF("agent", "Sent tool result to user",
+			map[string]any{
+				"tool":        toolName,
+				"content_len": len(toolResult.ForUser),
+			})
+	}
+
+	contentForLLM := toolResult.ContentForLLM()
+	if al.cfg.Tools.IsFilterSensitiveDataEnabled() {
+		contentForLLM = al.cfg.FilterSensitiveData(contentForLLM)
+	}
+
+	var toolResultMedia []string
+	if len(toolResult.Media) > 0 && !toolResult.ResponseHandled {
+		toolResultMedia = append(toolResultMedia, toolResult.Media...)
+	}
+	toolResultMsg := toolResultPromptMessage(contentForLLM, tc.ID, toolResultMedia)
+
+	al.emitEvent(
+		runtimeevents.KindAgentToolExecEnd,
+		ts.eventMeta("runTurn", "turn.tool.end"),
+		ToolExecEndPayload{
+			Tool:       toolName,
+			Duration:   toolDuration,
+			ForLLMLen:  len(contentForLLM),
+			ForUserLen: len(toolResult.ForUser),
+			IsError:    toolResult.IsError,
+			Async:      toolResult.Async,
+		},
+	)
+	ts.recordToolExecution(
+		toolName,
+		!toolResult.IsError,
+		toolErrorSummary(toolResult),
+		inferSkillNamesFromToolCall(ts, toolName, toolArgs),
+	)
+
+	messages = append(messages, toolResultMsg)
+	if !ts.opts.NoHistory {
+		ts.agent.Sessions.AddFullMessage(ts.sessionKey, toolResultMsg)
+		ts.recordPersistedMessage(toolResultMsg)
+		ts.ingestMessage(turnCtx, al, toolResultMsg)
+	}
+
+	if steerMsgs := al.dequeueSteeringMessagesForScope(ts.sessionKey); len(steerMsgs) > 0 {
+		exec.pendingMessages = append(exec.pendingMessages, steerMsgs...)
+	}
+
+	skipReason := ""
+	skipMessage := ""
+	if len(exec.pendingMessages) > 0 {
+		skipReason = "queued user steering message"
+		skipMessage = "Skipped due to queued user message."
+	} else if gracefulPending, _ := ts.gracefulInterruptRequested(); gracefulPending {
+		skipReason = "graceful interrupt requested"
+		skipMessage = "Skipped due to graceful interrupt."
+	}
+
+	if skipReason != "" {
+		remaining := len(normalizedToolCalls) - toolIdx - 1
+		if remaining > 0 {
+			logger.InfoCF("agent", skipLogMsg,
+				map[string]any{
+					"agent_id":  ts.agent.ID,
+					"completed": toolIdx + 1,
+					"skipped":   remaining,
+					"reason":    skipReason,
+				})
+			for j := toolIdx + 1; j < len(normalizedToolCalls); j++ {
+				skippedTC := normalizedToolCalls[j]
+				al.emitEvent(
+					runtimeevents.KindAgentToolExecSkipped,
+					ts.eventMeta("runTurn", "turn.tool.skipped"),
+					ToolExecSkippedPayload{
+						Tool:   skippedTC.Name,
+						Reason: skipReason,
+					},
+				)
+				skippedMsg := providers.Message{
+					Role:       "tool",
+					Content:    skipMessage,
+					ToolCallID: skippedTC.ID,
+				}
+				messages = append(messages, skippedMsg)
+				if !ts.opts.NoHistory {
+					ts.agent.Sessions.AddFullMessage(ts.sessionKey, skippedMsg)
+					ts.recordPersistedMessage(skippedMsg)
+				}
+			}
+		}
+		return messages, handledAttachments, true
+	}
+
+	if ts.pendingResults != nil {
+		select {
+		case result, ok := <-ts.pendingResults:
+			if ok && result != nil && result.ForLLM != "" {
+				content := al.cfg.FilterSensitiveData(result.ForLLM)
+				msg := subTurnResultPromptMessage(content)
+				messages = append(messages, msg)
+				if !ts.opts.NoHistory {
+					ts.agent.Sessions.AddFullMessage(ts.sessionKey, msg)
+				}
+			}
+		default:
+		}
+	}
+
+	return messages, handledAttachments, false
 }
 
 const asyncFollowUpSenderPrefix = "async:"

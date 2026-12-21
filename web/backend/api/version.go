@@ -90,9 +90,19 @@ func (h *Handler) resolveSystemVersionInfo(ctx context.Context) systemVersionRes
 			continue
 		}
 
-		resolved := h.resolveSystemVersionInfoUncached(ctx)
-		gatewayPID, gatewayAlive = currentGatewayVersionState()
-		versionInfoCache.finishResolve(resolved, gatewayPID, gatewayAlive)
+		// Ensure inflightCh is always closed even if probing panics, and run the
+		// probe with an independent timeout context so a single cancelled client
+		// request cannot poison the shared cache with a spurious fallback.
+		resolved := fallbackSystemVersionInfo()
+		resolvedPID := 0
+		resolvedAlive := false
+		func() {
+			defer func() {
+				versionInfoCache.finishResolve(resolved, resolvedPID, resolvedAlive)
+			}()
+			resolved = h.resolveSystemVersionInfoUncached(context.Background())
+			resolvedPID, resolvedAlive = currentGatewayVersionState()
+		}()
 		return resolved
 	}
 

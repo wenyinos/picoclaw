@@ -546,22 +546,13 @@ func (c *LINEChannel) StartTyping(ctx context.Context, chatID string) (func(), e
 		return stop, err
 	}
 
-	ticker := time.NewTicker(50 * time.Second)
-	go func() {
-		defer ticker.Stop()
-		for {
-			select {
-			case <-typingCtx.Done():
-				return
-			case <-ticker.C:
-				if err := c.sendLoading(typingCtx, chatID); err != nil {
-					logger.DebugCF("line", "Failed to refresh loading indicator", map[string]any{
-						"error": err.Error(),
-					})
-				}
-			}
+	go channels.RunTypingLoop(typingCtx, nil, 50*time.Second, 0, func(loopCtx context.Context) {
+		if err := c.sendLoading(loopCtx, chatID); err != nil {
+			logger.DebugCF("line", "Failed to refresh loading indicator", map[string]any{
+				"error": err.Error(),
+			})
 		}
-	}()
+	})
 
 	return stop, nil
 }

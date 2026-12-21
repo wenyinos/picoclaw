@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -113,14 +114,15 @@ func setDefaultModel(configPath string, cfg *config.Config, modelName string) er
 		return fmt.Errorf("cannot found model '%s' in config", modelName)
 	}
 
-	// Update the default model
-	// Clear old model field and set new model_name
+	// Update the default model inside the config write lock
 	oldModel := cfg.Agents.Defaults.ModelName
-
-	cfg.Agents.Defaults.ModelName = modelName
-
-	// Save config back to file
-	if err := config.SaveConfig(configPath, cfg); err != nil {
+	if err := config.UpdateConfig(context.Background(), configPath, func(latest *config.Config) error {
+		if latest.Agents.Defaults.ModelName != "" {
+			oldModel = latest.Agents.Defaults.ModelName
+		}
+		latest.Agents.Defaults.ModelName = modelName
+		return nil
+	}); err != nil {
 		return fmt.Errorf("failed to save config: %w", err)
 	}
 

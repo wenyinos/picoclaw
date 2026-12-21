@@ -1,4 +1,4 @@
-import { launcherFetch } from "@/api/http"
+import { requestJson } from "@/api/http"
 
 export interface InstructionPreset {
   id: string
@@ -33,45 +33,19 @@ export const INSTRUCTIONS_LIMITS: InstructionsLimits = {
   max_name_runes: 60,
 }
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await launcherFetch(path, options)
-  if (!res.ok) {
-    let message = `API error: ${res.status} ${res.statusText}`
-    try {
-      const body = (await res.json()) as {
-        error?: string
-        errors?: string[]
-      }
-      if (Array.isArray(body.errors) && body.errors.length > 0) {
-        message = body.errors.join("; ")
-      } else if (typeof body.error === "string" && body.error.trim() !== "") {
-        message = body.error
-      }
-    } catch {
-      // Keep the fallback message when the body is not JSON.
-    }
-    throw new Error(message)
-  }
-  if (res.status === 204) {
-    return undefined as T
-  }
-  return (await res.json()) as T
-}
-
 export function fetchInstructions(): Promise<InstructionsDocument> {
-  return request<InstructionsDocument>("/api/instructions")
+  return requestJson<InstructionsDocument>("/api/instructions")
 }
 
 export function saveInstructions(
   payload: InstructionsPayload,
   expectedRevision: string,
 ): Promise<{ status: string; path: string; revision?: string }> {
-  return request<{ status: string; path: string; revision?: string }>(
+  return requestJson<{ status: string; path: string; revision?: string }>(
     "/api/instructions",
     {
       method: "PUT",
       headers: {
-        "Content-Type": "application/json",
         "If-Match": expectedRevision,
       },
       body: JSON.stringify(payload),

@@ -673,12 +673,11 @@ func (h *Handler) handleGetDefaultChain(w http.ResponseWriter, r *http.Request) 
 //
 //	POST /api/models
 func (h *Handler) handleAddModel(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	body, err := readBodyWithLimit(w, r, defaultMaxJSONBodyBytes)
 	if err != nil {
-		http.Error(w, "Failed to read request body", http.StatusBadRequest)
+		writeBodyDecodeError(w, err)
 		return
 	}
-	defer r.Body.Close()
 
 	type custom struct {
 		config.ModelConfig
@@ -695,33 +694,35 @@ func (h *Handler) handleAddModel(w http.ResponseWriter, r *http.Request) {
 		mc.ModelConfig.SetAPIKey(mc.APIKey)
 	}
 
-	h.configMu.Lock()
-	defer h.configMu.Unlock()
+	var (
+		badRequestErr error
+		newIndex      int
+	)
+	err = h.updateConfigLocked(r.Context(), func(cfg *config.Config) error {
+		normalizeIncomingModelConfig(&mc.ModelConfig, defaultChainProvider(cfg))
+		if validateErr := validateIncomingModelConfig(&mc.ModelConfig, nil); validateErr != nil {
+			badRequestErr = fmt.Errorf("Validation error: %v", validateErr)
+			return errConfigValidationFailed
+		}
 
-	cfg, err := config.LoadConfig(h.configPath)
+		cfg.ModelList = append(cfg.ModelList, &mc.ModelConfig)
+		normalizeStoredModelProviders(cfg)
+		normalizeDefaultChainReferences(cfg)
+		newIndex = len(cfg.ModelList) - 1
+		return nil
+	})
+	if badRequestErr != nil {
+		http.Error(w, badRequestErr.Error(), http.StatusBadRequest)
+		return
+	}
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to load config: %v", err), http.StatusInternalServerError)
-		return
-	}
-	normalizeIncomingModelConfig(&mc.ModelConfig, defaultChainProvider(cfg))
-	if err = validateIncomingModelConfig(&mc.ModelConfig, nil); err != nil {
-		http.Error(w, fmt.Sprintf("Validation error: %v", err), http.StatusBadRequest)
-		return
-	}
-
-	cfg.ModelList = append(cfg.ModelList, &mc.ModelConfig)
-	normalizeStoredModelProviders(cfg)
-	normalizeDefaultChainReferences(cfg)
-
-	if err := config.SaveConfig(h.configPath, cfg); err != nil {
 		http.Error(w, fmt.Sprintf("Failed to save config: %v", err), http.StatusInternalServerError)
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{
+	writeJSON(w, http.StatusOK, map[string]any{
 		"status": "ok",
-		"index":  len(cfg.ModelList) - 1,
+		"index":  newIndex,
 	})
 }
 
@@ -738,12 +739,11 @@ func (h *Handler) handleUpdateModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	body, err := readBodyWithLimit(w, r, defaultMaxJSONBodyBytes)
 	if err != nil {
-		http.Error(w, "Failed to read request body", http.StatusBadRequest)
+		writeBodyDecodeError(w, err)
 		return
 	}
-	defer r.Body.Close()
 
 	var rawFields map[string]json.RawMessage
 	if err = json.Unmarshal(body, &rawFields); err != nil {
@@ -762,131 +762,139 @@ func (h *Handler) handleUpdateModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.configMu.Lock()
-	defer h.configMu.Unlock()
+	var (
+		statusErr               error
+		statusCode              int
+		oldModelName            string
+		newModelName            string
+		defaultReferenceRenamed bool
+		fallbackReferenceRenamed bool
+	)
+	err = h.updateConfigLocked(r.Context(), func(cfg *config.Config) error {
+		normalizeStoredModelProviders(cfg)
 
-	cfg, err := config.LoadConfig(h.configPath)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to load config: %v", err), http.StatusInternalServerError)
-		return
-	}
-	normalizeStoredModelProviders(cfg)
+		if idx < 0 || idx >= len(cfg.ModelList) {
+			statusCode = http.StatusNotFound
+			statusErr = fmt.Errorf("Index %d out of range (0-%d)", idx, len(cfg.ModelList)-1)
+			return errConfigValidationFailed
+		}
+		oldModelName = strings.TrimSpace(cfg.ModelList[idx].ModelName)
+		modelCfg := mc.ModelConfig
 
-	if idx < 0 || idx >= len(cfg.ModelList) {
-		http.Error(w, fmt.Sprintf("Index %d out of range (0-%d)", idx, len(cfg.ModelList)-1), http.StatusNotFound)
-		return
-	}
-	oldModelName := strings.TrimSpace(cfg.ModelList[idx].ModelName)
-
-	// Preserve the existing API key when the caller omits it (empty string).
-	// This lets the UI update api_base / proxy without clearing the stored secret.
-	if mc.APIKey == "" {
-		mc.ModelConfig.SetAPIKey(cfg.ModelList[idx].APIKey())
-	} else {
-		mc.ModelConfig.SetAPIKey(mc.APIKey)
-	}
-	// Preserve existing ExtraBody when omitted (nil), but clear it when
-	// the frontend sends an empty object {} to indicate the field should
-	// be removed.
-	if mc.ExtraBody == nil {
-		mc.ExtraBody = cfg.ModelList[idx].ExtraBody
-	} else if len(mc.ExtraBody) == 0 {
-		mc.ExtraBody = nil
-	}
-	// Preserve existing CustomHeaders when omitted (nil), but clear it when
-	// the frontend sends an empty object {} to indicate the field should
-	// be removed.
-	if mc.CustomHeaders == nil {
-		mc.CustomHeaders = cfg.ModelList[idx].CustomHeaders
-	} else if len(mc.CustomHeaders) == 0 {
-		mc.CustomHeaders = nil
-	}
-	if _, ok := rawFields["tool_schema_transform"]; !ok {
-		mc.ToolSchemaTransform = cfg.ModelList[idx].ToolSchemaTransform
-	}
-	if _, ok := rawFields["streaming"]; !ok {
-		mc.Streaming = cfg.ModelList[idx].Streaming
-	}
-	if _, ok := rawFields["user_agent"]; !ok {
-		mc.UserAgent = cfg.ModelList[idx].UserAgent
-	}
-	// Preserve the existing Provider when the caller omits it. This keeps the
-	// update API backward-compatible for clients that haven't started sending
-	// the new field yet, while still allowing explicit clearing via "".
-	if _, ok := rawFields["provider"]; !ok {
-		mc.Provider = cfg.ModelList[idx].Provider
-		// Older clients still round-trip the legacy model field only. When the
-		// stored config encodes provider/model in Model and has no explicit
-		// Provider field yet, continue preserving that hidden provider prefix.
-		// This keeps provider-omitted updates backward-compatible even when an
-		// older client edits the visible model ID.
-		if strings.TrimSpace(cfg.ModelList[idx].Provider) == "" {
-			existingRawModel := strings.TrimSpace(cfg.ModelList[idx].Model)
-			incomingModel := strings.TrimSpace(mc.Model)
-			existingProtocol, existingModelID := providers.ExtractProtocol(cfg.ModelList[idx])
-			if existingRawModel != "" && existingRawModel != existingModelID && incomingModel != "" {
-				if incomingModel == existingModelID {
-					mc.Model = existingRawModel
-				} else if strings.Contains(incomingModel, "/") && !strings.Contains(existingModelID, "/") {
-					// Older clients never saw the hidden provider prefix for simple
-					// legacy entries such as "openai/gpt-4o". If they now send an
-					// explicit provider/model string, treat it as the caller's full
-					// intent instead of re-applying the old hidden prefix.
-					mc.Model = incomingModel
-				} else if !strings.HasPrefix(incomingModel, existingProtocol+"/") {
-					mc.Model = existingProtocol + "/" + incomingModel
+		// Preserve the existing API key when the caller omits it (empty string).
+		// This lets the UI update api_base / proxy without clearing the stored secret.
+		if mc.APIKey == "" {
+			modelCfg.SetAPIKey(cfg.ModelList[idx].APIKey())
+		} else {
+			modelCfg.SetAPIKey(mc.APIKey)
+		}
+		// Preserve existing ExtraBody when omitted (nil), but clear it when
+		// the frontend sends an empty object {} to indicate the field should
+		// be removed.
+		if modelCfg.ExtraBody == nil {
+			modelCfg.ExtraBody = cfg.ModelList[idx].ExtraBody
+		} else if len(modelCfg.ExtraBody) == 0 {
+			modelCfg.ExtraBody = nil
+		}
+		// Preserve existing CustomHeaders when omitted (nil), but clear it when
+		// the frontend sends an empty object {} to indicate the field should
+		// be removed.
+		if modelCfg.CustomHeaders == nil {
+			modelCfg.CustomHeaders = cfg.ModelList[idx].CustomHeaders
+		} else if len(modelCfg.CustomHeaders) == 0 {
+			modelCfg.CustomHeaders = nil
+		}
+		if _, ok := rawFields["tool_schema_transform"]; !ok {
+			modelCfg.ToolSchemaTransform = cfg.ModelList[idx].ToolSchemaTransform
+		}
+		if _, ok := rawFields["streaming"]; !ok {
+			modelCfg.Streaming = cfg.ModelList[idx].Streaming
+		}
+		if _, ok := rawFields["user_agent"]; !ok {
+			modelCfg.UserAgent = cfg.ModelList[idx].UserAgent
+		}
+		// Preserve the existing Provider when the caller omits it. This keeps the
+		// update API backward-compatible for clients that haven't started sending
+		// the new field yet, while still allowing explicit clearing via "".
+		if _, ok := rawFields["provider"]; !ok {
+			modelCfg.Provider = cfg.ModelList[idx].Provider
+			// Older clients still round-trip the legacy model field only. When the
+			// stored config encodes provider/model in Model and has no explicit
+			// Provider field yet, continue preserving that hidden provider prefix.
+			// This keeps provider-omitted updates backward-compatible even when an
+			// older client edits the visible model ID.
+			if strings.TrimSpace(cfg.ModelList[idx].Provider) == "" {
+				existingRawModel := strings.TrimSpace(cfg.ModelList[idx].Model)
+				incomingModel := strings.TrimSpace(modelCfg.Model)
+				existingProtocol, existingModelID := providers.ExtractProtocol(cfg.ModelList[idx])
+				if existingRawModel != "" && existingRawModel != existingModelID && incomingModel != "" {
+					if incomingModel == existingModelID {
+						modelCfg.Model = existingRawModel
+					} else if strings.Contains(incomingModel, "/") && !strings.Contains(existingModelID, "/") {
+						// Older clients never saw the hidden provider prefix for simple
+						// legacy entries such as "openai/gpt-4o". If they now send an
+						// explicit provider/model string, treat it as the caller's full
+						// intent instead of re-applying the old hidden prefix.
+						modelCfg.Model = incomingModel
+					} else if !strings.HasPrefix(incomingModel, existingProtocol+"/") {
+						modelCfg.Model = existingProtocol + "/" + incomingModel
+					}
 				}
 			}
 		}
-	}
 
-	normalizeIncomingModelConfig(&mc.ModelConfig, defaultChainProvider(cfg))
-	if err = validateIncomingModelConfig(&mc.ModelConfig, cfg.ModelList[idx]); err != nil {
-		http.Error(w, fmt.Sprintf("Validation error: %v", err), http.StatusBadRequest)
-		return
-	}
-	newModelName := strings.TrimSpace(mc.ModelConfig.ModelName)
-	defaultReferenceRenamed := false
-	fallbackReferenceRenamed := false
-	if oldModelName != "" && newModelName != "" && oldModelName != newModelName {
-		remainingOldNameModels := modelConfigsByNameExceptIndex(cfg, oldModelName, idx)
-		if err := validateDefaultChainModelSet(
-			oldModelName,
-			remainingOldNameModels,
-			true,
-			defaultChainProvider(cfg),
-		); err != nil {
-			defaultReferenceRenamed = true
-			if strings.TrimSpace(cfg.Agents.Defaults.ModelName) == oldModelName {
-				cfg.Agents.Defaults.ModelName = newModelName
+		normalizeIncomingModelConfig(&modelCfg, defaultChainProvider(cfg))
+		if validateErr := validateIncomingModelConfig(&modelCfg, cfg.ModelList[idx]); validateErr != nil {
+			statusCode = http.StatusBadRequest
+			statusErr = fmt.Errorf("Validation error: %v", validateErr)
+			return errConfigValidationFailed
+		}
+		newModelName = strings.TrimSpace(modelCfg.ModelName)
+		defaultReferenceRenamed = false
+		fallbackReferenceRenamed = false
+		if oldModelName != "" && newModelName != "" && oldModelName != newModelName {
+			remainingOldNameModels := modelConfigsByNameExceptIndex(cfg, oldModelName, idx)
+			if err := validateDefaultChainModelSet(
+				oldModelName,
+				remainingOldNameModels,
+				true,
+				defaultChainProvider(cfg),
+			); err != nil {
+				defaultReferenceRenamed = true
+				if strings.TrimSpace(cfg.Agents.Defaults.ModelName) == oldModelName {
+					cfg.Agents.Defaults.ModelName = newModelName
+				}
+			}
+			if err := validateDefaultChainModelSet(
+				oldModelName,
+				remainingOldNameModels,
+				false,
+				defaultChainProvider(cfg),
+			); err != nil {
+				fallbackReferenceRenamed = true
+				cfg.Agents.Defaults.ModelFallbacks = replaceModelName(
+					cfg.Agents.Defaults.ModelFallbacks,
+					oldModelName,
+					newModelName,
+				)
 			}
 		}
-		if err := validateDefaultChainModelSet(
-			oldModelName,
-			remainingOldNameModels,
-			false,
-			defaultChainProvider(cfg),
-		); err != nil {
-			fallbackReferenceRenamed = true
-			cfg.Agents.Defaults.ModelFallbacks = replaceModelName(
-				cfg.Agents.Defaults.ModelFallbacks,
-				oldModelName,
-				newModelName,
-			)
-		}
+		cfg.ModelList[idx] = &modelCfg
+		normalizeStoredModelProviders(cfg)
+		normalizeDefaultChainReferences(cfg)
+
+		logger.Debugf("update model config: index=%d model_name=%q model=%q", idx, modelCfg.ModelName, modelCfg.Model)
+		return nil
+	})
+	if statusErr != nil {
+		http.Error(w, statusErr.Error(), statusCode)
+		return
 	}
-	cfg.ModelList[idx] = &mc.ModelConfig
-	normalizeStoredModelProviders(cfg)
-	normalizeDefaultChainReferences(cfg)
-
-	logger.Debugf("update model config: index=%d model_name=%q model=%q", idx, mc.ModelName, mc.Model)
-
-	if err := config.SaveConfig(h.configPath, cfg); err != nil {
+	if err != nil {
 		http.Error(w, fmt.Sprintf("Failed to save config: %v", err), http.StatusInternalServerError)
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
 	response := map[string]any{"status": "ok"}
 	if oldModelName != "" && newModelName != "" && oldModelName != newModelName {
 		response["reference_rename"] = map[string]any{
@@ -896,7 +904,7 @@ func (h *Handler) handleUpdateModel(w http.ResponseWriter, r *http.Request) {
 			"fallback": fallbackReferenceRenamed,
 		}
 	}
-	json.NewEncoder(w).Encode(response)
+	writeJSON(w, http.StatusOK, response)
 }
 
 // handleDeleteModel removes a model configuration entry at the given index.
@@ -909,58 +917,56 @@ func (h *Handler) handleDeleteModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.configMu.Lock()
-	defer h.configMu.Unlock()
+	var notFoundErr error
+	err = h.updateConfigLocked(r.Context(), func(cfg *config.Config) error {
+		normalizeStoredModelNames(cfg)
 
-	cfg, err := config.LoadConfig(h.configPath)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to load config: %v", err), http.StatusInternalServerError)
-		return
-	}
-	normalizeStoredModelNames(cfg)
+		if idx < 0 || idx >= len(cfg.ModelList) {
+			notFoundErr = fmt.Errorf("Index %d out of range (0-%d)", idx, len(cfg.ModelList)-1)
+			return errConfigValidationFailed
+		}
 
-	if idx < 0 || idx >= len(cfg.ModelList) {
-		http.Error(w, fmt.Sprintf("Index %d out of range (0-%d)", idx, len(cfg.ModelList)-1), http.StatusNotFound)
-		return
-	}
+		deletedModelName := strings.TrimSpace(cfg.ModelList[idx].ModelName)
 
-	deletedModelName := strings.TrimSpace(cfg.ModelList[idx].ModelName)
+		cfg.ModelList = append(cfg.ModelList[:idx], cfg.ModelList[idx+1:]...)
 
-	cfg.ModelList = append(cfg.ModelList[:idx], cfg.ModelList[idx+1:]...)
-
-	if deletedModelName != "" {
-		remainingModels := modelConfigsByName(cfg)[deletedModelName]
-		if strings.TrimSpace(cfg.Agents.Defaults.ModelName) == deletedModelName {
+		if deletedModelName != "" {
+			remainingModels := modelConfigsByName(cfg)[deletedModelName]
+			if strings.TrimSpace(cfg.Agents.Defaults.ModelName) == deletedModelName {
+				if err := validateDefaultChainModelSet(
+					deletedModelName,
+					remainingModels,
+					true,
+					defaultChainProvider(cfg),
+				); err != nil {
+					cfg.Agents.Defaults.ModelName = ""
+				}
+			}
 			if err := validateDefaultChainModelSet(
 				deletedModelName,
 				remainingModels,
-				true,
+				false,
 				defaultChainProvider(cfg),
 			); err != nil {
-				cfg.Agents.Defaults.ModelName = ""
+				cfg.Agents.Defaults.ModelFallbacks = removeModelName(
+					cfg.Agents.Defaults.ModelFallbacks,
+					deletedModelName,
+				)
 			}
 		}
-		if err := validateDefaultChainModelSet(
-			deletedModelName,
-			remainingModels,
-			false,
-			defaultChainProvider(cfg),
-		); err != nil {
-			cfg.Agents.Defaults.ModelFallbacks = removeModelName(
-				cfg.Agents.Defaults.ModelFallbacks,
-				deletedModelName,
-			)
-		}
+		normalizeDefaultChainReferences(cfg)
+		return nil
+	})
+	if notFoundErr != nil {
+		http.Error(w, notFoundErr.Error(), http.StatusNotFound)
+		return
 	}
-	normalizeDefaultChainReferences(cfg)
-
-	if err := config.SaveConfig(h.configPath, cfg); err != nil {
+	if err != nil {
 		http.Error(w, fmt.Sprintf("Failed to save config: %v", err), http.StatusInternalServerError)
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 func removeModelName(names []string, target string) []string {
@@ -999,12 +1005,11 @@ func replaceModelName(names []string, oldName string, newName string) []string {
 //
 //	POST /api/models/default
 func (h *Handler) handleSetDefaultModel(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	body, err := readBodyWithLimit(w, r, defaultMaxJSONBodyBytes)
 	if err != nil {
-		http.Error(w, "Failed to read request body", http.StatusBadRequest)
+		writeBodyDecodeError(w, err)
 		return
 	}
-	defer r.Body.Close()
 
 	var req struct {
 		ModelName string `json:"model_name"`
@@ -1020,43 +1025,44 @@ func (h *Handler) handleSetDefaultModel(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	h.configMu.Lock()
-	defer h.configMu.Unlock()
+	var (
+		statusErr  error
+		statusCode int
+	)
+	err = h.updateConfigLocked(r.Context(), func(cfg *config.Config) error {
+		normalizeStoredModelNames(cfg)
 
-	cfg, err := config.LoadConfig(h.configPath)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to load config: %v", err), http.StatusInternalServerError)
-		return
-	}
-	normalizeStoredModelNames(cfg)
-
-	// Keep this legacy endpoint alias-only. Raw references are managed by the
-	// default-chain endpoint and may already exist in persisted configuration.
-	if err := validateDefaultChainModelSet(
-		modelName,
-		modelConfigsByName(cfg)[modelName],
-		true,
-		defaultChainProvider(cfg),
-	); err != nil {
-		status := http.StatusBadRequest
-		if strings.Contains(err.Error(), "not found in model_list") {
-			status = http.StatusNotFound
+		// Keep this legacy endpoint alias-only. Raw references are managed by the
+		// default-chain endpoint and may already exist in persisted configuration.
+		if validateErr := validateDefaultChainModelSet(
+			modelName,
+			modelConfigsByName(cfg)[modelName],
+			true,
+			defaultChainProvider(cfg),
+		); validateErr != nil {
+			statusCode = http.StatusBadRequest
+			if strings.Contains(validateErr.Error(), "not found in model_list") {
+				statusCode = http.StatusNotFound
+			}
+			statusErr = validateErr
+			return errConfigValidationFailed
 		}
-		http.Error(w, err.Error(), status)
+
+		cfg.Agents.Defaults.ModelName = modelName
+		cfg.Agents.Defaults.ModelFallbacks = removeModelName(cfg.Agents.Defaults.ModelFallbacks, modelName)
+		normalizeDefaultChainReferences(cfg)
+		return nil
+	})
+	if statusErr != nil {
+		http.Error(w, statusErr.Error(), statusCode)
 		return
 	}
-
-	cfg.Agents.Defaults.ModelName = modelName
-	cfg.Agents.Defaults.ModelFallbacks = removeModelName(cfg.Agents.Defaults.ModelFallbacks, modelName)
-	normalizeDefaultChainReferences(cfg)
-
-	if err := config.SaveConfig(h.configPath, cfg); err != nil {
+	if err != nil {
 		http.Error(w, fmt.Sprintf("Failed to save config: %v", err), http.StatusInternalServerError)
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{
+	writeJSON(w, http.StatusOK, map[string]string{
 		"status":        "ok",
 		"default_model": modelName,
 	})
@@ -1066,12 +1072,11 @@ func (h *Handler) handleSetDefaultModel(w http.ResponseWriter, r *http.Request) 
 //
 //	PUT /api/models/default-chain
 func (h *Handler) handleUpdateDefaultChain(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	body, err := readBodyWithLimit(w, r, defaultMaxJSONBodyBytes)
 	if err != nil {
-		http.Error(w, "Failed to read request body", http.StatusBadRequest)
+		writeBodyDecodeError(w, err)
 		return
 	}
-	defer r.Body.Close()
 
 	var req defaultChainRequest
 	if err = json.Unmarshal(body, &req); err != nil {
@@ -1079,33 +1084,36 @@ func (h *Handler) handleUpdateDefaultChain(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	h.configMu.Lock()
-	defer h.configMu.Unlock()
+	var (
+		badRequestErr error
+		defaultModel  string
+		fallbacks     []string
+	)
+	err = h.updateConfigLocked(r.Context(), func(cfg *config.Config) error {
+		normalizeStoredModelNames(cfg)
 
-	cfg, err := config.LoadConfig(h.configPath)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to load config: %v", err), http.StatusInternalServerError)
+		defaultModel = strings.TrimSpace(req.DefaultModel)
+		validatedFallbacks, validateErr := validateDefaultModelChain(cfg, defaultModel, req.FallbackChain)
+		if validateErr != nil {
+			badRequestErr = fmt.Errorf("Validation error: %v", validateErr)
+			return errConfigValidationFailed
+		}
+		fallbacks = validatedFallbacks
+
+		cfg.Agents.Defaults.ModelName = defaultModel
+		cfg.Agents.Defaults.ModelFallbacks = fallbacks
+		return nil
+	})
+	if badRequestErr != nil {
+		http.Error(w, badRequestErr.Error(), http.StatusBadRequest)
 		return
 	}
-	normalizeStoredModelNames(cfg)
-
-	defaultModel := strings.TrimSpace(req.DefaultModel)
-	fallbacks, err := validateDefaultModelChain(cfg, defaultModel, req.FallbackChain)
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Validation error: %v", err), http.StatusBadRequest)
-		return
-	}
-
-	cfg.Agents.Defaults.ModelName = defaultModel
-	cfg.Agents.Defaults.ModelFallbacks = fallbacks
-
-	if err := config.SaveConfig(h.configPath, cfg); err != nil {
 		http.Error(w, fmt.Sprintf("Failed to save config: %v", err), http.StatusInternalServerError)
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(defaultChainResponse{
+	writeJSON(w, http.StatusOK, defaultChainResponse{
 		DefaultModel:  defaultModel,
 		FallbackChain: fallbacks,
 	})
@@ -1139,12 +1147,11 @@ func maskAPIKey(key string) string {
 //
 //	POST /api/models/fetch
 func (h *Handler) handleFetchModels(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	body, err := readBodyWithLimit(w, r, defaultMaxJSONBodyBytes)
 	if err != nil {
-		http.Error(w, "Failed to read request body", http.StatusBadRequest)
+		writeBodyDecodeError(w, err)
 		return
 	}
-	defer r.Body.Close()
 
 	var req struct {
 		Provider   string `json:"provider"`
@@ -1609,9 +1616,9 @@ func (h *Handler) handleTestModel(w http.ResponseWriter, r *http.Request) {
 //
 //	POST /api/models/test-inline
 func (h *Handler) handleTestInlineModel(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	body, err := readBodyWithLimit(w, r, defaultMaxJSONBodyBytes)
 	if err != nil {
-		http.Error(w, "Failed to read request body", http.StatusBadRequest)
+		writeBodyDecodeError(w, err)
 		return
 	}
 

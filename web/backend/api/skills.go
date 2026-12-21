@@ -293,9 +293,9 @@ func (h *Handler) handleInstallSkill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req installSkillRequest
-	if decodeErr := json.NewDecoder(r.Body).Decode(&req); decodeErr != nil {
-		http.Error(w, fmt.Sprintf("Invalid JSON: %v", decodeErr), http.StatusBadRequest)
+	req, decodeErr := decodeJSONBody[installSkillRequest](w, r, defaultMaxJSONBodyBytes)
+	if decodeErr != nil {
+		writeBodyDecodeError(w, decodeErr)
 		return
 	}
 
@@ -818,8 +818,8 @@ func normalizeImportedSkillContent(content []byte, skillName string) []byte {
 	if description == "" {
 		description = "Imported skill"
 	}
-	if len(description) > 1024 {
-		description = strings.TrimSpace(description[:1024])
+	if runes := []rune(description); len(runes) > 1024 {
+		description = strings.TrimSpace(string(runes[:1024]))
 	}
 
 	body = strings.TrimLeft(body, "\n")

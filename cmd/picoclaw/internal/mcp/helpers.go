@@ -66,7 +66,7 @@ const mcpConfigSchemaJSON = `{
                   "env_file": { "type": "string" },
                   "type": {
                     "type": "string",
-                    "enum": ["stdio", "http", "sse"]
+                    "enum": ["stdio", "http", "streamable-http", "sse"]
                   },
                   "url": { "type": "string" },
                   "headers": {
@@ -119,7 +119,10 @@ func saveValidatedConfig(cfg *config.Config) error {
 		return err
 	}
 
-	if err := config.SaveConfig(internal.GetConfigPath(), normalizedCfg); err != nil {
+	if err := config.UpdateConfig(context.Background(), internal.GetConfigPath(), func(latest *config.Config) error {
+		latest.Tools.MCP = normalizedCfg.Tools.MCP
+		return nil
+	}); err != nil {
 		return fmt.Errorf("failed to save config: %w", err)
 	}
 

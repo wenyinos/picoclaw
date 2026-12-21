@@ -165,12 +165,9 @@ type channelInstanceRequest struct {
 //
 //	POST /api/channels/instances {"name":"telegram_work","type":"telegram"}
 func (h *Handler) handleCreateChannelInstance(w http.ResponseWriter, r *http.Request) {
-	h.configMu.Lock()
-	defer h.configMu.Unlock()
-
-	var req channelInstanceRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
-		http.Error(w, fmt.Sprintf("Invalid JSON: %v", err), http.StatusBadRequest)
+	req, err := decodeJSONBody[channelInstanceRequest](w, r, defaultMaxJSONBodyBytes)
+	if err != nil {
+		writeBodyDecodeError(w, err)
 		return
 	}
 	name := strings.TrimSpace(req.Name)
@@ -194,15 +191,6 @@ func (h *Handler) handleCreateChannelInstance(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	cfg, err := config.LoadConfig(h.configPath)
-	if err != nil {
-		http.Error(w, "Failed to load config", http.StatusInternalServerError)
-		return
-	}
-	if cfg.Channels.Get(name) != nil {
-		http.Error(w, "A channel with that name already exists", http.StatusConflict)
-		return
-	}
 	base := defaultChannelConfig(proto.ConfigKey)
 	if base == nil {
 		http.Error(w, "Default channel config is unavailable", http.StatusInternalServerError)
@@ -220,14 +208,25 @@ func (h *Handler) handleCreateChannelInstance(w http.ResponseWriter, r *http.Req
 	}
 	instance.SetName(name)
 	instance.Type = proto.ConfigKey
-	cfg.Channels[name] = instance
-	if err := config.SaveConfig(h.configPath, cfg); err != nil {
+
+	var conflictErr error
+	err = h.updateConfigLocked(r.Context(), func(cfg *config.Config) error {
+		if cfg.Channels.Get(name) != nil {
+			conflictErr = fmt.Errorf("A channel with that name already exists")
+			return errConfigValidationFailed
+		}
+		cfg.Channels[name] = instance
+		return nil
+	})
+	if conflictErr != nil {
+		http.Error(w, conflictErr.Error(), http.StatusConflict)
+		return
+	}
+	if err != nil {
 		http.Error(w, "Failed to save config", http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	writeJSON(w, http.StatusCreated, map[string]any{
 		"channel": channelCatalogItem{Name: name, DisplayName: name, ConfigKey: name, Instance: true, Type: proto.ConfigKey},
 	})
 }
@@ -236,30 +235,29 @@ func (h *Handler) handleCreateChannelInstance(w http.ResponseWriter, r *http.Req
 //
 //	DELETE /api/channels/instances/{name}
 func (h *Handler) handleDeleteChannelInstance(w http.ResponseWriter, r *http.Request) {
-	h.configMu.Lock()
-	defer h.configMu.Unlock()
-
 	name := strings.TrimSpace(r.PathValue("name"))
 	if name == "" {
 		http.Error(w, "name is required", http.StatusBadRequest)
 		return
 	}
-	cfg, err := config.LoadConfig(h.configPath)
+	var notFoundErr error
+	err := h.updateConfigLocked(r.Context(), func(cfg *config.Config) error {
+		if cfg.Channels.Get(name) == nil {
+			notFoundErr = fmt.Errorf("Channel not found")
+			return errConfigValidationFailed
+		}
+		delete(cfg.Channels, name)
+		return nil
+	})
+	if notFoundErr != nil {
+		http.Error(w, notFoundErr.Error(), http.StatusNotFound)
+		return
+	}
 	if err != nil {
-		http.Error(w, "Failed to load config", http.StatusInternalServerError)
-		return
-	}
-	if cfg.Channels.Get(name) == nil {
-		http.Error(w, "Channel not found", http.StatusNotFound)
-		return
-	}
-	delete(cfg.Channels, name)
-	if err := config.SaveConfig(h.configPath, cfg); err != nil {
 		http.Error(w, "Failed to save config", http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 func findChannelCatalogItem(name string) (channelCatalogItem, bool) {

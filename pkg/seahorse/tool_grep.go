@@ -180,9 +180,11 @@ func (t *GrepTool) Execute(ctx context.Context, args map[string]any) *tools.Tool
 
 	// Build response
 	output := map[string]any{
-		"success":   result.Success,
-		"summaries": result.Summaries,
-		"messages":  result.Messages,
+		"success":        result.Success,
+		"summaries":      result.Summaries,
+		"messages":       result.Messages,
+		"totalSummaries": result.TotalSummaries,
+		"totalMessages":  result.TotalMessages,
 	}
 
 	// Add hint if provided

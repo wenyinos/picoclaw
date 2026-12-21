@@ -1,4 +1,4 @@
-import { launcherFetch } from "@/api/http"
+import { requestJson } from "@/api/http"
 
 export interface GroupHistoryImageInput {
   enabled: boolean
@@ -19,33 +19,15 @@ export interface GroupHistorySettings {
   image_input: GroupHistoryImageInput
 }
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await launcherFetch(path, options)
-  if (!res.ok) {
-    let message = `API error: ${res.status} ${res.statusText}`
-    try {
-      const body = (await res.json()) as { error?: string }
-      if (typeof body.error === "string" && body.error.trim() !== "") {
-        message = body.error
-      }
-    } catch {
-      // ignore invalid body
-    }
-    throw new Error(message)
-  }
-  return res.json() as Promise<T>
-}
-
 export async function getGroupHistorySettings(): Promise<GroupHistorySettings> {
-  return request<GroupHistorySettings>("/api/tools/group-history")
+  return requestJson<GroupHistorySettings>("/api/tools/group-history")
 }
 
 export async function saveGroupHistorySettings(
   settings: GroupHistorySettings,
 ): Promise<{ status: string }> {
-  return request<{ status: string }>("/api/tools/group-history", {
+  return requestJson<{ status: string }>("/api/tools/group-history", {
     method: "PUT",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(settings),
   })
 }

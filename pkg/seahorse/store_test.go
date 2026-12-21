@@ -3,6 +3,7 @@ package seahorse
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -1222,7 +1223,7 @@ func TestSearchMessagesUsesFTS5(t *testing.T) {
 	// Should find the message containing "fox jumps"
 	found := false
 	for _, r := range results {
-		if r.MessageID > 0 && contains(r.Snippet, "fox") {
+		if r.MessageID > 0 && strings.Contains(r.Snippet, "fox") {
 			found = true
 			break
 		}

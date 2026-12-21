@@ -9,6 +9,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/netbind"
+	"github.com/sipeed/picoclaw/web/backend/middleware"
 )
 
 func (h *Handler) effectiveLauncherPublic() bool {
@@ -99,14 +100,34 @@ func forwardedProtoFirst(r *http.Request) string {
 	return strings.ToLower(raw)
 }
 
-func requestWSScheme(r *http.Request) string {
-	if forwarded := forwardedProtoFirst(r); forwarded != "" {
-		proto := strings.ToLower(strings.TrimSpace(strings.Split(forwarded, ",")[0]))
-		if proto == "https" || proto == "wss" {
-			return "wss"
-		}
-		if proto == "http" || proto == "ws" {
-			return "ws"
+func (h *Handler) isTrustedProxyRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	cidrs := h.serverTrustedProxyCIDRs
+	if cfg, err := h.loadLauncherConfig(); err == nil {
+		cidrs = cfg.TrustedProxyCIDRs
+	}
+	if len(cidrs) == 0 {
+		return false
+	}
+	resolver, err := middleware.NewClientIPResolver(cidrs)
+	if err != nil {
+		return false
+	}
+	return resolver.IsTrustedPeer(r)
+}
+
+func requestWSScheme(r *http.Request, trustForwarded bool) string {
+	if trustForwarded {
+		if forwarded := forwardedProtoFirst(r); forwarded != "" {
+			proto := strings.ToLower(strings.TrimSpace(strings.Split(forwarded, ",")[0]))
+			if proto == "https" || proto == "wss" {
+				return "wss"
+			}
+			if proto == "http" || proto == "ws" {
+				return "ws"
+			}
 		}
 	}
 
@@ -118,14 +139,16 @@ func requestWSScheme(r *http.Request) string {
 }
 
 // requestHTTPScheme returns http or https for URLs that are not WebSockets (e.g. SSE).
-func requestHTTPScheme(r *http.Request) string {
-	if forwarded := forwardedProtoFirst(r); forwarded != "" {
-		proto := strings.ToLower(strings.TrimSpace(strings.Split(forwarded, ",")[0]))
-		if proto == "https" || proto == "wss" {
-			return "https"
-		}
-		if proto == "http" || proto == "ws" {
-			return "http"
+func requestHTTPScheme(r *http.Request, trustForwarded bool) string {
+	if trustForwarded {
+		if forwarded := forwardedProtoFirst(r); forwarded != "" {
+			proto := strings.ToLower(strings.TrimSpace(strings.Split(forwarded, ",")[0]))
+			if proto == "https" || proto == "wss" {
+				return "https"
+			}
+			if proto == "http" || proto == "ws" {
+				return "http"
+			}
 		}
 	}
 	if r.TLS != nil {
@@ -196,57 +219,55 @@ func forwardedPortFirst(r *http.Request) string {
 // clientVisiblePort picks the TCP port the browser uses to reach this app (after proxies).
 // Used by picoWebUIAddr → buildWsURL / buildPicoEventsURL / buildPicoSendURL so WebSocket and
 // HTTP URLs match the dashboard page origin (cookies / token flow behind tunnels and reverse proxies).
-func clientVisiblePort(r *http.Request, serverListenPort int) string {
-	if p := forwardedPortFirst(r); p != "" {
-		return p
-	}
-	if fwdHost := forwardedHostFirst(r); fwdHost != "" {
-		if _, port, err := net.SplitHostPort(fwdHost); err == nil && port != "" {
-			return port
+func clientVisiblePort(r *http.Request, serverListenPort int, trustForwarded bool) string {
+	if trustForwarded {
+		if p := forwardedPortFirst(r); p != "" {
+			return p
+		}
+		if fwdHost := forwardedHostFirst(r); fwdHost != "" {
+			if _, port, err := net.SplitHostPort(fwdHost); err == nil && port != "" {
+				return port
+			}
 		}
 	}
 	if _, port, err := net.SplitHostPort(r.Host); err == nil && port != "" {
 		return port
 	}
-	if strings.TrimSpace(r.Host) == "" && forwardedHostFirst(r) == "" {
+	if strings.TrimSpace(r.Host) == "" && (!trustForwarded || forwardedHostFirst(r) == "") {
 		return strconv.Itoa(serverListenPort)
 	}
-	if requestHTTPScheme(r) == "https" {
+	if requestHTTPScheme(r, trustForwarded) == "https" {
 		return "443"
 	}
 	return "80"
 }
 
 // joinClientVisibleHostPort builds host:port for absolute URLs returned to the browser.
-func joinClientVisibleHostPort(r *http.Request, host string, serverListenPort int) string {
+func joinClientVisibleHostPort(r *http.Request, host string, serverListenPort int, trustForwarded bool) string {
 	if h, p, err := net.SplitHostPort(host); err == nil {
 		return net.JoinHostPort(h, p)
 	}
-	return net.JoinHostPort(host, clientVisiblePort(r, serverListenPort))
+	return net.JoinHostPort(host, clientVisiblePort(r, serverListenPort, trustForwarded))
 }
 
-// picoWebUIAddr is host:port for URLs returned to the browser (/pico/ws, /pico/events, /pico/send).
-// It must match the HTTP Host the client used (or X-Forwarded-*), not cfg.Gateway.Host — otherwise
-// e.g. page on localhost with ws_url 127.0.0.1 omits cookies and the dashboard auth handshake fails.
-func (h *Handler) picoWebUIAddr(r *http.Request) string {
+// picoWebUIAddr is host:port for URLs returned to the browser (/pico/ws).
+// It must match the HTTP Host the client used (or X-Forwarded-* from a trusted
+// proxy), not cfg.Gateway.Host — otherwise e.g. page on localhost with ws_url
+// 127.0.0.1 omits cookies and the dashboard auth handshake fails.
+func (h *Handler) picoWebUIAddr(r *http.Request, trustForwarded bool) string {
 	wsPort := h.serverPort
 	if wsPort == 0 {
 		wsPort = 18800
 	}
-	if fwdHost := forwardedHostFirst(r); fwdHost != "" {
-		return joinClientVisibleHostPort(r, fwdHost, wsPort)
+	if trustForwarded {
+		if fwdHost := forwardedHostFirst(r); fwdHost != "" {
+			return joinClientVisibleHostPort(r, fwdHost, wsPort, true)
+		}
 	}
-	return joinClientVisibleHostPort(r, requestHostName(r), wsPort)
+	return joinClientVisibleHostPort(r, requestHostName(r), wsPort, trustForwarded)
 }
 
 func (h *Handler) buildWsURL(r *http.Request) string {
-	return requestWSScheme(r) + "://" + h.picoWebUIAddr(r) + "/pico/ws"
-}
-
-func (h *Handler) buildPicoEventsURL(r *http.Request) string {
-	return requestHTTPScheme(r) + "://" + h.picoWebUIAddr(r) + "/pico/events"
-}
-
-func (h *Handler) buildPicoSendURL(r *http.Request) string {
-	return requestHTTPScheme(r) + "://" + h.picoWebUIAddr(r) + "/pico/send"
+	trustForwarded := h.isTrustedProxyRequest(r)
+	return requestWSScheme(r, trustForwarded) + "://" + h.picoWebUIAddr(r, trustForwarded) + "/pico/ws"
 }

@@ -299,10 +299,10 @@ func TestAssemblerSummaryXMLFormat(t *testing.T) {
 	if result.Summary == "" {
 		t.Fatal("Summary should not be empty")
 	}
-	if !contains(result.Summary, "<summary") {
+	if !strings.Contains(result.Summary, "<summary") {
 		t.Errorf("Summary missing <summary tag: %q", result.Summary)
 	}
-	if !contains(result.Summary, summary.SummaryID) {
+	if !strings.Contains(result.Summary, summary.SummaryID) {
 		t.Errorf("Summary missing summary ID: %q", result.Summary)
 	}
 }
@@ -390,15 +390,15 @@ func TestAssemblerSummaryXMLWithParents(t *testing.T) {
 	xmlContent := result.Summary
 
 	// Should contain <parents> section with parent ID
-	if !contains(xmlContent, "<parents>") {
+	if !strings.Contains(xmlContent, "<parents>") {
 		t.Errorf("condensed summary XML missing <parents> section: %q", xmlContent)
 	}
-	if !contains(xmlContent, leaf.SummaryID) {
+	if !strings.Contains(xmlContent, leaf.SummaryID) {
 		t.Errorf("condensed summary XML missing parent ID %q: %q", leaf.SummaryID, xmlContent)
 	}
 
 	// Should contain kind="condensed"
-	if !contains(xmlContent, `kind="condensed"`) {
+	if !strings.Contains(xmlContent, `kind="condensed"`) {
 		t.Errorf("condensed summary XML missing kind attribute: %q", xmlContent)
 	}
 }
@@ -437,7 +437,7 @@ func TestAssemblerSummaryXMLIncludesDescendantCount(t *testing.T) {
 	xmlContent := result.Summary
 
 	// Should contain descendant_count="8"
-	if !contains(xmlContent, `descendant_count="8"`) {
+	if !strings.Contains(xmlContent, `descendant_count="8"`) {
 		t.Errorf("summary XML missing descendant_count attribute: %q", xmlContent)
 	}
 }
@@ -474,7 +474,7 @@ func TestAssemblerLeafSummaryNoParents(t *testing.T) {
 	xmlContent := result.Summary
 
 	// Leaf summary should NOT have <parents> section
-	if contains(xmlContent, "<parents>") {
+	if strings.Contains(xmlContent, "<parents>") {
 		t.Errorf("leaf summary XML should not have <parents> section: %q", xmlContent)
 	}
 }
@@ -546,14 +546,14 @@ func TestFormatSummaryXMLUsesSummaryRef(t *testing.T) {
 	xml := FormatSummaryXML(&s, parentIDs)
 
 	// Must use <summary_ref id="..." /> per spec
-	if !contains(xml, `<summary_ref id="sum_leaf1" />`) {
+	if !strings.Contains(xml, `<summary_ref id="sum_leaf1" />`) {
 		t.Errorf("expected <summary_ref id=\"sum_leaf1\" />, got: %s", xml)
 	}
-	if !contains(xml, `<summary_ref id="sum_leaf2" />`) {
+	if !strings.Contains(xml, `<summary_ref id="sum_leaf2" />`) {
 		t.Errorf("expected <summary_ref id=\"sum_leaf2\" />, got: %s", xml)
 	}
 	// Must NOT use old <parent> tag
-	if contains(xml, "<parent>") {
+	if strings.Contains(xml, "<parent>") {
 		t.Errorf("should not use <parent> tag, got: %s", xml)
 	}
 }
@@ -575,10 +575,10 @@ func TestFormatSummaryXMLIncludesTimestamps(t *testing.T) {
 
 	xml := FormatSummaryXML(&s, nil)
 
-	if !contains(xml, `earliest_at="2026-03-15T10:00:00Z"`) {
+	if !strings.Contains(xml, `earliest_at="2026-03-15T10:00:00Z"`) {
 		t.Errorf("missing earliest_at attribute, got: %s", xml)
 	}
-	if !contains(xml, `latest_at="2026-03-15T14:30:00Z"`) {
+	if !strings.Contains(xml, `latest_at="2026-03-15T14:30:00Z"`) {
 		t.Errorf("missing latest_at attribute, got: %s", xml)
 	}
 }
@@ -596,10 +596,10 @@ func TestFormatSummaryXMLNoTimestampsWhenNil(t *testing.T) {
 
 	xml := FormatSummaryXML(&s, nil)
 
-	if contains(xml, "earliest_at=") {
+	if strings.Contains(xml, "earliest_at=") {
 		t.Errorf("should not have earliest_at when nil, got: %s", xml)
 	}
-	if contains(xml, "latest_at=") {
+	if strings.Contains(xml, "latest_at=") {
 		t.Errorf("should not have latest_at when nil, got: %s", xml)
 	}
 }

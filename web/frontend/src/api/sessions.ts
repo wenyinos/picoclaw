@@ -1,4 +1,4 @@
-import { launcherFetch } from "@/api/http"
+import { requestJson } from "@/api/http"
 
 export interface SessionSummary {
   id: string
@@ -52,11 +52,9 @@ export async function getSessions(
     limit: limit.toString(),
   })
 
-  const res = await launcherFetch(`/api/sessions?${params.toString()}`)
-  if (!res.ok) {
-    throw new Error(`Failed to fetch sessions: ${res.status}`)
-  }
-  return res.json()
+  return requestJson<SessionSummary[]>(`/api/sessions?${params.toString()}`, {
+    formatError: (res) => `Failed to fetch sessions: ${res.status}`,
+  })
 }
 
 export async function getSessionHistory(
@@ -71,20 +69,18 @@ export async function getSessionHistory(
     params.set("before", options.before)
   }
   const query = params.toString()
-  const res = await launcherFetch(
+  return requestJson<SessionDetail>(
     `/api/sessions/${encodeURIComponent(id)}${query ? `?${query}` : ""}`,
+    {
+      formatError: (res) => `Failed to fetch session ${id}: ${res.status}`,
+    },
   )
-  if (!res.ok) {
-    throw new Error(`Failed to fetch session ${id}: ${res.status}`)
-  }
-  return res.json()
 }
 
 export async function deleteSession(id: string): Promise<void> {
-  const res = await launcherFetch(`/api/sessions/${encodeURIComponent(id)}`, {
+  await requestJson<void>(`/api/sessions/${encodeURIComponent(id)}`, {
     method: "DELETE",
+    expectEmpty: true,
+    formatError: (res) => `Failed to delete session ${id}: ${res.status}`,
   })
-  if (!res.ok) {
-    throw new Error(`Failed to delete session ${id}: ${res.status}`)
-  }
 }

@@ -246,15 +246,15 @@ func newCancelRestoreCommand() *cobra.Command {
 		Use:   "cancel-restore",
 		Short: "Cancel a queued memory or full restore and delete its staged archive",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, err := internal.LoadConfig()
-			if err != nil {
-				return err
-			}
 			if full {
 				if err := statebackup.CancelFullRestore(config.GetHome()); err != nil {
 					return err
 				}
 				return encodeJSON(cmd, statebackup.RestoreStatus{})
+			}
+			cfg, err := internal.LoadConfig()
+			if err != nil {
+				return err
 			}
 			status, err := memstore.CancelPendingRestore(cfg.Agents.Defaults.Workspace, cfg.Memory.DBPath)
 			if err != nil {
@@ -757,7 +757,7 @@ func newAuditCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fixedBudget := cfg.Memory.BudgetTokens * 45 / 100
+			fixedBudget := cfg.Memory.BudgetTokens * 50 / 100
 			fixed, usage := store.BuildFixedContext(ctx, fixedBudget, cfg.Memory.InjectFictional,
 				"pico", cfg.Memory.PrivateChannelExclusions)
 			retrievalBudget := cfg.Memory.BudgetTokens - usage.TotalTokens
@@ -800,6 +800,7 @@ func newStatsCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer store.Close()
 			o, err := store.Overview(context.Background())
 			if err != nil {
 				return err
@@ -821,6 +822,7 @@ func newCompactCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer store.Close()
 			if days <= 0 {
 				days = cfg.Memory.EpisodicRetentionDays
 			}
@@ -846,6 +848,7 @@ func newExportCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer store.Close()
 			entries, err := store.ExportEntries(context.Background(), memstore.SearchOptions{})
 			if err != nil {
 				return err
@@ -854,7 +857,7 @@ func newExportCommand() *cobra.Command {
 			if out == "" {
 				f = os.Stdout
 			} else {
-				f, err = os.Create(out)
+				f, err = os.OpenFile(out, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 				if err != nil {
 					return err
 				}
@@ -882,6 +885,7 @@ func newRenderCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer store.Close()
 			ctx := context.Background()
 			content, _ := store.BuildFixedContext(ctx, cfg.Memory.BudgetTokens, cfg.Memory.InjectFictional,
 				"pico", nil)

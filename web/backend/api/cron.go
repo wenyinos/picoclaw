@@ -3,7 +3,6 @@ package api
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -94,7 +93,11 @@ func (h *Handler) handleGetCronJob(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleCreateCronJob(w http.ResponseWriter, r *http.Request) {
 	var req cronJobCreateRequest
-	if err := decodeCronRequest(r, &req); err != nil {
+	if err := decodeCronRequest(w, r, &req); err != nil {
+		if isBodyTooLarge(err) {
+			writeAPIError(w, http.StatusRequestEntityTooLarge, "request body too large")
+			return
+		}
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -143,7 +146,11 @@ func (h *Handler) handleCreateCronJob(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleUpdateCronJob(w http.ResponseWriter, r *http.Request) {
 	var req cronJobUpdateRequest
-	if err := decodeCronRequest(r, &req); err != nil {
+	if err := decodeCronRequest(w, r, &req); err != nil {
+		if isBodyTooLarge(err) {
+			writeAPIError(w, http.StatusRequestEntityTooLarge, "request body too large")
+			return
+		}
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -255,12 +262,11 @@ func (h *Handler) handleDeleteCronJob(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
-func decodeCronRequest(r *http.Request, target any) error {
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+func decodeCronRequest(w http.ResponseWriter, r *http.Request, target any) error {
+	body, err := readBodyWithLimit(w, r, defaultMaxJSONBodyBytes)
 	if err != nil {
-		return fmt.Errorf("read request: %w", err)
+		return err
 	}
-	defer r.Body.Close()
 	if len(body) == 0 {
 		return fmt.Errorf("request body is required")
 	}

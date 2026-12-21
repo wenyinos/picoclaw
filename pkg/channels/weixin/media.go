@@ -338,11 +338,7 @@ func detectMediaMetadata(data []byte, fallbackName, fallbackContentType string) 
 }
 
 func sanitizeFilename(name string) string {
-	name = filepath.Base(strings.TrimSpace(name))
-	if name == "." || name == "/" || name == "" {
-		return ""
-	}
-	return name
+	return basechannels.SanitizeOutboundFilename(name)
 }
 
 func writeManagedTempFile(prefix, filename string, data []byte) (string, error) {
@@ -713,51 +709,12 @@ func (c *WeixinChannel) resolveOutboundPart(
 	ctx context.Context,
 	part bus.MediaPart,
 ) (string, string, string, func(), error) {
-	cleanup := func() {}
-	filename := sanitizeFilename(part.Filename)
-	contentType := strings.TrimSpace(part.ContentType)
-
-	switch {
-	case strings.HasPrefix(part.Ref, "http://") || strings.HasPrefix(part.Ref, "https://"):
-		localPath, name, ct, err := c.downloadRemoteMediaToTemp(ctx, part.Ref, filename)
-		if err != nil {
-			return "", "", "", cleanup, err
-		}
-		return localPath, name, ct, func() { os.Remove(localPath) }, nil
-
-	case strings.HasPrefix(part.Ref, "media://"):
-		store := c.GetMediaStore()
-		if store == nil {
-			return "", "", "", cleanup, fmt.Errorf("no media store available")
-		}
-		localPath, meta, err := store.ResolveWithMeta(part.Ref)
-		if err != nil {
-			return "", "", "", cleanup, err
-		}
-		if filename == "" {
-			filename = sanitizeFilename(meta.Filename)
-		}
-		if contentType == "" {
-			contentType = meta.ContentType
-		}
-		if strings.HasPrefix(localPath, "http://") || strings.HasPrefix(localPath, "https://") {
-			tmpPath, name, ct, err := c.downloadRemoteMediaToTemp(ctx, localPath, filename)
-			if err != nil {
-				return "", "", "", cleanup, err
-			}
-			return tmpPath, name, ct, func() { os.Remove(tmpPath) }, nil
-		}
-		if filename == "" {
-			filename = sanitizeFilename(filepath.Base(localPath))
-		}
-		if contentType == "" {
-			contentType = detectLocalContentType(localPath, "")
-		}
-		return localPath, filename, contentType, cleanup, nil
-
-	default:
-		return "", "", "", cleanup, fmt.Errorf("unsupported outbound media ref: only media:// or http(s):// allowed")
-	}
+	return basechannels.ResolveOutboundMediaPart(ctx, part, basechannels.OutboundMediaResolveOptions{
+		GetMediaStore:     func() media.MediaStore { return c.GetMediaStore() },
+		DetectContentType: detectLocalContentType,
+		SanitizeFilename:  sanitizeFilename,
+		Download:          c.downloadRemoteMediaToTemp,
+	})
 }
 
 func (c *WeixinChannel) uploadLocalFile(

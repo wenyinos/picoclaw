@@ -90,32 +90,28 @@ func runWeixinOnboard(baseURL, proxy string, timeout time.Duration) error {
 func saveWeixinConfig(token, baseURL, proxy string) error {
 	cfgPath := internal.GetConfigPath()
 
-	cfg, err := config.LoadConfig(cfgPath)
-	if err != nil {
-		return fmt.Errorf("failed to load config: %w", err)
-	}
+	return config.UpdateConfig(context.Background(), cfgPath, func(cfg *config.Config) error {
+		bc := cfg.Channels.GetByType(config.ChannelWeixin)
+		if bc == nil {
+			bc = &config.Channel{Type: config.ChannelWeixin}
+			cfg.Channels[config.ChannelWeixin] = bc
+		}
+		bc.Enabled = true
 
-	bc := cfg.Channels.GetByType(config.ChannelWeixin)
-	if bc == nil {
-		bc = &config.Channel{Type: config.ChannelWeixin}
-		cfg.Channels[config.ChannelWeixin] = bc
-	}
-	bc.Enabled = true
-
-	if decoded, err := bc.GetDecoded(); err == nil && decoded != nil {
-		if weixinCfg, ok := decoded.(*config.WeixinSettings); ok {
-			weixinCfg.Token = *config.NewSecureString(token)
-			const defaultBase = "https://ilinkai.weixin.qq.com/"
-			if baseURL != "" && baseURL != defaultBase {
-				weixinCfg.BaseURL = baseURL
-			}
-			if proxy != "" {
-				weixinCfg.Proxy = proxy
+		if decoded, err := bc.GetDecoded(); err == nil && decoded != nil {
+			if weixinCfg, ok := decoded.(*config.WeixinSettings); ok {
+				weixinCfg.Token = *config.NewSecureString(token)
+				const defaultBase = "https://ilinkai.weixin.qq.com/"
+				if baseURL != "" && baseURL != defaultBase {
+					weixinCfg.BaseURL = baseURL
+				}
+				if proxy != "" {
+					weixinCfg.Proxy = proxy
+				}
 			}
 		}
-	}
-
-	return config.SaveConfig(cfgPath, cfg)
+		return nil
+	})
 }
 
 func printManualWeixinConfig(token, baseURL string) {

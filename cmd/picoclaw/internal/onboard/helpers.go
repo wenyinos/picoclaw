@@ -1,6 +1,7 @@
 package onboard
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -66,18 +67,21 @@ func onboard(encrypt bool, resetWorkspace bool) {
 
 	var cfg *config.Config
 	if configExists {
-		// Preserve the existing config; SaveConfig will re-encrypt api_keys with the new passphrase.
-		cfg, err = config.LoadConfig(configPath)
-		if err != nil {
-			fmt.Printf("Error loading existing config: %v\n", err)
+		// Preserve the existing config; UpdateConfig re-reads under the write lock
+		// and re-encrypts api_keys with the new passphrase.
+		if err := config.UpdateConfig(context.Background(), configPath, func(latest *config.Config) error {
+			cfg = latest
+			return nil
+		}); err != nil {
+			fmt.Printf("Error saving config: %v\n", err)
 			os.Exit(1)
 		}
 	} else {
 		cfg = config.DefaultConfig()
-	}
-	if err := config.SaveConfig(configPath, cfg); err != nil {
-		fmt.Printf("Error saving config: %v\n", err)
-		os.Exit(1)
+		if err := config.SaveConfig(configPath, cfg); err != nil {
+			fmt.Printf("Error saving config: %v\n", err)
+			os.Exit(1)
+		}
 	}
 
 	workspace := cfg.WorkspacePath()
