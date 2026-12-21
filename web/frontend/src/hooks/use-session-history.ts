@@ -16,14 +16,27 @@ export function useSessionHistory({
 }: UseSessionHistoryOptions) {
   const { t } = useTranslation()
   const observerRef = useRef<HTMLDivElement>(null)
+  const mountedRef = useRef(true)
+  const requestSeqRef = useRef(0)
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [offset, setOffset] = useState(0)
   const [hasMore, setHasMore] = useState(true)
   const [isLoadingMore, setIsLoadingMore] = useState(false)
   const [loadError, setLoadError] = useState(false)
 
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
   const loadSessions = useCallback(
     async (reset = true) => {
+      const seq = ++requestSeqRef.current
+      const isCurrent = () =>
+        mountedRef.current && seq === requestSeqRef.current
+
       try {
         const currentOffset = reset ? 0 : offset
         if (reset) {
@@ -33,6 +46,7 @@ export function useSessionHistory({
         }
 
         const data = await getSessions(currentOffset, LIMIT)
+        if (!isCurrent()) return
         setLoadError(false)
 
         if (data.length < LIMIT) {
@@ -51,13 +65,16 @@ export function useSessionHistory({
 
         setOffset(currentOffset + data.length)
       } catch (err) {
+        if (!isCurrent()) return
         console.error("Failed to fetch session history:", err)
         setLoadError(true)
         if (!reset) {
           setHasMore(false)
         }
       } finally {
-        setIsLoadingMore(false)
+        if (isCurrent()) {
+          setIsLoadingMore(false)
+        }
       }
     },
     [offset],
@@ -92,6 +109,7 @@ export function useSessionHistory({
           (session) => session.id === id,
         )
         await deleteSession(id)
+        if (!mountedRef.current) return
         setSessions((prev) => prev.filter((s) => s.id !== id))
         if (deletedLoadedSession) {
           setOffset((prev) => Math.max(prev - 1, 0))

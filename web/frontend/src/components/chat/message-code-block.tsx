@@ -4,6 +4,8 @@ import {
   type CSSProperties,
   type ComponentProps,
   type ReactNode,
+  memo,
+  useMemo,
   useState,
 } from "react"
 import { useTranslation } from "react-i18next"
@@ -41,7 +43,7 @@ interface MarkdownCodeBlockProps extends ComponentProps<"pre"> {
   node?: MarkdownNode
 }
 
-export function MessageCodeBlock({
+export const MessageCodeBlock = memo(function MessageCodeBlock({
   code,
   language = null,
   label,
@@ -64,27 +66,42 @@ export function MessageCodeBlock({
   const wrapLabel = wrapLongLines
     ? t("chat.disableCodeWrap")
     : t("chat.enableCodeWrap")
-  const renderedCodeState = children
-    ? extractCodeBlockRenderState(children)
-    : {
-        renderedContent: null,
-        className: undefined,
-      }
-  const isPlainJsonHighlight = !children && language?.toLowerCase() === "json"
-  const jsonLines = isPlainJsonHighlight ? tokenizeJsonToLines(code) : null
-  const codeLines: Array<ReactNode[] | string> = children
-    ? trimTrailingEmptyLine
-      ? trimTrailingEmptyRenderedCodeLine(
-          splitRenderedCodeContentIntoLines(renderedCodeState.renderedContent),
-        )
-      : splitRenderedCodeContentIntoLines(renderedCodeState.renderedContent)
-    : jsonLines
+  const { renderedCodeState, isPlainJsonHighlight, codeLines } = useMemo(() => {
+    const nextRenderedCodeState = children
+      ? extractCodeBlockRenderState(children)
+      : {
+          renderedContent: null,
+          className: undefined,
+        }
+    const nextIsPlainJsonHighlight =
+      !children && language?.toLowerCase() === "json"
+    const jsonLines = nextIsPlainJsonHighlight
+      ? tokenizeJsonToLines(code)
+      : null
+    const nextCodeLines: Array<ReactNode[] | string> = children
       ? trimTrailingEmptyLine
-        ? trimTrailingEmptyRenderedCodeLine(jsonLines)
-        : jsonLines
-      : trimTrailingEmptyLine
-        ? trimTrailingEmptyStringLine(splitCodeIntoLines(code))
-        : splitCodeIntoLines(code)
+        ? trimTrailingEmptyRenderedCodeLine(
+            splitRenderedCodeContentIntoLines(
+              nextRenderedCodeState.renderedContent,
+            ),
+          )
+        : splitRenderedCodeContentIntoLines(
+            nextRenderedCodeState.renderedContent,
+          )
+      : jsonLines
+        ? trimTrailingEmptyLine
+          ? trimTrailingEmptyRenderedCodeLine(jsonLines)
+          : jsonLines
+        : trimTrailingEmptyLine
+          ? trimTrailingEmptyStringLine(splitCodeIntoLines(code))
+          : splitCodeIntoLines(code)
+
+    return {
+      renderedCodeState: nextRenderedCodeState,
+      isPlainJsonHighlight: nextIsPlainJsonHighlight,
+      codeLines: nextCodeLines,
+    }
+  }, [children, code, language, trimTrailingEmptyLine])
   const lineNumberWidth = `${String(codeLines.length).length + 1}ch`
 
   return (
@@ -196,7 +213,7 @@ export function MessageCodeBlock({
       )}
     </div>
   )
-}
+})
 
 export function MarkdownCodeBlock({
   children,

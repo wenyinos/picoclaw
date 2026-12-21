@@ -87,6 +87,13 @@ function useMemoryT(): MemoryTranslate {
 
 const PAGE_SIZE = 100
 
+function isAbortError(error: unknown): boolean {
+  return (
+    (error instanceof DOMException || error instanceof Error) &&
+    error.name === "AbortError"
+  )
+}
+
 function fmtDate(ms?: number) {
   if (!ms) return "-"
   return new Date(ms).toLocaleString()
@@ -257,17 +264,26 @@ function GovernanceTab({
   const [summaries, setSummaries] = useState<
     Record<string, MemorySummaryVersion[]>
   >({})
+  const loadAbortRef = useRef<AbortController | null>(null)
+  const loadSeqRef = useRef(0)
+  const summariesAbortRef = useRef<Map<string, AbortController>>(new Map())
+  const summariesSeqRef = useRef<Map<string, number>>(new Map())
 
   const load = useCallback(async () => {
+    loadAbortRef.current?.abort()
+    const controller = new AbortController()
+    loadAbortRef.current = controller
+    const seq = ++loadSeqRef.current
     const [h, r, p, j, d, c, cl] = await Promise.all([
-      memoryApi.ledgerHealth(),
-      memoryApi.recovery(),
-      memoryApi.plans("pending"),
-      memoryApi.jobs(),
-      memoryApi.domains(),
-      memoryApi.commitments(true),
-      memoryApi.clusters(),
+      memoryApi.ledgerHealth(controller.signal),
+      memoryApi.recovery(controller.signal),
+      memoryApi.plans("pending", controller.signal),
+      memoryApi.jobs(controller.signal),
+      memoryApi.domains(controller.signal),
+      memoryApi.commitments(true, controller.signal),
+      memoryApi.clusters(controller.signal),
     ])
+    if (controller.signal.aborted || seq !== loadSeqRef.current) return
     setHealth(h)
     setRecovery(r)
     setPlans(p.plans)
@@ -280,7 +296,18 @@ function GovernanceTab({
   }, [])
 
   useEffect(() => {
-    load().catch((e: Error) => onError(e.message))
+    load().catch((e: unknown) => {
+      if (isAbortError(e)) return
+      onError((e as Error).message)
+    })
+    const summariesAborts = summariesAbortRef.current
+    return () => {
+      loadAbortRef.current?.abort()
+      for (const controller of summariesAborts.values()) {
+        controller.abort()
+      }
+      summariesAborts.clear()
+    }
   }, [load, onError])
 
   const requeue = async (job: MemoryJob) => {
@@ -355,10 +382,28 @@ function GovernanceTab({
   }
 
   const loadSummaries = async (clusterID: string) => {
+    summariesAbortRef.current.get(clusterID)?.abort()
+    const controller = new AbortController()
+    summariesAbortRef.current.set(clusterID, controller)
+    const seq = (summariesSeqRef.current.get(clusterID) ?? 0) + 1
+    summariesSeqRef.current.set(clusterID, seq)
     try {
-      const r = await memoryApi.summaries(clusterID)
+      const r = await memoryApi.summaries(clusterID, controller.signal)
+      if (
+        controller.signal.aborted ||
+        seq !== summariesSeqRef.current.get(clusterID)
+      ) {
+        return
+      }
       setSummaries((prev) => ({ ...prev, [clusterID]: r.summaries }))
     } catch (e) {
+      if (
+        isAbortError(e) ||
+        controller.signal.aborted ||
+        seq !== summariesSeqRef.current.get(clusterID)
+      ) {
+        return
+      }
       onError((e as Error).message)
     }
   }
@@ -731,18 +776,40 @@ function OverviewTab({ onError }: { onError: (v: string) => void }) {
   const mt = useMemoryT()
   const [overview, setOverview] = useState<MemoryOverview | null>(null)
   const [relationship, setRelationship] = useState<RelationshipValue[]>([])
+  const abortRef = useRef<AbortController | null>(null)
+  const requestSeqRef = useRef(0)
 
   const load = useCallback(() => {
-    Promise.all([memoryApi.overview(), memoryApi.relationship()])
+    abortRef.current?.abort()
+    const controller = new AbortController()
+    abortRef.current = controller
+    const seq = ++requestSeqRef.current
+    Promise.all([
+      memoryApi.overview(controller.signal),
+      memoryApi.relationship(controller.signal),
+    ])
       .then(([o, r]) => {
+        if (controller.signal.aborted || seq !== requestSeqRef.current) return
         setOverview(o)
         setRelationship(r.values || [])
       })
-      .catch((e: Error) => onError(e.message))
+      .catch((e: unknown) => {
+        if (
+          isAbortError(e) ||
+          controller.signal.aborted ||
+          seq !== requestSeqRef.current
+        ) {
+          return
+        }
+        onError((e as Error).message)
+      })
   }, [onError])
 
   useEffect(() => {
     load()
+    return () => {
+      abortRef.current?.abort()
+    }
   }, [load])
 
   const cards = useMemo(
@@ -838,6 +905,8 @@ function EntriesTab({
   const [predicate, setPredicate] = useState("")
   const [facet, setFacet] = useState("")
   const listRef = useRef<HTMLDivElement>(null)
+  const abortRef = useRef<AbortController | null>(null)
+  const requestSeqRef = useRef(0)
 
   const loadPage = useCallback(
     (
@@ -845,6 +914,10 @@ function EntriesTab({
       filters: { query: string; realm: string; layer: string; status: string },
       scroll: boolean,
     ) => {
+      abortRef.current?.abort()
+      const controller = new AbortController()
+      abortRef.current = controller
+      const seq = ++requestSeqRef.current
       const targetPage = Math.max(1, nextPage)
       const params: Record<string, string> = {
         limit: String(PAGE_SIZE + 1),
@@ -857,8 +930,9 @@ function EntriesTab({
 
       setLoading(true)
       memoryApi
-        .entries(params)
+        .entries(params, controller.signal)
         .then((r) => {
+          if (controller.signal.aborted || seq !== requestSeqRef.current) return
           const list = r.entries || []
           setEntries(list.slice(0, PAGE_SIZE))
           setHasMore(list.length > PAGE_SIZE)
@@ -869,8 +943,21 @@ function EntriesTab({
             )
           }
         })
-        .catch((e: Error) => onError(e.message))
-        .finally(() => setLoading(false))
+        .catch((e: unknown) => {
+          if (
+            isAbortError(e) ||
+            controller.signal.aborted ||
+            seq !== requestSeqRef.current
+          ) {
+            return
+          }
+          onError((e as Error).message)
+        })
+        .finally(() => {
+          if (seq === requestSeqRef.current) {
+            setLoading(false)
+          }
+        })
     },
     [onError],
   )
@@ -890,6 +977,9 @@ function EntriesTab({
 
   useEffect(() => {
     loadPage(1, { query: "", realm: "", layer: "", status: "" }, false)
+    return () => {
+      abortRef.current?.abort()
+    }
   }, [loadPage])
 
   const select = (e: MemoryEntry) => {
@@ -1170,18 +1260,37 @@ function ReviewTab({
 }) {
   const mt = useMemoryT()
   const [entries, setEntries] = useState<MemoryEntry[]>([])
+  const abortRef = useRef<AbortController | null>(null)
+  const requestSeqRef = useRef(0)
 
-  const load = useCallback(
-    () =>
-      memoryApi
-        .review("pending")
-        .then((r) => setEntries(r.entries || []))
-        .catch((e: Error) => onError(e.message)),
-    [onError],
-  )
+  const load = useCallback(() => {
+    abortRef.current?.abort()
+    const controller = new AbortController()
+    abortRef.current = controller
+    const seq = ++requestSeqRef.current
+    return memoryApi
+      .review("pending", controller.signal)
+      .then((r) => {
+        if (controller.signal.aborted || seq !== requestSeqRef.current) return
+        setEntries(r.entries || [])
+      })
+      .catch((e: unknown) => {
+        if (
+          isAbortError(e) ||
+          controller.signal.aborted ||
+          seq !== requestSeqRef.current
+        ) {
+          return
+        }
+        onError((e as Error).message)
+      })
+  }, [onError])
 
   useEffect(() => {
     void load()
+    return () => {
+      abortRef.current?.abort()
+    }
   }, [load])
 
   const resolve = (id: string, action: string) =>
@@ -1298,11 +1407,18 @@ function RelationshipTab({
   )
   const [mood, setMood] = useState<CompanionMoodState | null>(null)
   const [evidence, setEvidence] = useState<RelationshipEvidence | null>(null)
+  const abortRef = useRef<AbortController | null>(null)
+  const requestSeqRef = useRef(0)
 
   const load = useCallback(() => {
+    abortRef.current?.abort()
+    const controller = new AbortController()
+    abortRef.current = controller
+    const seq = ++requestSeqRef.current
     memoryApi
-      .relationship()
+      .relationship(controller.signal)
       .then((r) => {
+        if (controller.signal.aborted || seq !== requestSeqRef.current) return
         const next = r.values || []
         setValues(next)
         const byKey = new Map(next.map((v) => [v.key, v.value]))
@@ -1323,14 +1439,36 @@ function RelationshipTab({
           ),
         )
       })
-      .catch((e: Error) => onError(e.message))
+      .catch((e: unknown) => {
+        if (
+          isAbortError(e) ||
+          controller.signal.aborted ||
+          seq !== requestSeqRef.current
+        ) {
+          return
+        }
+        onError((e as Error).message)
+      })
     memoryApi
-      .domains()
-      .then((r) => setDomains(r.domains || []))
-      .catch(() => setDomains([]))
-    memoryApi
-      .persona()
+      .domains(controller.signal)
       .then((r) => {
+        if (controller.signal.aborted || seq !== requestSeqRef.current) return
+        setDomains(r.domains || [])
+      })
+      .catch((e: unknown) => {
+        if (
+          isAbortError(e) ||
+          controller.signal.aborted ||
+          seq !== requestSeqRef.current
+        ) {
+          return
+        }
+        setDomains([])
+      })
+    memoryApi
+      .persona(controller.signal)
+      .then((r) => {
+        if (controller.signal.aborted || seq !== requestSeqRef.current) return
         setPersonas(r.personas || [])
         setActive(r.active)
         if (r.active) {
@@ -1342,11 +1480,23 @@ function RelationshipTab({
           setPersonaDomain(r.active.domain_id || "")
         }
       })
-      .catch((e: Error) => onError(e.message))
+      .catch((e: unknown) => {
+        if (
+          isAbortError(e) ||
+          controller.signal.aborted ||
+          seq !== requestSeqRef.current
+        ) {
+          return
+        }
+        onError((e as Error).message)
+      })
   }, [onError])
 
   useEffect(() => {
     load()
+    return () => {
+      abortRef.current?.abort()
+    }
   }, [load])
 
   const updateStage = (action: Promise<unknown>) => {
@@ -1599,16 +1749,37 @@ function MigrationTab({
   const [status, setStatus] = useState<MemoryMigrationStatus | null>(null)
   const [report, setReport] = useState<MemoryMigrationReport | null>(null)
   const [loading, setLoading] = useState(false)
+  const abortRef = useRef<AbortController | null>(null)
+  const requestSeqRef = useRef(0)
 
   const load = useCallback(() => {
+    abortRef.current?.abort()
+    const controller = new AbortController()
+    abortRef.current = controller
+    const seq = ++requestSeqRef.current
     memoryApi
-      .migrationStatus()
-      .then(setStatus)
-      .catch((e: Error) => onError(e.message))
+      .migrationStatus(controller.signal)
+      .then((nextStatus) => {
+        if (controller.signal.aborted || seq !== requestSeqRef.current) return
+        setStatus(nextStatus)
+      })
+      .catch((e: unknown) => {
+        if (
+          isAbortError(e) ||
+          controller.signal.aborted ||
+          seq !== requestSeqRef.current
+        ) {
+          return
+        }
+        onError((e as Error).message)
+      })
   }, [onError])
 
   useEffect(() => {
     load()
+    return () => {
+      abortRef.current?.abort()
+    }
   }, [load])
 
   const applyMigration = () => {
@@ -1827,24 +1998,64 @@ function RepairTab({
     backup: string
   } | null>(null)
   const [loading, setLoading] = useState(false)
+  const overviewAbortRef = useRef<AbortController | null>(null)
+  const overviewSeqRef = useRef(0)
+  const upgradeAbortRef = useRef<AbortController | null>(null)
+  const upgradeSeqRef = useRef(0)
 
   const loadOverview = useCallback(() => {
+    overviewAbortRef.current?.abort()
+    const controller = new AbortController()
+    overviewAbortRef.current = controller
+    const seq = ++overviewSeqRef.current
     memoryApi
-      .overview()
-      .then(setOverview)
-      .catch((e: Error) => onError(e.message))
+      .overview(controller.signal)
+      .then((nextOverview) => {
+        if (controller.signal.aborted || seq !== overviewSeqRef.current) return
+        setOverview(nextOverview)
+      })
+      .catch((e: unknown) => {
+        if (
+          isAbortError(e) ||
+          controller.signal.aborted ||
+          seq !== overviewSeqRef.current
+        ) {
+          return
+        }
+        onError((e as Error).message)
+      })
   }, [onError])
 
   const loadUpgradePreview = useCallback(() => {
+    upgradeAbortRef.current?.abort()
+    const controller = new AbortController()
+    upgradeAbortRef.current = controller
+    const seq = ++upgradeSeqRef.current
     memoryApi
-      .upgradePreview()
-      .then(setUpgradePreview)
-      .catch((e: Error) => onError(e.message))
+      .upgradePreview(controller.signal)
+      .then((nextPreview) => {
+        if (controller.signal.aborted || seq !== upgradeSeqRef.current) return
+        setUpgradePreview(nextPreview)
+      })
+      .catch((e: unknown) => {
+        if (
+          isAbortError(e) ||
+          controller.signal.aborted ||
+          seq !== upgradeSeqRef.current
+        ) {
+          return
+        }
+        onError((e as Error).message)
+      })
   }, [onError])
 
   useEffect(() => {
     loadOverview()
     loadUpgradePreview()
+    return () => {
+      overviewAbortRef.current?.abort()
+      upgradeAbortRef.current?.abort()
+    }
   }, [loadOverview, loadUpgradePreview])
 
   const applyUpgrade = () => {
@@ -2289,56 +2500,119 @@ function SettingsTab({
   const [backupBusy, setBackupBusy] = useState(false)
   const [restoreMigrate, setRestoreMigrate] = useState(false)
   const [backupScope, setBackupScope] = useState<"memory" | "full">("memory")
+  const backupsAbortRef = useRef<AbortController | null>(null)
+  const backupsSeqRef = useRef(0)
+  const migrationAbortRef = useRef<AbortController | null>(null)
+  const migrationSeqRef = useRef(0)
+  const domainsAbortRef = useRef<AbortController | null>(null)
+  const domainsSeqRef = useRef(0)
 
-  const reloadBackups = useCallback(
-    () =>
-      memoryApi
-        .backups()
-        .then((res) => {
-          setBackups(res.backups)
-          setRestoreStatus(res.restore)
-          setFullBackups(res.full_backups ?? [])
-          setFullRestoreStatus(res.full_restore ?? null)
-          setLastRestore(res.last_restore ?? null)
-          setLastFullRestore(res.last_full_restore ?? null)
-        })
-        .catch((e: Error) => onError(e.message)),
-    [onError],
-  )
+  const reloadBackups = useCallback(() => {
+    backupsAbortRef.current?.abort()
+    const controller = new AbortController()
+    backupsAbortRef.current = controller
+    const seq = ++backupsSeqRef.current
+    return memoryApi
+      .backups(controller.signal)
+      .then((res) => {
+        if (controller.signal.aborted || seq !== backupsSeqRef.current) return
+        setBackups(res.backups)
+        setRestoreStatus(res.restore)
+        setFullBackups(res.full_backups ?? [])
+        setFullRestoreStatus(res.full_restore ?? null)
+        setLastRestore(res.last_restore ?? null)
+        setLastFullRestore(res.last_full_restore ?? null)
+      })
+      .catch((e: unknown) => {
+        if (
+          isAbortError(e) ||
+          controller.signal.aborted ||
+          seq !== backupsSeqRef.current
+        ) {
+          return
+        }
+        onError((e as Error).message)
+      })
+  }, [onError])
 
-  const reloadMigrationStatus = useCallback(
-    () =>
-      memoryApi
-        .migrationStatus()
-        .then((status) =>
-          setPendingMigrations(status.optional_migrations ?? []),
-        )
-        .catch(() => setPendingMigrations([])),
-    [],
-  )
+  const reloadMigrationStatus = useCallback(() => {
+    migrationAbortRef.current?.abort()
+    const controller = new AbortController()
+    migrationAbortRef.current = controller
+    const seq = ++migrationSeqRef.current
+    return memoryApi
+      .migrationStatus(controller.signal)
+      .then((status) => {
+        if (controller.signal.aborted || seq !== migrationSeqRef.current) return
+        setPendingMigrations(status.optional_migrations ?? [])
+      })
+      .catch((e: unknown) => {
+        if (
+          isAbortError(e) ||
+          controller.signal.aborted ||
+          seq !== migrationSeqRef.current
+        ) {
+          return
+        }
+        setPendingMigrations([])
+      })
+  }, [])
 
-  const reloadDomains = useCallback(
-    () =>
-      memoryApi
-        .domains()
-        .then((res) => setDomains(res.domains))
-        .catch(() => setDomains([])),
-    [],
-  )
+  const reloadDomains = useCallback(() => {
+    domainsAbortRef.current?.abort()
+    const controller = new AbortController()
+    domainsAbortRef.current = controller
+    const seq = ++domainsSeqRef.current
+    return memoryApi
+      .domains(controller.signal)
+      .then((res) => {
+        if (controller.signal.aborted || seq !== domainsSeqRef.current) return
+        setDomains(res.domains)
+      })
+      .catch((e: unknown) => {
+        if (
+          isAbortError(e) ||
+          controller.signal.aborted ||
+          seq !== domainsSeqRef.current
+        ) {
+          return
+        }
+        setDomains([])
+      })
+  }, [])
 
   useEffect(() => {
+    const controller = new AbortController()
+    let cancelled = false
     memoryApi
-      .settings()
-      .then(setSettings)
-      .catch((e: Error) => onError(e.message))
+      .settings(controller.signal)
+      .then((nextSettings) => {
+        if (cancelled || controller.signal.aborted) return
+        setSettings(nextSettings)
+      })
+      .catch((e: unknown) => {
+        if (isAbortError(e) || cancelled || controller.signal.aborted) return
+        onError((e as Error).message)
+      })
     getModels()
-      .then((res) =>
-        setModelNames(res.models.map((m) => m.model_name).filter(Boolean)),
-      )
-      .catch(() => setModelNames([]))
+      .then((res) => {
+        if (cancelled) return
+        setModelNames(res.models.map((m) => m.model_name).filter(Boolean))
+      })
+      .catch(() => {
+        if (cancelled) return
+        setModelNames([])
+      })
     reloadDomains()
     reloadMigrationStatus()
     reloadBackups()
+    return () => {
+      cancelled = true
+      controller.abort()
+      backupsAbortRef.current?.abort()
+      migrationAbortRef.current?.abort()
+      domainsAbortRef.current?.abort()
+    }
   }, [onError, reloadBackups, reloadDomains, reloadMigrationStatus])
 
   if (!settings)

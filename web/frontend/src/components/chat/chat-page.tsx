@@ -108,7 +108,6 @@ export function ChatPage() {
   const dragDepthRef = useRef(0)
   const [isAtBottom, setIsAtBottom] = useState(true)
   const [hasScrolled, setHasScrolled] = useState(false)
-  const [input, setInput] = useState("")
   const [attachments, setAttachments] = useState<ChatAttachment[]>([])
   const [isDragActive, setIsDragActive] = useState(false)
   const [assistantDetailVisibility, setAssistantDetailVisibility] = useAtom(
@@ -219,17 +218,20 @@ export function ChatPage() {
     syncScrollState(element)
   }, [messages, isTyping, isAtBottom])
 
-  const handleSend = () => {
-    if ((!input.trim() && attachments.length === 0) || !canInput) return
+  const handleSend = (content: string) => {
+    if ((!content.trim() && attachments.length === 0) || !canInput) {
+      return false
+    }
     if (
       sendMessage({
-        content: input,
+        content,
         attachments,
       })
     ) {
-      setInput("")
       setAttachments([])
+      return true
     }
+    return false
   }
 
   const handleStop = () => {
@@ -340,9 +342,6 @@ export function ChatPage() {
 
     await appendImageFiles(files)
   }
-
-  const canSubmit =
-    canInput && (Boolean(input.trim()) || attachments.length > 0)
 
   return (
     <div className="bg-background/95 flex h-full flex-col">
@@ -474,9 +473,7 @@ export function ChatPage() {
       />
 
       <ChatComposer
-        input={input}
         attachments={attachments}
-        onInputChange={setInput}
         onAddImages={handleAddImages}
         onPaste={handleComposerPaste}
         onDragEnter={handleComposerDragEnter}
@@ -486,13 +483,10 @@ export function ChatPage() {
         onRemoveAttachment={handleRemoveAttachment}
         onSend={handleSend}
         onStop={handleStop}
-        onContextDetail={() => {
-          if (sendMessage({ content: "/context", attachments: [] })) {
-            setInput("")
-          }
-        }}
+        onContextDetail={() =>
+          sendMessage({ content: "/context", attachments: [] })
+        }
         inputDisabledReason={inputDisabledReason}
-        canSend={canSubmit}
         isTyping={isTyping}
         isDragActive={isDragActive}
         contextUsage={contextUsage}

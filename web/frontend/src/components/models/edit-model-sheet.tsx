@@ -174,35 +174,36 @@ export function EditModelSheet({
   }, [])
 
   useEffect(() => {
-    if (model) {
-      setForm(buildInitialEditForm(model))
-      setSetAsDefault(model.is_default)
-      setError("")
-      setModelValidation(null)
-      setFetchedModels([])
-      setCatalogModels([])
-      // Load matching catalog models
-      const providerKey = getCanonicalProviderKey(
-        model.provider,
-        providerOptions,
-      )
-      const apiBase = getEffectiveAPIBase(
-        model.provider ?? "",
-        model.api_base ?? "",
-        providerOptions,
-      )
-      getCatalogs()
-        .then((res) => {
-          const matched = (res.entries || []).filter((e) => {
-            const ep = getCanonicalProviderKey(e.provider, providerOptions)
-            const eb = (e.api_base ?? "").trim().replace(/\/+$/, "")
-            return ep === providerKey && eb === apiBase
-          })
-          const ids = matched.flatMap((e) => e.models.map((m) => m.id))
-          const unique = [...new Set(ids)]
-          if (unique.length > 0) setCatalogModels(unique)
+    if (!model) return
+    let cancelled = false
+    setForm(buildInitialEditForm(model))
+    setSetAsDefault(model.is_default)
+    setError("")
+    setModelValidation(null)
+    setFetchedModels([])
+    setCatalogModels([])
+    // Load matching catalog models
+    const providerKey = getCanonicalProviderKey(model.provider, providerOptions)
+    const apiBase = getEffectiveAPIBase(
+      model.provider ?? "",
+      model.api_base ?? "",
+      providerOptions,
+    )
+    getCatalogs()
+      .then((res) => {
+        if (cancelled) return
+        const matched = (res.entries || []).filter((e) => {
+          const ep = getCanonicalProviderKey(e.provider, providerOptions)
+          const eb = (e.api_base ?? "").trim().replace(/\/+$/, "")
+          return ep === providerKey && eb === apiBase
         })
-        .catch(() => {})
+        const ids = matched.flatMap((e) => e.models.map((m) => m.id))
+        const unique = [...new Set(ids)]
+        if (unique.length > 0) setCatalogModels(unique)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
     }
   }, [model, providerOptions])
 

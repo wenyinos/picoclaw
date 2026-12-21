@@ -21,7 +21,7 @@ export default defineConfig({
     },
   },
   build: {
-    chunkSizeWarningLimit: 2048,
+    chunkSizeWarningLimit: 600,
   },
   server: {
     proxy: {

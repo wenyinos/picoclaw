@@ -210,9 +210,13 @@ export function useSidebarChannels({ language, t }: UseSidebarChannelsOptions) {
   }, [channelImportanceIndex, channels, enabledMap, t])
 
   const hasMoreChannels = sortedChannels.length > DEFAULT_VISIBLE_CHANNELS
-  const visibleChannels = showAllChannels
-    ? sortedChannels
-    : sortedChannels.slice(0, DEFAULT_VISIBLE_CHANNELS)
+  const visibleChannels = React.useMemo(
+    () =>
+      showAllChannels
+        ? sortedChannels
+        : sortedChannels.slice(0, DEFAULT_VISIBLE_CHANNELS),
+    [showAllChannels, sortedChannels],
+  )
 
   const channelItems = React.useMemo<SidebarChannelNavItem[]>(
     () =>

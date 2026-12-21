@@ -301,14 +301,13 @@ function mergeReactLineGroups(
     return currentLines
   }
 
-  const mergedLines = currentLines.map((line) => [...line])
-  mergedLines[mergedLines.length - 1].push(...nextLines[0])
+  currentLines[currentLines.length - 1].push(...nextLines[0])
 
-  for (const line of nextLines.slice(1)) {
-    mergedLines.push([...line])
+  for (let i = 1; i < nextLines.length; i++) {
+    currentLines.push(nextLines[i])
   }
 
-  return mergedLines
+  return currentLines
 }
 
 function splitTextNodeIntoLines(value: string | number): ReactNode[][] {

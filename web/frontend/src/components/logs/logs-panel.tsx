@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next"
 
 import { AnsiLogLine } from "@/components/logs/ansi-log-line"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import type { GatewayLogLine } from "@/hooks/use-gateway-logs"
 
 const AUTO_SCROLL_THRESHOLD_PX = 24
 
@@ -14,7 +15,7 @@ function isNearBottom(viewport: HTMLDivElement) {
 }
 
 type LogsPanelProps = {
-  logs: string[]
+  logs: GatewayLogLine[]
   wrapColumns: number
   contentRef: RefObject<HTMLDivElement | null>
   measureRef: RefObject<HTMLSpanElement | null>
@@ -92,8 +93,12 @@ export function LogsPanel({
           {logs.length === 0 ? (
             <div className="text-zinc-500 italic">{t("pages.logs.empty")}</div>
           ) : (
-            logs.map((log, index) => (
-              <AnsiLogLine key={index} line={log} wrapColumns={wrapColumns} />
+            logs.map((log) => (
+              <AnsiLogLine
+                key={log.id}
+                line={log.text}
+                wrapColumns={wrapColumns}
+              />
             ))
           )}
         </div>

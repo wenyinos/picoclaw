@@ -493,10 +493,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const memoryApi = {
-  overview: () => request<MemoryOverview>("/api/memory/overview"),
-  entries: (params: Record<string, string> = {}) => {
+  overview: (signal?: AbortSignal) =>
+    request<MemoryOverview>("/api/memory/overview", { signal }),
+  entries: (params: Record<string, string> = {}, signal?: AbortSignal) => {
     const q = new URLSearchParams(params).toString()
-    return request<{ entries: MemoryEntry[] }>(`/api/memory/entries?${q}`)
+    return request<{ entries: MemoryEntry[] }>(`/api/memory/entries?${q}`, {
+      signal,
+    })
   },
   addEntry: (body: Partial<MemoryEntry>) =>
     request<{ action: string; entry?: MemoryEntry }>("/api/memory/entries", {
@@ -525,9 +528,11 @@ export const memoryApi = {
         method: "POST",
       },
     ),
-  review: (kind = "pending") => {
+  review: (kind = "pending", signal?: AbortSignal) => {
     const q = new URLSearchParams({ kind }).toString()
-    return request<{ entries: MemoryEntry[] }>(`/api/memory/review?${q}`)
+    return request<{ entries: MemoryEntry[] }>(`/api/memory/review?${q}`, {
+      signal,
+    })
   },
   resolveReview: (id: string, action: string, targetId?: string) =>
     request<{ status: string }>(
@@ -537,8 +542,10 @@ export const memoryApi = {
         body: JSON.stringify({ action, target_id: targetId }),
       },
     ),
-  relationship: () =>
-    request<{ values: RelationshipValue[] }>("/api/memory/relationship"),
+  relationship: (signal?: AbortSignal) =>
+    request<{ values: RelationshipValue[] }>("/api/memory/relationship", {
+      signal,
+    }),
   setRelationship: (key: string, value: string, confidence = 0.9) =>
     request<{ status: string }>("/api/memory/relationship", {
       method: "PUT",
@@ -590,9 +597,10 @@ export const memoryApi = {
       method: "DELETE",
       body: JSON.stringify({ key }),
     }),
-  persona: () =>
+  persona: (signal?: AbortSignal) =>
     request<{ personas: Persona[]; active: Persona | null }>(
       "/api/memory/persona",
+      { signal },
     ),
   savePersona: (
     name: string,
@@ -616,7 +624,8 @@ export const memoryApi = {
         domain_id: domainId,
       }),
     }),
-  settings: () => request<MemorySettings>("/api/memory/settings"),
+  settings: (signal?: AbortSignal) =>
+    request<MemorySettings>("/api/memory/settings", { signal }),
   saveSettings: (settings: MemorySettings) => {
     // available_channels is server-computed and read-only; never send it back.
     const payload: MemorySettings = { ...settings }
@@ -626,7 +635,7 @@ export const memoryApi = {
       body: JSON.stringify(payload),
     })
   },
-  backups: () =>
+  backups: (signal?: AbortSignal) =>
     request<{
       backups: MemoryBackupInfo[]
       restore: MemoryRestoreStatus
@@ -634,7 +643,7 @@ export const memoryApi = {
       full_backups?: MemoryBackupInfo[]
       full_restore?: FullRestoreStatus
       last_full_restore?: FullRestoreReport | null
-    }>("/api/memory/backups"),
+    }>("/api/memory/backups", { signal }),
   createBackup: (scope: "memory" | "full" = "memory") =>
     request<{
       backup?: MemoryBackupInfo
@@ -686,15 +695,15 @@ export const memoryApi = {
       method: "POST",
       body: JSON.stringify({ filter, target, ...guard }),
     }),
-  upgradePreview: () =>
-    request<MemoryUpgradePreview>("/api/memory/upgrade/preview"),
+  upgradePreview: (signal?: AbortSignal) =>
+    request<MemoryUpgradePreview>("/api/memory/upgrade/preview", { signal }),
   upgradeApply: () =>
     request<MemoryUpgradeReport>("/api/memory/upgrade/apply", {
       method: "POST",
       body: JSON.stringify({ confirm: true }),
     }),
-  migrationStatus: () =>
-    request<MemoryMigrationStatus>("/api/memory/migration/status"),
+  migrationStatus: (signal?: AbortSignal) =>
+    request<MemoryMigrationStatus>("/api/memory/migration/status", { signal }),
   migrationApply: () =>
     request<MemoryMigrationReport>("/api/memory/migration/apply", {
       method: "POST",
@@ -704,14 +713,16 @@ export const memoryApi = {
     request<{ archived: number }>("/api/memory/compact", { method: "POST" }),
 
   // V4 governance and long-term understanding.
-  inspectEntry: (id: string) =>
+  inspectEntry: (id: string, signal?: AbortSignal) =>
     request<{
       entry: MemoryEntry
       sources: MemoryEntry["sources"]
       relations: unknown[]
       operations: unknown[]
       clusters: string[]
-    }>(`/api/memory/entries/${encodeURIComponent(String(id))}/inspect`),
+    }>(`/api/memory/entries/${encodeURIComponent(String(id))}/inspect`, {
+      signal,
+    }),
   correctEntry: (id: string, body: Record<string, unknown>) =>
     request<{ action: string; entry?: MemoryEntry }>(
       `/api/memory/entries/${encodeURIComponent(String(id))}/correct`,
@@ -729,13 +740,15 @@ export const memoryApi = {
         }),
       },
     ),
-  domains: () => request<{ domains: MemoryDomain[] }>("/api/memory/domains"),
+  domains: (signal?: AbortSignal) =>
+    request<{ domains: MemoryDomain[] }>("/api/memory/domains", { signal }),
   createDomain: (body: { domain_id: string; scope_key?: string }) =>
     request<MemoryDomain>("/api/memory/domains", {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  ledgerHealth: () => request<MemoryLedgerHealth>("/api/memory/ledger/health"),
+  ledgerHealth: (signal?: AbortSignal) =>
+    request<MemoryLedgerHealth>("/api/memory/ledger/health", { signal }),
   replayForgetPreview: () =>
     request<MemoryReplayPreview>("/api/memory/ledger/replay", {
       method: "POST",
@@ -746,8 +759,8 @@ export const memoryApi = {
       method: "POST",
       body: JSON.stringify({ confirm: true }),
     }),
-  clusters: () =>
-    request<{ clusters: MemoryCluster[] }>("/api/memory/clusters"),
+  clusters: (signal?: AbortSignal) =>
+    request<{ clusters: MemoryCluster[] }>("/api/memory/clusters", { signal }),
   createCluster: (body: Partial<MemoryCluster>) =>
     request<MemoryCluster>("/api/memory/clusters", {
       method: "POST",
@@ -768,20 +781,23 @@ export const memoryApi = {
         method: "POST",
       },
     ),
-  summaries: (id: string) =>
+  summaries: (id: string, signal?: AbortSignal) =>
     request<{ summaries: MemorySummaryVersion[] }>(
       `/api/memory/clusters/${encodeURIComponent(String(id))}/summaries`,
+      { signal },
     ),
-  summaryEvidence: (id: number) =>
+  summaryEvidence: (id: number, signal?: AbortSignal) =>
     request<{ entries: MemoryEntry[] }>(
       `/api/memory/summaries/${encodeURIComponent(String(id))}/evidence`,
+      { signal },
     ),
-  commitments: (includeClosed = false) => {
+  commitments: (includeClosed = false, signal?: AbortSignal) => {
     const q = new URLSearchParams({
       include_closed: String(includeClosed),
     }).toString()
     return request<{ commitments: MemoryCommitment[] }>(
       `/api/memory/commitments?${q}`,
+      { signal },
     )
   },
   createCommitment: (body: Partial<MemoryCommitment>) =>
@@ -797,12 +813,12 @@ export const memoryApi = {
         body: JSON.stringify({ status, evidence }),
       },
     ),
-  jobs: () =>
+  jobs: (signal?: AbortSignal) =>
     request<{
       jobs: MemoryJob[]
       stats: Record<string, number>
       receipts: Record<string, Record<string, number>>
-    }>("/api/memory/jobs"),
+    }>("/api/memory/jobs", { signal }),
   requeueJob: (id: string) =>
     request<MemoryJob>(
       `/api/memory/jobs/${encodeURIComponent(String(id))}/requeue`,
@@ -811,10 +827,13 @@ export const memoryApi = {
         body: JSON.stringify({ confirm: true }),
       },
     ),
-  recovery: () => request<MemoryRecoveryStatus>("/api/memory/recovery"),
-  plans: (status = "pending") => {
+  recovery: (signal?: AbortSignal) =>
+    request<MemoryRecoveryStatus>("/api/memory/recovery", { signal }),
+  plans: (status = "pending", signal?: AbortSignal) => {
     const q = new URLSearchParams({ status }).toString()
-    return request<{ plans: MemoryChangePlan[] }>(`/api/memory/plans?${q}`)
+    return request<{ plans: MemoryChangePlan[] }>(`/api/memory/plans?${q}`, {
+      signal,
+    })
   },
   approvePlan: (id: string) =>
     request<MemoryChangePlan>(

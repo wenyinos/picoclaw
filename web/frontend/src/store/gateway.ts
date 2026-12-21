@@ -149,14 +149,37 @@ function nextGatewayPollInterval() {
   return GATEWAY_POLL_INTERVAL_MS
 }
 
-function scheduleGatewayPoll(delay = nextGatewayPollInterval()) {
+function isDocumentHidden() {
+  return (
+    typeof document !== "undefined" && document.visibilityState === "hidden"
+  )
+}
+
+function clearGatewayPollingTimer() {
+  if (gatewayPollingTimer !== null) {
+    clearTimeout(gatewayPollingTimer)
+    gatewayPollingTimer = null
+  }
+}
+
+function handleGatewayVisibilityChange() {
   if (gatewayPollingSubscribers === 0) {
     return
   }
-
-  if (gatewayPollingTimer !== null) {
-    clearTimeout(gatewayPollingTimer)
+  if (isDocumentHidden()) {
+    clearGatewayPollingTimer()
+    return
   }
+  clearGatewayPollingTimer()
+  void refreshGatewayState()
+}
+
+function scheduleGatewayPoll(delay = nextGatewayPollInterval()) {
+  if (gatewayPollingSubscribers === 0 || isDocumentHidden()) {
+    return
+  }
+
+  clearGatewayPollingTimer()
 
   gatewayPollingTimer = setTimeout(() => {
     gatewayPollingTimer = null
@@ -190,9 +213,8 @@ export async function refreshGatewayState(
   try {
     await gatewayPollingRequest
   } finally {
-    if (gatewayPollingSubscribers === 0 && gatewayPollingTimer !== null) {
-      clearTimeout(gatewayPollingTimer)
-      gatewayPollingTimer = null
+    if (gatewayPollingSubscribers === 0 || isDocumentHidden()) {
+      clearGatewayPollingTimer()
     }
   }
 
@@ -202,14 +224,27 @@ export async function refreshGatewayState(
 export function subscribeGatewayPolling() {
   gatewayPollingSubscribers += 1
   if (gatewayPollingSubscribers === 1) {
-    void refreshGatewayState()
+    if (typeof document !== "undefined") {
+      document.addEventListener(
+        "visibilitychange",
+        handleGatewayVisibilityChange,
+      )
+    }
+    if (!isDocumentHidden()) {
+      void refreshGatewayState()
+    }
   }
 
   return () => {
     gatewayPollingSubscribers = Math.max(0, gatewayPollingSubscribers - 1)
-    if (gatewayPollingSubscribers === 0 && gatewayPollingTimer !== null) {
-      clearTimeout(gatewayPollingTimer)
-      gatewayPollingTimer = null
+    if (gatewayPollingSubscribers === 0) {
+      if (typeof document !== "undefined") {
+        document.removeEventListener(
+          "visibilitychange",
+          handleGatewayVisibilityChange,
+        )
+      }
+      clearGatewayPollingTimer()
     }
   }
 }

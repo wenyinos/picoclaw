@@ -6,9 +6,19 @@ import { gatewayAtom } from "@/store/gateway"
 
 const MAX_LOG_LINES = 2000
 const LOG_POLL_INTERVAL_MS = 1000
-const HIDDEN_LOG_POLL_INTERVAL_MS = 2000
+const ACTIVE_GATEWAY_STATUSES = [
+  "running",
+  "starting",
+  "restarting",
+  "stopping",
+]
 
-function keepRecentLogs(logs: string[]): string[] {
+export interface GatewayLogLine {
+  id: number
+  text: string
+}
+
+function keepRecentLogs(logs: GatewayLogLine[]): GatewayLogLine[] {
   if (logs.length <= MAX_LOG_LINES) {
     return logs
   }
@@ -16,11 +26,12 @@ function keepRecentLogs(logs: string[]): string[] {
 }
 
 export function useGatewayLogs() {
-  const [logs, setLogs] = useState<string[]>([])
+  const [logs, setLogs] = useState<GatewayLogLine[]>([])
   const [clearing, setClearing] = useState(false)
   const logOffsetRef = useRef(0)
   const logRunIdRef = useRef(-1)
   const syncTokenRef = useRef(0)
+  const nextLineIdRef = useRef(1)
 
   const gateway = useAtomValue(gatewayAtom)
 
@@ -42,26 +53,39 @@ export function useGatewayLogs() {
   }
 
   useEffect(() => {
+    if (!ACTIVE_GATEWAY_STATUSES.includes(gateway.status)) {
+      return
+    }
+
     let mounted = true
-    let timeout: ReturnType<typeof setTimeout>
+    let inFlight = false
+    let timeout: ReturnType<typeof setTimeout> | null = null
+
+    const clearScheduledPoll = () => {
+      if (timeout !== null) {
+        clearTimeout(timeout)
+        timeout = null
+      }
+    }
+
+    const scheduleNextPoll = () => {
+      if (!mounted || document.visibilityState === "hidden") {
+        return
+      }
+      clearScheduledPoll()
+      timeout = setTimeout(() => {
+        timeout = null
+        void fetchLogs()
+      }, LOG_POLL_INTERVAL_MS)
+    }
 
     const fetchLogs = async () => {
-      if (
-        !mounted ||
-        !["running", "starting", "restarting", "stopping"].includes(
-          gateway.status,
-        )
-      ) {
-        if (mounted) {
-          timeout = setTimeout(fetchLogs, LOG_POLL_INTERVAL_MS)
-        }
+      if (!mounted || document.visibilityState === "hidden" || inFlight) {
         return
       }
 
-      if (document.visibilityState === "hidden") {
-        timeout = setTimeout(fetchLogs, HIDDEN_LOG_POLL_INTERVAL_MS)
-        return
-      }
+      clearScheduledPoll()
+      inFlight = true
 
       try {
         const requestToken = syncTokenRef.current
@@ -80,29 +104,46 @@ export function useGatewayLogs() {
           logRunIdRef.current = data.log_run_id
           logOffsetRef.current = 0
           if (data.logs) {
-            setLogs(keepRecentLogs(data.logs))
+            const replaced: GatewayLogLine[] = data.logs.map((text) => ({
+              id: nextLineIdRef.current++,
+              text,
+            }))
+            setLogs(keepRecentLogs(replaced))
             logOffsetRef.current = data.log_total || data.logs.length
           }
         } else if (data.logs && data.logs.length > 0) {
           const nextLogs = data.logs
-          setLogs((prev) => keepRecentLogs([...prev, ...nextLogs]))
+          const appended: GatewayLogLine[] = nextLogs.map((text) => ({
+            id: nextLineIdRef.current++,
+            text,
+          }))
+          setLogs((prev) => keepRecentLogs([...prev, ...appended]))
           logOffsetRef.current =
             data.log_total || logOffsetRef.current + nextLogs.length
         }
       } catch {
         // Ignore simple fetch errors during polling.
       } finally {
-        if (mounted) {
-          timeout = setTimeout(fetchLogs, LOG_POLL_INTERVAL_MS)
-        }
+        inFlight = false
+        scheduleNextPoll()
       }
     }
 
-    fetchLogs()
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        clearScheduledPoll()
+        return
+      }
+      void fetchLogs()
+    }
+
+    document.addEventListener("visibilitychange", handleVisibilityChange)
+    void fetchLogs()
 
     return () => {
       mounted = false
-      clearTimeout(timeout)
+      clearScheduledPoll()
+      document.removeEventListener("visibilitychange", handleVisibilityChange)
     }
   }, [gateway.status])
 

@@ -9,6 +9,7 @@ import {
   type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   useRef,
+  useState,
 } from "react"
 import { useTranslation } from "react-i18next"
 import TextareaAutosize from "react-textarea-autosize"
@@ -31,9 +32,7 @@ export type ChatInputDisabledReason =
   | "noDefaultModel"
 
 interface ChatComposerProps {
-  input: string
   attachments: ChatAttachment[]
-  onInputChange: (value: string) => void
   onAddImages: () => void
   onPaste: (event: ReactClipboardEvent<HTMLTextAreaElement>) => void
   onDragEnter: (event: ReactDragEvent<HTMLDivElement>) => void
@@ -41,20 +40,17 @@ interface ChatComposerProps {
   onDragOver: (event: ReactDragEvent<HTMLDivElement>) => void
   onDrop: (event: ReactDragEvent<HTMLDivElement>) => void
   onRemoveAttachment: (index: number) => void
-  onSend: () => void
+  onSend: (content: string) => boolean
   onStop: () => void
-  onContextDetail?: () => void
+  onContextDetail?: () => boolean
   inputDisabledReason: ChatInputDisabledReason | null
-  canSend: boolean
   isTyping: boolean
   isDragActive: boolean
   contextUsage?: ContextUsage
 }
 
 export function ChatComposer({
-  input,
   attachments,
-  onInputChange,
   onAddImages,
   onPaste,
   onDragEnter,
@@ -66,20 +62,38 @@ export function ChatComposer({
   onStop,
   onContextDetail,
   inputDisabledReason,
-  canSend,
   isTyping,
   isDragActive,
   contextUsage,
 }: ChatComposerProps) {
   const { t } = useTranslation()
+  const [input, setInput] = useState("")
   const canInput = inputDisabledReason === null
   const composingRef = useRef(false)
   const hasInput = input.trim().length > 0
+  const canSend = canInput && (hasInput || attachments.length > 0)
   const disabledMessage =
     inputDisabledReason === null
       ? null
       : t(`chat.disabledPlaceholder.${inputDisabledReason}`)
   const placeholder = disabledMessage ?? t("chat.placeholder")
+
+  const handleSend = () => {
+    if (!canSend) {
+      return
+    }
+    if (onSend(input)) {
+      setInput("")
+    }
+  }
+
+  const handleContextDetail = onContextDetail
+    ? () => {
+        if (onContextDetail()) {
+          setInput("")
+        }
+      }
+    : undefined
 
   const handleKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     const nativeEvent = e.nativeEvent as Event & {
@@ -95,7 +109,7 @@ export function ChatComposer({
     }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault()
-      onSend()
+      handleSend()
     }
   }
 
@@ -148,7 +162,7 @@ export function ChatComposer({
 
           <TextareaAutosize
             value={input}
-            onChange={(e) => onInputChange(e.target.value)}
+            onChange={(e) => setInput(e.target.value)}
             onCompositionStart={() => {
               composingRef.current = true
             }}
@@ -201,7 +215,7 @@ export function ChatComposer({
               {contextUsage && (
                 <ContextUsageRing
                   usage={contextUsage}
-                  onDetailClick={onContextDetail}
+                  onDetailClick={handleContextDetail}
                 />
               )}
               {canInput ? (
@@ -210,7 +224,7 @@ export function ChatComposer({
                     type="button"
                     size="icon"
                     className="bg-primary text-primary-foreground hover:bg-primary/90 size-8 rounded-full transition-transform active:scale-95"
-                    onClick={onSend}
+                    onClick={handleSend}
                     disabled={!canSend}
                     aria-label={t("chat.sendMessage")}
                   >
