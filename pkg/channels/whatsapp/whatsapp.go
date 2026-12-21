@@ -14,7 +14,6 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/identity"
 	"github.com/sipeed/picoclaw/pkg/logger"
-	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
 type WhatsAppChannel struct {
@@ -228,8 +227,9 @@ func (c *WhatsAppChannel) handleIncomingMessage(msg map[string]any) {
 	}
 
 	logger.InfoCF("whatsapp", "WhatsApp message received", map[string]any{
-		"sender":  senderID,
-		"preview": utils.Truncate(content, 50),
+		"sender":      senderID,
+		"content_len": len(content),
+		"media_count": len(mediaPaths),
 	})
 
 	sender := bus.SenderInfo{

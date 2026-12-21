@@ -160,8 +160,10 @@ type LauncherDashboardAuthConfig struct {
 	Sessions *LauncherDashboardSessions
 	// LocalAutoLogin enables one-shot startup auto-login.
 	LocalAutoLogin *LauncherDashboardLocalAutoLogin
-	// SecureCookie sets the session cookie's Secure flag. If nil, DefaultLauncherDashboardSecureCookie is used.
+	// SecureCookie sets the session cookie's Secure flag. If nil, requestIsHTTPS is used with TrustedProxyCIDRs.
 	SecureCookie func(*http.Request) bool
+	// TrustedProxyCIDRs lists immediate peers allowed to supply X-Forwarded-Proto.
+	TrustedProxyCIDRs []string
 }
 
 // LauncherDashboardLocalAutoLogin is an in-memory, one-shot startup grant.
@@ -195,12 +197,28 @@ func (a *LauncherDashboardLocalAutoLogin) URLPath() string {
 	return launcherGrantQueryPath(LauncherDashboardLocalAutoLoginPath, a.grant)
 }
 
-// DefaultLauncherDashboardSecureCookie mirrors typical production HTTPS detection (TLS or X-Forwarded-Proto).
+// DefaultLauncherDashboardSecureCookie checks whether the request arrived over TLS.
+// Callers behind a trusted reverse proxy should use requestIsHTTPS with a
+// ClientIPResolver instead of trusting X-Forwarded-Proto unconditionally.
 func DefaultLauncherDashboardSecureCookie(r *http.Request) bool {
+	return requestIsHTTPS(r, nil)
+}
+
+func requestIsHTTPS(r *http.Request, resolver *ClientIPResolver) bool {
+	if r == nil {
+		return false
+	}
 	if r.TLS != nil {
 		return true
 	}
-	return strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	if resolver != nil && resolver.IsTrustedPeer(r) {
+		proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))
+		if i := strings.IndexByte(proto, ','); i >= 0 {
+			proto = proto[:i]
+		}
+		return strings.EqualFold(strings.TrimSpace(proto), "https")
+	}
+	return false
 }
 
 // SetLauncherDashboardSessionCookie writes the HttpOnly session cookie after successful dashboard password login.
@@ -244,6 +262,15 @@ func ClearLauncherDashboardSessionCookie(w http.ResponseWriter, r *http.Request,
 // LauncherDashboardAuth requires a valid session cookie before calling next.
 // Public paths are login/setup pages and /api/auth/* handlers.
 func LauncherDashboardAuth(cfg LauncherDashboardAuthConfig, next http.Handler) http.Handler {
+	if cfg.SecureCookie == nil {
+		resolver, err := NewClientIPResolver(cfg.TrustedProxyCIDRs)
+		if err != nil {
+			resolver = nil
+		}
+		cfg.SecureCookie = func(r *http.Request) bool {
+			return requestIsHTTPS(r, resolver)
+		}
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := canonicalAuthPath(r.URL.Path)
 		if p == LauncherDashboardLocalAutoLoginPath {

@@ -73,7 +73,7 @@ func (c *MatrixChannel) startE2EE(ctx context.Context, mode string) error {
 		return fmt.Errorf("matrix: create crypto directory: %w", err)
 	}
 
-	passphrase := c.cfg.CryptoPassphrase
+	passphrase := c.cfg.CryptoPassphrase.String()
 	if strings.TrimSpace(passphrase) == "" {
 		sum := sha256.Sum256([]byte("picoclaw-matrix-" + c.accessToken))
 		passphrase = hex.EncodeToString(sum[:])

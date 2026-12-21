@@ -1546,7 +1546,7 @@ func (c *TelegramChannel) downloadFileWithInfo(file *telego.File, ext string) st
 	}
 
 	url := c.bot.FileDownloadURL(file.FilePath)
-	logger.DebugCF("telegram", "File URL", map[string]any{"url": url})
+	logger.DebugCF("telegram", "Downloading Telegram file", map[string]any{"file_path": file.FilePath})
 
 	// Use FilePath as filename for better identification
 	filename := file.FilePath + ext

@@ -82,6 +82,7 @@ export interface LauncherForm {
   allowedCIDRsText: string
   allowLocalhostBypass: boolean
   trustedProxyCIDRsText: string
+  dashboardCurrentPassword: string
   dashboardPassword: string
   dashboardPasswordConfirm: string
 }
@@ -177,6 +178,7 @@ export const EMPTY_LAUNCHER_FORM: LauncherForm = {
   allowedCIDRsText: "",
   allowLocalhostBypass: true,
   trustedProxyCIDRsText: "",
+  dashboardCurrentPassword: "",
   dashboardPassword: "",
   dashboardPasswordConfirm: "",
 }

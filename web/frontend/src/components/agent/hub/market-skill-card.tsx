@@ -23,6 +23,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { toSafeHttpUrl } from "@/lib/safe-url"
 
 export function MarketSkillCard({
   result,
@@ -51,6 +52,7 @@ export function MarketSkillCard({
     return t("pages.agent.skills.marketplace_install_action")
   })()
   const installDisabled = !canInstall || result.installed || installPending
+  const safeResultUrl = toSafeHttpUrl(result.url)
 
   return (
     <Card
@@ -90,14 +92,20 @@ export function MarketSkillCard({
             </CardDescription>
             {result.url ? (
               <div className="pt-1">
-                <a
-                  href={result.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-primary/80 hover:text-primary inline-flex text-xs transition-colors hover:underline hover:underline-offset-4"
-                >
-                  {result.url}
-                </a>
+                {safeResultUrl ? (
+                  <a
+                    href={safeResultUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary/80 hover:text-primary inline-flex text-xs transition-colors hover:underline hover:underline-offset-4"
+                  >
+                    {result.url}
+                  </a>
+                ) : (
+                  <span className="text-muted-foreground inline-flex text-xs break-all">
+                    {result.url}
+                  </span>
+                )}
               </div>
             ) : null}
           </div>

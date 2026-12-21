@@ -10,7 +10,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"golang.org/x/crypto/bcrypt"
@@ -37,6 +39,9 @@ func New(dir string) (*Store, error) {
 
 // Open opens (or creates) the SQLite database at path and migrates the schema.
 func Open(path string) (*Store, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, fmt.Errorf("create auth db directory: %w", err)
+	}
 	db, err := sql.Open(sqliteDriver, path)
 	if err != nil {
 		return nil, err
@@ -44,9 +49,19 @@ func Open(path string) (*Store, error) {
 	// A single connection serializes credential initialization/change writes
 	// and avoids SQLITE_BUSY during concurrent first setup.
 	db.SetMaxOpenConns(1)
+	if _, err = db.Exec("PRAGMA busy_timeout = 5000;"); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	if _, err = db.Exec(sqlCreateTable); err != nil {
 		_ = db.Close()
 		return nil, err
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(path, 0o600); err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("chmod auth db: %w", err)
+		}
 	}
 	return &Store{db: db, path: path}, nil
 }

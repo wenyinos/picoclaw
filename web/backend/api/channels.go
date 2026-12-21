@@ -219,6 +219,7 @@ func (h *Handler) handleCreateChannelInstance(w http.ResponseWriter, r *http.Req
 		return
 	}
 	instance.SetName(name)
+	instance.Type = proto.ConfigKey
 	cfg.Channels[name] = instance
 	if err := config.SaveConfig(h.configPath, cfg); err != nil {
 		http.Error(w, "Failed to save config", http.StatusInternalServerError)
@@ -270,29 +271,6 @@ func findChannelCatalogItem(name string) (channelCatalogItem, bool) {
 	return channelCatalogItem{}, false
 }
 
-var channelSecretFieldMap = map[string][]string{
-	"weixin":          {"token"},
-	"telegram":        {"token"},
-	"discord":         {"token"},
-	"slack":           {"bot_token", "app_token"},
-	"feishu":          {"app_secret", "encrypt_key", "verification_token"},
-	"dingtalk":        {"client_secret"},
-	"line":            {"channel_secret", "channel_access_token"},
-	"qq":              {"app_secret"},
-	"onebot":          {"access_token"},
-	"wecom":           {"secret"},
-	"wecom_app":       {"secret", "token", "encoding_aes_key"},
-	"email":           {"password"},
-	"imessage":        {},
-	"matrix":          {"access_token", "password"},
-	"pico":            {"token"},
-	"irc":             {"password", "nickserv_password", "sasl_password"},
-	"whatsapp":        {},
-	"whatsapp_native": {},
-	"maixcam":         {},
-	"mqtt":            {"username", "password"},
-}
-
 func buildChannelConfigResponse(cfg *config.Config, item channelCatalogItem) channelConfigResponse {
 	resp := channelConfigResponse{
 		ConfiguredSecrets: []string{},
@@ -310,27 +288,148 @@ func buildChannelConfigResponse(cfg *config.Config, item channelCatalogItem) cha
 		}
 	}
 
-	// Detect configured secrets by checking the raw Settings JSON
-	secrets := detectConfiguredSecrets(bc.Settings, item.Name)
+	decoded, err := bc.GetDecoded()
+	if err != nil || decoded == nil {
+		settings := map[string]any{}
+		addChannelCommonConfig(settings, bc)
+		resp.Config = settings
+		return resp
+	}
+
+	secrets := collectConfiguredSecrets(decoded)
 	resp.ConfiguredSecrets = secrets
-
-	// Parse settings into a generic map for JSON response
-	settings := map[string]any{}
-	if len(bc.Settings) > 0 {
-		if err := json.Unmarshal(bc.Settings, &settings); err != nil {
-			resp.Config = map[string]any{}
-			return resp
-		}
-	}
-
-	// Remove secure fields from response
+	secretSet := make(map[string]struct{}, len(secrets))
 	for _, key := range secrets {
-		delete(settings, key)
+		secretSet[key] = struct{}{}
 	}
+
+	// Marshal through Channel.MarshalJSON so SecureString/SecureStrings are
+	// masked as "[NOT_HERE]" instead of leaking raw settings JSON.
+	raw, err := json.Marshal(bc)
+	if err != nil {
+		settings := map[string]any{}
+		addChannelCommonConfig(settings, bc)
+		resp.Config = settings
+		return resp
+	}
+	var envelope struct {
+		Settings map[string]any `json:"settings"`
+	}
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		settings := map[string]any{}
+		addChannelCommonConfig(settings, bc)
+		resp.Config = settings
+		return resp
+	}
+
+	settings := envelope.Settings
+	if settings == nil {
+		settings = map[string]any{}
+	}
+	stripSecretFields(settings, secretSet)
 	addChannelCommonConfig(settings, bc)
 	resp.Config = settings
 
 	return resp
+}
+
+func collectConfiguredSecrets(decoded any) []string {
+	seen := make(map[string]struct{})
+	var walk func(v reflect.Value)
+	walk = func(v reflect.Value) {
+		for v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface {
+			if v.IsNil() {
+				return
+			}
+			v = v.Elem()
+		}
+		if v.Kind() != reflect.Struct {
+			return
+		}
+		t := v.Type()
+		for i := 0; i < v.NumField(); i++ {
+			sf := t.Field(i)
+			if !sf.IsExported() {
+				continue
+			}
+			fv := v.Field(i)
+			name := jsonFieldName(sf)
+
+			switch val := fv.Interface().(type) {
+			case config.SecureString:
+				if name != "" && val.String() != "" {
+					seen[name] = struct{}{}
+				}
+				continue
+			case *config.SecureString:
+				if name != "" && val != nil && val.String() != "" {
+					seen[name] = struct{}{}
+				}
+				continue
+			case config.SecureStrings:
+				if name != "" {
+					for _, elem := range val {
+						if elem != nil && elem.String() != "" {
+							seen[name] = struct{}{}
+							break
+						}
+					}
+				}
+				continue
+			}
+
+			walk(fv)
+		}
+	}
+
+	walk(reflect.ValueOf(decoded))
+	if len(seen) == 0 {
+		return []string{}
+	}
+	out := make([]string, 0, len(seen))
+	for key := range seen {
+		out = append(out, key)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func jsonFieldName(sf reflect.StructField) string {
+	tag := sf.Tag.Get("json")
+	if tag == "-" {
+		return ""
+	}
+	name := strings.Split(tag, ",")[0]
+	return strings.TrimSpace(name)
+}
+
+func stripSecretFields(m map[string]any, secretSet map[string]struct{}) {
+	for k, v := range m {
+		if _, isSecret := secretSet[k]; isSecret {
+			delete(m, k)
+			continue
+		}
+		if s, ok := v.(string); ok && s == "[NOT_HERE]" {
+			delete(m, k)
+			continue
+		}
+		if arr, ok := v.([]any); ok {
+			hasPlaceholder := false
+			for _, elem := range arr {
+				if s, ok := elem.(string); ok && s == "[NOT_HERE]" {
+					hasPlaceholder = true
+					break
+				}
+			}
+			if hasPlaceholder {
+				delete(m, k)
+				continue
+			}
+		}
+		if nested, ok := v.(map[string]any); ok {
+			stripSecretFields(nested, secretSet)
+		}
+	}
 }
 
 func defaultChannelConfig(configKey string) *config.Channel {
@@ -421,36 +520,4 @@ func channelStreamingConfig(bc *config.Channel) (config.StreamingConfig, bool) {
 	}
 	streaming, ok := field.Interface().(config.StreamingConfig)
 	return streaming, ok
-}
-
-func detectConfiguredSecrets(settings config.RawNode, channelName string) []string {
-	var m map[string]any
-	if err := json.Unmarshal(settings, &m); err != nil {
-		return nil
-	}
-
-	fields, ok := channelSecretFieldMap[channelName]
-	if !ok {
-		return nil
-	}
-
-	var found []string
-	for _, key := range fields {
-		if val, exists := m[key]; exists {
-			switch v := val.(type) {
-			case string:
-				if v != "" {
-					found = append(found, key)
-				}
-			case map[string]any:
-				if s, ok := v["s"].(string); ok && s != "" {
-					found = append(found, key)
-				}
-			}
-		}
-	}
-	if found == nil {
-		return []string{}
-	}
-	return found
 }

@@ -91,11 +91,14 @@ func loadSecurityConfig(cfg *Config, securityPath string) error {
 		return fmt.Errorf("failed to parse legacy skills security config: %w", err)
 	}
 
-	// Restore non-sensitive voice settings and merge only provider API keys
+	// Restore non-sensitive voice settings and merge only sensitive voice fields
 	// from the security file. YAML unmarshalling alone would replace the full
 	// VoiceConfig with the partial security representation.
 	secureVoice := cfg.Voice
 	cfg.Voice = savedVoice
+	if secureVoice.ElevenLabsAPIKey.String() != "" {
+		cfg.Voice.ElevenLabsAPIKey = secureVoice.ElevenLabsAPIKey
+	}
 	for providerID, secureProfile := range secureVoice.TTS.Providers {
 		profile := cfg.Voice.TTS.Providers[providerID]
 		profile.APIKey = secureProfile.APIKey
@@ -293,6 +296,24 @@ func collectSensitive(v reflect.Value, values *[]string) {
 
 	t := v.Type()
 
+	// MCPServerConfig: collect all header values and sensitive env values
+	// while keeping map[string]string compatibility for frontend and CLI.
+	if t == reflect.TypeOf(MCPServerConfig{}) {
+		if srv, ok := v.Interface().(MCPServerConfig); ok {
+			for _, val := range srv.Headers {
+				if val != "" {
+					*values = append(*values, val)
+				}
+			}
+			for key, val := range srv.Env {
+				if val != "" && isSensitiveEnvKey(key) {
+					*values = append(*values, val)
+				}
+			}
+		}
+		return
+	}
+
 	// Channel: use CollectSensitiveValues() method
 	if t == reflect.TypeOf(Channel{}) {
 		if method := v.MethodByName("CollectSensitiveValues"); method.IsValid() {
@@ -360,4 +381,26 @@ func collectSensitive(v reflect.Value, values *[]string) {
 			collectSensitive(v.MapIndex(key), values)
 		}
 	}
+}
+
+var sensitiveEnvKeyMarkers = []string{
+	"KEY",
+	"TOKEN",
+	"SECRET",
+	"PASS",
+	"AUTH",
+	"CRED",
+	"COOKIE",
+	"PRIVATE",
+	"BEARER",
+}
+
+func isSensitiveEnvKey(key string) bool {
+	upper := strings.ToUpper(key)
+	for _, marker := range sensitiveEnvKeyMarkers {
+		if strings.Contains(upper, marker) {
+			return true
+		}
+	}
+	return false
 }

@@ -780,25 +780,33 @@ func main() {
 	// Frontend Embedded Assets
 	registerEmbedRoutes(mux)
 
-	accessControlledMux, err := middleware.IPAllowlist(middleware.IPAllowlistConfig{
+	csrfProtectedMux, err := middleware.CSRFProtection(middleware.CSRFConfig{
+		TrustedProxyCIDRs: launcherCfg.TrustedProxyCIDRs,
+	}, mux)
+	if err != nil {
+		logger.Fatalf("Invalid trusted proxy CIDR configuration for CSRF middleware: %v", err)
+	}
+
+	dashAuth := middleware.LauncherDashboardAuth(middleware.LauncherDashboardAuthConfig{
+		Sessions:          dashboardSessions,
+		LocalAutoLogin:    localAutoLogin,
+		TrustedProxyCIDRs: launcherCfg.TrustedProxyCIDRs,
+	}, csrfProtectedMux)
+
+	accessControlledHandler, err := middleware.IPAllowlist(middleware.IPAllowlistConfig{
 		AllowedCIDRs:         launcherCfg.AllowedCIDRs,
 		AllowLocalhostBypass: launcherCfg.AllowLocalhostBypass,
 		TrustedProxyCIDRs:    launcherCfg.TrustedProxyCIDRs,
-	}, mux)
+	}, dashAuth)
 	if err != nil {
 		logger.Fatalf("Invalid allowed CIDR configuration: %v", err)
 	}
 
-	dashAuth := middleware.LauncherDashboardAuth(middleware.LauncherDashboardAuthConfig{
-		Sessions:       dashboardSessions,
-		LocalAutoLogin: localAutoLogin,
-	}, accessControlledMux)
-
 	// Apply middleware stack
 	handler := middleware.Recoverer(
 		middleware.Logger(
-			middleware.ReferrerPolicyNoReferrer(
-				middleware.JSONContentType(dashAuth),
+			middleware.SecurityHeaders(
+				middleware.JSONContentType(accessControlledHandler),
 			),
 		),
 	)

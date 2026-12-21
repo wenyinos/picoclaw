@@ -52,9 +52,10 @@ type launcherAuthLoginBody struct {
 }
 
 type launcherAuthSetupBody struct {
-	Password       string `json:"password"`
-	Confirm        string `json:"confirm"`
-	BootstrapToken string `json:"bootstrap_token"`
+	Password        string `json:"password"`
+	Confirm         string `json:"confirm"`
+	CurrentPassword string `json:"current_password"`
+	BootstrapToken  string `json:"bootstrap_token"`
 }
 
 type launcherAuthStatusResponse struct {
@@ -195,6 +196,7 @@ func (h *launcherAuthHandlers) handleLogin(w http.ResponseWriter, r *http.Reques
 	}
 	ip := clientIPForLimiter(r, h.clientIPResolver)
 	if !h.loginLimit.allow(ip) {
+		w.Header().Set("Retry-After", "60")
 		w.WriteHeader(http.StatusTooManyRequests)
 		_, _ = w.Write([]byte(`{"error":"too many login attempts"}`))
 		return
@@ -323,6 +325,14 @@ func (h *launcherAuthHandlers) handleSetup(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	ip := clientIPForLimiter(r, h.clientIPResolver)
+	if !h.loginLimit.allow(ip) {
+		w.Header().Set("Retry-After", "60")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":"too many setup attempts"}`))
+		return
+	}
+
 	if h.store == nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		if h.storeErr != nil {
@@ -366,6 +376,24 @@ func (h *launcherAuthHandlers) handleSetup(w http.ResponseWriter, r *http.Reques
 			_, _ = w.Write([]byte(`{"error":"invalid setup token"}`))
 			return
 		}
+	} else {
+		currentPW := strings.TrimSpace(body.CurrentPassword)
+		if currentPW == "" {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":"current password is required and must be valid"}`))
+			return
+		}
+		ok, err := h.store.VerifyPassword(r.Context(), currentPW)
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			writeErrorf(w, "password verification failed: %v", err)
+			return
+		}
+		if !ok {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":"current password is required and must be valid"}`))
+			return
+		}
 	}
 
 	pw := strings.TrimSpace(body.Password)
@@ -393,6 +421,7 @@ func (h *launcherAuthHandlers) handleSetup(w http.ResponseWriter, r *http.Reques
 		}
 		// Password change invalidates every old session, including the caller's.
 		h.sessions.RevokeAll()
+		middleware.ClearLauncherDashboardSessionCookie(w, r, h.secureCookie)
 	} else {
 		created, err := h.store.InitializePassword(r.Context(), pw)
 		if err != nil {

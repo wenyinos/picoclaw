@@ -1,3 +1,5 @@
+import { launcherFetch } from "@/api/http"
+
 export interface MemoryEntry {
   id: string
   realm: string
@@ -475,9 +477,13 @@ export interface EmbeddingBackfillResult {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
+  const headers = new Headers(init?.headers)
+  if (!headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json")
+  }
+  const res = await launcherFetch(path, {
     ...init,
-    headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
+    headers,
   })
   if (!res.ok) {
     const text = await res.text()
@@ -498,25 +504,39 @@ export const memoryApi = {
       body: JSON.stringify(body),
     }),
   updateEntry: (id: string, body: Partial<MemoryEntry>) =>
-    request<MemoryEntry>(`/api/memory/entries/${id}`, {
-      method: "PUT",
-      body: JSON.stringify(body),
-    }),
+    request<MemoryEntry>(
+      `/api/memory/entries/${encodeURIComponent(String(id))}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(body),
+      },
+    ),
   archiveEntry: (id: string) =>
-    request<{ status: string }>(`/api/memory/entries/${id}/archive`, {
-      method: "POST",
-    }),
+    request<{ status: string }>(
+      `/api/memory/entries/${encodeURIComponent(String(id))}/archive`,
+      {
+        method: "POST",
+      },
+    ),
   restoreEntry: (id: string) =>
-    request<{ status: string }>(`/api/memory/entries/${id}/restore`, {
-      method: "POST",
-    }),
-  review: (kind = "pending") =>
-    request<{ entries: MemoryEntry[] }>(`/api/memory/review?kind=${kind}`),
+    request<{ status: string }>(
+      `/api/memory/entries/${encodeURIComponent(String(id))}/restore`,
+      {
+        method: "POST",
+      },
+    ),
+  review: (kind = "pending") => {
+    const q = new URLSearchParams({ kind }).toString()
+    return request<{ entries: MemoryEntry[] }>(`/api/memory/review?${q}`)
+  },
   resolveReview: (id: string, action: string, targetId?: string) =>
-    request<{ status: string }>(`/api/memory/review/${id}/resolve`, {
-      method: "POST",
-      body: JSON.stringify({ action, target_id: targetId }),
-    }),
+    request<{ status: string }>(
+      `/api/memory/review/${encodeURIComponent(String(id))}/resolve`,
+      {
+        method: "POST",
+        body: JSON.stringify({ action, target_id: targetId }),
+      },
+    ),
   relationship: () =>
     request<{ values: RelationshipValue[] }>("/api/memory/relationship"),
   setRelationship: (key: string, value: string, confidence = 0.9) =>
@@ -637,11 +657,13 @@ export const memoryApi = {
         body: JSON.stringify({ name, migrate, scope, confirm: true }),
       },
     ),
-  cancelRestore: (scope: "memory" | "full" = "memory") =>
-    request<MemoryRestoreStatus | FullRestoreStatus>(
-      `/api/memory/backups/restore?scope=${scope}`,
+  cancelRestore: (scope: "memory" | "full" = "memory") => {
+    const q = new URLSearchParams({ scope }).toString()
+    return request<MemoryRestoreStatus | FullRestoreStatus>(
+      `/api/memory/backups/restore?${q}`,
       { method: "DELETE" },
-    ),
+    )
+  },
   backfillEmbeddings: () =>
     request<EmbeddingBackfillResult>("/api/memory/embeddings/backfill", {
       method: "POST",
@@ -688,21 +710,24 @@ export const memoryApi = {
       relations: unknown[]
       operations: unknown[]
       clusters: string[]
-    }>(`/api/memory/entries/${id}/inspect`),
+    }>(`/api/memory/entries/${encodeURIComponent(String(id))}/inspect`),
   correctEntry: (id: string, body: Record<string, unknown>) =>
     request<{ action: string; entry?: MemoryEntry }>(
-      `/api/memory/entries/${id}/correct`,
+      `/api/memory/entries/${encodeURIComponent(String(id))}/correct`,
       { method: "POST", body: JSON.stringify(body) },
     ),
   forgetEntry: (id: string, dryRun = true, expectedRevision = 0) =>
-    request<MemoryForgetPreview>(`/api/memory/entries/${id}/forget`, {
-      method: "POST",
-      body: JSON.stringify({
-        dry_run: dryRun,
-        confirm: !dryRun,
-        expected_revision: expectedRevision,
-      }),
-    }),
+    request<MemoryForgetPreview>(
+      `/api/memory/entries/${encodeURIComponent(String(id))}/forget`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          dry_run: dryRun,
+          confirm: !dryRun,
+          expected_revision: expectedRevision,
+        }),
+      },
+    ),
   domains: () => request<{ domains: MemoryDomain[] }>("/api/memory/domains"),
   createDomain: (body: { domain_id: string; scope_key?: string }) =>
     request<MemoryDomain>("/api/memory/domains", {
@@ -728,34 +753,49 @@ export const memoryApi = {
       body: JSON.stringify(body),
     }),
   addClusterMembers: (id: string, entryIds: string[]) =>
-    request<{ added: number }>(`/api/memory/clusters/${id}/members`, {
-      method: "POST",
-      body: JSON.stringify({ entry_ids: entryIds }),
-    }),
+    request<{ added: number }>(
+      `/api/memory/clusters/${encodeURIComponent(String(id))}/members`,
+      {
+        method: "POST",
+        body: JSON.stringify({ entry_ids: entryIds }),
+      },
+    ),
   generateSummary: (id: string) =>
-    request<MemorySummaryVersion>(`/api/memory/clusters/${id}/summaries`, {
-      method: "POST",
-    }),
+    request<MemorySummaryVersion>(
+      `/api/memory/clusters/${encodeURIComponent(String(id))}/summaries`,
+      {
+        method: "POST",
+      },
+    ),
   summaries: (id: string) =>
     request<{ summaries: MemorySummaryVersion[] }>(
-      `/api/memory/clusters/${id}/summaries`,
+      `/api/memory/clusters/${encodeURIComponent(String(id))}/summaries`,
     ),
   summaryEvidence: (id: number) =>
-    request<{ entries: MemoryEntry[] }>(`/api/memory/summaries/${id}/evidence`),
-  commitments: (includeClosed = false) =>
-    request<{ commitments: MemoryCommitment[] }>(
-      `/api/memory/commitments?include_closed=${includeClosed}`,
+    request<{ entries: MemoryEntry[] }>(
+      `/api/memory/summaries/${encodeURIComponent(String(id))}/evidence`,
     ),
+  commitments: (includeClosed = false) => {
+    const q = new URLSearchParams({
+      include_closed: String(includeClosed),
+    }).toString()
+    return request<{ commitments: MemoryCommitment[] }>(
+      `/api/memory/commitments?${q}`,
+    )
+  },
   createCommitment: (body: Partial<MemoryCommitment>) =>
     request<MemoryCommitment>("/api/memory/commitments", {
       method: "POST",
       body: JSON.stringify(body),
     }),
   setCommitmentStatus: (id: string, status: string, evidence: string) =>
-    request<MemoryCommitment>(`/api/memory/commitments/${id}/status`, {
-      method: "POST",
-      body: JSON.stringify({ status, evidence }),
-    }),
+    request<MemoryCommitment>(
+      `/api/memory/commitments/${encodeURIComponent(String(id))}/status`,
+      {
+        method: "POST",
+        body: JSON.stringify({ status, evidence }),
+      },
+    ),
   jobs: () =>
     request<{
       jobs: MemoryJob[]
@@ -763,21 +803,30 @@ export const memoryApi = {
       receipts: Record<string, Record<string, number>>
     }>("/api/memory/jobs"),
   requeueJob: (id: string) =>
-    request<MemoryJob>(`/api/memory/jobs/${id}/requeue`, {
-      method: "POST",
-      body: JSON.stringify({ confirm: true }),
-    }),
-  recovery: () => request<MemoryRecoveryStatus>("/api/memory/recovery"),
-  plans: (status = "pending") =>
-    request<{ plans: MemoryChangePlan[] }>(
-      `/api/memory/plans?status=${status}`,
+    request<MemoryJob>(
+      `/api/memory/jobs/${encodeURIComponent(String(id))}/requeue`,
+      {
+        method: "POST",
+        body: JSON.stringify({ confirm: true }),
+      },
     ),
+  recovery: () => request<MemoryRecoveryStatus>("/api/memory/recovery"),
+  plans: (status = "pending") => {
+    const q = new URLSearchParams({ status }).toString()
+    return request<{ plans: MemoryChangePlan[] }>(`/api/memory/plans?${q}`)
+  },
   approvePlan: (id: string) =>
-    request<MemoryChangePlan>(`/api/memory/plans/${id}/approve`, {
-      method: "POST",
-    }),
+    request<MemoryChangePlan>(
+      `/api/memory/plans/${encodeURIComponent(String(id))}/approve`,
+      {
+        method: "POST",
+      },
+    ),
   rejectPlan: (id: string) =>
-    request<MemoryChangePlan>(`/api/memory/plans/${id}/reject`, {
-      method: "POST",
-    }),
+    request<MemoryChangePlan>(
+      `/api/memory/plans/${encodeURIComponent(String(id))}/reject`,
+      {
+        method: "POST",
+      },
+    ),
 }

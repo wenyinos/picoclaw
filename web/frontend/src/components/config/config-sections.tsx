@@ -3,6 +3,7 @@ import { useState } from "react"
 import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 
+import { launcherFetch } from "@/api/http"
 import {
   type CoreConfigForm,
   DM_SCOPE_OPTIONS,
@@ -947,7 +948,7 @@ export function ExecSection({ form, onFieldChange }: ExecSectionProps) {
 
     setIsLoading(true)
     try {
-      const res = await fetch("/api/config/test-command-patterns", {
+      const res = await launcherFetch("/api/config/test-command-patterns", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1257,25 +1258,47 @@ export function LauncherSection({
       </Field>
 
       {launcherForm.dashboardPassword.trim() !== "" && (
-        <Field
-          label={t("pages.config.dashboard_password_confirm")}
-          hint={t("pages.config.dashboard_password_confirm_hint")}
-          layout="setting-row"
-          controlClassName="md:max-w-md"
-        >
-          <Input
-            type="password"
-            value={launcherForm.dashboardPasswordConfirm}
-            disabled={disabled}
-            autoComplete="new-password"
-            placeholder={t(
-              "pages.config.dashboard_password_confirm_placeholder",
-            )}
-            onChange={(e) =>
-              onFieldChange("dashboardPasswordConfirm", e.target.value)
-            }
-          />
-        </Field>
+        <>
+          <Field
+            label={t("pages.config.dashboard_current_password")}
+            hint={t("pages.config.dashboard_current_password_hint")}
+            layout="setting-row"
+            controlClassName="md:max-w-md"
+          >
+            <Input
+              type="password"
+              value={launcherForm.dashboardCurrentPassword}
+              disabled={disabled}
+              autoComplete="current-password"
+              placeholder={t(
+                "pages.config.dashboard_current_password_placeholder",
+              )}
+              onChange={(e) =>
+                onFieldChange("dashboardCurrentPassword", e.target.value)
+              }
+            />
+          </Field>
+
+          <Field
+            label={t("pages.config.dashboard_password_confirm")}
+            hint={t("pages.config.dashboard_password_confirm_hint")}
+            layout="setting-row"
+            controlClassName="md:max-w-md"
+          >
+            <Input
+              type="password"
+              value={launcherForm.dashboardPasswordConfirm}
+              disabled={disabled}
+              autoComplete="new-password"
+              placeholder={t(
+                "pages.config.dashboard_password_confirm_placeholder",
+              )}
+              onChange={(e) =>
+                onFieldChange("dashboardPasswordConfirm", e.target.value)
+              }
+            />
+          </Field>
+        </>
       )}
 
       <SwitchCardField

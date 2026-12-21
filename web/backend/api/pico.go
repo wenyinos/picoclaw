@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httputil"
-	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
@@ -213,9 +212,13 @@ func (h *Handler) handleGetPicoInfo(w http.ResponseWriter, r *http.Request) {
 //
 //	POST /api/pico/token
 func (h *Handler) handleRegenPicoToken(w http.ResponseWriter, r *http.Request) {
-	token := generateSecureToken()
+	token, err := generateSecureToken()
+	if err != nil {
+		http.Error(w, "Failed to generate secure token", http.StatusInternalServerError)
+		return
+	}
 	var savedCfg config.Config
-	err := h.updateConfigLocked(r.Context(), func(cfg *config.Config) error {
+	err = h.updateConfigLocked(r.Context(), func(cfg *config.Config) error {
 		if bc := cfg.Channels.GetByType(config.ChannelPico); bc != nil {
 			decoded, err := bc.GetDecoded()
 			if err == nil && decoded != nil {
@@ -258,7 +261,11 @@ func (h *Handler) EnsurePicoChannel() (bool, error) {
 		if decoded, err := bc.GetDecoded(); err == nil && decoded != nil {
 			if picoCfg, ok := decoded.(*config.PicoSettings); ok {
 				if picoCfg.Token.String() == "" {
-					picoCfg.Token = *config.NewSecureString(generateSecureToken())
+					token, err := generateSecureToken()
+					if err != nil {
+						return fmt.Errorf("failed to generate secure token: %w", err)
+					}
+					picoCfg.Token = *config.NewSecureString(token)
 					changed = true
 				}
 			}
@@ -294,12 +301,11 @@ func (h *Handler) handlePicoSetup(w http.ResponseWriter, r *http.Request) {
 	h.writePicoInfoResponse(w, r, cfg, &changed)
 }
 
-// generateSecureToken creates a random 32-character hex string.
-func generateSecureToken() string {
+// generateSecureToken creates a cryptographically random 32-character hex string.
+func generateSecureToken() (string, error) {
 	b := make([]byte, 16)
 	if _, err := rand.Read(b); err != nil {
-		// Fallback to something pseudo-random if crypto/rand fails
-		return fmt.Sprintf("%032x", time.Now().UnixNano())
+		return "", fmt.Errorf("crypto/rand failed: %w", err)
 	}
-	return hex.EncodeToString(b)
+	return hex.EncodeToString(b), nil
 }

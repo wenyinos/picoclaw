@@ -19,6 +19,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
 const (
@@ -124,12 +125,12 @@ func (c *apiClient) accessToken(ctx context.Context) (string, error) {
 		url.QueryEscape(c.corpID) + "&corpsecret=" + url.QueryEscape(c.secret)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return "", fmt.Errorf("%w: build token request: %v", channels.ErrTemporary, err)
+		return "", fmt.Errorf("%w: build token request: %s", channels.ErrTemporary, utils.SanitizeErrorForLog(err))
 	}
 
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("%w: request token: %v", channels.ErrTemporary, err)
+		return "", fmt.Errorf("%w: request token: %s", channels.ErrTemporary, utils.SanitizeErrorForLog(err))
 	}
 	defer resp.Body.Close()
 
@@ -240,13 +241,13 @@ func (c *apiClient) uploadMedia(ctx context.Context, kind, localPath, filename s
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, &buf)
 	if err != nil {
-		return "", fmt.Errorf("%w: build upload request: %v", channels.ErrSendFailed, err)
+		return "", fmt.Errorf("%w: build upload request: %s", channels.ErrSendFailed, utils.SanitizeErrorForLog(err))
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("%w: upload media: %v", channels.ErrTemporary, err)
+		return "", fmt.Errorf("%w: upload media: %s", channels.ErrTemporary, utils.SanitizeErrorForLog(err))
 	}
 	defer resp.Body.Close()
 
@@ -289,11 +290,11 @@ func (c *apiClient) downloadMedia(ctx context.Context, mediaID string) ([]byte, 
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return nil, "", "", fmt.Errorf("%w: build media request: %v", channels.ErrSendFailed, err)
+		return nil, "", "", fmt.Errorf("%w: build media request: %s", channels.ErrSendFailed, utils.SanitizeErrorForLog(err))
 	}
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return nil, "", "", fmt.Errorf("%w: download media: %v", channels.ErrTemporary, err)
+		return nil, "", "", fmt.Errorf("%w: download media: %s", channels.ErrTemporary, utils.SanitizeErrorForLog(err))
 	}
 	defer resp.Body.Close()
 
@@ -337,13 +338,13 @@ func (c *apiClient) postJSON(ctx context.Context, op, endpoint string, payload a
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("%w: build %s request: %v", channels.ErrSendFailed, op, err)
+		return fmt.Errorf("%w: build %s request: %s", channels.ErrSendFailed, op, utils.SanitizeErrorForLog(err))
 	}
 	req.Header.Set("Content-Type", "application/json; charset=utf-8")
 
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("%w: %s request: %v", channels.ErrTemporary, op, err)
+		return fmt.Errorf("%w: %s request: %s", channels.ErrTemporary, op, utils.SanitizeErrorForLog(err))
 	}
 	defer resp.Body.Close()
 

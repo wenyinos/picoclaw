@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -878,7 +879,7 @@ func (h *Handler) handleUpdateModel(w http.ResponseWriter, r *http.Request) {
 	normalizeStoredModelProviders(cfg)
 	normalizeDefaultChainReferences(cfg)
 
-	logger.Debugf("update model config: %#v", mc.ModelConfig)
+	logger.Debugf("update model config: index=%d model_name=%q model=%q", idx, mc.ModelName, mc.Model)
 
 	if err := config.SaveConfig(h.configPath, cfg); err != nil {
 		http.Error(w, fmt.Sprintf("Failed to save config: %v", err), http.StatusInternalServerError)
@@ -1263,6 +1264,133 @@ func fetchUpstreamModels(ctx context.Context, provider, apiBase, apiKey string) 
 	}
 }
 
+const maxModelFetchResponseBytes = 4 << 20
+
+var (
+	blockedMetadataCIDRs = mustParseCIDRs(
+		"169.254.0.0/16", // IPv4 link-local / cloud metadata (e.g. 169.254.169.254)
+		"fe80::/10",      // IPv6 link-local
+	)
+	modelFetchClientOnce sync.Once
+	modelFetchClient     *http.Client
+)
+
+func mustParseCIDRs(cidrs ...string) []*net.IPNet {
+	nets := make([]*net.IPNet, 0, len(cidrs))
+	for _, raw := range cidrs {
+		_, ipNet, err := net.ParseCIDR(raw)
+		if err != nil {
+			panic(err)
+		}
+		nets = append(nets, ipNet)
+	}
+	return nets
+}
+
+func isBlockedMetadataIP(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	for _, ipNet := range blockedMetadataCIDRs {
+		if ipNet.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+func validateModelFetchURL(ctx context.Context, u *url.URL) error {
+	if u == nil {
+		return fmt.Errorf("invalid target URL")
+	}
+	host := u.Hostname()
+	if host == "" {
+		return fmt.Errorf("invalid target host")
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if isBlockedMetadataIP(ip) {
+			return fmt.Errorf("blocked link-local or metadata address")
+		}
+		return nil
+	}
+	// Resolve only when connecting directly or validating before proxy handoff.
+	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil {
+		return nil
+	}
+	for _, ipAddr := range ips {
+		if isBlockedMetadataIP(ipAddr.IP) {
+			return fmt.Errorf("blocked link-local or metadata address")
+		}
+	}
+	return nil
+}
+
+type ssrfGuardRoundTripper struct {
+	base http.RoundTripper
+}
+
+func (rt *ssrfGuardRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	if err := validateModelFetchURL(req.Context(), req.URL); err != nil {
+		return nil, err
+	}
+	return rt.base.RoundTrip(req)
+}
+
+// modelFetchHTTPClient returns a dedicated HTTP client for upstream model
+// listing. It permits loopback and LAN hosts (e.g. local Ollama/vLLM) while
+// blocking link-local / cloud metadata addresses and unsafe redirects.
+func modelFetchHTTPClient() *http.Client {
+	modelFetchClientOnce.Do(func() {
+		dialer := &net.Dialer{
+			Timeout:   10 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}
+		transport := http.DefaultTransport.(*http.Transport).Clone()
+		transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, fmt.Errorf("invalid target address: %w", err)
+			}
+			if ip := net.ParseIP(host); ip != nil {
+				if isBlockedMetadataIP(ip) {
+					return nil, fmt.Errorf("blocked link-local or metadata address")
+				}
+				return dialer.DialContext(ctx, network, addr)
+			}
+			ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+			if err != nil {
+				return nil, err
+			}
+			if len(ips) == 0 {
+				return nil, fmt.Errorf("failed to resolve host")
+			}
+			for _, ipAddr := range ips {
+				if isBlockedMetadataIP(ipAddr.IP) {
+					return nil, fmt.Errorf("blocked link-local or metadata address")
+				}
+			}
+			return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), port))
+		}
+		modelFetchClient = &http.Client{
+			Timeout:   15 * time.Second,
+			Transport: &ssrfGuardRoundTripper{base: transport},
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				if len(via) >= 5 {
+					return fmt.Errorf("too many redirects")
+				}
+				if len(via) > 0 && !strings.EqualFold(req.URL.Host, via[0].URL.Host) {
+					req.Header.Del("Authorization")
+					req.Header.Del("x-api-key")
+					return fmt.Errorf("cross-origin redirect rejected")
+				}
+				return validateModelFetchURL(req.Context(), req.URL)
+			},
+		}
+	})
+	return modelFetchClient
+}
+
 func fetchNearAIModels(ctx context.Context, fetchURL, apiKey string) ([]upstreamModel, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fetchURL, nil)
 	if err != nil {
@@ -1272,14 +1400,14 @@ func fetchNearAIModels(ctx context.Context, fetchURL, apiKey string) ([]upstream
 		req.Header.Set("Authorization", "Bearer "+apiKey)
 	}
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := modelFetchHTTPClient().Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("nearai returned status %d", resp.StatusCode)
+		return nil, fmt.Errorf("upstream returned HTTP %d", resp.StatusCode)
 	}
 
 	var parsed struct {
@@ -1291,7 +1419,7 @@ func fetchNearAIModels(ctx context.Context, fetchURL, apiKey string) ([]upstream
 			} `json:"metadata"`
 		} `json:"models"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxModelFetchResponseBytes)).Decode(&parsed); err != nil {
 		return nil, err
 	}
 
@@ -1319,17 +1447,17 @@ func fetchOpenAICompatibleModels(ctx context.Context, fetchURL, apiKey string) (
 		req.Header.Set("Authorization", "Bearer "+apiKey)
 	}
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := modelFetchHTTPClient().Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("upstream returned status %d", resp.StatusCode)
+		return nil, fmt.Errorf("upstream returned HTTP %d", resp.StatusCode)
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxModelFetchResponseBytes))
 	if err != nil {
 		return nil, fmt.Errorf("read response: %w", err)
 	}
@@ -1368,11 +1496,7 @@ func fetchOpenAICompatibleModels(ctx context.Context, fetchURL, apiKey string) (
 		return models, nil
 	}
 
-	preview := body
-	if len(preview) > 256 {
-		preview = preview[:256]
-	}
-	return nil, fmt.Errorf("decode response: unrecognized shape: %s", strings.TrimSpace(string(preview)))
+	return nil, fmt.Errorf("decode response: unrecognized shape")
 }
 
 func fetchOllamaModels(ctx context.Context, fetchURL string) ([]upstreamModel, error) {
@@ -1381,14 +1505,14 @@ func fetchOllamaModels(ctx context.Context, fetchURL string) ([]upstreamModel, e
 		return nil, err
 	}
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := modelFetchHTTPClient().Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("ollama returned status %d", resp.StatusCode)
+		return nil, fmt.Errorf("upstream returned HTTP %d", resp.StatusCode)
 	}
 
 	var parsed struct {
@@ -1397,7 +1521,7 @@ func fetchOllamaModels(ctx context.Context, fetchURL string) ([]upstreamModel, e
 			Model string `json:"model"`
 		} `json:"models"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxModelFetchResponseBytes)).Decode(&parsed); err != nil {
 		return nil, err
 	}
 

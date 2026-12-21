@@ -527,7 +527,7 @@ func DefaultConfig() *Config {
 			ModelName:         "",
 			TTSModelName:      "",
 			EchoTranscription: false,
-			ElevenLabsAPIKey:  "",
+			ElevenLabsAPIKey:  SecureString{},
 		},
 		Memory: MemoryConfig{
 			Enabled:               true,

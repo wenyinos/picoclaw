@@ -10,6 +10,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { toSafeHttpUrl } from "@/lib/safe-url"
 
 interface SkillCardProps {
   skill: SkillSupportItem
@@ -68,16 +69,25 @@ export function SkillCard({ skill, onView, onDelete }: SkillCardProps) {
         </div>
       </CardHeader>
       <CardContent>
-        {skill.registry_url ? (
-          <a
-            href={skill.registry_url}
-            target="_blank"
-            rel="noreferrer"
-            className="text-primary/80 hover:text-primary inline-flex items-center text-xs transition-colors hover:underline hover:underline-offset-4"
-          >
-            {skill.registry_url}
-          </a>
-        ) : null}
+        {skill.registry_url
+          ? (() => {
+              const safeRegistryUrl = toSafeHttpUrl(skill.registry_url)
+              return safeRegistryUrl ? (
+                <a
+                  href={safeRegistryUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-primary/80 hover:text-primary inline-flex items-center text-xs transition-colors hover:underline hover:underline-offset-4"
+                >
+                  {skill.registry_url}
+                </a>
+              ) : (
+                <span className="text-muted-foreground inline-flex items-center text-xs">
+                  {skill.registry_url}
+                </span>
+              )
+            })()
+          : null}
       </CardContent>
     </Card>
   )

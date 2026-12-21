@@ -382,3 +382,75 @@ func TestChannelAgentBindingRejectsUnknownAgent(t *testing.T) {
 		t.Fatalf("status = %d, want 400, body=%s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestHandleGetChannelConfig_MultiBotInstanceMasksSecrets(t *testing.T) {
+	configPath, cleanup := setupOAuthTestEnv(t)
+	defer cleanup()
+
+	h := NewHandler(configPath)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	createReq := httptest.NewRequest(
+		http.MethodPost,
+		"/api/channels/instances",
+		bytes.NewBufferString(`{"name":"feishu_work","type":"feishu"}`),
+	)
+	createReq.Header.Set("Content-Type", "application/json")
+	createRec := httptest.NewRecorder()
+	mux.ServeHTTP(createRec, createReq)
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("POST /api/channels/instances status = %d, want %d, body=%s",
+			createRec.Code, http.StatusCreated, createRec.Body.String())
+	}
+
+	cfg, err := config.LoadConfig(configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig() error = %v", err)
+	}
+	bc := cfg.Channels["feishu_work"]
+	if bc == nil {
+		t.Fatal("missing feishu_work instance in config")
+	}
+	if bc.Type != config.ChannelFeishu {
+		t.Fatalf("feishu_work.Type = %q, want %q", bc.Type, config.ChannelFeishu)
+	}
+	decoded, err := bc.GetDecoded()
+	if err != nil || decoded == nil {
+		t.Fatalf("GetDecoded() = %v, %v", decoded, err)
+	}
+	fcfg := decoded.(*config.FeishuSettings)
+	fcfg.AppID = "cli_work_app"
+	fcfg.AppSecret = *config.NewSecureString("feishu-work-super-secret")
+	if err := config.SaveConfig(configPath, cfg); err != nil {
+		t.Fatalf("SaveConfig() error = %v", err)
+	}
+
+	getReq := httptest.NewRequest(http.MethodGet, "/api/channels/feishu_work/config", nil)
+	getRec := httptest.NewRecorder()
+	mux.ServeHTTP(getRec, getReq)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("GET /api/channels/feishu_work/config status = %d, want %d, body=%s",
+			getRec.Code, http.StatusOK, getRec.Body.String())
+	}
+	if strings.Contains(getRec.Body.String(), "feishu-work-super-secret") {
+		t.Fatalf("response leaked multi-bot secret: %s", getRec.Body.String())
+	}
+
+	var resp struct {
+		Config            map[string]any `json:"config"`
+		ConfiguredSecrets []string       `json:"configured_secrets"`
+	}
+	if err := json.Unmarshal(getRec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v", err)
+	}
+	if got := resp.Config["app_id"]; got != "cli_work_app" {
+		t.Fatalf("config.app_id = %#v, want %q", got, "cli_work_app")
+	}
+	if _, exists := resp.Config["app_secret"]; exists {
+		t.Fatalf("config should omit app_secret, got %#v", resp.Config["app_secret"])
+	}
+	if len(resp.ConfiguredSecrets) != 1 || resp.ConfiguredSecrets[0] != "app_secret" {
+		t.Fatalf("configured_secrets = %#v, want [\"app_secret\"]", resp.ConfiguredSecrets)
+	}
+}

@@ -3,6 +3,7 @@ import {
   Fragment,
   type ReactNode,
   cloneElement,
+  createElement,
   isValidElement,
 } from "react"
 
@@ -128,98 +129,127 @@ export function extractCodeBlockRenderState(children: ReactNode): {
   }
 }
 
-function mergeNodeLineGroups(
-  currentLines: Node[][],
-  nextLines: Node[][],
-): Node[][] {
-  if (nextLines.length === 0) {
-    return currentLines
-  }
-
-  const mergedLines = currentLines.map((line) => [...line])
-  mergedLines[mergedLines.length - 1].push(...nextLines[0])
-
-  for (const line of nextLines.slice(1)) {
-    mergedLines.push([...line])
-  }
-
-  return mergedLines
-}
-
-function splitDomNodeIntoLines(node: Node, ownerDocument: Document): Node[][] {
-  if (node.nodeType === Node.TEXT_NODE) {
-    return (node.textContent ?? "")
-      .split("\n")
-      .map((line) =>
-        line.length > 0 ? [ownerDocument.createTextNode(line)] : [],
-      )
-  }
-
-  if (node.nodeType !== Node.ELEMENT_NODE) {
-    return [[]]
-  }
-
-  const element = node as Element
-  if (element.tagName.toLowerCase() === "br") {
-    return [[], []]
-  }
-
-  const childLines = splitHighlightedHtmlIntoNodeLines(
-    Array.from(element.childNodes),
-    ownerDocument,
-  )
-
-  return childLines.map((lineChildren) => {
-    const clonedElement = element.cloneNode(false)
-    for (const child of lineChildren) {
-      clonedElement.appendChild(child)
-    }
-
-    return [clonedElement]
-  })
-}
-
-function splitHighlightedHtmlIntoNodeLines(
-  nodes: Node[],
-  ownerDocument: Document,
-): Node[][] {
-  let lines: Node[][] = [[]]
-
-  for (const node of nodes) {
-    lines = mergeNodeLineGroups(
-      lines,
-      splitDomNodeIntoLines(node, ownerDocument),
-    )
-  }
-
-  return lines
-}
-
 export function splitCodeIntoLines(code: string): string[] {
   return code.split("\n")
 }
 
-export function splitHighlightedHtmlIntoLines(
-  highlightedHtml: string,
-): string[] {
-  if (typeof document === "undefined") {
-    return splitCodeIntoLines(highlightedHtml)
+function appendTokenToLines(
+  lines: ReactNode[][],
+  text: string,
+  className: string | null,
+  keyCounter: { value: number },
+): void {
+  const parts = text.split("\n")
+  for (let idx = 0; idx < parts.length; idx++) {
+    if (idx > 0) {
+      lines.push([])
+    }
+    const part = parts[idx]
+    if (part.length === 0) {
+      continue
+    }
+    const currentLine = lines[lines.length - 1]
+    if (className) {
+      keyCounter.value += 1
+      currentLine.push(
+        createElement(
+          "span",
+          { key: `tok-${keyCounter.value}`, className },
+          part,
+        ),
+      )
+    } else {
+      currentLine.push(part)
+    }
   }
+}
 
-  const container = document.createElement("div")
-  container.innerHTML = highlightedHtml
+export function tokenizeJsonToLines(code: string): ReactNode[][] {
+  const lines: ReactNode[][] = [[]]
+  const keyCounter = { value: 0 }
+  const len = code.length
+  let i = 0
 
-  return splitHighlightedHtmlIntoNodeLines(
-    Array.from(container.childNodes),
-    document,
-  ).map((lineNodes) => {
-    const lineContainer = document.createElement("div")
-    for (const node of lineNodes) {
-      lineContainer.appendChild(node)
+  while (i < len) {
+    const ch = code[i]
+
+    if (ch === '"') {
+      const start = i
+      i += 1
+      while (i < len) {
+        const cur = code[i]
+        if (cur === "\\") {
+          i += i + 1 < len ? 2 : 1
+          continue
+        }
+        if (cur === '"') {
+          i += 1
+          break
+        }
+        i += 1
+      }
+      const token = code.slice(start, i)
+      let lookahead = i
+      while (
+        lookahead < len &&
+        (code[lookahead] === " " ||
+          code[lookahead] === "\t" ||
+          code[lookahead] === "\r" ||
+          code[lookahead] === "\n")
+      ) {
+        lookahead += 1
+      }
+      const className = code[lookahead] === ":" ? "hljs-attr" : "hljs-string"
+      appendTokenToLines(lines, token, className, keyCounter)
+      continue
     }
 
-    return lineContainer.innerHTML
-  })
+    if (ch === "-" || (ch >= "0" && ch <= "9")) {
+      const numMatch = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(
+        code.slice(i),
+      )
+      if (numMatch) {
+        appendTokenToLines(lines, numMatch[0], "hljs-number", keyCounter)
+        i += numMatch[0].length
+        continue
+      }
+    }
+
+    if (ch === "t" || ch === "f" || ch === "n") {
+      const litMatch = /^(?:true|false|null)(?![A-Za-z0-9_])/.exec(
+        code.slice(i),
+      )
+      if (litMatch) {
+        appendTokenToLines(lines, litMatch[0], "hljs-literal", keyCounter)
+        i += litMatch[0].length
+        continue
+      }
+    }
+
+    if (ch === "\n") {
+      lines.push([])
+      i += 1
+      continue
+    }
+
+    const start = i
+    i += 1
+    while (
+      i < len &&
+      code[i] !== '"' &&
+      code[i] !== "\n" &&
+      code[i] !== "-" &&
+      !(code[i] >= "0" && code[i] <= "9") &&
+      code[i] !== "t" &&
+      code[i] !== "f" &&
+      code[i] !== "n"
+    ) {
+      i += 1
+    }
+    appendTokenToLines(lines, code.slice(start, i), null, keyCounter)
+  }
+
+  return lines
 }
 
 export function trimTrailingEmptyStringLine(lines: string[]): string[] {

@@ -100,7 +100,7 @@ func (r *RetrievalEngine) Store() *Store {
 func NewEngine(config Config, completeFn CompleteFn) (*Engine, error) {
 	dir := filepath.Dir(config.DBPath)
 	if dir != "" && dir != "." {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, fmt.Errorf("create db directory: %w", err)
 		}
 	}
@@ -127,6 +127,15 @@ func NewEngine(config Config, completeFn CompleteFn) (*Engine, error) {
 	if err := runSchema(db); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("migrations: %w", err)
+	}
+
+	if config.DBPath != "" && config.DBPath != ":memory:" && !strings.HasPrefix(config.DBPath, "file:") {
+		if err := os.Chmod(config.DBPath, 0o600); err != nil {
+			logger.WarnCF("seahorse", "failed to tighten db file permissions", map[string]any{
+				"path":  config.DBPath,
+				"error": err.Error(),
+			})
+		}
 	}
 
 	store := &Store{db: db}

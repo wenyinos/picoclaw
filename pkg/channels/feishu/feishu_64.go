@@ -692,10 +692,11 @@ func (c *FeishuChannel) handleMessageReceive(ctx context.Context, event *larkim.
 	}
 
 	logger.InfoCF("feishu", "Feishu message received", map[string]any{
-		"sender_id":  senderID,
-		"chat_id":    chatID,
-		"message_id": messageID,
-		"preview":    utils.Truncate(content, 80),
+		"sender_id":   senderID,
+		"chat_id":     chatID,
+		"message_id":  messageID,
+		"content_len": len(content),
+		"media_count": len(mediaRefs),
 	})
 	logger.InfoCF("feishu", "Feishu reply linkage", map[string]any{
 		"message_id": messageID,

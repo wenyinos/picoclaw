@@ -308,7 +308,7 @@ func TestLauncherAuthSetupRequiresSessionWhenInitialized(t *testing.T) {
 	}
 	cookie := sessionCookieFrom(t, loginRec)
 
-	rec = postJSON(t, mux, "/api/auth/setup", `{"password":"new-password","confirm":"new-password"}`, cookie)
+	rec = postJSON(t, mux, "/api/auth/setup", `{"current_password":"old-password","password":"new-password","confirm":"new-password"}`, cookie)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("setup with session code = %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -317,6 +317,15 @@ func TestLauncherAuthSetupRequiresSessionWhenInitialized(t *testing.T) {
 	}
 	if sessions.Valid(cookie.Value) {
 		t.Fatal("password change should revoke existing dashboard sessions")
+	}
+	var cleared bool
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == middleware.LauncherDashboardCookieName && c.MaxAge < 0 {
+			cleared = true
+		}
+	}
+	if !cleared {
+		t.Fatalf("password change should clear session cookie, got %#v", rec.Result().Cookies())
 	}
 }
 
@@ -375,7 +384,7 @@ func TestLauncherAuthLogoutAndPasswordChangeSessionRevocation(t *testing.T) {
 	}
 
 	changeRec := postJSON(t, handler, "/api/auth/setup",
-		`{"password":"new-dashboard-password","confirm":"new-dashboard-password"}`, second)
+		`{"current_password":"`+password+`","password":"new-dashboard-password","confirm":"new-dashboard-password"}`, second)
 	if changeRec.Code != http.StatusOK {
 		t.Fatalf("change password code = %d body=%s", changeRec.Code, changeRec.Body.String())
 	}
@@ -474,6 +483,63 @@ func TestLauncherAuthLoginRateLimit(t *testing.T) {
 	mux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("11th attempt: want 429 got %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestLauncherAuthSetupCurrentPasswordAndRateLimit(t *testing.T) {
+	store := &fakePasswordStore{initialized: true, password: "old-password"}
+	mux, _ := newAuthTestMux(LauncherAuthRouteOpts{
+		PasswordStore: store,
+	})
+
+	loginRec := postJSON(t, mux, "/api/auth/login", `{"password":"old-password"}`, nil)
+	if loginRec.Code != http.StatusOK {
+		t.Fatalf("login code = %d body=%s", loginRec.Code, loginRec.Body.String())
+	}
+	cookie := sessionCookieFrom(t, loginRec)
+
+	// Missing current_password -> 401
+	rec := postJSON(t, mux, "/api/auth/setup", `{"password":"new-password","confirm":"new-password"}`, cookie)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("missing current_password: want 401 got %d %s", rec.Code, rec.Body.String())
+	}
+	if store.password != "old-password" {
+		t.Fatalf("password must not change without current_password")
+	}
+
+	// Wrong current_password -> 401
+	rec = postJSON(t, mux, "/api/auth/setup", `{"current_password":"wrong-password","password":"new-password","confirm":"new-password"}`, cookie)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong current_password: want 401 got %d %s", rec.Code, rec.Body.String())
+	}
+	if store.password != "old-password" {
+		t.Fatalf("password must not change with wrong current_password")
+	}
+
+	// Exhaust remaining rate-limit slots on /api/auth/setup -> 429 with Retry-After.
+	const ip = "198.51.100.7:8888"
+	for i := 0; i < loginAttemptsPerIP; i++ {
+		r := httptest.NewRequest(http.MethodPost, "/api/auth/setup", strings.NewReader(`{"password":"new-password","confirm":"new-password"}`))
+		r.Header.Set("Content-Type", "application/json")
+		r.RemoteAddr = ip
+		r.AddCookie(cookie)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code != http.StatusUnauthorized {
+			t.Fatalf("setup iter %d: want 401 got %d %s", i, w.Code, w.Body.String())
+		}
+	}
+	r := httptest.NewRequest(http.MethodPost, "/api/auth/setup", strings.NewReader(`{"password":"new-password","confirm":"new-password"}`))
+	r.Header.Set("Content-Type", "application/json")
+	r.RemoteAddr = ip
+	r.AddCookie(cookie)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, r)
+	if w.Code != http.StatusTooManyRequests {
+		t.Fatalf("setup 11th attempt: want 429 got %d %s", w.Code, w.Body.String())
+	}
+	if w.Header().Get("Retry-After") == "" {
+		t.Fatal("429 response should include Retry-After header")
 	}
 }
 

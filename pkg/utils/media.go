@@ -1,12 +1,14 @@
 package utils
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -15,6 +17,67 @@ import (
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/media"
 )
+
+var (
+	telegramBotPathPattern  = regexp.MustCompile(`(?i)/bot[^/\s?#]+/`)
+	telegramBotTokenPattern = regexp.MustCompile(`(?i)\bbot\d+:[^\s/?#&]+`)
+	sensitiveQueryPattern   = regexp.MustCompile(`(?i)(corpsecret|appsecret|access_token|token|secret|api_key)=([^&\s"'` + "`" + `]*)`)
+)
+
+// SanitizeURLForLog strips credentials, query parameters, fragments, and
+// Telegram bot token path segments before writing a URL to logs or errors.
+func SanitizeURLForLog(rawURL string) string {
+	trimmed := strings.TrimSpace(rawURL)
+	if trimmed == "" {
+		return ""
+	}
+
+	parsed, err := url.Parse(trimmed)
+	if err != nil {
+		sanitized := trimmed
+		if idx := strings.IndexAny(sanitized, "?#"); idx >= 0 {
+			sanitized = sanitized[:idx]
+		}
+		sanitized = telegramBotPathPattern.ReplaceAllString(sanitized, "/bot[REDACTED]/")
+		sanitized = telegramBotTokenPattern.ReplaceAllString(sanitized, "bot[REDACTED]")
+		return Truncate(sanitized, 128)
+	}
+
+	parsed.User = nil
+	parsed.RawQuery = ""
+	parsed.ForceQuery = false
+	parsed.Fragment = ""
+	parsed.RawFragment = ""
+
+	sanitized := parsed.String()
+	sanitized = telegramBotPathPattern.ReplaceAllString(sanitized, "/bot[REDACTED]/")
+	sanitized = telegramBotTokenPattern.ReplaceAllString(sanitized, "bot[REDACTED]")
+	return sanitized
+}
+
+// SanitizeErrorForLog redacts sensitive URLs, query parameters, and Telegram
+// bot tokens from errors before logging or returning them across boundaries.
+func SanitizeErrorForLog(err error) string {
+	if err == nil {
+		return ""
+	}
+
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return fmt.Sprintf(
+			"%s %q: %s",
+			urlErr.Op,
+			SanitizeURLForLog(urlErr.URL),
+			SanitizeErrorForLog(urlErr.Err),
+		)
+	}
+
+	msg := err.Error()
+	msg = telegramBotPathPattern.ReplaceAllString(msg, "/bot[REDACTED]/")
+	msg = telegramBotTokenPattern.ReplaceAllString(msg, "bot[REDACTED]")
+	msg = sensitiveQueryPattern.ReplaceAllString(msg, "$1=[REDACTED]")
+	return msg
+}
 
 var audioExtensions = []string{".mp3", ".wav", ".ogg", ".m4a", ".flac", ".aac", ".wma"}
 
@@ -136,7 +199,7 @@ func DownloadFile(urlStr, filename string, opts DownloadOptions) string {
 	req, err := http.NewRequest(http.MethodGet, urlStr, nil)
 	if err != nil {
 		logger.ErrorCF(opts.LoggerPrefix, "Failed to create download request", map[string]any{
-			"error": err.Error(),
+			"error": SanitizeErrorForLog(err),
 		})
 		return ""
 	}
@@ -152,8 +215,8 @@ func DownloadFile(urlStr, filename string, opts DownloadOptions) string {
 	resp, err := client.Do(req)
 	if err != nil {
 		logger.ErrorCF(opts.LoggerPrefix, "Failed to download file", map[string]any{
-			"error": err.Error(),
-			"url":   urlStr,
+			"error": SanitizeErrorForLog(err),
+			"url":   SanitizeURLForLog(urlStr),
 		})
 		return ""
 	}
@@ -162,7 +225,7 @@ func DownloadFile(urlStr, filename string, opts DownloadOptions) string {
 	if resp.StatusCode != http.StatusOK {
 		logger.ErrorCF(opts.LoggerPrefix, "File download returned non-200 status", map[string]any{
 			"status": resp.StatusCode,
-			"url":    urlStr,
+			"url":    SanitizeURLForLog(urlStr),
 		})
 		return ""
 	}

@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
 const (
@@ -82,7 +84,7 @@ func (a *apiClient) accessToken(ctx context.Context) (string, error) {
 
 	body, status, err := a.doRequest(ctx, http.MethodGet, endpoint, "", nil, "")
 	if err != nil {
-		return "", fmt.Errorf("dingtalk gettoken: %w", err)
+		return "", fmt.Errorf("dingtalk gettoken: %s", utils.SanitizeErrorForLog(err))
 	}
 
 	var resp struct {
@@ -166,7 +168,7 @@ func (a *apiClient) uploadMedia(
 	)
 	body, status, err := a.doRequest(ctx, http.MethodPost, endpoint, "", &buf, writer.FormDataContentType())
 	if err != nil {
-		return "", fmt.Errorf("dingtalk media upload: %w", err)
+		return "", fmt.Errorf("dingtalk media upload: %s", utils.SanitizeErrorForLog(err))
 	}
 	if status < 200 || status >= 300 {
 		return "", fmt.Errorf("dingtalk media upload: HTTP %d: %s", status, truncateBody(body))
@@ -347,7 +349,7 @@ func (a *apiClient) doRequest(
 ) ([]byte, int, error) {
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, body)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, fmt.Errorf("%s", utils.SanitizeErrorForLog(err))
 	}
 	req.Header.Set("Accept", "application/json")
 	if token != "" {
@@ -359,7 +361,7 @@ func (a *apiClient) doRequest(
 
 	resp, err := a.httpClient.Do(req)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, fmt.Errorf("%s", utils.SanitizeErrorForLog(err))
 	}
 	defer resp.Body.Close()
 

@@ -1,6 +1,4 @@
 import { IconCheck, IconChevronDown, IconCopy } from "@tabler/icons-react"
-import hljs from "highlight.js/lib/core"
-import json from "highlight.js/lib/languages/json"
 import { useAtom } from "jotai"
 import {
   type CSSProperties,
@@ -20,16 +18,14 @@ import {
   extractCodeBlockFromPreNode,
   extractCodeBlockRenderState,
   splitCodeIntoLines,
-  splitHighlightedHtmlIntoLines,
   splitRenderedCodeContentIntoLines,
+  tokenizeJsonToLines,
   trimTrailingEmptyRenderedCodeLine,
   trimTrailingEmptyStringLine,
 } from "./message-code-block.utils"
 
 const CODE_LABEL_FONT_FAMILY =
   'ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", monospace'
-
-hljs.registerLanguage("json", json)
 
 interface MessageCodeBlockProps {
   code: string
@@ -43,18 +39,6 @@ interface MessageCodeBlockProps {
 
 interface MarkdownCodeBlockProps extends ComponentProps<"pre"> {
   node?: MarkdownNode
-}
-
-function getHighlightedHtml(code: string, language?: string | null) {
-  if (!language) {
-    return null
-  }
-
-  try {
-    return hljs.highlight(code, { language }).value
-  } catch {
-    return null
-  }
 }
 
 export function MessageCodeBlock({
@@ -86,21 +70,21 @@ export function MessageCodeBlock({
         renderedContent: null,
         className: undefined,
       }
-  const highlightedHtml = !children ? getHighlightedHtml(code, language) : null
-  const highlightedLines = highlightedHtml
-    ? splitHighlightedHtmlIntoLines(highlightedHtml)
-    : null
-  const codeLines = children
+  const isPlainJsonHighlight = !children && language?.toLowerCase() === "json"
+  const jsonLines = isPlainJsonHighlight ? tokenizeJsonToLines(code) : null
+  const codeLines: Array<ReactNode[] | string> = children
     ? trimTrailingEmptyLine
       ? trimTrailingEmptyRenderedCodeLine(
           splitRenderedCodeContentIntoLines(renderedCodeState.renderedContent),
         )
       : splitRenderedCodeContentIntoLines(renderedCodeState.renderedContent)
-    : trimTrailingEmptyLine
-      ? trimTrailingEmptyStringLine(
-          highlightedLines ?? splitCodeIntoLines(code),
-        )
-      : (highlightedLines ?? splitCodeIntoLines(code))
+    : jsonLines
+      ? trimTrailingEmptyLine
+        ? trimTrailingEmptyRenderedCodeLine(jsonLines)
+        : jsonLines
+      : trimTrailingEmptyLine
+        ? trimTrailingEmptyStringLine(splitCodeIntoLines(code))
+        : splitCodeIntoLines(code)
   const lineNumberWidth = `${String(codeLines.length).length + 1}ch`
 
   return (
@@ -177,7 +161,7 @@ export function MessageCodeBlock({
               children
                 ? renderedCodeState.className
                 : cn(
-                    highlightedHtml && "hljs",
+                    isPlainJsonHighlight && "hljs",
                     language && `language-${language}`,
                   ),
             )}
@@ -195,28 +179,16 @@ export function MessageCodeBlock({
                 <span className="sticky left-0 z-1 bg-[#f6f8fa] text-right text-zinc-500/80 select-none dark:bg-[#0d1117] dark:text-zinc-500">
                   {index + 1}
                 </span>
-                {!children && highlightedLines ? (
-                  <span
-                    className={cn(
-                      "min-w-0",
-                      wrapLongLines
-                        ? "break-words whitespace-pre-wrap"
-                        : "whitespace-pre",
-                    )}
-                    dangerouslySetInnerHTML={{ __html: line }}
-                  />
-                ) : (
-                  <span
-                    className={cn(
-                      "min-w-0",
-                      wrapLongLines
-                        ? "break-words whitespace-pre-wrap"
-                        : "whitespace-pre",
-                    )}
-                  >
-                    {line}
-                  </span>
-                )}
+                <span
+                  className={cn(
+                    "min-w-0",
+                    wrapLongLines
+                      ? "break-words whitespace-pre-wrap"
+                      : "whitespace-pre",
+                  )}
+                >
+                  {line}
+                </span>
               </span>
             ))}
           </code>

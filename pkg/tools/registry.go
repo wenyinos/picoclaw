@@ -255,6 +255,30 @@ func (r *ToolRegistry) Get(name string) (Tool, bool) {
 	return entry.Tool, true
 }
 
+// summarizeToolArgsForLog builds a privacy-safe structured log map for tool
+// invocations without dumping raw argument values.
+func summarizeToolArgsForLog(name string, args map[string]any) map[string]any {
+	keys := make([]string, 0, len(args))
+	for k := range args {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	fields := map[string]any{
+		"tool":      name,
+		"arg_keys":  keys,
+		"arg_count": len(args),
+	}
+	if name == "memory" && args != nil {
+		for _, metaKey := range []string{"action", "id", "target_id"} {
+			if val, ok := args[metaKey]; ok {
+				fields[metaKey] = val
+			}
+		}
+	}
+	return fields
+}
+
 func (r *ToolRegistry) Execute(ctx context.Context, name string, args map[string]any) *ToolResult {
 	return r.ExecuteWithContext(ctx, name, args, "", "", nil)
 }
@@ -270,11 +294,7 @@ func (r *ToolRegistry) ExecuteWithContext(
 	channel, chatID string,
 	asyncCallback AsyncCallback,
 ) *ToolResult {
-	logger.InfoCF("tool", "Tool execution started",
-		map[string]any{
-			"tool": name,
-			"args": args,
-		})
+	logger.InfoCF("tool", "Tool execution started", summarizeToolArgsForLog(name, args))
 
 	tool, ok := r.Get(name)
 	if !ok {

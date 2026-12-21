@@ -46,6 +46,19 @@ func (r *ClientIPResolver) ClientIP(req *http.Request) net.IP {
 	return peerIP
 }
 
+// IsTrustedPeer reports whether the immediate TCP peer (req.RemoteAddr) falls
+// inside any configured trusted proxy CIDR.
+func (r *ClientIPResolver) IsTrustedPeer(req *http.Request) bool {
+	if r == nil || req == nil || len(r.trustedProxyNets) == 0 {
+		return false
+	}
+	peerIP := clientIPFromRemoteAddr(req.RemoteAddr)
+	if peerIP == nil {
+		return false
+	}
+	return containsIP(r.trustedProxyNets, peerIP)
+}
+
 // IPAllowlist restricts access to requests from configured CIDR ranges.
 // Loopback addresses can optionally bypass CIDR checks for local administration.
 // X-Forwarded-For is only trusted when the immediate peer is in a trusted CIDR.

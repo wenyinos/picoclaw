@@ -636,8 +636,8 @@ func (c *OneBotChannel) listen() {
 			var raw oneBotRawEvent
 			if err := json.Unmarshal(message, &raw); err != nil {
 				logger.WarnCF("onebot", "Failed to unmarshal raw event", map[string]any{
-					"error":   err.Error(),
-					"payload": string(message),
+					"error":       err.Error(),
+					"payload_len": len(message),
 				})
 				continue
 			}
@@ -980,8 +980,8 @@ func (c *OneBotChannel) handleMessage(raw *oneBotRawEvent) {
 	if len(raw.Sender) > 0 {
 		if err := json.Unmarshal(raw.Sender, &sender); err != nil {
 			logger.WarnCF("onebot", "Failed to parse sender", map[string]any{
-				"error":  err.Error(),
-				"sender": string(raw.Sender),
+				"error":      err.Error(),
+				"sender_len": len(raw.Sender),
 			})
 		}
 	}
@@ -1038,7 +1038,7 @@ func (c *OneBotChannel) handleMessage(raw *oneBotRawEvent) {
 				"sender":       senderID,
 				"group":        groupIDStr,
 				"is_mentioned": isBotMentioned,
-				"content":      truncate(content, 100),
+				"content_len":  len(content),
 			})
 			return
 		}
@@ -1058,7 +1058,6 @@ func (c *OneBotChannel) handleMessage(raw *oneBotRawEvent) {
 		"chat_id":     chatID,
 		"message_id":  messageID,
 		"length":      len(content),
-		"content":     truncate(content, 100),
 		"media_count": len(parsed.Media),
 	})
 

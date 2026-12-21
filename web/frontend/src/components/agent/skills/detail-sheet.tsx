@@ -6,17 +6,10 @@ import {
 } from "@tabler/icons-react"
 import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
-import ReactMarkdown from "react-markdown"
-import rehypeHighlight from "rehype-highlight"
-import rehypeRaw from "rehype-raw"
-import rehypeSanitize from "rehype-sanitize"
-import remarkGfm from "remark-gfm"
 
 import type { SkillDetailResponse, SkillSupportItem } from "@/api/skills"
-import {
-  MarkdownCodeBlock,
-  MessageCodeBlock,
-} from "@/components/chat/message-code-block"
+import { MessageCodeBlock } from "@/components/chat/message-code-block"
+import { SafeMarkdown } from "@/components/chat/safe-markdown"
 import {
   Sheet,
   SheetContent,
@@ -25,6 +18,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
+import { toSafeHttpUrl } from "@/lib/safe-url"
 import { cn } from "@/lib/utils"
 
 import { OriginBadge } from "./origin-badge"
@@ -137,22 +131,35 @@ export function DetailSheet({
                         value={selectedSkillDetail.installed_version}
                       />
                     ) : null}
-                    {selectedSkillDetail.registry_url ? (
-                      <MetadataItem
-                        label={t("pages.agent.skills.metadata.url")}
-                        value={
-                          <a
-                            href={selectedSkillDetail.registry_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-primary hover:text-primary/80 inline break-all underline-offset-4 hover:underline"
-                          >
-                            {selectedSkillDetail.registry_url}
-                          </a>
-                        }
-                        mono
-                      />
-                    ) : null}
+                    {selectedSkillDetail.registry_url
+                      ? (() => {
+                          const safeRegistryUrl = toSafeHttpUrl(
+                            selectedSkillDetail.registry_url,
+                          )
+                          return (
+                            <MetadataItem
+                              label={t("pages.agent.skills.metadata.url")}
+                              value={
+                                safeRegistryUrl ? (
+                                  <a
+                                    href={safeRegistryUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-primary hover:text-primary/80 inline break-all underline-offset-4 hover:underline"
+                                  >
+                                    {selectedSkillDetail.registry_url}
+                                  </a>
+                                ) : (
+                                  <span className="inline break-all">
+                                    {selectedSkillDetail.registry_url}
+                                  </span>
+                                )
+                              }
+                              mono
+                            />
+                          )
+                        })()
+                      : null}
                   </div>
                 </div>
               ) : null}
@@ -177,15 +184,7 @@ export function DetailSheet({
 
               {detailView === "preview" ? (
                 <div className="prose prose-zinc dark:prose-invert prose-sm sm:prose-base prose-pre:rounded-xl prose-pre:border prose-pre:border-border/40 prose-pre:bg-zinc-100 prose-pre:p-0 prose-pre:shadow-sm dark:prose-pre:bg-zinc-950/90 prose-headings:tracking-tight prose-a:text-primary prose-a:no-underline hover:prose-a:underline max-w-none">
-                  <ReactMarkdown
-                    remarkPlugins={[remarkGfm]}
-                    rehypePlugins={[rehypeRaw, rehypeSanitize, rehypeHighlight]}
-                    components={{
-                      pre: MarkdownCodeBlock,
-                    }}
-                  >
-                    {selectedSkillDetail.content}
-                  </ReactMarkdown>
+                  <SafeMarkdown>{selectedSkillDetail.content}</SafeMarkdown>
                 </div>
               ) : null}
 

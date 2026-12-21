@@ -3896,3 +3896,47 @@ func TestHandleFetchModels_ModelIndexProviderMismatchRejectsKey(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	mux.ServeHTTP(rec, req)
 }
+
+func TestFetchModels_BlocksMetadataSSRF(t *testing.T) {
+	_, err := fetchOpenAICompatibleModels(t.Context(), "http://169.254.169.254/latest/meta-data/", "k")
+	if err == nil {
+		t.Fatal("expected metadata IP 169.254.169.254 to be blocked")
+	}
+	if !strings.Contains(err.Error(), "blocked") {
+		t.Fatalf("error = %q, want blocked message", err.Error())
+	}
+}
+
+func TestFetchModels_DoesNotEchoUpstreamErrorBody(t *testing.T) {
+	const leaked = "SENSITIVE_UPSTREAM_INTERNAL_TRACE"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+		fmt.Fprint(w, leaked)
+	}))
+	defer srv.Close()
+
+	_, err := fetchOpenAICompatibleModels(t.Context(), srv.URL+"/models", "k")
+	if err == nil {
+		t.Fatal("expected error for non-200 response")
+	}
+	if strings.Contains(err.Error(), leaked) {
+		t.Fatalf("error leaked upstream body: %q", err.Error())
+	}
+	if !strings.Contains(err.Error(), "HTTP 502") {
+		t.Fatalf("error = %q, want HTTP 502", err.Error())
+	}
+
+	srvBadShape := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"unexpected":"%s"}`, leaked)
+	}))
+	defer srvBadShape.Close()
+
+	_, err = fetchOpenAICompatibleModels(t.Context(), srvBadShape.URL+"/models", "k")
+	if err == nil {
+		t.Fatal("expected error for unrecognized shape")
+	}
+	if strings.Contains(err.Error(), leaked) {
+		t.Fatalf("unrecognized shape error leaked upstream body: %q", err.Error())
+	}
+}

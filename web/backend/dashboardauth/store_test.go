@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 )
@@ -178,5 +179,33 @@ func TestOpenCorruptDatabaseFails(t *testing.T) {
 	}
 	if _, err := New(dir); err == nil {
 		t.Fatal("New() should fail on corrupt database file")
+	}
+}
+
+func TestOpenCreatesRestrictedPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX file mode check not applicable on Windows")
+	}
+	dir := filepath.Join(t.TempDir(), "auth-subdir")
+	store, err := New(dir)
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	defer store.Close()
+
+	dirInfo, err := os.Stat(dir)
+	if err != nil {
+		t.Fatalf("os.Stat(dir) error = %v", err)
+	}
+	if perm := dirInfo.Mode().Perm(); perm != 0o700 {
+		t.Fatalf("dir perm = %04o, want 0700", perm)
+	}
+
+	fileInfo, err := os.Stat(store.DBPath())
+	if err != nil {
+		t.Fatalf("os.Stat(db) error = %v", err)
+	}
+	if perm := fileInfo.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("db perm = %04o, want 0600", perm)
 	}
 }

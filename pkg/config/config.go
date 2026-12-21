@@ -909,7 +909,7 @@ type MatrixSettings struct {
 	JoinOnInvite       bool         `json:"join_on_invite"                 yaml:"-"`
 	MessageFormat      string       `json:"message_format,omitempty"       yaml:"-"`
 	CryptoDatabasePath string       `json:"crypto_database_path,omitempty" yaml:"-"`
-	CryptoPassphrase   string       `json:"crypto_passphrase,omitempty"    yaml:"-"`
+	CryptoPassphrase   SecureString `json:"crypto_passphrase,omitzero"    yaml:"crypto_passphrase,omitempty"`
 	// E2EEMode is off|optional|required. Optional tries to start the crypto
 	// engine and skips encrypted events when unavailable; required refuses to
 	// connect without it.
@@ -1153,12 +1153,12 @@ type VoiceConfig struct {
 	ModelName         string         `json:"model_name,omitempty"         env:"PICOCLAW_VOICE_MODEL_NAME"`
 	TTSModelName      string         `json:"tts_model_name,omitempty"     env:"PICOCLAW_VOICE_TTS_MODEL_NAME"`
 	EchoTranscription bool           `json:"echo_transcription"           env:"PICOCLAW_VOICE_ECHO_TRANSCRIPTION"`
-	ElevenLabsAPIKey  string         `json:"elevenlabs_api_key,omitempty" env:"PICOCLAW_VOICE_ELEVENLABS_API_KEY"`
+	ElevenLabsAPIKey  SecureString   `json:"elevenlabs_api_key,omitzero"  yaml:"elevenlabs_api_key,omitempty" env:"PICOCLAW_VOICE_ELEVENLABS_API_KEY"`
 	TTS               VoiceTTSConfig `json:"tts,omitempty" yaml:"tts,omitempty"`
 }
 
-// MarshalYAML exports only provider API keys to .security.yml. Non-sensitive
-// voice settings remain in config.json.
+// MarshalYAML exports only sensitive voice credentials to .security.yml.
+// Non-sensitive voice settings remain in config.json.
 func (v VoiceConfig) MarshalYAML() (any, error) {
 	type secureProvider struct {
 		APIKey SecureString `yaml:"api_key,omitempty"`
@@ -1172,12 +1172,21 @@ func (v VoiceConfig) MarshalYAML() (any, error) {
 			providers[id] = secureProvider{APIKey: profile.APIKey}
 		}
 	}
-	if len(providers) == 0 {
+	hasElevenLabs := v.ElevenLabsAPIKey.String() != ""
+	if len(providers) == 0 && !hasElevenLabs {
 		return nil, nil
 	}
-	return struct {
-		TTS secureTTS `yaml:"tts,omitempty"`
-	}{TTS: secureTTS{Providers: providers}}, nil
+	out := struct {
+		ElevenLabsAPIKey SecureString `yaml:"elevenlabs_api_key,omitempty"`
+		TTS              secureTTS    `yaml:"tts,omitempty"`
+	}{}
+	if hasElevenLabs {
+		out.ElevenLabsAPIKey = v.ElevenLabsAPIKey
+	}
+	if len(providers) > 0 {
+		out.TTS = secureTTS{Providers: providers}
+	}
+	return out, nil
 }
 
 type VoiceTTSConfig struct {

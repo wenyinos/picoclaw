@@ -57,16 +57,21 @@ export async function postLauncherDashboardSetup(
   password: string,
   confirm: string,
   bootstrapToken = "",
+  currentPassword = "",
 ): Promise<SetupResult> {
+  const payload: Record<string, string> = {
+    password: password.trim(),
+    confirm: confirm.trim(),
+    bootstrap_token: bootstrapToken.trim(),
+  }
+  if (currentPassword.trim() !== "") {
+    payload.current_password = currentPassword.trim()
+  }
   const res = await fetch("/api/auth/setup", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     credentials: "same-origin",
-    body: JSON.stringify({
-      password: password.trim(),
-      confirm: confirm.trim(),
-      bootstrap_token: bootstrapToken.trim(),
-    }),
+    body: JSON.stringify(payload),
   })
   if (res.ok) return { ok: true }
   return { ok: false, error: await readLauncherAuthError(res) }

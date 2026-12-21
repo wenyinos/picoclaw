@@ -95,7 +95,7 @@ type JSONLStore struct {
 
 // NewJSONLStore creates a new JSONL-backed store rooted at dir.
 func NewJSONLStore(dir string) (*JSONLStore, error) {
-	err := os.MkdirAll(dir, 0o755)
+	err := os.MkdirAll(dir, 0o700)
 	if err != nil {
 		return nil, fmt.Errorf("memory: create directory: %w", err)
 	}
@@ -211,7 +211,7 @@ func (s *JSONLStore) writeMeta(key string, meta SessionMeta) error {
 	if err != nil {
 		return fmt.Errorf("memory: encode meta: %w", err)
 	}
-	return fileutil.WriteFileAtomic(s.metaPath(key), data, 0o644)
+	return fileutil.WriteFileAtomic(s.metaPath(key), data, 0o600)
 }
 
 func cloneRawJSON(data json.RawMessage) json.RawMessage {
@@ -575,7 +575,7 @@ func (s *JSONLStore) restoreRawJSONL(sessionKey string, data []byte, existed boo
 		}
 		return nil
 	}
-	if err := fileutil.WriteFileAtomic(path, data, 0o644); err != nil {
+	if err := fileutil.WriteFileAtomic(path, data, 0o600); err != nil {
 		return fmt.Errorf("memory: restore jsonl rollback: %w", err)
 	}
 	return nil
@@ -708,6 +708,14 @@ func (s *JSONLStore) addMsg(sessionKey string, msg providers.Message) error {
 
 	l := s.sessionLock(sessionKey)
 	l.Lock()
+	if s.closed.Load() {
+		err := s.flushLocked(sessionKey)
+		if err == nil {
+			err = s.addMsgSyncLocked(sessionKey, msg)
+		}
+		l.Unlock()
+		return err
+	}
 	v, _ := s.pending.LoadOrStore(sessionKey, &pendingWrites{})
 	pw := v.(*pendingWrites)
 	pw.messages = append(pw.messages, msg)
@@ -736,6 +744,12 @@ func (s *JSONLStore) addMsgSync(sessionKey string, msg providers.Message) error 
 	l.Lock()
 	defer l.Unlock()
 
+	return s.addMsgSyncLocked(sessionKey, msg)
+}
+
+// addMsgSyncLocked appends a message and updates metadata immediately.
+// Callers must hold the session shard lock.
+func (s *JSONLStore) addMsgSyncLocked(sessionKey string, msg providers.Message) error {
 	now := time.Now()
 
 	if msg.CreatedAt == nil {
@@ -752,7 +766,7 @@ func (s *JSONLStore) addMsgSync(sessionKey string, msg providers.Message) error 
 	f, err := os.OpenFile(
 		s.jsonlPath(sessionKey),
 		os.O_CREATE|os.O_WRONLY|os.O_APPEND,
-		0o644,
+		0o600,
 	)
 	if err != nil {
 		return fmt.Errorf("memory: open jsonl for append: %w", err)
@@ -818,7 +832,7 @@ func (s *JSONLStore) flushLocked(sessionKey string) error {
 	f, err := os.OpenFile(
 		s.jsonlPath(sessionKey),
 		os.O_CREATE|os.O_WRONLY|os.O_APPEND,
-		0o644,
+		0o600,
 	)
 	if err != nil {
 		pw.messages = batch
@@ -1187,7 +1201,7 @@ func (s *JSONLStore) rewriteJSONL(
 		buf.Write(line)
 		buf.WriteByte('\n')
 	}
-	return fileutil.WriteFileAtomic(s.jsonlPath(sessionKey), buf.Bytes(), 0o644)
+	return fileutil.WriteFileAtomic(s.jsonlPath(sessionKey), buf.Bytes(), 0o600)
 }
 
 // ListSessions returns all known session keys by reading .meta.json files.
