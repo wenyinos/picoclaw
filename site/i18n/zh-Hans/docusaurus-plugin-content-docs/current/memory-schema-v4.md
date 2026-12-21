@@ -6,7 +6,7 @@ sidebar_label: Schema v4 与迁移
 
 # 记忆 Schema v4 与迁移
 
-PicoClaw 主库 Schema 为 **v4**。0.7.0 引入唯一的 `v3 → v4` 迁移段。从 0.7.25 到 1.1.7 都不改变主库版本，只给独立 `forget-ledger.db` 增加表与列。
+PicoClaw 主库 Schema 为 **v4**。0.7.0 引入唯一的 `v3 → v4` 迁移段。从 0.7.25 到 1.2.0 都不改变主库版本，只给独立 `forget-ledger.db` 增加表与列。
 
 旧的 `v1 → v2 → v3` 链已移除。v1 或 v2 数据库会被明确拒绝，必须先用 0.6.x 构建打开一次升级到 v3。
 
@@ -150,6 +150,6 @@ Dashboard 与 CLI 还原只走常规路径。库内灾备替换路径要求精�
 
 ## 从旧版本升级
 
-- **0.3.x** —— `picoclaw memory import --from <old-workspace>` 把旧 `MEMORY.md` 一次性导入 SQLite。导入内容默认 `private`、`pending`、`legacy_unassigned`。HTTP 导入返回 `410`。
-- **0.4.x 到 0.5.x** —— 0.5.0 引入 schema v2，0.5.10 引入 schema v3。这些版本在首次打开时自动迁移；0.7.2 及以后不会。
-- **0.5.x 到 0.7.x** —— v3 到 v4 必须显式执行。停止服务，备份包含 `forget-ledger.db` 的 memory 目录，启动 0.7.x，执行迁移，然后用 `PRAGMA integrity_check`、`picoclaw memory audit` 与条目计数验证。
+- **0.3.x**：`picoclaw memory import --from <old-workspace>` 把旧 `MEMORY.md` 一次性导入 SQLite。导入内容默认 `private`、`pending`、`legacy_unassigned`。HTTP 导入返回 `410`。
+- **0.4.x 到 0.5.x**：0.5.0 引入 schema v2，0.5.10 引入 schema v3。这些版本在首次打开时自动迁移；0.7.2 及以后不会。
+- **0.5.x 到 0.7.x**：v3 到 v4 必须显式执行。停止服务，备份包含 `forget-ledger.db` 的 memory 目录，启动 0.7.x，执行迁移，然后用 `PRAGMA integrity_check`、`picoclaw memory audit` 与条目计数验证。

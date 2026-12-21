@@ -12,7 +12,7 @@ PicoClaw 可以把它启动的子进程放进一个按实例隔离的环境里�
 - 进程型 hooks
 - MCP `stdio` server
 
-PicoClaw 主进程本身**不会**被沙箱化 —— 只有它启动的子进程才会被隔离。
+PicoClaw 主进程本身**不会**被沙箱化，只有它启动的子进程才会被隔离。
 
 隔离功能**默认关闭**，以保持现有部署的行为一致。当你需要在 Agent 工具调用与宿主文件系统之间建立更强的边界时，再显式启用它。
 
@@ -61,7 +61,7 @@ Linux 后端依赖 `bwrap`（bubblewrap 包）。如果系统里没有 `bwrap`�
 
 规则：
 
-- 同一个 `target` 最终只保留一条规则 —— 后加载的配置会覆盖先加载的同目标规则
+- 同一个 `target` 最终只保留一条规则：后加载的配置会覆盖先加载的同目标规则
 - `expose_paths` **仅 Linux 支持**；在 Windows 上配置 `expose_paths` 会导致启动失败
 
 ### 示例
@@ -90,10 +90,10 @@ Linux 后端依赖 `bwrap`（bubblewrap 包）。如果系统里没有 `bwrap`�
 
 实现可以分为四层：
 
-1. **配置层** —— 读取 `isolation` 配置并在运行时注入
-2. **实例目录层** —— 解析 `PICOCLAW_HOME`（或 `~/.picoclaw`），准备实例目录，构建运行时用户环境
-3. **平台后端** —— Linux 使用 `bwrap`；Windows 使用受限 token、低完整性级别和 Job Object；macOS 等其他平台未实现
-4. **统一启动入口** —— 所有需要启动子进程的代码路径都走 `PrepareCommand` / `Start` / `Run`，而不是直接调用 `cmd.Start`
+1. **配置层**：读取 `isolation` 配置并在运行时注入
+2. **实例目录层**：解析 `PICOCLAW_HOME`（或 `~/.picoclaw`），准备实例目录，构建运行时用户环境
+3. **平台后端**：Linux 使用 `bwrap`；Windows 使用受限 token、低完整性级别和 Job Object；macOS 等其他平台未实现
+4. **统一启动入口**：所有需要启动子进程的代码路径都走 `PrepareCommand` / `Start` / `Run`，而不是直接调用 `cmd.Start`
 
 启用隔离后，子进程会拿到一份重定向的运行时用户环境：
 

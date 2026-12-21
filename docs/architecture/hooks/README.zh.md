@@ -168,7 +168,7 @@ tail -f /tmp/picoclaw-hook-review-gate.log
 - Python process 示例
   适合理解 `JSON-RPC over stdio` 协议、确认宿主和外部进程之间的消息来回是否正常
 
-这两个示例都刻意保持为“只记录、不改写、不拒绝”的安全模式。它们的目的不是提供策略能力，而是帮你观察当前 hook 系统。
+这两个示例都刻意保持为“只记录、不改写、不拒绝”的安全模式。它们用于帮你观察当前 hook 系统，不提供策略能力。
 
 ## Go 进程内示例
 
@@ -422,7 +422,7 @@ func init() {
 {"ts":"2026-03-21T14:10:00Z","stage":"approve_tool","meta":{"session_key":"session-1"},"payload":{"tool":"echo_text","arguments":{"text":"hello"}},"decision":{"approved":true}}
 ```
 
-如果你只看到了 `before_llm` / `after_llm`，没有看到 tool 相关阶段，通常不是 hook 没挂上，而是这次请求本身没有触发工具调用。
+如果你只看到了 `before_llm` / `after_llm`，没有看到 tool 相关阶段，通常是因为这次请求本身没有触发工具调用，并非 hook 没挂上。
 
 ## Python process hook 示例
 
@@ -709,7 +709,7 @@ if __name__ == "__main__":
 
 ## 排查建议
 
-当你觉得“hook 没触发”时，优先按这个顺序排查：
+你觉得“hook 没触发”时，优先按这个顺序排查：
 
 1. `hooks.enabled` 是否为 `true`
 2. 对应的 builtin/process hook 是否 `enabled`
@@ -723,7 +723,7 @@ if __name__ == "__main__":
 - 先用文档里的 Python process 示例确认外部协议没问题
 - 再用文档里的 Go in-process 示例确认宿主内的 hook 链路没问题
 
-如果前者有 `hook.hello` 但没有业务请求，通常不是协议挂了，而是当前这次请求没有真正触发对应的 hook 点位。
+如果前者有 `hook.hello` 但没有业务请求，通常是因为当前这次请求没有真正触发对应的 hook 点位，并非协议挂了。
 
 ## 适用边界
 

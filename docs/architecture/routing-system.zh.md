@@ -198,7 +198,7 @@ type SessionPolicy struct {
 - 是否使用了 light model
 - 复杂度分数
 
-当分数低于阈值时，走轻量模型；否则仍使用 agent 的主模型。
+分数低于阈值，走轻量模型；否则仍使用 agent 的主模型。
 但在运行时，只有当 agent 实际配置了 light-model candidates 时，这个判断才会产生效果；否则仍会停留在主模型候选集上。
 
 ## 复杂度特征
@@ -245,7 +245,7 @@ Agent 分发和模型路由发生在不同位置：
 - `pkg/agent/loop_message.go` 负责 resolve route 并分配 session scope
 - `pkg/agent/loop_turn.go:selectCandidates` 调用 `agent.Router.SelectModel(...)`
 
-当 light model 被选中时，agent loop 会切换到 `agent.LightCandidates`。
+light model 被选中时，agent loop 会切换到 `agent.LightCandidates`。
 如果没有被选中，则继续使用 agent 的主 provider 候选集。
 
 ## 显式 Session Key

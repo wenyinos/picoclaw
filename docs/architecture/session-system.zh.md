@@ -85,7 +85,7 @@ agent:main:pico:direct:pico:session-123
 这些 alias 很重要，因为旧 session、部分测试以及某些工具仍然会引用这种格式。
 JSONL backend 会在读写前先把 alias 解析回 canonical key。
 
-此外，如果调用方已经显式传入了受支持的 session key，agent loop 会保留它，不强行改成新分配的 routed key。
+如果调用方已经显式传入了受支持的 session key，agent loop 会保留它，不强行改成新分配的 routed key。
 这条逻辑在 `pkg/agent/loop_utils.go:resolveScopeKey` 中：
 
 - 不透明 canonical key

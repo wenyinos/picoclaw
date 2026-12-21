@@ -128,7 +128,7 @@ export PICOCLAW_TOOLS_EXEC_ALLOW_REMOTE=false
 
 ## 危险命令拦截（`enable_deny_patterns`）
 
-`enable_deny_patterns: true`（默认）时，PicoClaw 在每次执行命令前都会进行一组内置正则匹配。**此检查独立于 `enabled` 和 `allow_remote` 开关运行** —— 将这两项打开并不会禁用命令模式拦截。
+`enable_deny_patterns: true`（默认）时，PicoClaw 在每次执行命令前都会进行一组内置正则匹配。**此检查独立于 `enabled` 和 `allow_remote` 开关运行**，将这两项打开并不会禁用命令模式拦截。
 
 内置拦截规则完整列表：
 
@@ -150,7 +150,7 @@ export PICOCLAW_TOOLS_EXEC_ALLOW_REMOTE=false
 | 其他 | `eval`、`source *.sh` |
 
 :::caution 常见误拦截：Shell 变量默认值语法
-规则 `\$\{[^}]+\}` 会拦截**所有**包含 `${...}` 的命令，包括合法的 bash 默认值语法如 `${VAR:-default}`。这是已知的设计取舍 —— 该规则旨在防止变量注入攻击。
+规则 `\$\{[^}]+\}` 会拦截**所有**包含 `${...}` 的命令，包括合法的 bash 默认值语法如 `${VAR:-default}`。这是已知的设计取舍，该规则旨在防止变量注入攻击。
 
 报错信息：
 ```
@@ -249,7 +249,7 @@ WebUI 白名单输入框填入：
 ```
 
 :::note
-放行规则匹配的是**小写化后**的命令字符串。检查在所有拒绝规则之前执行 —— 命中任意放行规则的命令将完全跳过拒绝检查。
+放行规则匹配的是**小写化后**的命令字符串。检查在所有拒绝规则之前执行，命中任意放行规则的命令将完全跳过拒绝检查。
 :::
 
 ## 组合使用示例

@@ -5,7 +5,7 @@ title: 上下文压缩
 
 # 上下文压缩
 
-当对话长度超过 LLM 的上下文窗口时，PicoClaw 会自动将较早的轮次压缩成摘要，让 Agent 在不丢失关键状态的前提下继续工作。
+对话长度超过 LLM 的上下文窗口时，PicoClaw 会自动将较早的轮次压缩成摘要，让 Agent 在不丢失关键状态的前提下继续工作。
 
 压缩器位于 `pkg/seahorse`，采用**两层分级摘要**流水线：第一层每轮都跑；第二层仅在上下文确实接近上限时在后台执行。
 
@@ -74,7 +74,7 @@ seahorse 引擎本身在 `pkg/seahorse/short_constants.go` 还暴露了若干内
 
 ## LLM 无关设计
 
-压缩引擎不绑定任何特定提供商。它接收一个 `complete(ctx, prompt, opts)` 回调，由 Agent 当前所配置的模型提供。任何 OpenAI 兼容、Anthropic、Gemini 或本地模型都可以作为摘要器使用——通常就是 Agent 自己正在用的那个模型。
+压缩引擎不绑定任何特定提供商。它接收一个 `complete(ctx, prompt, opts)` 回调，由 Agent 当前所配置的模型提供。任何 OpenAI 兼容、Anthropic、Gemini 或本地模型都可以作为摘要器使用，通常就是 Agent 自己正在用的那个模型。
 
 ## 持久化 store 与检索
 
@@ -90,12 +90,12 @@ Seahorse 引擎的底层是一个**按 Agent 隔离的 SQLite store**，路径�
 short_grep(pattern, scope?, role?, last?, since?, before?, all_conversations?, limit?)
 ```
 
-- `pattern` —— 支持单词匹配、`AND` / `OR` / `NOT` 运算符，以及 `%模糊%` 通配符
-- `scope` —— `summary`、`message`，或 `both`（默认）
-- `role` —— 按 `user` / `assistant` 过滤消息
-- `last` —— 相对时间窗口（`6h`、`7d`、`2w`、`1m`）
-- `since` / `before` —— ISO 8601 绝对时间边界
-- `all_conversations` —— **不支持**。必须为 `false` 或省略；传 `true` 会被拒绝。搜索范围限制在可信的 agent/session/conversation 内。
+- `pattern`：支持单词匹配、`AND` / `OR` / `NOT` 运算符，以及 `%模糊%` 通配符
+- `scope`：`summary`、`message`，或 `both`（默认）
+- `role`：按 `user` / `assistant` 过滤消息
+- `last`：相对时间窗口（`6h`、`7d`、`2w`、`1m`）
+- `since` / `before`：ISO 8601 绝对时间边界
+- `all_conversations`：**不支持**。必须为 `false` 或省略；传 `true` 会被拒绝。搜索范围限制在可信的 agent/session/conversation 内。
 
 返回结果包含 FTS5 BM25 排名（数值越小/越负 = 越相关），以及摘要的 `depth` 字段：depth 0 表示叶子层（最贴近原始消息），更高的 depth 是覆盖更长时间跨度的 condensed summary。
 
@@ -107,7 +107,7 @@ short_grep(pattern, scope?, role?, last?, since?, before?, all_conversations?, l
 short_expand(message_ids: ["10", "25", ...])
 ```
 
-返回字段包括完整文本和结构化 parts（text、tool_use 参数、media URI）。`tool_result` 载荷被有意省略，因为它们可能非常大 —— 如果真的需要，请重新运行对应的工具。
+返回字段包括完整文本和结构化 parts（text、tool_use 参数、media URI）。`tool_result` 载荷被有意省略，因为它们可能非常大。如果真的需要，请重新运行对应的工具。
 
 ### 为什么要单独存一份
 

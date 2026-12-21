@@ -1,6 +1,6 @@
 {
   "homepage.badge": {
-    "message": "v1.1.7 · 当前稳定版"
+    "message": "v1.2.0 · 当前稳定版"
   },
   "homepage.title": {
     "message": "PicoClaw"
@@ -30,10 +30,10 @@
     "message": "版本重点"
   },
   "release.title": {
-    "message": "1.1.7 新特性"
+    "message": "1.2.0 新特性"
   },
   "release.subtitle": {
-    "message": "1.1.7 新增 owner 审批的 Web 渠道 boundary 提案：模型只能从配置的 Pico 类型 Web 聊天发起 `boundary_add` / `boundary_correct`，pending 提案在记忆后台批准前不进入提示词；`supersedes_id` 指向 boundary 也必须走提案。主库 Schema v4、配置 Schema v3 不变。"
+    "message": "1.2.0 完成安全并发加固、性能优化、代码模块化拆解、五语言校验和 CI/lint 门禁升级，并补齐了原生单测。主库 Schema v4、配置 Schema v3 保持不变，无需数据库迁移，旧 config.json 可直接加载。"
   },
   "release.matrix-media.title": {
     "message": "Matrix 加密媒体"
@@ -279,7 +279,7 @@
     "message": "项目链接"
   },
   "community.body": {
-    "message": "本站文档对应 wenyinos/picoclaw fork 的 1.1.7 版本。上游项目为 sipeed/picoclaw。"
+    "message": "本站文档对应 wenyinos/picoclaw fork 的 1.2.0 版本。上游项目为 sipeed/picoclaw。"
   },
   "community.issues": {
     "message": "问题反馈"
@@ -674,28 +674,28 @@
     "message": "新增可选的 `run_program` 工具，用 argv 数组执行 allowlist 程序，不经过 shell；`exec` 仍是私聊 shell 维护脚本入口。"
   },
   "release.backup-verified.title": {
-    "message": "Web 渠道 boundary 提案"
+    "message": "安全与并发加固"
   },
   "release.backup-verified.body": {
-    "message": "模型只能从 `memory.boundary_proposal_channels` 中配置的 Pico 类型 Web 聊天发起 `boundary_add` / `boundary_correct`；提案保持 pending，批准前不会进入提示词。"
+    "message": "安全与治理方面补齐多 Bot 脱敏、CSRF/CSWSH 与 IPAllowlist 顺序、`ExecTool` 鉴权和进程组超时、代理 DNS SSRF、Seahorse 摘要 DAG 修复及 Memory API 统一治理。并发与锁方面清零死锁和闭通道 panic，并将 `resourcelock` 改为 fail-closed。"
   },
   "release.full-migration.title": {
-    "message": "后台 owner 批准"
+    "message": "性能与体积优化"
   },
   "release.full-migration.body": {
-    "message": "记忆「治理与运行」展示目标、当前/提案正文、realm、importance 与过期时间；批准时重新校验 payload digest 与 `row_revision`，拒绝则丢弃计划。"
+    "message": "后端实现零分配向量余弦扫描和 `applyMMR` 降阶，`LoadConfig` 改为单次解析，`ContextBuilder` 热路径去掉 YAML。前端按 5 语言动态懒加载并精简高亮，入口主包由 `956.26 kB` 降至 `561.73 kB`（gzip `173.26 kB`，降幅约 41%）。"
   },
   "release.restore-safety.title": {
-    "message": "IM 与模型不能批准"
+    "message": "架构拆分与五语言一致"
   },
   "release.restore-safety.body": {
-    "message": "IM 渠道即使名称被列入也不符合类型要求；模型、IM 与 CLI 都不能批准；`supersedes_id` 指向 boundary 也走提案，堵住间接删除旁路。"
+    "message": "19 个超千行 Go 文件同包拆分为 61 个内聚模块。前端将大页面拆分为模块并清零 `window.confirm`，统一复用 `<LanguageSwitcher />`，新增 `check-i18n.mjs` 静态校验（5 语言 1,442 keys）。"
   },
   "release.backup-policy.title": {
-    "message": "Schema 不变，无需迁移"
+    "message": "严格门禁与原生单测"
   },
   "release.backup-policy.body": {
-    "message": "主库 Schema v4、配置 Schema v3 保持不变；`boundary_proposal_channels` 默认 `[\"pico\"]`，旧 `config.json` 可直接加载；同时包含全量 Prettier 与 hooks 告警清理。"
+    "message": "`go vet` 0 告警（消除 7 处 `copylocks`），高价值 `golangci-lint` 清零并启用 `ineffassign`。CI 补齐 `-race`、格式、审计和发布硬门禁。新增 `pkg/tokenizer` 以及零新依赖的 Node 原生前端纯逻辑单测（34 用例）。"
   },
   "release.silk.title": {
     "message": "SILK 语音条"

@@ -408,7 +408,7 @@ Exec 脚本默认只允许私聊。`tools.exec.allowed_chat_kinds` 只接受 `pr
 | `tools.exec.custom_deny_patterns` | string[] | `[]` | 自定义阻止的正则表达式模式 |
 | `tools.exec.custom_allow_patterns` | string[] | `[]` | 自定义允许的正则表达式模式 |
 
-> **安全提示：** Symlink 保护默认启用——所有文件路径在允许列表匹配前都会通过 `filepath.EvalSymlinks` 解析，防止符号链接逃逸攻击。
+> **安全提示：** Symlink 保护默认启用，所有文件路径在允许列表匹配前都会通过 `filepath.EvalSymlinks` 解析，防止符号链接逃逸攻击。
 
 #### 已知限制：构建工具的子进程
 
@@ -468,7 +468,7 @@ export PICOCLAW_AGENTS_DEFAULTS_RESTRICT_TO_WORKSPACE=false
 | 子 Agent / Spawn | 继承相同限制 ✅              |
 | 心跳任务         | 继承相同限制 ✅              |
 
-所有路径共享相同的工作区限制——无法通过子 Agent 或定时任务绕过安全边界。
+所有路径共享相同的工作区限制，无法通过子 Agent 或定时任务绕过安全边界。
 
 ### USB 设备通知
 

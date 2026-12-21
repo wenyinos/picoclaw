@@ -161,5 +161,5 @@ PicoClaw 对 HTTP 429、配额/限流错误和超时等可重试失败会尝试�
 
 ## 特殊 Provider
 
-- **Groq** —— 同时提供 Whisper 语音转写。
-- **ElevenLabs** —— 用于 `voice.model_name` 的 ASR 专用条目。
+- **Groq**：同时提供 Whisper 语音转写。
+- **ElevenLabs**：用于 `voice.model_name` 的 ASR 专用条目。

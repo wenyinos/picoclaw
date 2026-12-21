@@ -1,5 +1,43 @@
 # 变更日志
 
+## v1.2.0
+
+1.2.0 是全仓代码审查全面整改与工程质量升级版本（17 笔整改提交，Phase 1 → Phase 5）。主库 Schema 保持 v4、配置 Schema 保持 v3，无需数据库迁移，旧 `config.json` 可直接加载；未删除或重命名任何已发布的 JSON 配置字段，未引入 SILK 出站编码。完整说明见 [1.2.0 发布说明](docs/releases/v1.2.0.md)。
+
+### 安全与治理加固
+
+- 多 Bot 实例密钥脱敏重构（基于 `bc.GetDecoded()`）。全局同源/CSRF/CSWSH 中间件并将 `IPAllowlist` 外移。Dashboard 认证库 `0600`、setup 限流与 `generateSecureToken` fail-closed。
+- 全仓日志脱敏与会话目录/文件 `0700`/`0600`。`ExecTool` 多行/目标路径/会话归属校验与超时杀进程组。`ToolRegistry.Clone` 保留 `chatPolicy`。`SkillInstaller`、`RunProgramTool` 与 `bwrap` 挂载收紧。
+- 代理模式 DNS SSRF 校验。Seahorse 遗忘摘要 DAG 方向修复。Memory API 统一走 `MemoryService`。Egress 绕过闭环与 `openai_compat`/`azure` 重定向校验。
+- 前端 `<a href>` 与 `SafeMarkdown` XSS 防护加固，`memory-api.ts` 接入 `launcherFetch`。
+
+### 并发、可靠性与 1.1.6 合规闭环
+
+- 解除 `handleResetConfig`、`SubTurn` `modelMu`、`JSONLStore` 分片锁死锁；修复 `channels/manager`、`grouphistory`、`whatsapp` 竞态与闭通道 panic。
+- 修正 Gateway 启停序与热重载防双跑、`CronService` 唤醒缓冲与异步执行、`outbound_outbox` 保留最新与 `unknown`/`partial` 不重放。
+- `pkg/resourcelock` 非 Unix/Windows 平台兜底实现改为 fail-closed 返回错误。完成 1.1.6 合规审计余项闭环。消除 7 处 `go vet copylocks`（`Config.sensitiveCache` 改为 `sync.Map` + `weak.Make` + `runtime.AddCleanup`）。
+
+### 性能与前端优化
+
+- 零分配向量余弦扫描、`applyMMR` 降阶、`RecoveryStatus` 版本缓存、`seahorse` 索引与单连接、`LoadConfig` 单次解析与反射缓存、`ContextBuilder` 热路径去 YAML 解析与二分预算裁剪、`evolution` 批写草稿与 Judge 状态记忆。
+- 前端 5 语言 locale 动态 `import()` 懒加载、精简代码高亮、字体子集裁剪、日志稳态 ID 与后台降频轮询、流式 Markdown/代码拆行优化与请求竞态守卫，生产入口主包从 `956.26 kB` 降至 `561.73 kB`（gzip `173.26 kB`，降幅约 41%）。
+
+### 架构重构与工程质量
+
+- 19 个超千行 Go 源码文件同包拆分为 61 个高内聚子模块；前端 `memory-page`/`config-sections`/`models-page` 模块化拆分、`window.confirm` 清零、共享 `<LanguageSwitcher />` 五语言一致与 `check-i18n.mjs` 静态引用校验（5 语言 1,442 keys / 1,612 静态引用）。
+- 修复 `go vet` 全仓 0 告警、清理高价值 `golangci-lint` 存量（`rowserrcheck`/`ineffassign`/`wastedassign`/`unused`/`unconvert`/`errname`/`mirror`/`musttag`/`nolintlint` 全清零），迁移 `gomodguard` 至 `gomodguard_v2` 并正式启用 `ineffassign`。
+- CI（`pr.yml`/`release.yml`/`pages.yml`/`nightly.yml`）、`web/Makefile` 与 `docker/Dockerfile.launcher` 补齐 `stdjson,goolm`、`-race`、`pnpm run format`/`test`/`audit` 与发布区间 + 全仓高价值门禁；新增 `pkg/tokenizer` 单测与零新依赖 Node 原生前端纯逻辑单测（`web/frontend/tests/`，34 用例）。
+
+### 升级
+
+- 主库 Schema 保持 v4、配置 Schema 保持 v3，无需数据库迁移；旧 `config.json` 可直接加载。
+
+### 已知边界
+
+- 嵌套无 user namespace 沙箱环境（如部分容器）无法运行需要 `bwrap` 创建 user namespace 的测试。
+- 离线环境未调整 `web/frontend/package.json` 的 `dependencies`/`devDependencies` 分组（代码侧 `ui/popover.tsx` 已切至 `radix-ui`，可在联网环境同步更新锁文件）。
+- 真实租户/平台端到端验收仍需在部署环境完成。
+
 ## v1.1.7
 
 1.1.7 是长期记忆 boundary 变更审批版本。主库 Schema 保持 v4、配置 Schema 保持 v3，旧 `config.json` 保持兼容；不需要数据库迁移。完整说明见 [1.1.7 发布说明](docs/releases/v1.1.7.md)。

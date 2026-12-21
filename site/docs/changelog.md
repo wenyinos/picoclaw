@@ -5,7 +5,16 @@ title: Changelog
 
 # Changelog
 
-## 1.1.7 — current stable
+## 1.2.0 — current stable
+
+1.2.0 hardens security and concurrency, optimizes hot paths and frontend bundle size, refactors oversized Go and React files with 5-locale parity, and tightens CI, lint and native unit tests. Memory schema remains **v4** and config schema remains **v3**; no database migration is required, existing `config.json` files load directly, and no published JSON config fields were removed or renamed.
+
+- **Security & concurrency hardening**: multi-bot redaction, CSRF/CSWSH and `IPAllowlist` ordering, `ExecTool` auth and process-group timeouts, proxy DNS SSRF protection, Seahorse summary DAG fixes, unified Memory API governance, zero deadlocks/closed-channel panics, and fail-closed `resourcelock`.
+- **Performance & smaller bundle**: zero-allocation vector cosine scanning, lower-complexity `applyMMR`, single-pass `LoadConfig` parsing, and YAML-free `ContextBuilder` hot path. Frontend lazy-loads 5 locales and trims highlighting, reducing the entry bundle from `956.26 kB` to `561.73 kB` (gzip `173.26 kB`, ~41% smaller).
+- **Modular refactor & 5-locale parity**: 19 oversized Go files (1,000+ lines each) split into 61 cohesive same-package modules; large frontend pages modularized with zero `window.confirm` calls, a shared `<LanguageSwitcher />`, and `check-i18n.mjs` validating 1,442 keys across 5 locales.
+- **Strict CI, lint & native tests**: zero `go vet` warnings (7 `copylocks` fixed), high-value `golangci-lint` issues cleared with `ineffassign` enabled, CI hardened with `-race`/format/audit/release gates, plus new `pkg/tokenizer` and zero-dependency Node native frontend unit tests (34 cases).
+
+## 1.1.7 — previous stable
 
 1.1.7 adds owner-approved Web-chat boundary proposals without changing schema v4 or config schema v3. Models may create `boundary_add` / `boundary_correct` plans only from Pico-type Web chats in `memory.boundary_proposal_channels` (default `["pico"]`); plans stay pending in `memory_change_plans` and never enter prompts until an authenticated owner approves them in the memory dashboard. Approval rechecks the payload digest and target row revision, rejection discards the plan, and `supersedes_id` targeting a boundary rule also goes through the proposal path. IM channels, models and the CLI cannot approve. It also fixes a Cron `Start`/`Stop` race where an immediate stop could leave the run loop blocked, adds a regression test, and includes a full frontend Prettier pass plus cleanup of the memory page's React hooks dependency warnings.
 

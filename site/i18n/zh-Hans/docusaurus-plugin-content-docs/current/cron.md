@@ -19,7 +19,7 @@ cron 工具支持三种调度形式：
 
 ### 优先级
 
-当同时提供多个调度字段时，工具按以下优先级选择：`at_seconds` > `every_seconds` > `cron_expr`。
+同时提供多个调度字段时，工具按以下优先级选择：`at_seconds` > `every_seconds` > `cron_expr`。
 
 ### CLI 用法
 

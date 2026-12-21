@@ -10,7 +10,7 @@ import TabItem from '@theme/TabItem';
 
 本文档将指导您如何将 Sipeed 的 MaixCAM 或 MaixCAM2 AI 摄像头与 PicoClaw 进行集成。
 
-MaixCAM 和 MaixCAM2 是为更好地落地 AI 视觉、听觉和 AIOT 应用而设计的一款硬件产品，一个能快速验证产品原型且能快速量产的平台。提供了强大且高性价比的处理器，配套的摄像头、屏幕、WiFi 等，以及完善和非常易用的软件生态。您可以通过在 MaixCam 和 MaixCAM2 上部署 PicoClaw，实现智能监控、边缘推理等功能。
+MaixCAM 和 MaixCAM2 是为更好地落地 AI 视觉、听觉和 AIOT 应用而设计的一款硬件产品，该平台能快速验证产品原型，也能快速量产。提供了强大且高性价比的处理器，配套的摄像头、屏幕、WiFi 等，以及完善和非常易用的软件生态。您可以通过在 MaixCam 和 MaixCAM2 上部署 PicoClaw，实现智能监控、边缘推理等功能。
 
 ## 硬件准备
 
@@ -94,7 +94,7 @@ picoclaw-launcher -no-browser
 3. 点击运行，PicoClaw 将会被下载并安装到设备上，并启动 PicoClaw 的 Web UI 界面。
 
    安装器行为：
-   - 默认安装 `v1.1.7`；可用 `--version vX.Y.Z` 指定其他发布版本，用
+   - 默认安装 `v1.2.0`；可用 `--version vX.Y.Z` 指定其他发布版本，用
      `--action uninstall` 卸载安装并清理 `/root/.picoclaw`。
    - 从 `wenyinos/picoclaw` 下载发布制品与 `checksums.txt`，安装前校验制品
      SHA-256；校验缺失或不匹配时中止安装，不触碰旧安装。

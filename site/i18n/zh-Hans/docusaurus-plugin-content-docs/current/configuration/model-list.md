@@ -9,7 +9,7 @@ title: 模型配置（model_list）
 
 ![Web UI 模型配置](/img/providers/webuimodel.png)
 
-当你需要自动化部署或模板化管理时，也可以手动编辑 `config.json`。
+你需要自动化部署或模板化管理时，也可以手动编辑 `config.json`。
 
 PicoClaw 采用**以模型为中心**的配置方式。只需指定 `vendor/model-id`，即可选择对应协议并接入模型。
 

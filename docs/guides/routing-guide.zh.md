@@ -193,7 +193,7 @@ agents.dispatch.rules
 
 ## Identity Links
 
-当你用 `sender` 做匹配时，`session.identity_links` 也会影响路由结果。
+你用 `sender` 做匹配时，`session.identity_links` 也会影响路由结果。
 适合这种场景：同一个真实用户可能出现为多个原始 sender ID。
 
 示例：

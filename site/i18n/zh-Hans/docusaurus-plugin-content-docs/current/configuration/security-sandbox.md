@@ -96,7 +96,7 @@ export PICOCLAW_AGENTS_DEFAULTS_RESTRICT_TO_WORKSPACE=false
 | 子 Agent / Spawn | 继承相同限制 ✅ |
 | 心跳任务 | 继承相同限制 ✅ |
 
-所有路径共享同一个工作目录限制——无法通过子 Agent 或定时任务绕过安全边界。
+所有路径共享同一个工作目录限制，无法通过子 Agent 或定时任务绕过安全边界。
 
 ## 渠道访问控制（`allow_from`）
 

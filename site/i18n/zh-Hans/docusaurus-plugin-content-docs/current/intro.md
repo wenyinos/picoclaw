@@ -9,8 +9,8 @@ slug: /
 
 PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记本、家庭服务器或小板上，接入你常用的聊天应用，执行工具，并维护一个属于你的 workspace。
 
-本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.1.7** 版本。上游项目为
-[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。本 fork 的 0.7–1.1.7
+本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.2.0** 版本。上游项目为
+[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。本 fork 的 0.7–1.2.0
 版本号属于独立发布线，与上游 tag 不对应；上游最新 release 为 v0.3.1。
 
 `dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目。1.0.0 以其
@@ -18,7 +18,7 @@ PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记
 
 ## 这个分支的重点
 
-0.7–1.1.7 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统，并补齐 dsh-im 的
+0.7–1.2.0 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统，并补齐 dsh-im 的
 IM 能力面：
 
 | 领域 | 能力 |
@@ -32,9 +32,18 @@ IM 能力面：
 | 📦 **可迁移 workspace** | 相对路径、成对迁移 `memory.db` + `forget-ledger.db`，不写入机器相关绝对路径。 |
 | 💾 **备份与迁移** | 经过校验的记忆/整机归档，排队还原、回滚副本与恢复后健康检查。 |
 
+## 1.2.0 新特性
+
+1.2.0 聚焦安全与并发加固、性能与体积优化、架构拆分与五语言一致，以及严格 CI/lint 门禁与原生单测。主库 Schema 保持 **v4**，配置 Schema 保持 **v3**，无需数据库迁移，旧 `config.json` 可直接加载，未删除或重命名任何已发布 JSON 配置字段。
+
+- **安全与并发加固**：多 Bot 脱敏、CSRF/CSWSH 与 IPAllowlist 顺序、`ExecTool` 鉴权/进程组超时、代理 DNS SSRF、Seahorse 摘要 DAG 修复、Memory API 统一治理、死锁/闭通道 panic 清零与 `resourcelock` fail-closed。
+- **性能与体积优化**：零分配向量余弦扫描、`applyMMR` 降阶、`LoadConfig` 单次解析、`ContextBuilder` 热路径去 YAML；前端 5 语言动态懒加载与精简高亮，入口主包 `956.26 kB` → `561.73 kB`（gzip `173.26 kB`，降幅约 41%）。
+- **架构拆分与五语言一致**：19 个超千行 Go 文件同包拆分为 61 个内聚模块；前端大页面模块化拆分、`window.confirm` 清零、共享 `<LanguageSwitcher />` 与 `check-i18n.mjs` 静态校验（5 语言 1,442 keys）。
+- **严格门禁与原生单测**：`go vet` 0 告警（消除 7 处 `copylocks`），高价值 `golangci-lint` 清零并启用 `ineffassign`。CI 补齐 `-race`/格式/审计/发布硬门禁，并新增 `pkg/tokenizer` 与零新依赖 Node 原生前端纯逻辑单测（34 用例）。
+
 ## 1.1.7 新特性
 
-1.1.7 新增 owner 审批的 Web 渠道 boundary 提案。模型只能从 `memory.boundary_proposal_channels`（默认 `["pico"]`）中配置的 Pico 类型 Web 聊天生成 `boundary_add` / `boundary_correct` 计划；计划以 pending 状态写入 `memory_change_plans`，不会进入提示词，必须在记忆后台由 owner 批准或拒绝。批准时重新校验 payload digest 与目标 `row_revision`；`supersedes_id` 指向 boundary 也走提案。IM 渠道、模型与 CLI 都不能批准。本次还修复 `CronService` 在 `Start` 后立即 `Stop` 时可能永久阻塞的竞态。主库 Schema v4、配置 Schema v3 不变，无需迁移。
+1.1.7 新增 owner 审批的 Web 渠道 boundary 提案。模型只能从 `memory.boundary_proposal_channels`（默认 `["pico"]`）中配置的 Pico 类型 Web 聊天生成 `boundary_add` / `boundary_correct` 提案；提案以 pending 状态写入 `memory_change_plans`，不会进入提示词，必须在记忆后台由 owner 批准或拒绝。批准时重新校验 payload digest 与目标 `row_revision`；`supersedes_id` 指向 boundary 也走提案。IM 渠道、模型与 CLI 都不能批准。本次还修复 `CronService` 在 `Start` 后立即 `Stop` 时可能永久阻塞的竞态。主库 Schema v4、配置 Schema v3 不变，无需迁移。
 
 ## 1.1.6 新特性
 
@@ -42,7 +51,7 @@ IM 能力面：
 
 ## 1.1.5 新特性
 
-1.1.5 是 2026-12 代码审查后的安全与可靠性整改版本。主库 Schema v4、配置 Schema v3 保持不变，旧 `config.json` 可直接加载。本版本收紧记忆备份/还原证明与故障关闭恢复、渠道认证（企业微信应用、MaixCam、MQTT、邮件、LINE）、Dashboard 首次设置令牌与服务端会话、更新器来源/摘要校验（不要求发布者签名）、图片/ASR/TTS 约束、配置原子写入与热重载、前端竞态修复、五语言补全，以及发布/Docker/安装器加固。
+1.1.5 是 2026-12 代码审查后的安全与可靠性整改版本。主库 Schema v4、配置 Schema v3 保持不变，旧 `config.json` 可直接加载。安全与恢复方面，本版本收紧了记忆备份/还原证明与故障关闭恢复，并加强了渠道认证（企业微信应用、MaixCam、MQTT、邮件、LINE）、Dashboard 首次设置令牌与服务端会话，以及更新器来源/摘要校验（不要求发布者签名）。运行与配置方面，补齐了图片/ASR/TTS 约束、配置原子写入和热重载。同时修复前端竞态、补全五语言文案，并加固了发布、Docker 与安装器。
 
 ## 1.1.3 新特性
 
@@ -59,7 +68,7 @@ IM 能力面：
 ## 1.1.2 新特性
 
 1.1.2 删除 SILK 出站并恢复 MP3 投递。QQ 直接上传原始 `send_tts` MP3 作为
-`file_type=3` 语音；微信作为完整文件附件发送。SILK 在生产不可用：go-silk 输出
+`file_type=3` 语音；微信作为完整文件附件发送。SILK 在生产不可用。go-silk 输出
 在 QQ 无法播放（dsh-im/QQ SDK 参考路径使用 silk-wasm），iLink 会静默丢弃 bot
 方向 `voice_item`。旧 SILK 配置字段保留但忽略。
 
@@ -78,7 +87,7 @@ IM 能力面：
 - **五语言机器人文案**：`agents.defaults.bot_language` 默认 `zh`，可选 `en`、`pt-BR`、`bn-IN`、`cs`；只影响固定命令、菜单、help、usage 与错误，模型自由回复不强制语言。
 - **SILK 语音条（1.1.2 已删除）**：go-silk 路径在 QQ 无法播放，iLink 丢弃 bot 语音；1.1.2 恢复 MP3 投递。
 - **出站可靠性**：最终回复与流式回复剥离工具调用原文；最终发送失败进入有界持久化 outbox。
-- **渠道能力**：Telegram 分域白名单；飞书话题、命令面板与助手中心卡；钉钉 card/text 格式与卡片菜单；WhatsApp LID 自聊处理；每 bot `agent_id` 与 `alias`；后台渠道连接测试。
+- **渠道能力**：Telegram 支持分域白名单，飞书增加话题、命令面板与助手中心卡，钉钉支持 card/text 格式与卡片菜单，WhatsApp 处理 LID 自聊。此外支持每 bot 配置 `agent_id` 与 `alias`，并提供后台渠道连接测试。
 - **Matrix E2EE 媒体**：保留 1.0.1 能力。
 
 飞书、钉钉、WhatsApp 的 P1 行为由单元/协议测试覆盖，仍需真实租户验收；连接测试是凭证与连通性探测，不发送聊天消息。
@@ -94,72 +103,72 @@ IM 能力面：
 
 1.0.0 一次性补齐 dsh-im 的 IM 能力，同时保持主库 Schema v4、配置 Schema v3。旧配置可直接加载，新能力默认关闭。
 
-- **新渠道** —— 企业微信应用（`wecom_app`）、邮件（`email`）、Matrix（`matrix`，含 goolm 文本 E2EE）、iMessage（`imessage`，所有平台，文本 + 图片/文件附件）。
-- **群历史** —— Telegram、Discord、Slack、飞书、QQ、WhatsApp 可选群归档，提供 `group_history` / `group_file` 工具；可选上下文注入是独立开关，默认关闭。
-- **排队与恢复** —— 每渠道 `message_mode=steer|queue`；排队消息跨重启持久化，在途任务中断后只发送一次提示，不重放任务。
-- **主动投递** —— 稳定 `bot_id + target_id`、带鉴权的 `/api/proactive/send`、控制台管理与 `/delivery` 会话同步。
-- **审批** —— `tools.approval` 为指定工具启用审批；Discord 显示批准/拒绝按钮，仅发起人可操作，失败回退文字。
-- **上下文与图片** —— 每渠道来源块/提示词，以及入站图片大小、数量、模型副本限制。
-- **平台能力** —— 飞书 live COT/卡片/线程/合并转发、钉钉 AI Card/媒体、QQ 原生菜单、Slack/Discord 流式、WhatsApp native 模式、微信额度队列，以及多实例控制台。
+- **新渠道**：企业微信应用（`wecom_app`）、邮件（`email`）、Matrix（`matrix`，含 goolm 文本 E2EE）、iMessage（`imessage`，所有平台，文本 + 图片/文件附件）。
+- **群历史**：Telegram、Discord、Slack、飞书、QQ、WhatsApp 可选群归档，提供 `group_history` / `group_file` 工具；可选上下文注入是独立开关，默认关闭。
+- **排队与恢复**：每渠道 `message_mode=steer|queue`；排队消息跨重启持久化，在途任务中断后只发送一次提示，不重放任务。
+- **主动投递**：稳定 `bot_id + target_id`、带鉴权的 `/api/proactive/send`、控制台管理与 `/delivery` 会话同步。
+- **审批**：`tools.approval` 为指定工具启用审批；Discord 显示批准/拒绝按钮，仅发起人可操作，失败回退文字。
+- **上下文与图片**：每渠道来源块/提示词，以及入站图片大小、数量、模型副本限制。
+- **平台能力**：飞书 live COT/卡片/线程/合并转发、钉钉 AI Card/媒体、QQ 原生菜单、Slack/Discord 流式、WhatsApp native 模式、微信额度队列，以及多实例控制台。
 
 ## 0.9.35 保留能力
 
-- **证据门槛检索** —— 没有词面、锚点、时间或有效语义证据的条目不再仅凭 importance/recency 通过；无证据查询可以返回空，而不是伪造 top-k。
-- **校准分数下限** —— `semantic_min_similarity` 默认值调整为 `0.50`；`retrieval_min_score` 保持 `0.12`，短关键词查询使用更高的内部下限。`几天`、`多少天`、`7天` 等数量/时长查询走 temporal 画像，明确写出时长的条目优先。
-- **分块片段与兜底权重** —— 语义命中返回最佳块片段并保留 entry ID；提示词注入标记 `layer/realm/chunk`。整条向量只作为无分块条目的兜底，权重低于块证据。
-- **profile 与 realm 排序** —— 短英文 profile 不再因高重要度或 real 层优先压过主题记忆；fictional 交错从实际最高分 realm 开始。
-- **记忆后台自明性** —— 数据库迁移与修复合并为「数据库维护」，各标签增加用途说明；保存需要重启的设置后，右上角显示「重启 Gateway」按钮。
+- **证据门槛检索**：没有词面、锚点、时间或有效语义证据的条目不再仅凭 importance/recency 通过；无证据查询可以返回空，而不是伪造 top-k。
+- **校准分数下限**：`semantic_min_similarity` 默认值调整为 `0.50`；`retrieval_min_score` 保持 `0.12`，短关键词查询使用更高的内部下限。`几天`、`多少天`、`7天` 等数量/时长查询走 temporal 画像，明确写出时长的条目优先。
+- **分块片段与兜底权重**：语义命中返回最佳块片段并保留 entry ID；提示词注入标记 `layer/realm/chunk`。整条向量只作为无分块条目的兜底，权重低于块证据。
+- **profile 与 realm 排序**：短英文 profile 不再因高重要度或 real 层优先压过主题记忆；fictional 交错从实际最高分 realm 开始。
+- **记忆后台自明性**：数据库迁移与修复合并为「数据库维护」，各标签增加用途说明；保存需要重启的设置后，右上角显示「重启 Gateway」按钮。
 
 ## 0.9.32 保留能力
 
-- **最大并行会话数** —— 后台配置页新增 `agents.defaults.max_parallel_turns`（1–8，默认 1）。`1` 为全串行；`2–8` 允许不同会话并行，同一会话的消息仍然串行。修改后需重启 Gateway。
-- **手动语义索引** —— 记忆设置页「创建索引」按钮调用 `POST /api/memory/embeddings/backfill`，返回模型、已处理/剩余数量与分块数量。
-- **缺表保护** —— 手动回填先检查 `entry_embeddings` 与 `entry_embedding_chunks`；任一表不存在时返回明确错误且不调用 Embedding API，迁移完成前按钮保持禁用。
-- **Embedding 别名修复** —— `memory.embedding_model` 支持 `model_list` 的 `model_name` 别名，并解析为真实 Provider 模型 ID 用于 `/embeddings` 请求与本地向量键。
+- **最大并行会话数**：后台配置页新增 `agents.defaults.max_parallel_turns`（1–8，默认 1）。`1` 为全串行；`2–8` 允许不同会话并行，同一会话的消息仍然串行。修改后需重启 Gateway。
+- **手动语义索引**：记忆设置页「创建索引」按钮调用 `POST /api/memory/embeddings/backfill`，返回模型、已处理/剩余数量与分块数量。
+- **缺表保护**：手动回填先检查 `entry_embeddings` 与 `entry_embedding_chunks`；任一表不存在时返回明确错误且不调用 Embedding API，迁移完成前按钮保持禁用。
+- **Embedding 别名修复**：`memory.embedding_model` 支持 `model_list` 的 `model_name` 别名，并解析为真实 Provider 模型 ID 用于 `/embeddings` 请求与本地向量键。
 
 ## 0.9.31 保留能力
 
-- **Voice Studio 渠道** —— 阿里云伶鹊作为第三个 TTS Provider。Base URL 只填平台原点，映射到唯一 `/v1/tts/synthesize`，使用 Bearer 认证；返回音频会立即下载并校验真实 MP3。
-- **平台音色 ID** —— 音色 ID 来自 Voice Studio 控制台：系统音色或克隆音色均以 UUID 填入。PicoClaw 不内置固定列表，不上传参考音频，也不调用克隆 API。
-- **预置与风格模式** —— 风格指令来自自定义预设或按 `voice_request` 自动生成；请求固定 MP3、24 kHz、volume 50、rate 1.0、pitch 1.0。记忆 Schema 仍为 v4，旧 `config.json` 可直接加载。
+- **Voice Studio 渠道**：阿里云伶鹊作为第三个 TTS Provider。Base URL 只填平台原点，映射到唯一 `/v1/tts/synthesize`，使用 Bearer 认证；返回音频会立即下载并校验真实 MP3。
+- **平台音色 ID**：音色 ID 来自 Voice Studio 控制台：系统音色或克隆音色均以 UUID 填入。PicoClaw 不内置固定列表，不上传参考音频，也不调用克隆 API。
+- **预置与风格模式**：风格指令来自自定义预设或按 `voice_request` 自动生成；请求固定 MP3、24 kHz、volume 50、rate 1.0、pitch 1.0。记忆 Schema 仍为 v4，旧 `config.json` 可直接加载。
 
 ## 0.9.30 保留能力
 
-- **伴侣状态（可选，默认关闭）** —— 助手情绪由关系事件驱动并按半衰期衰减；关系阶段由 owner 确认后生效；关系里程碑进入固定块。无 Schema 变更；`dependent_risk` 是保护模式，不是更高亲密度。
-- **知乎内容与工具** —— 站内搜索、热榜、直答、知识库列表/检索/上传与 PDF/PPT 小工具；五个工具复用现有 `tools.web.zhihu_search.access_secret`，知识库与小工具仅私聊可用。
-- **工具聊天范围** —— 每个工具卡片有私聊/群聊双开关；除硬件外全部默认开启，`skills`、MCP、`exec`、`run_program`、`zhihu_knowledge`、`zhihu_tools` 强制仅私聊。
+- **伴侣状态（可选，默认关闭）**：助手情绪由关系事件驱动并按半衰期衰减；关系阶段由 owner 确认后生效；关系里程碑进入固定块。无 Schema 变更；`dependent_risk` 是保护模式，不是更高亲密度。
+- **知乎内容与工具**：站内搜索、热榜、直答、知识库列表/检索/上传与 PDF/PPT 小工具；五个工具复用现有 `tools.web.zhihu_search.access_secret`，知识库与小工具仅私聊可用。
+- **工具聊天范围**：每个工具卡片有私聊/群聊双开关；除硬件外全部默认开启，`skills`、MCP、`exec`、`run_program`、`zhihu_knowledge`、`zhihu_tools` 强制仅私聊。
 
 ## 0.9.21 保留能力
 
-- **Agent 全局温度** —— 后台配置页新增 `agents.defaults.temperature`（0–2，留空使用 Provider 默认值），作用于所有 agent 模型调用。
-- **`memory` search 的 `limit`** —— 工具支持 `limit`（1–50，默认 20，越界钳制）。
+- **Agent 全局温度**：后台配置页新增 `agents.defaults.temperature`（0–2，留空使用 Provider 默认值），作用于所有 agent 模型调用。
+- **`memory` search 的 `limit`**：工具支持 `limit`（1–50，默认 20，越界钳制）。
 
 ## 0.9.20 保留能力
 
-- **QQ 稳定重连** —— GoQQBot v0.3.0 传输层负责 access-token 刷新与 WebSocket 重连；部署验证的 10 小时窗口内 4004/9005 错误为零。
+- **QQ 稳定重连**：GoQQBot v0.3.0 传输层负责 access-token 刷新与 WebSocket 重连；部署验证的 10 小时窗口内 4004/9005 错误为零。
 
 ## 0.9.16 保留能力
 
-- **memory 工具语义检索** —— 工具 `search` 装配查询向量并与提示词检索共享 LRU 缓存，失败退回词面通道。
-- **persona 按域隔离** —— `personas.domain_id`（required 修复列，需显式迁移）让每个记忆域保有独立 active persona，并回退 legacy 全局默认。
+- **memory 工具语义检索**：工具 `search` 装配查询向量并与提示词检索共享 LRU 缓存，失败退回词面通道。
+- **persona 按域隔离**：`personas.domain_id`（required 修复列，需显式迁移）让每个记忆域保有独立 active persona，并回退 legacy 全局默认。
 
 ## 0.9.15 保留能力
 
-- **模型记忆抽取（可选）** —— `llm_extraction_enabled` + `extract_model`：由模型生成结构化记忆候选，失败自动降级规则抽取。候选沿用受治理写入路径：层白名单、分数裁剪、按需进入审核队列，并在 `sources` 记录 `extraction_model`/`prompt_version` 溯源。
-- **主动联系（可选）** —— `proactive_recall_enabled`：承诺到期、计划记忆、抽取标记的语气问候与静默问候（`proactive_silence_hours`，默认 72 小时）四类触发器；每轮 heartbeat 最多一条，共享每日上限与话题冷却，群聊/公开渠道跳过，投递状态 fail-closed。
-- **语义检索（可选）** —— `semantic_retrieval_enabled` + `embedding_model`：新增第六检索通道，对本地向量（`entry_embeddings`）做余弦召回；SQL 权限过滤、内容哈希新鲜度、模型隔离与查询向量 LRU 缓存，失败自动退回词面通道。旧 v4 库需执行可选 `picoclaw memory migrate`（记忆设置页也提供内联按钮）。
-- **记忆域（可选）** —— `domain_routes` 把渠道（可指定单个会话）映射到记忆域，让不同关系各自保有独立记忆；未映射会话留在隔离的 legacy 域。persona 自 0.9.16 起按域隔离，域内没有 active persona 时回退 legacy 全局默认。
+- **模型记忆抽取（可选）**：`llm_extraction_enabled` + `extract_model`：由模型生成结构化记忆候选，失败自动降级规则抽取。候选沿用受治理写入路径：层白名单、分数裁剪、按需进入审核队列，并在 `sources` 记录 `extraction_model`/`prompt_version` 溯源。
+- **主动联系（可选）**：`proactive_recall_enabled`：承诺到期、计划记忆、抽取标记的语气问候与静默问候（`proactive_silence_hours`，默认 72 小时）四类触发器；每轮 heartbeat 最多一条，共享每日上限与话题冷却，群聊/公开渠道跳过，投递状态 fail-closed。
+- **语义检索（可选）**：`semantic_retrieval_enabled` + `embedding_model`：新增第六检索通道，对本地向量（`entry_embeddings`）做余弦召回；SQL 权限过滤、内容哈希新鲜度、模型隔离与查询向量 LRU 缓存，失败自动退回词面通道。旧 v4 库需执行可选 `picoclaw memory migrate`（记忆设置页也提供内联按钮）。
+- **记忆域（可选）**：`domain_routes` 把渠道（可指定单个会话）映射到记忆域，让不同关系各自保有独立记忆；未映射会话留在隔离的 legacy 域。persona 自 0.9.16 起按域隔离，域内没有 active persona 时回退 legacy 全局默认。
 - **保留能力**：0.9.6 的知乎搜索与 workspace/memory 文件策略、0.9.5 的私聊执行策略与严格 bwrap 隔离、0.9.0 的 Go 1.27.4 运行时、API Key 认证、QQ 路由、`/cron` 页面、V4 记忆、语音/Telegram 投递与统一搜索继续可用。
 
 0.7.26 的一次性数据库修复向导仍然可用。历史版本变更见[更新日志](./changelog.md)。
 
 ## 核心能力
 
-- **聊天通道** —— Telegram、Discord、Slack、飞书/Lark、企业微信、微信、QQ、钉钉、LINE、IRC、MQTT、VK、DeltaChat、WhatsApp（bridge 或原生）以及 Pico WebSocket UI。
-- **模型 Provider** —— 40 个 Provider ID，支持 OpenAI 兼容端点、Anthropic、Gemini、Bedrock、Azure、本地运行时与 fallback 链。
-- **工具** —— 文件、Shell、网页搜索/抓取、消息、媒体、MCP、Skills、Cron、Heartbeat、Hooks 与异步子代理。
-- **语音** —— MiMo、Qwen-Audio-TTS 与 Voice Studio Provider、基于意图的语音回复、自定义/自动来源、MP3 输出、渠道级手动开启和音频缓存自动清理。
-- **入口** —— CLI（`onboard`、`agent`、`gateway`）、桌面 launcher、Docker 与 Android/Termux。
+- **聊天通道**：Telegram、Discord、Slack、飞书/Lark、企业微信、微信、QQ、钉钉、LINE、IRC、MQTT、VK、DeltaChat、WhatsApp（bridge 或原生）以及 Pico WebSocket UI。
+- **模型 Provider**：40 个 Provider ID，支持 OpenAI 兼容端点、Anthropic、Gemini、Bedrock、Azure、本地运行时与 fallback 链。
+- **工具**：文件、Shell、网页搜索/抓取、消息、媒体、MCP、Skills、Cron、Heartbeat、Hooks 与异步子代理。
+- **语音**：MiMo、Qwen-Audio-TTS 与 Voice Studio Provider、基于意图的语音回复、自定义/自动来源、MP3 输出、渠道级手动开启和音频缓存自动清理。
+- **入口**：CLI（`onboard`、`agent`、`gateway`）、桌面 launcher、Docker 与 Android/Termux。
 
 ## 当前需注意的边界
 
@@ -172,12 +181,12 @@ IM 能力面：
 
 ## 从这里开始
 
-- [快速开始](./getting-started.md) —— 安装并运行 PicoClaw。
-- [长期记忆](/docs/memory) —— 记忆模型与配置。
-- [记忆运维](/docs/memory-operations) —— 遗忘、恢复与 0.7.26 升级向导。
-- [Schema v4 与迁移](/docs/memory-schema-v4) —— 显式数据库迁移。
-- [聊天通道](./channels/index.md) —— 接入聊天应用。
-- [Provider](./providers/index.md) —— 配置模型。
+- [快速开始](./getting-started.md)：安装并运行 PicoClaw。
+- [长期记忆](/docs/memory)：记忆模型与配置。
+- [记忆运维](/docs/memory-operations)：遗忘、恢复与 0.7.26 升级向导。
+- [Schema v4 与迁移](/docs/memory-schema-v4)：显式数据库迁移。
+- [聊天通道](./channels/index.md)：接入聊天应用。
+- [Provider](./providers/index.md)：配置模型。
 
 ## 项目链接
 

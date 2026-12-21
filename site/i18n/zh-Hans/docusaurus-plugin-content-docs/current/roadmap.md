@@ -5,7 +5,15 @@ title: 路线图与边界
 
 # 路线图与边界
 
-本页区分 1.1.7 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 起的记忆能力全部为 opt-in、默认关闭。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；其 5.13.0 渠道能力面是对齐目标，不是运行时依赖。
+本页区分 1.2.0 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 起的记忆能力全部为 opt-in、默认关闭。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；其 5.13.0 渠道能力面是对齐目标，不是运行时依赖。
+
+## 1.2.0 已交付
+
+- **安全与并发加固**：多 Bot 脱敏、CSRF/CSWSH 与 IPAllowlist 顺序、`ExecTool` 鉴权/进程组超时、代理 DNS SSRF、Seahorse 摘要 DAG 修复、Memory API 统一治理、死锁/闭通道 panic 清零与 `resourcelock` fail-closed。
+- **性能与体积优化**：零分配向量余弦扫描、`applyMMR` 降阶、`LoadConfig` 单次解析、`ContextBuilder` 热路径去 YAML；前端 5 语言动态懒加载与精简高亮，入口主包 `956.26 kB` → `561.73 kB`（gzip `173.26 kB`，降幅约 41%）。
+- **架构拆分与五语言一致**：19 个超千行 Go 文件同包拆分为 61 个内聚模块；前端大页面模块化拆分、`window.confirm` 清零、共享 `<LanguageSwitcher />` 与 `check-i18n.mjs` 静态校验（5 语言 1,442 keys）。
+- **严格门禁与原生单测**：`go vet` 0 告警（消除 7 处 `copylocks`），高价值 `golangci-lint` 清零并启用 `ineffassign`。CI 补齐 `-race`/格式/审计/发布硬门禁，并新增 `pkg/tokenizer` 与零新依赖 Node 原生前端纯逻辑单测（34 用例）。
+- 主库 Schema 保持 **v4**，配置 Schema 保持 **v3**，无需数据库迁移，旧 `config.json` 可直接加载，未删除或重命名任何已发布 JSON 配置字段。
 
 ## 1.1.7 已交付
 
@@ -52,7 +60,7 @@ title: 路线图与边界
 - **五语言机器人文案**：`agents.defaults.bot_language` 本地化固定命令、菜单、help、usage 与错误；模型自由回复不强制语言。
 - **SILK 语音条（1.1.2 已删除）**：go-silk 在 QQ 无法播放，已恢复 MP3 投递。
 - **出站可靠性**：工具调用原文防护，以及最终发送失败的有界持久化 outbox。
-- **渠道能力**：Telegram 分域白名单；飞书话题、命令面板与助手中心卡；钉钉回复格式与卡片菜单；WhatsApp LID 自聊处理；每 bot `agent_id`/`alias`；渠道连接测试。
+- **渠道能力**：Telegram 支持分域白名单，飞书增加话题、命令面板与助手中心卡，钉钉支持回复格式与卡片菜单，WhatsApp 处理 LID 自聊。此外支持每 bot 配置 `agent_id`/`alias`，并提供渠道连接测试。
 - 主库 Schema 保持 v4，配置 Schema 保持 v3；不需要迁移。
 
 ## 1.0.1 已交付
@@ -198,6 +206,6 @@ title: 路线图与边界
 
 ## 如何跟踪变更
 
-- [更新日志](./changelog.md) —— 版本级变更。
-- [GitHub Releases](https://github.com/wenyinos/picoclaw/releases) —— 二进制与发布说明。
-- [长期记忆](/docs/memory) —— 记忆契约。
+- [更新日志](./changelog.md)：版本级变更。
+- [GitHub Releases](https://github.com/wenyinos/picoclaw/releases)：二进制与发布说明。
+- [长期记忆](/docs/memory)：记忆契约。

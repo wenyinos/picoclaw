@@ -115,7 +115,7 @@
 |------|------|------|------|
 | `model_name` | string | 是 | 在 agent 配置中引用此模型的唯一名称 |
 | `provider` | string | 否 | 推荐的 provider 标识。设置后，PicoClaw 会将 `model` 原样发送给该 provider |
-| `model` | string | 是 | 当设置 `provider` 时，这里填写 provider 原生模型 ID。若未设置 `provider`，仍兼容旧的 `provider/model` 写法 |
+| `model` | string | 是 | 设置 `provider` 时，这里填写 provider 原生模型 ID。若未设置 `provider`，仍兼容旧的 `provider/model` 写法 |
 | `api_keys` | string[] | 是* | 认证密钥。多个密钥可按请求轮换。本地 provider（Ollama、LM Studio、VLLM）不需要 |
 | `api_base` | string | 否 | 覆盖默认的 API 端点 URL |
 | `proxy` | string | 否 | 此模型条目的 HTTP 代理 URL |
@@ -298,7 +298,7 @@ PicoClaw 按下面的规则解析 `provider` 和最终发给上游的模型 ID�
 
 #### 负载均衡
 
-为同一个模型名称配置多个端点——PicoClaw 会自动在它们之间轮询：
+为同一个模型名称配置多个端点，PicoClaw 会自动在它们之间轮询：
 
 ```json
 {

@@ -8,8 +8,8 @@ sidebar_label: Token 与控制台登录
 
 PicoClaw 有两套相互独立的认证机制：
 
-1. **Pico 通道 token** —— 认证连接原生 Pico WebSocket 通道的客户端。
-2. **Launcher 控制台密码** —— 认证人对 launcher Web UI（包括 `/memory`）的访问。
+1. **Pico 通道 token**：认证连接原生 Pico WebSocket 通道的客户端。
+2. **Launcher 控制台密码**：认证人对 launcher Web UI（包括 `/memory`）的访问。
 
 Pico 通道 token 不能用于登录控制台，控制台会话也不会授予 Pico WebSocket 访问权限。
 

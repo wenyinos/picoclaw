@@ -5,11 +5,19 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 1.1.7 from what is explicitly not wired. A
+This page separates what is shipped in 1.2.0 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
 capability added since 0.9.15 is opt-in and off by default. `dsh-im` is the IM channel
 plugin for DeepSeek Harness (DSH), an external project; its 5.13.0 channel surface is
 the parity target, not a runtime dependency.
+
+## Shipped in 1.2.0
+
+- **Security & concurrency hardening**: multi-bot redaction, CSRF/CSWSH and `IPAllowlist` ordering, `ExecTool` auth and process-group timeouts, proxy DNS SSRF protection, Seahorse summary DAG fixes, unified Memory API governance, zero deadlocks/closed-channel panics, and fail-closed `resourcelock`.
+- **Performance & smaller bundle**: zero-allocation vector cosine scanning, lower-complexity `applyMMR`, single-pass `LoadConfig` parsing, and YAML-free `ContextBuilder` hot path. Frontend lazy-loads 5 locales and trims highlighting, shrinking the entry bundle from `956.26 kB` to `561.73 kB` (gzip `173.26 kB`, ~41% smaller).
+- **Modular refactor & 5-locale parity**: 19 oversized Go files (1,000+ lines each) split into 61 cohesive same-package modules; large frontend pages modularized with zero `window.confirm` calls, a shared `<LanguageSwitcher />`, and `check-i18n.mjs` validating 1,442 keys across 5 locales.
+- **Strict CI, lint & native tests**: zero `go vet` warnings (7 `copylocks` fixed), high-value `golangci-lint` issues cleared with `ineffassign` enabled, CI hardened with `-race`/format/audit/release gates, plus new `pkg/tokenizer` and zero-dependency Node native frontend unit tests (34 cases).
+- Memory schema **v4** and config schema **v3** remain unchanged; no migration is required, existing `config.json` files load directly, and no published JSON config fields were removed or renamed.
 
 ## Shipped in 1.1.7
 

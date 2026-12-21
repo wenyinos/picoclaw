@@ -92,12 +92,12 @@ picoclaw memory requeue-job <job-id> --yes
 
 打开 `/memory` → **数据库维护 → 修复** → **一次性升级向导**。这是显式 owner 操作，启动时绝不运行。
 
-1. **预览**（`GET /api/memory/upgrade/preview`）—— Schema 状态、默认域、孤儿条目、历史清理任务与所有剩余阻塞项。
+1. **预览**（`GET /api/memory/upgrade/preview`）：Schema 状态、默认域、孤儿条目、历史清理任务与所有剩余阻塞项。
 2. **确认**（`POST /api/memory/upgrade/apply`，`confirm=true`）。
-3. **备份** —— 先备份主库与独立账本；备份失败即停止。
-4. **修复** —— 需要时执行 v3 → v4，并只恢复已知 `legacy_unassigned` 默认域。不从姓名或会话猜 owner。
-5. **历史结案** —— 向导发现的每个 `cancelled`、`blocked`、`failed` cleanup 任务变为 `legacy_closed`。审计 operation 为 `legacy_cleanup_close`，reason code 为 `legacy_cleanup_unverified`。pending 与 running cleanup 不结案。
-6. **复核** —— 重新计算恢复门禁并返回 `restart_required=true`。
+3. **备份**：先备份主库与独立账本；备份失败即停止。
+4. **修复**：需要时执行 v3 → v4，并只恢复已知 `legacy_unassigned` 默认域。不从姓名或会话猜 owner。
+5. **历史结案**：向导发现的每个 `cancelled`、`blocked`、`failed` cleanup 任务变为 `legacy_closed`。审计 operation 为 `legacy_cleanup_close`，reason code 为 `legacy_cleanup_unverified`。pending 与 running cleanup 不结案。
+6. **复核**：重新计算恢复门禁并返回 `restart_required=true`。
 
 存在 pending/running cleanup、pending/blocked 账本 intent、不支持或未来 Schema、账本不可用时，向导拒绝完成。这些情况仍需人工处理。
 

@@ -5,22 +5,31 @@ title: 更新日志
 
 # 更新日志
 
-## 1.1.7 —— 当前稳定版
+## 1.2.0（当前稳定版）
 
-1.1.7 新增 owner 审批的 Web 渠道 boundary 提案，主库 Schema v4、配置 Schema v3 保持不变。模型只能从 `memory.boundary_proposal_channels`（默认 `["pico"]`）中配置的 Pico 类型 Web 聊天发起 `boundary_add` / `boundary_correct`；计划以 pending 状态写入 `memory_change_plans`，在记忆后台由 owner 批准前不会进入提示词。批准时重新校验 payload digest 与目标 `row_revision`；拒绝会丢弃计划；`supersedes_id` 指向 boundary 也走提案。IM 渠道、模型与 CLI 不能批准。本次还修复 `CronService` 在 `Start` 后立即 `Stop` 时可能永久阻塞的竞态并增加回归测试，同时包含前端全量 Prettier 与记忆页 React hooks 告警清理。
+1.2.0 聚焦安全与并发加固、性能与体积优化、架构拆分与五语言一致，以及严格 CI/lint 门禁与原生单测。主库 Schema 保持 **v4**，配置 Schema 保持 **v3**，无需数据库迁移，旧 `config.json` 可直接加载，未删除或重命名任何已发布 JSON 配置字段。
 
-## 1.1.6 —— 上一稳定版
+- **安全与并发加固**：多 Bot 脱敏、CSRF/CSWSH 与 IPAllowlist 顺序、`ExecTool` 鉴权/进程组超时、代理 DNS SSRF、Seahorse 摘要 DAG 修复、Memory API 统一治理、死锁/闭通道 panic 清零与 `resourcelock` fail-closed。
+- **性能与体积优化**：零分配向量余弦扫描、`applyMMR` 降阶、`LoadConfig` 单次解析、`ContextBuilder` 热路径去 YAML；前端 5 语言动态懒加载与精简高亮，入口主包 `956.26 kB` → `561.73 kB`（gzip `173.26 kB`，降幅约 41%）。
+- **架构拆分与五语言一致**：19 个超千行 Go 文件同包拆分为 61 个内聚模块；前端大页面模块化拆分、`window.confirm` 清零、共享 `<LanguageSwitcher />` 与 `check-i18n.mjs` 静态校验（5 语言 1,442 keys）。
+- **严格门禁与原生单测**：`go vet` 0 告警（消除 7 处 `copylocks`），高价值 `golangci-lint` 清零并启用 `ineffassign`。CI 补齐 `-race`/格式/审计/发布硬门禁，并新增 `pkg/tokenizer` 与零新依赖 Node 原生前端纯逻辑单测（34 用例）。
 
-1.1.6 修复配置与 Cron 的跨进程并发问题，主库 Schema v4、配置 Schema v3 保持不变。配置写入使用独立 `config-write` 锁命名空间，Dashboard/CLI 在 Gateway 持有长期共享数据锁时也能正常保存配置；配置写锁位于配置文件同目录，`LoadConfig` 获取共享读锁；`config.json` 与 `.security.yml` 先备份再原子 rename 覆盖并支持失败回滚，避免文件缺失或混合代次读取。Cron `jobs.json` 的读改写通过 `<workspace>/cron/.locks` 跨进程锁在 Gateway、Dashboard 与 CLI 间串行化，并在合并前重新加载磁盘最新状态。
+## 1.1.7（上一稳定版）
 
-## 1.1.5 —— 上一稳定版
+1.1.7 新增 owner 审批的 Web 渠道 boundary 提案，主库 Schema v4、配置 Schema v3 保持不变。模型只能从 `memory.boundary_proposal_channels`（默认 `["pico"]`）中配置的 Pico 类型 Web 聊天发起 `boundary_add` / `boundary_correct`，提案以 pending 状态写入 `memory_change_plans`，在记忆后台由 owner 批准前不会进入提示词。批准时重新校验 payload digest 与目标 `row_revision`，拒绝则丢弃提案。`supersedes_id` 指向 boundary 也走提案，IM 渠道、模型与 CLI 不能批准。本次还修复 `CronService` 在 `Start` 后立即 `Stop` 时可能永久阻塞的竞态并增加回归测试，同时包含前端全量 Prettier 与记忆页 React hooks 告警清理。
+
+## 1.1.6（上一稳定版）
+
+1.1.6 修复配置与 Cron 的跨进程并发问题，主库 Schema v4、配置 Schema v3 保持不变。配置写入使用独立 `config-write` 锁命名空间，Dashboard/CLI 在 Gateway 持有长期共享数据锁时也能正常保存配置。配置写锁位于配置文件同目录，`LoadConfig` 获取共享读锁。`config.json` 与 `.security.yml` 先备份再原子 rename 覆盖并支持失败回滚，避免文件缺失或混合代次读取。Cron `jobs.json` 的读改写通过 `<workspace>/cron/.locks` 跨进程锁在 Gateway、Dashboard 与 CLI 间串行化，并在合并前重新加载磁盘最新状态。
+
+## 1.1.5（上一稳定版）
 
 1.1.5 是 2026-12 代码审查后的安全与可靠性整改版本（66 项 P1/P2/P3）。新增/加强记忆备份配对证明与严格账本还原、清理租约 fencing、渠道认证与投递终态、Dashboard 首次设置令牌与服务端会话、仅校验严格 SHA-256 的官方来源更新器（不要求发布者签名）、配置原子写入与候选式热重载、前端竞态修复、五语言补全，以及发布/Docker/安装器加固。主库 Schema 保持 v4、配置 Schema 保持 v3，旧配置可加载。
 
-## 1.1.3 —— 上一稳定版
+## 1.1.3（上一稳定版）
 
 1.1.3 增加经过校验的记忆备份与整机迁移，主库 Schema 保持 v4、配置 Schema 保持
-v3。记忆归档先合并 WAL，再用 `VACUUM INTO` 生成 `memory.db` 与
+v3。记忆备份先合并 WAL，再用 `VACUUM INTO` 生成 `memory.db` 与
 `forget-ledger.db` 快照，写入后回读校验，并按 `memory.backup_retention`
 （默认 2）轮转。整机归档额外包含配置、`.security.yml`、launcher 登录库、
 模型目录、home state/skills 与 workspace；logs、cache、media 和嵌套备份被排除。
@@ -33,15 +42,15 @@ v3。记忆归档先合并 WAL，再用 `VACUUM INTO` 生成 `memory.db` 与
 
 整机归档包含明文密钥、未加密；整机迁移要求 `memory.db_path` 位于 workspace 内。
 
-## 1.1.2 —— 上一稳定版
+## 1.1.2（上一稳定版）
 
 1.1.2 删除 SILK 出站并恢复 MP3 投递，主库 Schema 保持 v4、配置 Schema 保持 v3。
 QQ 直接上传原始 `send_tts` MP3 作为 `file_type=3` 语音；微信作为完整文件附件发送。
-SILK 在生产不可用：go-silk 输出在 QQ 无法播放（dsh-im/QQ SDK 参考实现使用
+SILK 在生产不可用。go-silk 输出在 QQ 无法播放（dsh-im/QQ SDK 参考实现使用
 silk-wasm），iLink 会静默丢弃 bot 方向 `voice_item`。旧 `voice_silk_enabled` /
 `voice_max_seconds` 字段保留但忽略，旧配置仍可加载。
 
-## 1.1.1 —— 上一稳定版
+## 1.1.1（上一稳定版）
 
 1.1.1 修复 QQ/微信 SILK 语音条，主库 Schema 保持 v4、配置 Schema 保持 v3。
 `send_tts` 的出站媒体类型是 `voice`，而 1.1.0 的转换条件只接受 `audio`，导致 MP3
@@ -49,7 +58,7 @@ silk-wasm），iLink 会静默丢弃 bot 方向 `voice_item`。旧 `voice_silk_e
 `voice_item` 且 `encode_type=6`。跳过原因会写入日志，并有微信上传/发送模拟测试与
 服务端真实 22.968 秒 24kHz 单声道样本验证。
 
-## 1.1.0 —— 上一稳定版
+## 1.1.0（上一稳定版）
 
 1.1.0 完成 P0 出站可靠性、SILK 语音条、五语言机器人固定文案与 P1 渠道能力，
 主库 Schema 保持 v4、配置 Schema 保持 v3。旧 `config.json` 可直接加载。
@@ -73,7 +82,7 @@ silk-wasm），iLink 会静默丢弃 bot 方向 `voice_item`。旧 `voice_silk_e
 - 连接测试是凭证与连通性探测，不发送聊天消息。
 - SILK 不接受 44.1kHz 输入。
 
-## 1.0.1 —— 上一稳定版
+## 1.0.1（上一稳定版）
 
 
 1.0.1 新增 Matrix E2EE 加密媒体，主库 Schema 保持 v4、配置 Schema 保持 v3。
@@ -81,7 +90,7 @@ silk-wasm），iLink 会静默丢弃 bot 方向 `voice_item`。旧 `voice_silk_e
 入站密文校验 SHA-256 后解密。加密房间内的明文媒体会被拒绝。设备验证、
 密钥备份/SSSS 与交叉签名 UI 仍未提供。
 
-## 1.0.0 —— 上一稳定版
+## 1.0.0（上一稳定版）
 
 1.0.0 一次性补齐 dsh-im 的 IM 能力，主库 Schema 保持 v4、配置 Schema 保持 v3。
 `dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；本版本以其
@@ -106,7 +115,7 @@ silk-wasm），iLink 会静默丢弃 bot 方向 `voice_item`。旧 `voice_silk_e
 - 不需要数据库迁移；Schema 仍为 v4。只有缺少 `personas.domain_id` 的旧 v4 库仍需显式 `picoclaw memory migrate`。
 - Matrix E2EE 使用默认 `goolm` 构建标签；加密房间只支持 text/notice，加密媒体明确拒绝。
 
-## 0.9.35 —— 已发布
+## 0.9.35（已发布）
 
 ### 检索质量
 
@@ -122,7 +131,7 @@ silk-wasm），iLink 会静默丢弃 bot 方向 `voice_item`。旧 `voice_silk_e
 - 各记忆标签增加用途说明；数据库维护页说明确认与备份行为。
 - 保存记忆设置后刷新 Gateway 状态，需要重启时右上角显示「重启 Gateway」按钮。
 
-## 0.9.33 —— 上一稳定版
+## 0.9.33（上一稳定版）
 
 ### 分块检索
 
@@ -136,7 +145,7 @@ silk-wasm），iLink 会静默丢弃 bot 方向 `voice_item`。旧 `voice_silk_e
 - `semantic_min_similarity`（默认 0.40）与 `retrieval_min_score`（默认 0.12）过滤弱候选；无答案查询可返回空。
 - MMR（λ=0.75）、`memory` 工具 2 条 profile 上限与 realm 交替合并减少重复版本与短画像刷屏。
 
-## 0.9.32 —— 上一稳定版
+## 0.9.32（上一稳定版）
 
 ### 会话并行
 
@@ -152,7 +161,7 @@ silk-wasm），iLink 会静默丢弃 bot 方向 `voice_item`。旧 `voice_silk_e
 
 - `memory.embedding_model` 的 `model_list` 别名会解析为真实 Provider 模型 ID，用于 `/embeddings` 请求与本地向量键，修复此前别名请求被 Provider 拒绝的问题。
 
-## 0.9.31 —— 更早稳定版
+## 0.9.31（更早稳定版）
 
 ### Voice Studio 渠道
 
@@ -167,7 +176,7 @@ silk-wasm），iLink 会静默丢弃 bot 方向 `voice_item`。旧 `voice_silk_e
 - 克隆仍在 Voice Studio 控制台完成：PicoClaw 不上传参考音频，也不调用克隆 API；语音页在音色字段旁给出了说明。
 - 无新增必填配置；API Key 仍只写入 `.security.yml`。
 
-## 0.9.30 —— 较早版本
+## 0.9.30（较早版本）
 
 ### 伴侣状态（可选）
 
@@ -189,7 +198,7 @@ silk-wasm），iLink 会静默丢弃 bot 方向 `voice_item`。旧 `voice_silk_e
 - 除硬件工具（`i2c`/`spi`/`serial`）外全部默认开启。
 - `exec`、`run_program`、`find_skills`、`install_skill`、MCP/discovery、`zhihu_knowledge`、`zhihu_tools` 强制仅私聊。
 
-## 0.9.21 —— 上一稳定版
+## 0.9.21（上一稳定版）
 
 ### 界面与工具
 
@@ -200,14 +209,14 @@ silk-wasm），iLink 会静默丢弃 bot 方向 `voice_item`。旧 `voice_silk_e
 
 - 全仓 `gofmt` 格式化（无行为变更）与 0.9.20 QQ 部署验证记录（10 小时零 4004/9005）。
 
-## 0.9.20 —— 上一稳定版
+## 0.9.20（上一稳定版）
 
 ### QQ 渠道
 
 - 传输层替换为 GoQQBot v0.3.0：内置 access-token 刷新与 WebSocket 重连，修复平台约 30 分钟会话超时后反复 `4004 Authentication fail` 掉线。
 - 消息、语音、ASR、按钮、webhook 与 cron 行为不变；botgo 仅保留 `dto`/`options` 纯类型依赖。
 
-## 0.9.16 —— 上一稳定版
+## 0.9.16（上一稳定版）
 
 ### 记忆
 
@@ -215,7 +224,7 @@ silk-wasm），iLink 会静默丢弃 bot 方向 `voice_item`。旧 `voice_silk_e
 - persona 按记忆域隔离（`personas.domain_id`，required 修复列，需显式迁移；域优先并回退 `legacy_unassigned` 全局默认）。
 - 文档补充语义检索规模边界（默认关闭；开启后为全向量扫描）。
 
-## 0.9.15 —— 上一稳定版
+## 0.9.15（上一稳定版）
 
 ### 记忆：多域路由（可选开启）
 
@@ -233,7 +242,7 @@ silk-wasm），iLink 会静默丢弃 bot 方向 `voice_item`。旧 `voice_silk_e
 
 - `memory.semantic_retrieval_enabled` + `memory.embedding_model`：新增第六检索通道，对本地向量（`entry_embeddings`）做余弦召回；SQL 权限过滤、内容哈希新鲜度、模型隔离、查询向量 LRU 缓存与词面自动降级。旧 v4 库需显式 `picoclaw memory migrate` 创建可选表；迁移页通过 `optional_migrations` 提示待创建对象，可选迁移不阻塞启动。
 
-## 0.9.6 —— 上一稳定版
+## 0.9.6（上一稳定版）
 
 ### 搜索
 
@@ -256,7 +265,7 @@ silk-wasm），iLink 会静默丢弃 bot 方向 `voice_item`。旧 `voice_silk_e
 - 旧 `config.json` 继续加载；知乎 Provider 为可选字段且默认关闭。
 - 0.9.5 的私聊脚本、严格隔离、`allow_network=true`、直接 SQLite 维护与 `run_program` 保持不变。
 
-## 0.9.5 —— 已发布
+## 0.9.5（已发布）
 
 ### 执行安全
 
@@ -279,7 +288,7 @@ silk-wasm），iLink 会静默丢弃 bot 方向 `voice_item`。旧 `voice_silk_e
 - 旧配置继续加载；新增字段均为可选。
 - 群聊脚本按设计停止；网络默认保持可用。
 
-## 0.9.0 —— 已发布
+## 0.9.0（已发布）
 
 ### 运行时与依赖
 
@@ -307,7 +316,7 @@ silk-wasm），iLink 会静默丢弃 bot 方向 `voice_item`。旧 `voice_silk_e
 - OAuth 凭据不会迁移为 API Key；Matrix 用户需要迁移到其他受支持渠道。
 - 旧定时任务继续运行；缺少 `chat_type` 时按原行为执行。已被转成小写的 OpenID 无法恢复大小写，需要重新创建任务。
 
-## 0.8.21 —— 上一稳定版
+## 0.8.21（上一稳定版）
 
 ### 语音投递
 
@@ -327,7 +336,7 @@ silk-wasm），iLink 会静默丢弃 bot 方向 `voice_item`。旧 `voice_silk_e
 - 新字段可选，旧配置文件继续加载。
 - 修改渠道设置后重启 gateway 或 launcher。
 
-## 0.8.20 —— 上一稳定版
+## 0.8.20（上一稳定版）
 
 ### Agent 工具
 
@@ -355,7 +364,7 @@ silk-wasm），iLink 会静默丢弃 bot 方向 `voice_item`。旧 `voice_silk_e
 - 旧配置文件继续加载；废弃的 Sogou 设置会被忽略。
 - 修改搜索 Provider 后需重启 gateway 或 launcher。
 
-## 0.8.11 —— 上一稳定版
+## 0.8.11（上一稳定版）
 
 ### Web 控制台稳定性
 
@@ -379,7 +388,7 @@ silk-wasm），iLink 会静默丢弃 bot 方向 `voice_item`。旧 `voice_silk_e
 - 主库 Schema 仍为 v4，配置 Schema 仍为 v3，无数据库迁移。
 - 0.8.10 的语音与记忆功能保持不变；回滚到 0.8.10 不需要删除配置字段。
 
-## 0.8.10 —— 上一稳定版
+## 0.8.10（上一稳定版）
 
 ### 语音交互
 
@@ -406,7 +415,7 @@ silk-wasm），iLink 会静默丢弃 bot 方向 `voice_item`。旧 `voice_silk_e
 - 新字段均可选；缺少 `voice_design_mode` / `instruction_mode` 时按 `custom` 兼容。
 - 回滚到 0.8.0 前需移除新字段，否则旧二进制会因严格未知字段校验拒绝加载。
 
-## 0.8.0 —— 上一稳定版
+## 0.8.0（上一稳定版）
 
 ### 语音合成
 
@@ -428,7 +437,7 @@ silk-wasm），iLink 会静默丢弃 bot 方向 `voice_item`。旧 `voice_silk_e
 - 旧 `voice.tts_model_name` 与 `model_list` TTS 配置继续可用。
 - 全局和所有渠道默认关闭语音。
 
-## 0.7.30 —— 上一稳定版
+## 0.7.30（上一稳定版）
 
 ### QQ 群聊与单聊
 

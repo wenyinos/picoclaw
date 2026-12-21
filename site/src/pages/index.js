@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '1.1.7',
+    value: '1.2.0',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -35,30 +35,30 @@ const releaseHighlights = [
   {
     number: '01',
     titleId: 'release.backup-verified.title',
-    title: 'Web-chat boundary proposals',
+    title: 'Security & concurrency hardening',
     bodyId: 'release.backup-verified.body',
-    body: 'Models may propose boundary_add or boundary_correct only from Pico-type Web chats in memory.boundary_proposal_channels. Proposals remain pending and never enter prompts before approval.',
+    body: 'Multi-bot redaction, CSRF/CSWSH and IPAllowlist ordering, ExecTool auth and process-group timeouts, proxy DNS SSRF protection, Seahorse summary DAG fixes, unified Memory API governance, zero deadlocks/closed-channel panics, and fail-closed resourcelock.',
   },
   {
     number: '02',
     titleId: 'release.full-migration.title',
-    title: 'Owner approval in the dashboard',
+    title: 'Performance & smaller bundle',
     bodyId: 'release.full-migration.body',
-    body: 'The memory Governance tab shows the target, current and proposed text, realm, importance and expiry. Approval rechecks the payload digest and row revision; rejection discards the plan.',
+    body: 'Zero-allocation vector cosine scanning, lower-complexity applyMMR, single-pass LoadConfig parsing, and YAML-free ContextBuilder hot path. Frontend lazy-loads 5 locales and trims highlighting, shrinking the entry bundle from 956.26 kB to 561.73 kB (173.26 kB gzip, ~41% smaller).',
   },
   {
     number: '03',
     titleId: 'release.restore-safety.title',
-    title: 'IM and model approval closed',
+    title: 'Modular refactor & 5-locale parity',
     bodyId: 'release.restore-safety.body',
-    body: 'IM channel types are ineligible even when their names are listed. Models, IM and CLI cannot approve; a supersedes_id aimed at a boundary rule also goes through the proposal path.',
+    body: '19 oversized Go files (1,000+ lines each) split into 61 cohesive same-package modules. Large frontend pages modularized with zero window.confirm calls, a shared <LanguageSwitcher />, and check-i18n.mjs validating 1,442 keys across 5 locales.',
   },
   {
     number: '04',
     titleId: 'release.backup-policy.title',
-    title: 'Same schemas, no migration',
+    title: 'Strict CI, lint & native tests',
     bodyId: 'release.backup-policy.body',
-    body: 'Memory schema v4 and config schema v3 remain unchanged. boundary_proposal_channels defaults to ["pico"], old config.json files load as-is, and full Prettier plus hooks cleanup are included.',
+    body: 'Zero go vet warnings (7 copylocks fixed), high-value golangci-lint issues cleared with ineffassign enabled, CI hardened with -race/format/audit/release gates, plus new pkg/tokenizer and zero-dependency Node native frontend unit tests (34 cases).',
   },
 ];
 
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 1.1.7: owner-approved Web-chat boundary proposals — Pico-type allow-list, pending dashboard review, and no IM/model approval. Schema v4 and config schema v3 unchanged."
+      description="PicoClaw 1.2.0: security and concurrency hardening, performance and 41% smaller frontend bundle, modular Go/React refactor with 5-locale parity, and strict CI/lint gates. Schema v4 and config schema v3 unchanged."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v1.1.7 · Current stable</Translate>
+            <Translate id="homepage.badge">v1.2.0 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,16 +251,16 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 1.1.7</Translate>
+                <Translate id="release.title">New in 1.2.0</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  1.1.7 adds owner-approved Web-chat boundary proposals:
-                  models may propose boundary_add or boundary_correct only from
-                  configured Pico-type Web chats, pending plans stay out of
-                  prompts until approved in the memory dashboard, and
-                  supersedes_id can no longer remove boundary rules without
-                  approval. Schema v4 and config schema v3 are unchanged.
+                  1.2.0 strengthens security and concurrency, speeds up hot
+                  paths and cuts the frontend entry bundle by ~41%, splits
+                  oversized Go and React modules with 5-locale parity, and
+                  enforces strict CI, lint and native unit tests. Memory schema
+                  v4 and config schema v3 are unchanged; no migration is
+                  required and existing config.json files load directly.
                 </Translate>
               </p>
             </div>
@@ -367,7 +367,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 1.1.7 release. The upstream project is sipeed/picoclaw.
+                the 1.2.0 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>
