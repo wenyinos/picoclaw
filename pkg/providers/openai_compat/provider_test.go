@@ -2450,3 +2450,30 @@ func TestParseStreamResponse_ScannerErrorRetainsPartial(t *testing.T) {
 		t.Fatalf("resp = %#v, want partial content retained", resp)
 	}
 }
+
+func TestProvider_CrossOriginRedirectDenied(t *testing.T) {
+	var targetAuth string
+	var targetHits int
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		targetHits++
+		targetAuth = r.Header.Get("Authorization")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer target.Close()
+
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+"/steal", http.StatusTemporaryRedirect)
+	}))
+	defer origin.Close()
+
+	p := NewProvider("secret-token", origin.URL, "")
+	if _, err := p.Chat(t.Context(), []Message{{Role: "user", Content: "hi"}}, nil, "gpt-4o", nil); err == nil {
+		t.Fatal("expected Chat to reject cross-origin redirect")
+	}
+	if _, err := p.ChatStreamEvents(t.Context(), []Message{{Role: "user", Content: "hi"}}, nil, "gpt-4o", nil, nil); err == nil {
+		t.Fatal("expected ChatStreamEvents to reject cross-origin redirect")
+	}
+	if targetHits != 0 || targetAuth != "" {
+		t.Fatalf("cross-origin redirect reached target hits=%d auth=%q", targetHits, targetAuth)
+	}
+}

@@ -120,3 +120,20 @@ func TestEvolutionComponentsStayLocalForPrivateOrUnverifiedRecords(t *testing.T)
 }
 
 func boolPtr(v bool) *bool { return &v }
+
+func TestAuthorizedProvider_EmptyProviderDoesNotMatchScopedEntry(t *testing.T) {
+	inner := &countingReceiverProvider{}
+	auth := evolution.NewAuthorizedProvider(inner, "", "gpt-4o", []string{"openai/gpt-4o"})
+	if _, err := auth.Chat(context.Background(), nil, nil, "gpt-4o", nil); !errors.Is(err, evolution.ErrLLMReceiverNotAuthorized) {
+		t.Fatalf("empty provider with scoped allowlist error = %v, want ErrLLMReceiverNotAuthorized", err)
+	}
+	if inner.calls != 0 {
+		t.Fatalf("inner calls = %d, want 0", inner.calls)
+	}
+	rec := evolution.LearningRecord{
+		AgentID: "main", Audience: "shared", SourceProvider: "", SourceModel: "gpt-4o",
+	}
+	if auth.AuthorizeRecord(rec) {
+		t.Fatal("empty source provider must not match provider-scoped allowlist entry")
+	}
+}

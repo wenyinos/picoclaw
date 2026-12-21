@@ -94,3 +94,49 @@ func TestReactionTool_Parameters(t *testing.T) {
 		t.Fatal("expected chat_id parameter")
 	}
 }
+
+func TestReactionTool_Execute_IgnoresModelSuppliedChannelAndChatID(t *testing.T) {
+	tool := NewReactionTool()
+
+	var gotChannel, gotChatID, gotMessageID string
+	tool.SetReactionCallback(func(ctx context.Context, channel, chatID, messageID string) error {
+		gotChannel = channel
+		gotChatID = chatID
+		gotMessageID = messageID
+		return nil
+	})
+
+	ctx := WithToolInboundContext(context.Background(), "telegram", "real-chat", "msg-100", "")
+	result := tool.Execute(ctx, map[string]any{
+		"channel": "other",
+		"chat_id": "victim",
+	})
+	if result.IsError {
+		t.Fatalf("expected success, got error: %s", result.ForLLM)
+	}
+	if gotChannel != "telegram" || gotChatID != "real-chat" || gotMessageID != "msg-100" {
+		t.Fatalf("callback got (%q, %q, %q), want (\"telegram\", \"real-chat\", \"msg-100\")",
+			gotChannel, gotChatID, gotMessageID)
+	}
+}
+
+func TestReactionTool_Execute_RejectsMissingTrustedContextEvenWithArgs(t *testing.T) {
+	tool := NewReactionTool()
+	called := false
+	tool.SetReactionCallback(func(ctx context.Context, channel, chatID, messageID string) error {
+		called = true
+		return nil
+	})
+
+	result := tool.Execute(context.Background(), map[string]any{
+		"channel":    "other",
+		"chat_id":    "victim",
+		"message_id": "msg-100",
+	})
+	if !result.IsError {
+		t.Fatal("expected error when trusted context is missing")
+	}
+	if called {
+		t.Fatal("callback must not be invoked without trusted context")
+	}
+}

@@ -280,6 +280,14 @@ func TestMemoryAPI_MigrationStatusAndApply(t *testing.T) {
 	}
 
 	rec = doJSON(t, mux, http.MethodPost, "/api/memory/migration/apply", nil)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("apply without confirm = %d, want 400, body=%s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, mux, http.MethodPost, "/api/memory/migration/apply", map[string]any{"confirm": false})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("apply with confirm=false = %d, want 400, body=%s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, mux, http.MethodPost, "/api/memory/migration/apply", map[string]any{"confirm": true})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("apply = %d, body=%s", rec.Code, rec.Body.String())
 	}
@@ -707,5 +715,53 @@ func TestMemoryAPI_FullBackupQueueAndCancel(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &after)
 	if after.FullRestore.Pending {
 		t.Fatalf("full restore still pending: %s", rec.Body.String())
+	}
+}
+
+func TestMemoryAPI_ClusterAndCompactThroughService(t *testing.T) {
+	h, _ := newMemoryTestHandler(t)
+	mux := http.NewServeMux()
+	h.registerMemoryRoutes(mux)
+
+	rec := doJSON(t, mux, http.MethodPost, "/api/memory/clusters", map[string]any{
+		"domain_id": memstore.DomainLegacyUnassigned,
+		"realm":     memstore.RealmReal,
+		"title":     "service-audited-cluster",
+		"topic":     "audit",
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create cluster status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var created memstore.Cluster
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode cluster: %v", err)
+	}
+	if created.ID == "" {
+		t.Fatalf("missing cluster id: %s", rec.Body.String())
+	}
+
+	rec = doJSON(t, mux, http.MethodPost, "/api/memory/compact", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("compact status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var compacted struct {
+		Archived int `json:"archived"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &compacted); err != nil {
+		t.Fatalf("decode compact: %v", err)
+	}
+
+	rec = doJSON(t, mux, http.MethodGet, "/api/memory/ops?limit=20", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("ops status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var opsResp struct {
+		Operations []memstore.OperationLog `json:"operations"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &opsResp); err != nil {
+		t.Fatalf("decode ops: %v", err)
+	}
+	if len(opsResp.Operations) == 0 {
+		t.Fatalf("expected service audit operations after cluster/compact, got none: %s", rec.Body.String())
 	}
 }

@@ -905,7 +905,7 @@ func (s *Store) DeleteMessagesByIDs(ctx context.Context, convID int64, messageID
 		}
 		aph := strings.TrimSuffix(strings.Repeat("?,", len(affected)), ",")
 		arows, err := tx.QueryContext(ctx,
-			`SELECT DISTINCT parent_summary_id FROM summary_parents WHERE summary_id IN (`+aph+`)`, affected...)
+			`SELECT DISTINCT summary_id FROM summary_parents WHERE parent_summary_id IN (`+aph+`)`, affected...)
 		if err != nil {
 			return 0, err
 		}
@@ -921,6 +921,9 @@ func (s *Store) DeleteMessagesByIDs(ctx context.Context, convID int64, messageID
 			}
 		}
 		_ = arows.Close()
+		if err := arows.Err(); err != nil {
+			return 0, err
+		}
 	}
 
 	for _, id := range ids {

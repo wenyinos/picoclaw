@@ -802,6 +802,17 @@ func (s *Store) Add(ctx context.Context, in AddInput) (*AddResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := s.logOperation(ctx, tx, OperationLog{
+		Operation:     "add",
+		TargetEntryID: e.ID,
+		ContentHash:   e.ContentHash,
+		Reason:        "memory add",
+		AffectedCount: 1,
+		CreatedAt:     now,
+		ReasonCode:    "add",
+	}); err != nil {
+		return nil, err
+	}
 	if err := s.bumpRevision(ctx, tx); err != nil {
 		return nil, err
 	}
@@ -963,7 +974,7 @@ func resolveSupersededID(ctx context.Context, tx *sql.Tx, in AddInput, now int64
 			return "", "", fmt.Errorf("memstore: entry %q is pinned_core, use memory.correct with force", id)
 		}
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE entries SET status='superseded', valid_to=?, updated_at=? WHERE id=?`, now, now, id); err != nil {
+			`UPDATE entries SET status='superseded', valid_to=?, row_revision=row_revision+1, updated_at=? WHERE id=?`, now, now, id); err != nil {
 			return "", "", err
 		}
 		return id, "", nil
@@ -995,7 +1006,7 @@ func resolveSupersededID(ctx context.Context, tx *sql.Tx, in AddInput, now int64
 		return "", oldID, nil
 	}
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE entries SET status='superseded', valid_to=?, updated_at=? WHERE id=?`, now, now, oldID); err != nil {
+		`UPDATE entries SET status='superseded', valid_to=?, row_revision=row_revision+1, updated_at=? WHERE id=?`, now, now, oldID); err != nil {
 		return "", "", err
 	}
 	return oldID, "", nil
@@ -1476,19 +1487,113 @@ func (s *Store) ResolveReview(ctx context.Context, id, action, targetID string) 
 	case "archive":
 		return s.SetStatus(ctx, id, StatusArchived)
 	case "approve_fictional":
-		_, err := s.Update(ctx, id, AddInput{Realm: RealmFictional, ForceStatus: StatusActive})
-		return err
+		return s.approveReviewWithRealm(ctx, id, RealmFictional, action)
 	case "approve_work":
-		_, err := s.Update(ctx, id, AddInput{Realm: RealmWork, ForceStatus: StatusActive})
-		return err
+		return s.approveReviewWithRealm(ctx, id, RealmWork, action)
 	case "merge":
-		if targetID == "" {
-			return fmt.Errorf("memstore: merge needs target_id")
-		}
-		return s.SetStatus(ctx, id, StatusSuperseded)
+		return s.mergeReview(ctx, id, targetID)
 	default:
 		return fmt.Errorf("memstore: unknown action %q", action)
 	}
+}
+
+func (s *Store) approveReviewWithRealm(ctx context.Context, id, realm, action string) error {
+	if err := s.checkReady(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	now := s.now()
+	res, err := tx.ExecContext(ctx,
+		`UPDATE entries SET realm=?, status=?, row_revision=row_revision+1, updated_at=? WHERE id=?`,
+		realm, StatusActive, now, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("memstore: memory not found")
+	}
+	if err := s.invalidateSummariesForEntryTx(ctx, tx, id, "resolve_review"); err != nil {
+		return err
+	}
+	if err := s.logOperation(ctx, tx, OperationLog{
+		Operation:     "resolve_review",
+		TargetEntryID: id,
+		Reason:        action,
+		AffectedCount: 1,
+		CreatedAt:     now,
+		ReasonCode:    action,
+	}); err != nil {
+		return err
+	}
+	if err := s.bumpRevision(ctx, tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) mergeReview(ctx context.Context, id, targetID string) error {
+	if err := s.checkReady(); err != nil {
+		return err
+	}
+	if targetID == "" {
+		return fmt.Errorf("memstore: merge needs target_id")
+	}
+	if targetID == id {
+		return fmt.Errorf("memstore: merge target cannot equal source")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var exists string
+	if err := tx.QueryRowContext(ctx, `SELECT id FROM entries WHERE id=?`, targetID).Scan(&exists); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("memstore: merge target %q not found", targetID)
+		}
+		return err
+	}
+	now := s.now()
+	res, err := tx.ExecContext(ctx,
+		`UPDATE entries SET status=?, row_revision=row_revision+1, updated_at=? WHERE id=?`,
+		StatusSuperseded, now, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("memstore: memory not found")
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT OR IGNORE INTO supersedes(entry_id,superseded_id,created_at) VALUES(?,?,?)`,
+		targetID, id, now); err != nil {
+		return err
+	}
+	if err := s.invalidateSummariesForEntryTx(ctx, tx, id, "merge"); err != nil {
+		return err
+	}
+	if err := s.logOperation(ctx, tx, OperationLog{
+		Operation:          "merge",
+		TargetEntryID:      id,
+		ReplacementEntryID: targetID,
+		Reason:             "merge into " + targetID,
+		AffectedCount:      1,
+		CreatedAt:          now,
+		ReasonCode:         "merge",
+	}); err != nil {
+		return err
+	}
+	if err := s.bumpRevision(ctx, tx); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // Compact archives expired entries and old low-value episodic memories.
@@ -1523,6 +1628,13 @@ func (s *Store) Compact(ctx context.Context, retentionDays int) (int, error) {
 		}
 		n2, _ := res2.RowsAffected()
 		n += n2
+	}
+	if err := s.logOperation(ctx, tx, OperationLog{
+		Operation:     "compact",
+		AffectedCount: int(n),
+		CreatedAt:     now,
+	}); err != nil {
+		return int(n), err
 	}
 	if err := s.bumpRevision(ctx, tx); err != nil {
 		return int(n), err

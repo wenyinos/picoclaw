@@ -81,7 +81,7 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 	var streamErr error
 	// Egress policy is checked before the actual stream handoff, not only at
 	// turn start: a revoked or unlisted recipient must not receive the prompt.
-	if err := p.checkActiveCandidateEgressFor(
+	if err := p.checkSingleTargetEgressFor(
 		exec,
 		exec.summary != "" || messagesCarryMemoryContext(messagesForCall),
 	); err != nil {

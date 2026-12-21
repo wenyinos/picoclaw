@@ -85,27 +85,19 @@ func (h *Handler) memoryStore() (*memstore.Store, *config.Config, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	store, err := memstore.OpenForWorkspace(cfg.Agents.Defaults.Workspace, memstore.Config{
-		Enabled:                    cfg.Memory.Enabled,
-		DBPath:                     cfg.Memory.DBPath,
-		BudgetTokens:               cfg.Memory.BudgetTokens,
-		AutoExtract:                cfg.Memory.AutoExtract,
-		PrivateChannelExclusions:   cfg.Memory.PrivateChannelExclusions,
-		InjectFictional:            cfg.Memory.InjectFictional,
-		ReviewRequired:             cfg.Memory.ReviewRequired,
-		EpisodicRetentionDays:      cfg.Memory.EpisodicRetentionDays,
-		SemanticMinSimilarity:      cfg.Memory.EffectiveSemanticMinSimilarity(),
-		RetrievalMinScore:          cfg.Memory.EffectiveRetrievalMinScore(),
-		CompanionMoodEnabled:       cfg.Memory.CompanionMoodEnabled,
-		CompanionMoodHalfLifeHours: cfg.Memory.EffectiveCompanionMoodHalfLifeHours(),
-		RelationshipStageEnabled:   cfg.Memory.RelationshipStageEnabled,
-		NarrativeEnabled:           cfg.Memory.NarrativeEnabled,
-		BackupRetention:            cfg.Memory.EffectiveBackupRetention(),
-	})
+	store, err := memstore.OpenForWorkspace(cfg.Agents.Defaults.Workspace, memoryConfigFrom(cfg))
 	if err != nil {
 		return nil, nil, err
 	}
 	return store, cfg, nil
+}
+
+func (h *Handler) memoryService() (*memstore.MemoryService, *memstore.Store, *config.Config, error) {
+	store, cfg, err := h.memoryStore()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return memstore.NewMemoryService(store, memoryConfigFrom(cfg)), store, cfg, nil
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -244,7 +236,7 @@ func dashboardMemoryContext() memstore.MemoryContext {
 }
 
 func (h *Handler) handleMemoryAddEntry(w http.ResponseWriter, r *http.Request) {
-	store, _, err := h.memoryStore()
+	svc, _, _, err := h.memoryService()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -254,7 +246,6 @@ func (h *Handler) handleMemoryAddEntry(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	svc := memstore.NewMemoryService(store, memstore.DefaultConfig(""))
 	in := dto.addInput()
 	if in.Facet == memstore.FacetMilestone {
 		if in.Layer == "" {
@@ -300,7 +291,7 @@ func (h *Handler) handleMemoryInspectEntry(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *Handler) handleMemoryUpdateEntry(w http.ResponseWriter, r *http.Request) {
-	store, _, err := h.memoryStore()
+	svc, store, _, err := h.memoryService()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -316,7 +307,6 @@ func (h *Handler) handleMemoryUpdateEntry(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusNotFound, "memory not found")
 		return
 	}
-	svc := memstore.NewMemoryService(store, memstore.DefaultConfig(""))
 	in := dto.addInput()
 	// A body change is a correction, not an in-place overwrite: it gets a new
 	// version and keeps the old evidence. Metadata-only edits stay governed too.
@@ -342,7 +332,7 @@ func (h *Handler) handleMemoryUpdateEntry(w http.ResponseWriter, r *http.Request
 }
 
 func (h *Handler) handleMemoryCorrectEntry(w http.ResponseWriter, r *http.Request) {
-	store, _, err := h.memoryStore()
+	svc, _, _, err := h.memoryService()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -352,7 +342,6 @@ func (h *Handler) handleMemoryCorrectEntry(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	svc := memstore.NewMemoryService(store, memstore.DefaultConfig(""))
 	res, err := svc.Correct(r.Context(), dashboardMemoryContext(), r.PathValue("id"), dto.addInput())
 	if err != nil {
 		writeError(w, http.StatusConflict, err.Error())
@@ -366,7 +355,7 @@ func (h *Handler) handleMemoryCorrectEntry(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *Handler) handleMemoryForgetEntry(w http.ResponseWriter, r *http.Request) {
-	store, _, err := h.memoryStore()
+	svc, _, _, err := h.memoryService()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -394,7 +383,6 @@ func (h *Handler) handleMemoryForgetEntry(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "permanent forget requires confirm=true and expected_revision")
 		return
 	}
-	svc := memstore.NewMemoryService(store, memstore.DefaultConfig(""))
 	preview, err := svc.ForgetAtRevision(
 		r.Context(), dashboardMemoryContext(), r.PathValue("id"), dryRun, expectedRevision)
 	if err != nil {
@@ -432,7 +420,7 @@ func (h *Handler) handleMemoryDomains(w http.ResponseWriter, r *http.Request) {
 // owner action: the model and ordinary chat requests cannot create domains,
 // and domain_routes can only reference domains registered here.
 func (h *Handler) handleMemoryCreateDomain(w http.ResponseWriter, r *http.Request) {
-	store, _, err := h.memoryStore()
+	svc, store, _, err := h.memoryService()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -442,7 +430,7 @@ func (h *Handler) handleMemoryCreateDomain(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := store.EnsureDomain(r.Context(), in); err != nil {
+	if err := svc.EnsureDomain(r.Context(), dashboardMemoryContext(), in); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -525,7 +513,7 @@ func (h *Handler) handleMemoryClusters(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleMemoryCreateCluster(w http.ResponseWriter, r *http.Request) {
-	store, _, err := h.memoryStore()
+	svc, _, _, err := h.memoryService()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -535,7 +523,7 @@ func (h *Handler) handleMemoryCreateCluster(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	c, err := store.CreateCluster(r.Context(), in)
+	c, err := svc.CreateCluster(r.Context(), dashboardMemoryContext(), in)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -544,7 +532,7 @@ func (h *Handler) handleMemoryCreateCluster(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *Handler) handleMemoryClusterMembers(w http.ResponseWriter, r *http.Request) {
-	store, _, err := h.memoryStore()
+	svc, _, _, err := h.memoryService()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -556,7 +544,7 @@ func (h *Handler) handleMemoryClusterMembers(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := store.AddClusterMembers(r.Context(), r.PathValue("id"), in.EntryIDs); err != nil {
+	if err := svc.AddClusterMembers(r.Context(), dashboardMemoryContext(), r.PathValue("id"), in.EntryIDs); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -564,12 +552,12 @@ func (h *Handler) handleMemoryClusterMembers(w http.ResponseWriter, r *http.Requ
 }
 
 func (h *Handler) handleMemoryGenerateSummary(w http.ResponseWriter, r *http.Request) {
-	store, _, err := h.memoryStore()
+	svc, _, _, err := h.memoryService()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	v, err := store.GenerateSummary(r.Context(), r.PathValue("id"), nil)
+	v, err := svc.GenerateSummary(r.Context(), dashboardMemoryContext(), r.PathValue("id"), nil)
 	if err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return
@@ -626,7 +614,7 @@ func (h *Handler) handleMemoryCommitments(w http.ResponseWriter, r *http.Request
 }
 
 func (h *Handler) handleMemoryCreateCommitment(w http.ResponseWriter, r *http.Request) {
-	store, _, err := h.memoryStore()
+	svc, _, _, err := h.memoryService()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -636,7 +624,7 @@ func (h *Handler) handleMemoryCreateCommitment(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	c, err := store.CreateCommitment(r.Context(), in)
+	c, err := svc.CreateCommitment(r.Context(), dashboardMemoryContext(), in)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -645,7 +633,7 @@ func (h *Handler) handleMemoryCreateCommitment(w http.ResponseWriter, r *http.Re
 }
 
 func (h *Handler) handleMemoryCommitmentStatus(w http.ResponseWriter, r *http.Request) {
-	store, _, err := h.memoryStore()
+	svc, _, _, err := h.memoryService()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -658,7 +646,7 @@ func (h *Handler) handleMemoryCommitmentStatus(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	c, err := store.UpdateCommitmentStatus(r.Context(), r.PathValue("id"), in.Status, in.Evidence)
+	c, err := svc.UpdateCommitmentStatus(r.Context(), dashboardMemoryContext(), r.PathValue("id"), in.Status, in.Evidence)
 	if err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return
@@ -681,7 +669,7 @@ func (h *Handler) handleMemoryRecalls(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleMemoryRecallFeedback(w http.ResponseWriter, r *http.Request) {
-	store, _, err := h.memoryStore()
+	svc, _, _, err := h.memoryService()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -693,7 +681,7 @@ func (h *Handler) handleMemoryRecallFeedback(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := store.RecordRecallFeedback(r.Context(), r.PathValue("id"), in.Feedback); err != nil {
+	if err := svc.RecordRecallFeedback(r.Context(), dashboardMemoryContext(), r.PathValue("id"), in.Feedback); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -729,7 +717,7 @@ func (h *Handler) handleMemoryJobs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleMemoryRequeueJob(w http.ResponseWriter, r *http.Request) {
-	store, _, err := h.memoryStore()
+	svc, _, _, err := h.memoryService()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -746,7 +734,7 @@ func (h *Handler) handleMemoryRequeueJob(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	ctx := memstore.WithAudit(r.Context(), "dashboard@owner", "")
-	job, err := store.RequeueJob(ctx, r.PathValue("id"))
+	job, err := svc.RequeueJob(ctx, dashboardMemoryContext(), r.PathValue("id"))
 	if err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return
@@ -769,7 +757,7 @@ func (h *Handler) handleMemoryRecovery(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleMemoryOriginUnavailable(w http.ResponseWriter, r *http.Request) {
-	store, _, err := h.memoryStore()
+	svc, _, _, err := h.memoryService()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -786,7 +774,7 @@ func (h *Handler) handleMemoryOriginUnavailable(w http.ResponseWriter, r *http.R
 		return
 	}
 	ctx := memstore.WithAudit(r.Context(), "dashboard@owner", "")
-	if err := store.MarkOriginUnavailable(ctx, r.PathValue("id")); err != nil {
+	if err := svc.MarkOriginUnavailable(ctx, dashboardMemoryContext(), r.PathValue("id")); err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
@@ -794,12 +782,11 @@ func (h *Handler) handleMemoryOriginUnavailable(w http.ResponseWriter, r *http.R
 }
 
 func (h *Handler) handleMemoryPlans(w http.ResponseWriter, r *http.Request) {
-	store, cfg, err := h.memoryStore()
+	svc, _, _, err := h.memoryService()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	svc := memstore.NewMemoryService(store, memoryConfigFrom(cfg))
 	list, err := svc.ListChangePlans(r.Context(), r.URL.Query().Get("status"), 100)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -809,19 +796,13 @@ func (h *Handler) handleMemoryPlans(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleMemoryApprovePlan(w http.ResponseWriter, r *http.Request) {
-	store, cfg, err := h.memoryStore()
+	svc, _, _, err := h.memoryService()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	svc := memstore.NewMemoryService(store, memoryConfigFrom(cfg))
 	// The dashboard route is already authenticated; this is the owner context.
-	mc := memstore.MemoryContext{
-		DomainID: memstore.DomainLegacyUnassigned,
-		ChatKind: memstore.ChatKindAdmin,
-		Purpose:  "dashboard",
-	}
-	plan, err := svc.ApproveChangePlan(r.Context(), mc, r.PathValue("id"), "dashboard")
+	plan, err := svc.ApproveChangePlan(r.Context(), dashboardMemoryContext(), r.PathValue("id"), "dashboard")
 	if err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return
@@ -830,18 +811,12 @@ func (h *Handler) handleMemoryApprovePlan(w http.ResponseWriter, r *http.Request
 }
 
 func (h *Handler) handleMemoryRejectPlan(w http.ResponseWriter, r *http.Request) {
-	store, cfg, err := h.memoryStore()
+	svc, _, _, err := h.memoryService()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	svc := memstore.NewMemoryService(store, memoryConfigFrom(cfg))
-	mc := memstore.MemoryContext{
-		DomainID: memstore.DomainLegacyUnassigned,
-		ChatKind: memstore.ChatKindAdmin,
-		Purpose:  "dashboard",
-	}
-	plan, err := svc.RejectChangePlan(r.Context(), mc, r.PathValue("id"), "dashboard")
+	plan, err := svc.RejectChangePlan(r.Context(), dashboardMemoryContext(), r.PathValue("id"), "dashboard")
 	if err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return
@@ -880,12 +855,11 @@ func (h *Handler) handleMemoryRestoreEntry(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *Handler) memorySetStatus(w http.ResponseWriter, r *http.Request, status string) {
-	store, _, err := h.memoryStore()
+	svc, _, _, err := h.memoryService()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	svc := memstore.NewMemoryService(store, memstore.DefaultConfig(""))
 	if err := svc.SetStatus(r.Context(), dashboardMemoryContext(), r.PathValue("id"), status); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -908,7 +882,7 @@ func (h *Handler) handleMemoryReview(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleMemoryResolveReview(w http.ResponseWriter, r *http.Request) {
-	store, cfg, err := h.memoryStore()
+	svc, _, _, err := h.memoryService()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -921,7 +895,6 @@ func (h *Handler) handleMemoryResolveReview(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	svc := memstore.NewMemoryService(store, memoryConfigFrom(cfg))
 	if err := svc.ResolveReview(r.Context(), dashboardMemoryContext(),
 		r.PathValue("id"), body.Action, body.TargetID); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -945,7 +918,7 @@ func (h *Handler) handleMemoryRelationship(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *Handler) handleMemoryUpdateRelationship(w http.ResponseWriter, r *http.Request) {
-	store, _, err := h.memoryStore()
+	svc, _, _, err := h.memoryService()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -959,7 +932,6 @@ func (h *Handler) handleMemoryUpdateRelationship(w http.ResponseWriter, r *http.
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	svc := memstore.NewMemoryService(store, memstore.DefaultConfig(""))
 	if err := svc.SetRelationshipState(r.Context(), dashboardMemoryContext(), memstore.RelationshipUpdate{
 		Key: body.Key, Value: body.Value, Confidence: body.Confidence,
 		DomainID: memstore.DomainLegacyUnassigned, Realm: memstore.RealmReal, Audience: "private",
@@ -981,7 +953,7 @@ func (h *Handler) handleMemoryUpdateRelationship(w http.ResponseWriter, r *http.
 // handleMemoryRelationshipStage performs the owner-only stage actions:
 // confirm/reject a candidate, exit the protective stage, or recompute one.
 func (h *Handler) handleMemoryRelationshipStage(w http.ResponseWriter, r *http.Request) {
-	store, cfg, err := h.memoryStore()
+	svc, _, _, err := h.memoryService()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -995,7 +967,6 @@ func (h *Handler) handleMemoryRelationshipStage(w http.ResponseWriter, r *http.R
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	svc := memstore.NewMemoryService(store, memoryConfigFrom(cfg))
 	if strings.EqualFold(strings.TrimSpace(body.Action), "evaluate") {
 		cand, err := svc.EvaluateRelationshipStage(r.Context(), dashboardMemoryContext())
 		if err != nil {
@@ -1026,7 +997,7 @@ func (h *Handler) handleMemoryRelationshipStage(w http.ResponseWriter, r *http.R
 // handleMemoryDeleteRelationship removes one derived companion key. User facts
 // such as user_name/birthday are rejected by the store whitelist.
 func (h *Handler) handleMemoryDeleteRelationship(w http.ResponseWriter, r *http.Request) {
-	store, cfg, err := h.memoryStore()
+	svc, _, _, err := h.memoryService()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -1038,7 +1009,6 @@ func (h *Handler) handleMemoryDeleteRelationship(w http.ResponseWriter, r *http.
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	svc := memstore.NewMemoryService(store, memoryConfigFrom(cfg))
 	if err := svc.RemoveCompanionKey(r.Context(), dashboardMemoryContext(), body.Key); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -1067,7 +1037,7 @@ func (h *Handler) handleMemoryPersona(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleMemoryUpdatePersona(w http.ResponseWriter, r *http.Request) {
-	store, cfg, err := h.memoryStore()
+	svc, _, _, err := h.memoryService()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -1093,7 +1063,6 @@ func (h *Handler) handleMemoryUpdatePersona(w http.ResponseWriter, r *http.Reque
 	if domain := strings.TrimSpace(body.DomainID); domain != "" {
 		mc.DomainID = domain
 	}
-	svc := memstore.NewMemoryService(store, memoryConfigFrom(cfg))
 	p, err := svc.UpsertPersona(r.Context(), mc,
 		body.ID, body.Name, body.Content, body.Activate,
 		body.Realm, body.Audience, body.Scope,
@@ -1445,12 +1414,12 @@ func (h *Handler) handleMemoryEmbeddingBackfill(w http.ResponseWriter, r *http.R
 }
 
 func (h *Handler) handleMemoryCompact(w http.ResponseWriter, r *http.Request) {
-	store, cfg, err := h.memoryStore()
+	svc, _, cfg, err := h.memoryService()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	n, err := store.Compact(r.Context(), cfg.Memory.EpisodicRetentionDays)
+	n, err := svc.Compact(r.Context(), dashboardMemoryContext(), cfg.Memory.EpisodicRetentionDays)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -1473,12 +1442,23 @@ func (h *Handler) handleMemoryMigrationStatus(w http.ResponseWriter, r *http.Req
 }
 
 func (h *Handler) handleMemoryMigrationApply(w http.ResponseWriter, r *http.Request) {
-	store, _, err := h.memoryStore()
+	svc, _, _, err := h.memoryService()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	report, err := store.ApplyMigration(r.Context())
+	body, err := decodeBody[struct {
+		Confirm bool `json:"confirm"`
+	}](r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if !body.Confirm {
+		writeError(w, http.StatusBadRequest, "migration apply requires confirm=true")
+		return
+	}
+	report, err := svc.ApplyMigration(r.Context(), dashboardMemoryContext())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -1591,7 +1571,7 @@ func (h *Handler) handleMemoryRepairPreview(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *Handler) handleMemoryRepairApply(w http.ResponseWriter, r *http.Request) {
-	store, _, err := h.memoryStore()
+	svc, _, _, err := h.memoryService()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -1611,7 +1591,7 @@ func (h *Handler) handleMemoryRepairApply(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "repair apply requires a preview guard (filter_fingerprint and expected_count)")
 		return
 	}
-	updated, backup, err := store.ApplyRepairGuarded(r.Context(), body.Filter, body.Target, &memstore.RepairGuard{
+	updated, backup, err := svc.ApplyRepairGuarded(r.Context(), dashboardMemoryContext(), body.Filter, body.Target, &memstore.RepairGuard{
 		FilterFingerprint: body.FilterFingerprint,
 		ExpectedCount:     *body.ExpectedCount,
 		ExpectedRevision:  body.ExpectedRevision,
@@ -1642,7 +1622,7 @@ func (h *Handler) handleMemoryUpgradePreview(w http.ResponseWriter, r *http.Requ
 }
 
 func (h *Handler) handleMemoryUpgradeApply(w http.ResponseWriter, r *http.Request) {
-	store, _, err := h.memoryStore()
+	svc, _, _, err := h.memoryService()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -1659,7 +1639,7 @@ func (h *Handler) handleMemoryUpgradeApply(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	ctx := memstore.WithAudit(r.Context(), "dashboard@owner", "")
-	report, err := store.ApplyUpgrade(ctx)
+	report, err := svc.ApplyUpgrade(ctx, dashboardMemoryContext())
 	if err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return

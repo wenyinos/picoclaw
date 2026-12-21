@@ -16,6 +16,26 @@ import (
 // unlisted provider (FR-28/FR-30, §10.7).
 var ErrMemoryEgressDenied = errors.New("memory egress denied")
 
+type memoryEgressDeniedError struct {
+	provider string
+	model    string
+}
+
+func (e *memoryEgressDeniedError) Error() string {
+	return fmt.Sprintf("%s: provider %q model %q is not in memory.allowed_chat_recipients",
+		ErrMemoryEgressDenied, e.provider, e.model)
+}
+
+func (e *memoryEgressDeniedError) Unwrap() error {
+	return ErrMemoryEgressDenied
+}
+
+// NonFallback marks policy denials so fallback chains abort immediately
+// without calling any subsequent candidate.
+func (e *memoryEgressDeniedError) NonFallback() bool {
+	return true
+}
+
 // checkMemoryEgress enforces memory.allowed_chat_recipients at the actual
 // send point. An empty list is compatibility mode for existing deployments;
 // once the owner lists recipients, every model request that can carry memory
@@ -63,8 +83,10 @@ func checkMemoryEgressFor(cfg *config.Config, providerName, model string, sessio
 		"provider": providerName,
 		"model":    model,
 	})
-	return fmt.Errorf("%w: provider %q model %q is not in memory.allowed_chat_recipients",
-		ErrMemoryEgressDenied, providerName, model)
+	return &memoryEgressDeniedError{
+		provider: providerName,
+		model:    model,
+	}
 }
 
 // agentPrimaryRecipient returns the configured provider/model identity used by
@@ -113,4 +135,20 @@ func (p *Pipeline) checkActiveCandidateEgressFor(exec *turnExecution, sessionDer
 	}
 	primary := exec.activeCandidates[0]
 	return p.checkMemoryEgressFor(primary.Provider, primary.Model, sessionDerived)
+}
+
+// checkSingleTargetEgressFor enforces egress policy for direct single-provider
+// calls (streaming and non-fallback Chat). It covers both activeCandidates[0]
+// and standalone activeModelConfig targets when no candidates are attached.
+func (p *Pipeline) checkSingleTargetEgressFor(exec *turnExecution, sessionDerived bool) error {
+	if exec == nil {
+		return nil
+	}
+	if len(exec.activeCandidates) > 0 {
+		return p.checkActiveCandidateEgressFor(exec, sessionDerived)
+	}
+	if exec.activeModelConfig != nil {
+		return p.checkMemoryEgressFor(exec.activeModelConfig.Provider, exec.llmModel, sessionDerived)
+	}
+	return nil
 }

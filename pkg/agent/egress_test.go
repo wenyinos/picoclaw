@@ -180,6 +180,43 @@ func TestCallLLMPolicyDenialStopsFallbackChain(t *testing.T) {
 	}
 }
 
+func TestCallLLMImagePolicyDenialStopsFallbackChain(t *testing.T) {
+	provider := &egressCountingProvider{}
+	al, agent, cleanup := newTurnCoordTestLoop(t, provider)
+	defer cleanup()
+
+	cfg := al.GetConfig()
+	cfg.Memory.Enabled = true
+	cfg.Memory.BudgetTokens = 1200
+	cfg.Memory.AllowedChatRecipients = []string{"openai/allowed-vision"}
+	agent.Candidates = []providers.FallbackCandidate{
+		{Provider: "openai", Model: "denied-vision"},
+		{Provider: "openai", Model: "allowed-vision"},
+	}
+	al.fallback = providers.NewFallbackChain(providers.NewCooldownTracker(), nil)
+
+	pipeline := NewPipeline(al)
+	ts := newTurnState(agent, makeTestProcessOpts("test-image-session"), turnEventScope{
+		turnID:  "turn-img-1",
+		context: newTurnContext(nil, nil, nil),
+	})
+	exec, err := pipeline.SetupTurn(context.Background(), ts)
+	if err != nil {
+		t.Fatalf("SetupTurn: %v", err)
+	}
+	exec.callMessages = []providers.Message{
+		{Role: "user", Content: "describe", Media: []string{"media://test.png"}},
+	}
+
+	_, err = pipeline.CallLLM(context.Background(), context.Background(), ts, exec, 1)
+	if !errors.Is(err, ErrMemoryEgressDenied) {
+		t.Fatalf("CallLLM image error = %v, want ErrMemoryEgressDenied", err)
+	}
+	if provider.calls != 0 {
+		t.Fatalf("image fallback reached provider %d times, want 0", provider.calls)
+	}
+}
+
 func TestLegacySummaryEgressDeniedUsesLocalFallback(t *testing.T) {
 	provider := &egressCountingProvider{}
 	al, agent, cleanup := newTurnCoordTestLoop(t, provider)

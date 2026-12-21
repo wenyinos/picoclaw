@@ -116,8 +116,11 @@ func queryEmbeddingVector(ctx context.Context, cfg *config.Config, cache *queryE
 	if vector, ok := cache.get(cacheKey); ok {
 		return vector, model, true
 	}
-	provider, effectiveModel, ok := embeddingProviderForConfig(cfg, model)
+	provider, providerName, effectiveModel, ok := embeddingProviderForConfig(cfg, model)
 	if !ok {
+		return nil, "", false
+	}
+	if err := checkMemoryEgressFor(cfg, providerName, effectiveModel, true); err != nil {
 		return nil, "", false
 	}
 	callCtx, cancel := context.WithTimeout(ctx, embeddingQueryTimeout)
@@ -140,30 +143,30 @@ func queryEmbeddingVector(ctx context.Context, cfg *config.Config, cache *queryE
 // protocols fail the type assertion and disable the channel gracefully. The
 // returned model ID is the value that must be sent to /embeddings (aliases in
 // memory.embedding_model are resolved through model_list first).
-func embeddingProviderForConfig(cfg *config.Config, model string) (providers.EmbeddingProvider, string, bool) {
+func embeddingProviderForConfig(cfg *config.Config, model string) (providers.EmbeddingProvider, string, string, bool) {
 	workspace := strings.TrimSpace(cfg.Agents.Defaults.Workspace)
 	if workspace == "" {
-		return nil, "", false
+		return nil, "", "", false
 	}
 	resolved := resolveModelCandidates(cfg, cfg.Agents.Defaults.Provider, model, nil)
 	if len(resolved) == 0 {
 		logger.DebugCF("memory", "embedding model not found in model_list", map[string]any{"model": model})
-		return nil, "", false
+		return nil, "", "", false
 	}
 	modelCfg, err := resolvedCandidateModelConfig(cfg, resolved[0], workspace)
 	if err != nil {
-		return nil, "", false
+		return nil, "", "", false
 	}
 	provider, modelID, err := providers.CreateProviderFromConfig(modelCfg)
 	if err != nil {
-		return nil, "", false
+		return nil, "", "", false
 	}
 	embedder, ok := provider.(providers.EmbeddingProvider)
 	if !ok {
 		logger.DebugCF("memory", "provider does not support embeddings", map[string]any{"model": model})
-		return nil, "", false
+		return nil, "", "", false
 	}
-	return embedder, modelID, true
+	return embedder, resolved[0].Provider, modelID, true
 }
 
 // runEmbeddingJobs backfills and refreshes vectors in small batches. It is
@@ -230,9 +233,12 @@ func BackfillEmbeddingVectors(ctx context.Context, cfg *config.Config, maxBatche
 	if configuredModel == "" {
 		return report, ErrEmbeddingModelNotConfigured
 	}
-	provider, model, ok := embeddingProviderForConfig(cfg, configuredModel)
+	provider, providerName, model, ok := embeddingProviderForConfig(cfg, configuredModel)
 	if !ok {
 		return report, ErrEmbeddingProviderUnavailable
+	}
+	if err := checkMemoryEgressFor(cfg, providerName, model, true); err != nil {
+		return report, err
 	}
 	if store.HasEmbeddingChunkTable(ctx) {
 		return backfillEmbeddingChunks(ctx, store, provider, model, maxBatches)

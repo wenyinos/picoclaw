@@ -48,16 +48,12 @@ func (t *ReactionTool) SetReactionCallback(callback ReactionCallback) {
 }
 
 func (t *ReactionTool) Execute(ctx context.Context, args map[string]any) *ToolResult {
-	channel, _ := args["channel"].(string)
-	chatID, _ := args["chat_id"].(string)
+	// Channel and chat ID must always come from the trusted inbound context,
+	// never from model-supplied arguments.
+	channel := ToolChannel(ctx)
+	chatID := ToolChatID(ctx)
 	messageID, _ := args["message_id"].(string)
 
-	if channel == "" {
-		channel = ToolChannel(ctx)
-	}
-	if chatID == "" {
-		chatID = ToolChatID(ctx)
-	}
 	if messageID == "" {
 		messageID = ToolMessageID(ctx)
 	}

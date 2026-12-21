@@ -1021,8 +1021,7 @@ func audienceSQL(channel string, privateExclusions []string) (string, []any) {
 // audienceSQLFor additionally respects the chat kind: a group or public chat
 // never reads private memory, even when the channel is not excluded.
 func audienceSQLFor(chatKind, channel string, privateExclusions []string) (string, []any) {
-	switch chatKind {
-	case ChatKindGroup, ChatKindPublic:
+	if isSharedChatKind(chatKind) {
 		return `(e.audience IN ('','all'))`, nil
 	}
 	return audienceSQL(channel, privateExclusions)

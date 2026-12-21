@@ -129,11 +129,16 @@ func PrepareModelImage(data []byte, mime string, maxBytes int64) ([]byte, string
 		return data, mime, true
 	}
 	for _, maxDim := range []int{2048, 1600, 1280, 1024, 768, 512} {
+		dst, scaleErr := scaleImageOverWhite(img, maxDim)
+		if scaleErr != nil {
+			return data, mime, true
+		}
 		for _, quality := range []int{82, 72, 60} {
-			out, encErr := encodeJPEGScaled(img, maxDim, quality)
-			if encErr != nil {
+			var buf bytes.Buffer
+			if encErr := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: quality}); encErr != nil {
 				return data, mime, true
 			}
+			out := buf.Bytes()
 			if int64(len(out)) <= maxBytes {
 				return out, "image/jpeg", true
 			}
@@ -142,7 +147,7 @@ func PrepareModelImage(data []byte, mime string, maxBytes int64) ([]byte, string
 	return nil, "", false
 }
 
-func encodeJPEGScaled(img image.Image, maxDim, quality int) ([]byte, error) {
+func scaleImageOverWhite(img image.Image, maxDim int) (*image.RGBA, error) {
 	bounds := img.Bounds()
 	w, h := bounds.Dx(), bounds.Dy()
 	if w <= 0 || h <= 0 {
@@ -161,8 +166,8 @@ func encodeJPEGScaled(img image.Image, maxDim, quality int) ([]byte, error) {
 		for x := 0; x < tw; x++ {
 			sx := (float64(x)+0.5)/float64(tw)*float64(w) - 0.5
 			r, g, b, a := bilinear(img, bounds, sx, sy)
-			// Composite against white.
-			alpha := float64(a) / 65535.0
+			// bilinear returns 8-bit NRGBA channels stored in uint16.
+			alpha := float64(a) / 255.0
 			rr := uint8(math.Round(float64(r)*alpha + 255*(1-alpha)))
 			gg := uint8(math.Round(float64(g)*alpha + 255*(1-alpha)))
 			bb := uint8(math.Round(float64(b)*alpha + 255*(1-alpha)))
@@ -173,11 +178,7 @@ func encodeJPEGScaled(img image.Image, maxDim, quality int) ([]byte, error) {
 			dst.Pix[i+3] = 255
 		}
 	}
-	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: quality}); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return dst, nil
 }
 
 func bilinear(img image.Image, bounds image.Rectangle, x, y float64) (uint16, uint16, uint16, uint16) {

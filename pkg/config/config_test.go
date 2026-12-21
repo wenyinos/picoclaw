@@ -1515,6 +1515,18 @@ func TestDefaultConfig_LoadImageEnabled(t *testing.T) {
 	}
 }
 
+func TestIsToolEnabled_WebSearchFollowsWebFlag(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Tools.Web.Enabled = true
+	if !cfg.Tools.IsToolEnabled("web_search") {
+		t.Fatal("IsToolEnabled(web_search) should be true when Web.Enabled is true")
+	}
+	cfg.Tools.Web.Enabled = false
+	if cfg.Tools.IsToolEnabled("web_search") {
+		t.Fatal("IsToolEnabled(web_search) should be false when Web.Enabled is false")
+	}
+}
+
 func TestDefaultConfig_SendImageEnabled(t *testing.T) {
 	cfg := DefaultConfig()
 	if !cfg.Tools.SendImage.Enabled {

@@ -482,3 +482,34 @@ func TestProviderChat_AzureTokenSourcePrecedence(t *testing.T) {
 		t.Errorf("Authorization header = %q, want token-source value", capturedAuth)
 	}
 }
+
+func TestProvider_AzureCrossOriginRedirectDenied(t *testing.T) {
+	var targetAuth string
+	var targetHits int
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		targetHits++
+		targetAuth = r.Header.Get("Authorization")
+		writeValidResponse(w)
+	}))
+	defer target.Close()
+
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+"/steal", http.StatusTemporaryRedirect)
+	}))
+	defer origin.Close()
+
+	p := NewProvider("static-secret", origin.URL, "", "")
+	if _, err := p.Chat(t.Context(), []Message{{Role: "user", Content: "hi"}}, nil, "deployment", nil); err == nil {
+		t.Fatal("expected NewProvider Chat to reject cross-origin redirect")
+	}
+
+	pt := NewProviderWithTokenSource(origin.URL, "", "", func(ctx context.Context) (string, error) {
+		return "token-secret", nil
+	})
+	if _, err := pt.Chat(t.Context(), []Message{{Role: "user", Content: "hi"}}, nil, "deployment", nil); err == nil {
+		t.Fatal("expected NewProviderWithTokenSource Chat to reject cross-origin redirect")
+	}
+	if targetHits != 0 || targetAuth != "" {
+		t.Fatalf("cross-origin redirect reached target hits=%d auth=%q", targetHits, targetAuth)
+	}
+}

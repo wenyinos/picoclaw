@@ -46,9 +46,12 @@ func (al *AgentLoop) extractWithLLM(
 	agent *AgentInstance,
 	sourceText string,
 ) (*llmExtractionResult, string, error) {
-	provider, modelID, ok := al.extractionLLMProvider(agent)
+	provider, providerName, modelID, ok := al.extractionLLMProvider(agent)
 	if !ok {
 		return nil, "", fmt.Errorf("no extraction provider available")
+	}
+	if err := checkMemoryEgressFor(al.GetConfig(), providerName, modelID, true); err != nil {
+		return nil, modelID, err
 	}
 	callCtx, cancel := context.WithTimeout(ctx, extractionLLMTimeout)
 	defer cancel()
@@ -71,7 +74,7 @@ func (al *AgentLoop) extractWithLLM(
 //  1. memory.extract_model (a model_list name, like routing.light_model);
 //  2. the agent's LightProvider when a light model is configured;
 //  3. the agent's main provider.
-func (al *AgentLoop) extractionLLMProvider(agent *AgentInstance) (providers.LLMProvider, string, bool) {
+func (al *AgentLoop) extractionLLMProvider(agent *AgentInstance) (providers.LLMProvider, string, string, bool) {
 	cfg := al.GetConfig()
 	if cfg != nil && agent != nil {
 		if name := strings.TrimSpace(cfg.Memory.ExtractModel); name != "" {
@@ -80,7 +83,7 @@ func (al *AgentLoop) extractionLLMProvider(agent *AgentInstance) (providers.LLMP
 				modelCfg, err := resolvedCandidateModelConfig(cfg, resolved[0], agent.Workspace)
 				if err == nil {
 					if p, modelID, err := providers.CreateProviderFromConfig(modelCfg); err == nil && p != nil {
-						return p, modelID, true
+						return p, resolved[0].Provider, modelID, true
 					}
 				}
 			}
@@ -93,16 +96,33 @@ func (al *AgentLoop) extractionLLMProvider(agent *AgentInstance) (providers.LLMP
 			if rc := cfg.Agents.Defaults.Routing; rc != nil {
 				lightModel = rc.LightModel
 			}
-			return agent.LightProvider, lightModel, true
+			lightProvider := strings.TrimSpace(cfg.Agents.Defaults.Provider)
+			if len(agent.LightCandidates) > 0 {
+				if p := strings.TrimSpace(agent.LightCandidates[0].Provider); p != "" {
+					lightProvider = p
+				}
+				if m := strings.TrimSpace(agent.LightCandidates[0].Model); m != "" {
+					lightModel = m
+				}
+			}
+			return agent.LightProvider, lightProvider, lightModel, true
 		}
 		if agent.Provider != nil {
-			return agent.Provider, agent.Model, true
+			providerName, model := agentPrimaryRecipient(agent)
+			if model == "" {
+				model = agent.Model
+			}
+			return agent.Provider, providerName, model, true
 		}
 	}
 	if agent != nil && agent.Provider != nil {
-		return agent.Provider, agent.Model, true
+		providerName, model := agentPrimaryRecipient(agent)
+		if model == "" {
+			model = agent.Model
+		}
+		return agent.Provider, providerName, model, true
 	}
-	return nil, "", false
+	return nil, "", "", false
 }
 
 // buildExtractionMessages renders the extraction prompt. The rules mirror the

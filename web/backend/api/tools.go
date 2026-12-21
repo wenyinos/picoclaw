@@ -113,6 +113,12 @@ var toolCatalog = []toolCatalogEntry{
 		ConfigKey:   "search_files",
 	},
 	{
+		Name:        "load_image",
+		Description: "Load a local image file so the model can inspect it with vision.",
+		Category:    "filesystem",
+		ConfigKey:   "load_image",
+	},
+	{
 		Name:        "download_file",
 		Description: "Download a public URL into the workspace for later reading or delivery.",
 		Category:    "filesystem",
@@ -210,19 +216,19 @@ var toolCatalog = []toolCatalogEntry{
 	},
 	{
 		Name:        "zhihu_site_search",
-		Description: "Search Zhihu questions, answers and articles; private chats only.",
+		Description: "Search Zhihu questions, answers and articles.",
 		Category:    "web",
 		ConfigKey:   "zhihu_site_search",
 	},
 	{
 		Name:        "zhihu_hotlist",
-		Description: "Fetch the current Zhihu hot list; private chats only.",
+		Description: "Fetch the current Zhihu hot list.",
 		Category:    "web",
 		ConfigKey:   "zhihu_hotlist",
 	},
 	{
 		Name:        "zhihu_zhida",
-		Description: "Ask Zhihu Zhida for a synthesized answer; private chats only and quota-limited.",
+		Description: "Ask Zhihu Zhida for a synthesized answer; quota-limited.",
 		Category:    "web",
 		ConfigKey:   "zhihu_zhida",
 	},
@@ -510,6 +516,8 @@ func applyToolState(cfg *config.Config, toolName string, enabled bool) error {
 		cfg.Tools.Question.Enabled = enabled
 	case "search_files":
 		cfg.Tools.SearchFiles.Enabled = enabled
+	case "load_image":
+		cfg.Tools.LoadImage.Enabled = enabled
 	case "send_file":
 		cfg.Tools.SendFile.Enabled = enabled
 	case "group_history":

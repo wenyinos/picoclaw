@@ -698,6 +698,7 @@ export const memoryApi = {
   migrationApply: () =>
     request<MemoryMigrationReport>("/api/memory/migration/apply", {
       method: "POST",
+      body: JSON.stringify({ confirm: true }),
     }),
   compact: () =>
     request<{ archived: number }>("/api/memory/compact", { method: "POST" }),

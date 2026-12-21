@@ -81,6 +81,7 @@ func NewProvider(apiKey, apiBase, proxy, userAgent string, opts ...Option) *Prov
 			opt(p)
 		}
 	}
+	p.httpClient.CheckRedirect = common.NewOriginBoundCheckRedirectForBase(p.apiBase)
 
 	return p
 }
@@ -113,6 +114,7 @@ func NewProviderWithTokenSource(
 			opt(p)
 		}
 	}
+	p.httpClient.CheckRedirect = common.NewOriginBoundCheckRedirectForBase(p.apiBase)
 
 	return p
 }

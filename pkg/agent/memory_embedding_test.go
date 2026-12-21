@@ -300,3 +300,75 @@ func TestBackfillEmbeddingChunks_LongEntryProducesSegments(t *testing.T) {
 		t.Fatalf("report = %+v, want no pending chunks", report)
 	}
 }
+
+func TestQueryEmbeddingVector_EgressDenied(t *testing.T) {
+	var requests atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"data": []map[string]any{{"index": 0, "embedding": []float32{1, 0, 0}}},
+		})
+	}))
+	defer server.Close()
+
+	cfg := &config.Config{
+		Agents: config.AgentsConfig{Defaults: config.AgentDefaults{Workspace: t.TempDir()}},
+		Memory: config.MemoryConfig{
+			Enabled:                  true,
+			SemanticRetrievalEnabled: true,
+			EmbeddingModel:           "embed-test",
+			AllowedChatRecipients:    []string{"openai/allowed-embed"},
+		},
+		ModelList: []*config.ModelConfig{{
+			ModelName: "embed-test", Provider: "openai", Model: "text-embedding-3-small",
+			APIBase: server.URL, APIKeys: config.SimpleSecureStrings("test-key"),
+		}},
+	}
+	if _, _, ok := queryEmbeddingVector(context.Background(), cfg, newQueryEmbeddingCache(), "secret query"); ok {
+		t.Fatal("unauthorized embedding query must degrade to lexical retrieval")
+	}
+	if requests.Load() != 0 {
+		t.Fatalf("embedding requests = %d, want 0", requests.Load())
+	}
+}
+
+func TestBackfillEmbeddingVectors_EgressDenied(t *testing.T) {
+	var requests atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": []any{}})
+	}))
+	defer server.Close()
+
+	workspace := t.TempDir()
+	cfg := &config.Config{
+		Agents: config.AgentsConfig{Defaults: config.AgentDefaults{Workspace: workspace}},
+		Memory: config.MemoryConfig{
+			Enabled:                  true,
+			SemanticRetrievalEnabled: true,
+			EmbeddingModel:           "embed-test",
+			AllowedChatRecipients:    []string{"openai/allowed-embed"},
+		},
+		ModelList: []*config.ModelConfig{{
+			ModelName: "embed-test", Provider: "openai", Model: "text-embedding-3-small",
+			APIBase: server.URL, APIKeys: config.SimpleSecureStrings("test-key"),
+		}},
+	}
+	store, err := memstore.OpenForWorkspace(workspace, memstoreConfigFrom(cfg.Memory))
+	if err != nil {
+		t.Fatalf("OpenForWorkspace: %v", err)
+	}
+	if _, err := store.Add(context.Background(), memstore.AddInput{
+		Text: "用户秘密记忆", Layer: memstore.LayerEpisodic,
+	}); err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+
+	_, err = BackfillEmbeddingVectors(context.Background(), cfg, 0)
+	if !errors.Is(err, ErrMemoryEgressDenied) {
+		t.Fatalf("error = %v, want ErrMemoryEgressDenied", err)
+	}
+	if requests.Load() != 0 {
+		t.Fatalf("embedding requests = %d, want 0", requests.Load())
+	}
+}

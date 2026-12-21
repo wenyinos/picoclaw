@@ -65,9 +65,6 @@ func receiverAllowed(allowed []string, providerName, model string) bool {
 				(em == modelLower || em == baseModel) {
 				return true
 			}
-			if providerName == "" && (em == modelLower || em == baseModel) {
-				return true
-			}
 			continue
 		}
 		if providerName != "" && entry == providerName {

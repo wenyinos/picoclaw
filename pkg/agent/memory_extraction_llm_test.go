@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -208,5 +209,34 @@ func TestParseLLMExtractionResponse_MilestoneAndFlexibleEmotion(t *testing.T) {
 	}
 	if res.UserValence != 0 || res.UserArousal != 0 {
 		t.Fatalf("malformed optional values = %v/%v", res.UserValence, res.UserArousal)
+	}
+}
+
+func TestExtractWithLLM_EgressDeniedBeforeProviderCall(t *testing.T) {
+	al, cfg, _, _, cleanup := newTestAgentLoop(t)
+	defer cleanup()
+	cfg.Memory = config.MemoryConfig{
+		Enabled:               true,
+		AutoExtract:           true,
+		LLMExtractionEnabled:  true,
+		AllowedChatRecipients: []string{"openai/allowed-model"},
+	}
+
+	agent := al.agentForSession("extract-denied-session")
+	if agent == nil {
+		t.Fatal("no agent for session")
+	}
+	counting := &egressCountingProvider{}
+	agent.Provider = counting
+	agent.Candidates = []providers.FallbackCandidate{
+		{Provider: "openai", Model: "denied-model"},
+	}
+
+	_, _, err := al.extractWithLLM(context.Background(), agent, "我喜欢喝乌龙茶")
+	if !errors.Is(err, ErrMemoryEgressDenied) {
+		t.Fatalf("extractWithLLM error = %v, want ErrMemoryEgressDenied", err)
+	}
+	if counting.calls != 0 {
+		t.Fatalf("extractWithLLM reached provider %d times, want 0", counting.calls)
 	}
 }

@@ -2,10 +2,23 @@ package providers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 )
+
+// NonFallbackError marks an error that must abort fallback immediately without
+// trying subsequent candidates or poisoning provider cooldown state.
+type NonFallbackError interface {
+	error
+	NonFallback() bool
+}
+
+func isNonFallbackError(err error) bool {
+	var nfe NonFallbackError
+	return errors.As(err, &nfe) && nfe.NonFallback()
+}
 
 // FallbackChain orchestrates model fallback across multiple candidates.
 type FallbackChain struct {
@@ -230,6 +243,16 @@ func (fc *FallbackChain) ExecuteCandidate(
 			return nil, ctxErr
 		}
 
+		if isNonFallbackError(err) {
+			result.Attempts = append(result.Attempts, FallbackAttempt{
+				Provider: candidate.Provider,
+				Model:    candidate.Model,
+				Error:    err,
+				Duration: elapsed,
+			})
+			return nil, err
+		}
+
 		// Classify the error.
 		failErr := ClassifyError(err, candidate.Provider, candidate.Model)
 
@@ -364,6 +387,16 @@ func (fc *FallbackChain) ExecuteImageCandidate(
 			return nil, ctxErr
 		}
 
+		if isNonFallbackError(err) {
+			result.Attempts = append(result.Attempts, FallbackAttempt{
+				Provider: candidate.Provider,
+				Model:    candidate.Model,
+				Error:    err,
+				Duration: elapsed,
+			})
+			return nil, err
+		}
+
 		// Image dimension/size errors are non-retriable.
 		errMsg := strings.ToLower(err.Error())
 		if IsImageDimensionError(errMsg) || IsImageSizeError(errMsg) {
@@ -415,4 +448,17 @@ func (e *FallbackExhaustedError) Error() string {
 		}
 	}
 	return sb.String()
+}
+
+func (e *FallbackExhaustedError) Unwrap() []error {
+	if e == nil {
+		return nil
+	}
+	errs := make([]error, 0, len(e.Attempts))
+	for _, a := range e.Attempts {
+		if a.Error != nil {
+			errs = append(errs, a.Error)
+		}
+	}
+	return errs
 }

@@ -301,20 +301,11 @@ func (p *Pipeline) CallLLM(
 		}
 		// The single-provider branch is also a real send point. Without this
 		// check, a deployment without fallbacks bypassed the recipient policy.
-		if err := p.checkActiveCandidateEgressFor(
+		if err := p.checkSingleTargetEgressFor(
 			exec,
 			exec.summary != "" || messagesCarryMemoryContext(messagesForCall),
 		); err != nil {
 			return nil, err
-		}
-		if len(exec.activeCandidates) == 0 && exec.activeModelConfig != nil {
-			if err := p.checkMemoryEgressFor(
-				exec.activeModelConfig.Provider,
-				exec.llmModel,
-				exec.summary != "" || messagesCarryMemoryContext(messagesForCall),
-			); err != nil {
-				return nil, err
-			}
 		}
 		return exec.activeProvider.Chat(providerCtx, messagesForCall, toolDefsForCall, exec.llmModel, exec.llmOpts)
 	}

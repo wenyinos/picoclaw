@@ -733,3 +733,82 @@ func TestFallbackExhaustedError_Message(t *testing.T) {
 		t.Error("expected non-empty error message")
 	}
 }
+
+type testNonFallbackErr struct {
+	sentinel error
+}
+
+func (e testNonFallbackErr) Error() string     { return e.sentinel.Error() }
+func (e testNonFallbackErr) Unwrap() error     { return e.sentinel }
+func (e testNonFallbackErr) NonFallback() bool { return true }
+
+func TestImageFallback_NonFallbackErrorAbortsImmediately(t *testing.T) {
+	fc := NewFallbackChain(NewCooldownTracker(), nil)
+	candidates := []FallbackCandidate{
+		makeCandidate("openai", "gpt-4o"),
+		makeCandidate("anthropic", "claude-sonnet"),
+	}
+	sentinel := errors.New("policy denied")
+	calls := 0
+	_, err := fc.ExecuteImageCandidate(
+		context.Background(),
+		candidates,
+		func(_ context.Context, _ FallbackCandidate) (*LLMResponse, error) {
+			calls++
+			return nil, testNonFallbackErr{sentinel: sentinel}
+		},
+	)
+	if !errors.Is(err, sentinel) {
+		t.Fatalf("error = %v, want errors.Is(sentinel)", err)
+	}
+	if calls != 1 {
+		t.Fatalf("calls = %d, want 1 (must abort on NonFallbackError)", calls)
+	}
+}
+
+func TestExecuteCandidate_NonFallbackErrorAbortsImmediately(t *testing.T) {
+	ct := NewCooldownTracker()
+	fc := NewFallbackChain(ct, nil)
+	candidates := []FallbackCandidate{
+		makeCandidate("openai", "gpt-4o"),
+		makeCandidate("anthropic", "claude-sonnet"),
+	}
+	sentinel := errors.New("policy denied")
+	calls := 0
+	_, err := fc.ExecuteCandidate(
+		context.Background(),
+		candidates,
+		func(_ context.Context, _ FallbackCandidate) (*LLMResponse, error) {
+			calls++
+			return nil, testNonFallbackErr{sentinel: sentinel}
+		},
+	)
+	if !errors.Is(err, sentinel) {
+		t.Fatalf("error = %v, want errors.Is(sentinel)", err)
+	}
+	if calls != 1 {
+		t.Fatalf("calls = %d, want 1 (must abort on NonFallbackError)", calls)
+	}
+	if !ct.IsAvailable(candidates[0].StableKey()) {
+		t.Fatal("NonFallbackError must not poison provider cooldown")
+	}
+}
+
+func TestFallbackExhaustedError_Unwrap(t *testing.T) {
+	errA := errors.New("err-a")
+	errB := errors.New("err-b")
+	e := &FallbackExhaustedError{
+		Attempts: []FallbackAttempt{
+			{Provider: "openai", Model: "gpt-4", Error: errA},
+			{Provider: "google", Model: "gemini", Skipped: true},
+			{Provider: "anthropic", Model: "claude", Error: errB},
+		},
+	}
+	unwrapped := e.Unwrap()
+	if len(unwrapped) != 2 {
+		t.Fatalf("len(Unwrap()) = %d, want 2", len(unwrapped))
+	}
+	if !errors.Is(e, errA) || !errors.Is(e, errB) {
+		t.Fatalf("FallbackExhaustedError must match wrapped errors via errors.Is: %v", e)
+	}
+}

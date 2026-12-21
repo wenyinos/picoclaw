@@ -1467,3 +1467,82 @@ func TestStoreReplaceContextItemsWithSummary(t *testing.T) {
 		ordinalSet[item.Ordinal] = true
 	}
 }
+
+func TestDeleteMessagesByIDsCascadesAncestorSummaries(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+
+	conv, err := s.GetOrCreateConversation(ctx, "agent:cascade-ancestors")
+	if err != nil {
+		t.Fatalf("GetOrCreateConversation: %v", err)
+	}
+	msg, err := s.AddMessage(ctx, conv.ConversationID, "user", "secret to forget", 5)
+	if err != nil {
+		t.Fatalf("AddMessage: %v", err)
+	}
+
+	leaf, err := s.CreateSummary(ctx, CreateSummaryInput{
+		ConversationID: conv.ConversationID,
+		Content:        "leaf summary",
+		TokenCount:     10,
+		Kind:           SummaryKindLeaf,
+		Depth:          0,
+	})
+	if err != nil {
+		t.Fatalf("CreateSummary leaf: %v", err)
+	}
+	if err := s.LinkSummaryToMessages(ctx, leaf.SummaryID, []int64{msg.ID}); err != nil {
+		t.Fatalf("LinkSummaryToMessages leaf: %v", err)
+	}
+	condensed, err := s.CreateSummary(ctx, CreateSummaryInput{
+		ConversationID: conv.ConversationID,
+		Content:        "condensed summary",
+		TokenCount:     10,
+		Kind:           SummaryKindCondensed,
+		Depth:          1,
+		ParentIDs:      []string{leaf.SummaryID},
+	})
+	if err != nil {
+		t.Fatalf("CreateSummary condensed: %v", err)
+	}
+	if err := s.AppendContextSummary(ctx, conv.ConversationID, leaf.SummaryID); err != nil {
+		t.Fatalf("AppendContextSummary leaf: %v", err)
+	}
+	if err := s.AppendContextSummary(ctx, conv.ConversationID, condensed.SummaryID); err != nil {
+		t.Fatalf("AppendContextSummary condensed: %v", err)
+	}
+
+	deleted, err := s.DeleteMessagesByIDs(ctx, conv.ConversationID, []int64{msg.ID})
+	if err != nil {
+		t.Fatalf("DeleteMessagesByIDs: %v", err)
+	}
+	if deleted != 1 {
+		t.Fatalf("deleted = %d, want 1", deleted)
+	}
+
+	sums, err := s.GetSummariesByConversation(ctx, conv.ConversationID)
+	if err != nil {
+		t.Fatalf("GetSummariesByConversation: %v", err)
+	}
+	if len(sums) != 0 {
+		t.Fatalf("expected all ancestor summaries deleted, got %d: %+v", len(sums), sums)
+	}
+
+	var orphanParents, orphanContext int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM summary_parents WHERE summary_id IN (?,?) OR parent_summary_id IN (?,?)`,
+		leaf.SummaryID, condensed.SummaryID, leaf.SummaryID, condensed.SummaryID).Scan(&orphanParents); err != nil {
+		t.Fatalf("count summary_parents: %v", err)
+	}
+	if orphanParents != 0 {
+		t.Fatalf("expected 0 orphan summary_parents rows, got %d", orphanParents)
+	}
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM context_items WHERE summary_id IN (?,?)`,
+		leaf.SummaryID, condensed.SummaryID).Scan(&orphanContext); err != nil {
+		t.Fatalf("count context_items: %v", err)
+	}
+	if orphanContext != 0 {
+		t.Fatalf("expected 0 orphan context_items rows, got %d", orphanContext)
+	}
+}

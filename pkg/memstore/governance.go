@@ -116,6 +116,13 @@ func (s *Store) Confirm(ctx context.Context, id, evidence string) error {
 // superseded history with valid_to set, and the replacement, supersede edge and
 // operation log commit in one transaction.
 func (s *Store) Correct(ctx context.Context, id string, in AddInput) (*AddResult, error) {
+	return s.CorrectAtRevision(ctx, id, in, 0)
+}
+
+// CorrectAtRevision replaces a memory with corrected text only if the target
+// still has expectedRevision (when expectedRevision > 0). The revision check
+// and replacement execute inside one locked transaction.
+func (s *Store) CorrectAtRevision(ctx context.Context, id string, in AddInput, expectedRevision int64) (*AddResult, error) {
 	if err := s.checkReady(); err != nil {
 		return nil, err
 	}
@@ -186,6 +193,19 @@ func (s *Store) Correct(ctx context.Context, id string, in AddInput) (*AddResult
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	if expectedRevision > 0 {
+		var curRev int64
+		if err := tx.QueryRowContext(ctx, `SELECT row_revision FROM entries WHERE id=?`, id).Scan(&curRev); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, fmt.Errorf("memstore: memory not found")
+			}
+			return nil, err
+		}
+		if curRev != expectedRevision {
+			return nil, fmt.Errorf("memstore: entry %q revision mismatch (got %d, expected %d)", id, curRev, expectedRevision)
+		}
+	}
 
 	if err := s.validateOriginTx(ctx, tx, in); err != nil {
 		return nil, err

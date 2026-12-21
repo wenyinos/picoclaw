@@ -453,6 +453,9 @@ func computeConfigSignature(cfg *config.Config) string {
 	if cfg.Tools.SearchFiles.Enabled {
 		toolSignatures = append(toolSignatures, "search_files")
 	}
+	if cfg.Tools.LoadImage.Enabled {
+		toolSignatures = append(toolSignatures, "load_image")
+	}
 	if cfg.Tools.DownloadFile.Enabled {
 		toolSignatures = append(toolSignatures, "download_file")
 	}
@@ -498,6 +501,9 @@ func computeConfigSignature(cfg *config.Config) string {
 	if cfg.Tools.SendImage.Enabled {
 		toolSignatures = append(toolSignatures, "send_image")
 	}
+	if cfg.Tools.SendTTS.Enabled {
+		toolSignatures = append(toolSignatures, "send_tts")
+	}
 	if cfg.Tools.GroupHistory.Enabled {
 		sig := "group_history"
 		ghConfig, err := json.Marshal(canonicalizeSignatureValue(reflect.ValueOf(cfg.Tools.GroupHistory)))
@@ -535,17 +541,26 @@ func computeConfigSignature(cfg *config.Config) string {
 	if cfg.Tools.InstallSkill.Enabled {
 		toolSignatures = append(toolSignatures, "install_skill")
 	}
+	if cfg.Tools.Skills.Enabled {
+		toolSignatures = append(toolSignatures, "skills")
+	}
 	if cfg.Tools.Spawn.Enabled {
 		toolSignatures = append(toolSignatures, "spawn")
 	}
 	if cfg.Tools.SpawnStatus.Enabled {
 		toolSignatures = append(toolSignatures, "spawn_status")
 	}
+	if cfg.Tools.Subagent.Enabled {
+		toolSignatures = append(toolSignatures, "subagent")
+	}
 	if cfg.Tools.I2C.Enabled {
 		toolSignatures = append(toolSignatures, "i2c")
 	}
 	if cfg.Tools.SPI.Enabled {
 		toolSignatures = append(toolSignatures, "spi")
+	}
+	if cfg.Tools.Serial.Enabled {
+		toolSignatures = append(toolSignatures, "serial")
 	}
 	if cfg.Tools.MCP.Enabled {
 		toolSignatures = append(toolSignatures, "mcp")

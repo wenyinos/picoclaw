@@ -176,3 +176,98 @@ func TestPrepareModelImageAcceptsSmallValidBoundary(t *testing.T) {
 		t.Fatalf("valid small PNG should pass, ok=%v mime=%q", ok, mime)
 	}
 }
+
+func TestPrepareModelImagePreservesOpaqueColorsOnDownscale(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		src  color.RGBA
+	}{
+		{name: "dark red", src: color.RGBA{R: 160, G: 20, B: 20, A: 255}},
+		{name: "dark blue", src: color.RGBA{R: 20, G: 30, B: 160, A: 255}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			img := image.NewRGBA(image.Rect(0, 0, 2200, 1400))
+			for y := 0; y < 1400; y++ {
+				for x := 0; x < 2200; x++ {
+					img.SetRGBA(x, y, tc.src)
+				}
+			}
+			var raw bytes.Buffer
+			if err := png.Encode(&raw, img); err != nil {
+				t.Fatal(err)
+			}
+			// Force downscale/re-encode to JPEG.
+			maxBytes := int64(raw.Len() - 1)
+			if maxBytes <= 1024 {
+				maxBytes = 1024
+			}
+			// Ensure source exceeds maxBytes by using a smaller budget if PNG compressed tightly.
+			if int64(raw.Len()) <= 50000 {
+				maxBytes = int64(raw.Len() - 1)
+			} else {
+				maxBytes = 50000
+			}
+			out, mime, ok := PrepareModelImage(raw.Bytes(), "image/png", maxBytes)
+			if !ok {
+				t.Fatal("expected compression to succeed")
+			}
+			if mime != "image/jpeg" {
+				t.Fatalf("mime = %q, want image/jpeg", mime)
+			}
+			decoded, _, err := image.Decode(bytes.NewReader(out))
+			if err != nil {
+				t.Fatalf("decode output: %v", err)
+			}
+			b := decoded.Bounds()
+			cr, cg, cb, _ := decoded.At(b.Dx()/2, b.Dy()/2).RGBA()
+			r, g, bl := int(cr>>8), int(cg>>8), int(cb>>8)
+			diff := absInt(r-int(tc.src.R)) + absInt(g-int(tc.src.G)) + absInt(bl-int(tc.src.B))
+			if diff > 30 {
+				t.Fatalf("center pixel = (%d,%d,%d), want close to (%d,%d,%d)", r, g, bl, tc.src.R, tc.src.G, tc.src.B)
+			}
+		})
+	}
+}
+
+func TestScaleImageOverWhiteCompositesSemiTransparentPNG(t *testing.T) {
+	t.Parallel()
+
+	// NRGBA solid red at ~50% opacity (A=128) should composite over white to
+	// roughly (255, 127, 127).
+	src := image.NewNRGBA(image.Rect(0, 0, 16, 16))
+	for y := 0; y < 16; y++ {
+		for x := 0; x < 16; x++ {
+			src.SetNRGBA(x, y, color.NRGBA{R: 255, G: 0, B: 0, A: 128})
+		}
+	}
+	var raw bytes.Buffer
+	if err := png.Encode(&raw, src); err != nil {
+		t.Fatal(err)
+	}
+	decoded, _, err := image.Decode(bytes.NewReader(raw.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst, err := scaleImageOverWhite(decoded, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := dst.RGBAAt(4, 4)
+	if c.A != 255 {
+		t.Fatalf("alpha = %d, want 255", c.A)
+	}
+	if absInt(int(c.R)-255) > 2 || absInt(int(c.G)-127) > 3 || absInt(int(c.B)-127) > 3 {
+		t.Fatalf("composited pixel = (%d,%d,%d), want close to (255,127,127)", c.R, c.G, c.B)
+	}
+}
+
+func absInt(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
+}

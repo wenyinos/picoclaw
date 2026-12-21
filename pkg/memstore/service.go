@@ -124,7 +124,7 @@ func (svc *MemoryService) Add(ctx context.Context, mc MemoryContext, in AddInput
 			return &AddResult{Action: "blocked_policy"}, ErrBoundaryProposalRequired
 		}
 	}
-	return svc.store.Add(ctx, in)
+	return svc.store.Add(svc.auditContext(ctx, mc), in)
 }
 
 // RecordOriginEvent lets a trusted host tool record the source unit before a
@@ -700,6 +700,9 @@ func (svc *MemoryService) ApproveChangePlan(ctx context.Context, mc MemoryContex
 	if mc.ChatKind != ChatKindAdmin {
 		return nil, fmt.Errorf("memstore: plan approval requires the dashboard/admin context")
 	}
+	if err := svc.store.RequireOperational(ctx); err != nil {
+		return nil, err
+	}
 	p, err := svc.GetChangePlan(ctx, planID)
 	if err != nil {
 		return nil, err
@@ -712,8 +715,12 @@ func (svc *MemoryService) ApproveChangePlan(ctx context.Context, mc MemoryContex
 		return nil, fmt.Errorf("memstore: plan payload digest mismatch")
 	}
 	if now > p.ExpiresAt {
-		_, _ = svc.store.db.ExecContext(ctx,
-			`UPDATE memory_change_plans SET status='expired', payload='' WHERE plan_id=?`, planID)
+		svc.store.mu.Lock()
+		if _, uerr := svc.store.db.ExecContext(ctx,
+			`UPDATE memory_change_plans SET status='expired', payload='' WHERE plan_id=?`, planID); uerr == nil {
+			_ = svc.store.bumpRevisionLocked(ctx)
+		}
+		svc.store.mu.Unlock()
 		return nil, fmt.Errorf("memstore: plan %q expired; create a new preview", planID)
 	}
 	if p.Action == "boundary_add" || p.Action == "boundary_correct" {
@@ -730,8 +737,14 @@ func (svc *MemoryService) ApproveChangePlan(ctx context.Context, mc MemoryContex
 			return nil, fmt.Errorf("memstore: plan target belongs to another domain")
 		}
 		if target.RowRevision != p.ExpectedRevision {
-			_, _ = svc.store.db.ExecContext(ctx,
-				`UPDATE memory_change_plans SET status='blocked' WHERE plan_id=? AND status='pending'`, planID)
+			svc.store.mu.Lock()
+			if res, uerr := svc.store.db.ExecContext(ctx,
+				`UPDATE memory_change_plans SET status='blocked' WHERE plan_id=? AND status='pending'`, planID); uerr == nil {
+				if n, _ := res.RowsAffected(); n > 0 {
+					_ = svc.store.bumpRevisionLocked(ctx)
+				}
+			}
+			svc.store.mu.Unlock()
 			return nil, fmt.Errorf("memstore: target changed since preview (revision %d != %d)",
 				target.RowRevision, p.ExpectedRevision)
 		}
@@ -752,7 +765,7 @@ func (svc *MemoryService) ApproveChangePlan(ctx context.Context, mc MemoryContex
 
 	switch p.Action {
 	case "forget":
-		if _, err := svc.store.Forget(ctx, p.TargetID, false); err != nil {
+		if _, err := svc.store.ForgetAtRevision(ctx, p.TargetID, false, p.ExpectedRevision); err != nil {
 			svc.markPlanFailed(ctx, planID, err)
 			return nil, err
 		}
@@ -794,7 +807,8 @@ func (svc *MemoryService) ApproveChangePlan(ctx context.Context, mc MemoryContex
 		in.Layer = LayerBoundary
 		in.SourceType = SourceManual
 		in.SourceConfirmed = true
-		res, err := svc.store.Correct(ctx, p.TargetID, in)
+		in.Force = true
+		res, err := svc.store.CorrectAtRevision(ctx, p.TargetID, in, p.ExpectedRevision)
 		if err != nil {
 			svc.markPlanFailed(ctx, planID, err)
 			return nil, err
@@ -810,7 +824,7 @@ func (svc *MemoryService) ApproveChangePlan(ctx context.Context, mc MemoryContex
 			svc.markPlanFailed(ctx, planID, err)
 			return nil, err
 		}
-		if _, err := svc.store.Correct(ctx, p.TargetID, in); err != nil {
+		if _, err := svc.store.CorrectAtRevision(ctx, p.TargetID, in, p.ExpectedRevision); err != nil {
 			svc.markPlanFailed(ctx, planID, err)
 			return nil, err
 		}
@@ -849,6 +863,9 @@ func (svc *MemoryService) ApproveChangePlan(ctx context.Context, mc MemoryContex
 	_, err = svc.store.db.ExecContext(ctx,
 		`UPDATE memory_change_plans SET status='executed', approved_by=?, executed_at=?,
 		 payload='' WHERE plan_id=?`, approver, now, planID)
+	if err == nil {
+		err = svc.store.bumpRevisionLocked(ctx)
+	}
 	svc.store.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -870,9 +887,15 @@ func (svc *MemoryService) RejectChangePlan(ctx context.Context, mc MemoryContext
 		return nil, fmt.Errorf("memstore: plan %q is %s, not pending", planID, p.Status)
 	}
 	svc.store.mu.Lock()
-	_, err = svc.store.db.ExecContext(ctx,
+	res, execErr := svc.store.db.ExecContext(ctx,
 		`UPDATE memory_change_plans SET status='rejected', approved_by=?, payload=''
 		 WHERE plan_id=? AND status='pending'`, approver, planID)
+	err = execErr
+	if err == nil {
+		if n, _ := res.RowsAffected(); n > 0 {
+			err = svc.store.bumpRevisionLocked(ctx)
+		}
+	}
 	svc.store.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -881,8 +904,14 @@ func (svc *MemoryService) RejectChangePlan(ctx context.Context, mc MemoryContext
 }
 
 func (svc *MemoryService) markPlanFailed(ctx context.Context, planID string, cause error) {
-	_, _ = svc.store.db.ExecContext(ctx,
-		`UPDATE memory_change_plans SET status='failed' WHERE plan_id=? AND status='executing'`, planID)
+	svc.store.mu.Lock()
+	defer svc.store.mu.Unlock()
+	if res, err := svc.store.db.ExecContext(ctx,
+		`UPDATE memory_change_plans SET status='failed' WHERE plan_id=? AND status='executing'`, planID); err == nil {
+		if n, _ := res.RowsAffected(); n > 0 {
+			_ = svc.store.bumpRevisionLocked(ctx)
+		}
+	}
 }
 
 // ListChangePlans lists plans by status for the dashboard inbox.
@@ -921,6 +950,148 @@ func (svc *MemoryService) ListChangePlans(ctx context.Context, status string, li
 		out = append(out, p)
 	}
 	return out, rows.Err()
+}
+
+// EnsureDomain creates or updates a permission domain through the owner-only governed path.
+func (svc *MemoryService) EnsureDomain(ctx context.Context, mc MemoryContext, d Domain) error {
+	if err := requireOwner(mc); err != nil {
+		return err
+	}
+	mc, err := svc.authorizeWrite(ctx, mc, "")
+	if err != nil {
+		return err
+	}
+	return svc.store.EnsureDomain(svc.auditContext(ctx, mc), d)
+}
+
+// CreateCluster creates a memory cluster through the owner-only governed path.
+func (svc *MemoryService) CreateCluster(ctx context.Context, mc MemoryContext, c Cluster) (*Cluster, error) {
+	if err := requireOwner(mc); err != nil {
+		return nil, err
+	}
+	mc, err := svc.authorizeWrite(ctx, mc, "")
+	if err != nil {
+		return nil, err
+	}
+	return svc.store.CreateCluster(svc.auditContext(ctx, mc), c)
+}
+
+// AddClusterMembers adds entries to a memory cluster through the owner-only governed path.
+func (svc *MemoryService) AddClusterMembers(ctx context.Context, mc MemoryContext, clusterID string, entryIDs []string) error {
+	if err := requireOwner(mc); err != nil {
+		return err
+	}
+	mc, err := svc.authorizeWrite(ctx, mc, "")
+	if err != nil {
+		return err
+	}
+	return svc.store.AddClusterMembers(svc.auditContext(ctx, mc), clusterID, entryIDs)
+}
+
+// GenerateSummary builds a summary version for a cluster through the owner-only governed path.
+func (svc *MemoryService) GenerateSummary(ctx context.Context, mc MemoryContext, clusterID string, summarizer Summarizer) (*SummaryVersion, error) {
+	if err := requireOwner(mc); err != nil {
+		return nil, err
+	}
+	mc, err := svc.authorizeWrite(ctx, mc, "")
+	if err != nil {
+		return nil, err
+	}
+	return svc.store.GenerateSummary(svc.auditContext(ctx, mc), clusterID, summarizer)
+}
+
+// CreateCommitment records a commitment through the owner-only governed path.
+func (svc *MemoryService) CreateCommitment(ctx context.Context, mc MemoryContext, c Commitment) (*Commitment, error) {
+	if err := requireOwner(mc); err != nil {
+		return nil, err
+	}
+	mc, err := svc.authorizeWrite(ctx, mc, "")
+	if err != nil {
+		return nil, err
+	}
+	return svc.store.CreateCommitment(svc.auditContext(ctx, mc), c)
+}
+
+// UpdateCommitmentStatus transitions a commitment status through the owner-only governed path.
+func (svc *MemoryService) UpdateCommitmentStatus(ctx context.Context, mc MemoryContext, id, status, evidence string) (*Commitment, error) {
+	if err := requireOwner(mc); err != nil {
+		return nil, err
+	}
+	mc, err := svc.authorizeWrite(ctx, mc, "")
+	if err != nil {
+		return nil, err
+	}
+	return svc.store.UpdateCommitmentStatus(svc.auditContext(ctx, mc), id, status, evidence)
+}
+
+// RecordRecallFeedback records owner feedback on a recall through the governed path.
+func (svc *MemoryService) RecordRecallFeedback(ctx context.Context, mc MemoryContext, recallID, feedback string) error {
+	if err := requireOwner(mc); err != nil {
+		return err
+	}
+	mc, err := svc.authorizeWrite(ctx, mc, "")
+	if err != nil {
+		return err
+	}
+	return svc.store.RecordRecallFeedback(svc.auditContext(ctx, mc), recallID, feedback)
+}
+
+// Compact archives expired and low-value memories through the owner-only governed path.
+func (svc *MemoryService) Compact(ctx context.Context, mc MemoryContext, retentionDays int) (int, error) {
+	if err := requireOwner(mc); err != nil {
+		return 0, err
+	}
+	mc, err := svc.authorizeWrite(ctx, mc, "")
+	if err != nil {
+		return 0, err
+	}
+	return svc.store.Compact(svc.auditContext(ctx, mc), retentionDays)
+}
+
+// RequeueJob requeues a blocked/failed/cancelled cleanup job without requiring operational readiness.
+func (svc *MemoryService) RequeueJob(ctx context.Context, mc MemoryContext, jobID string) (*Job, error) {
+	if err := requireOwner(mc); err != nil {
+		return nil, err
+	}
+	return svc.store.RequeueJob(svc.auditContext(ctx, mc), jobID)
+}
+
+// MarkOriginUnavailable marks an origin event unavailable without requiring operational readiness.
+func (svc *MemoryService) MarkOriginUnavailable(ctx context.Context, mc MemoryContext, eventID string) error {
+	if err := requireOwner(mc); err != nil {
+		return err
+	}
+	return svc.store.MarkOriginUnavailable(svc.auditContext(ctx, mc), eventID)
+}
+
+// ApplyRepairGuarded applies a guarded reclassification repair without requiring operational readiness.
+func (svc *MemoryService) ApplyRepairGuarded(ctx context.Context, mc MemoryContext, filter RepairFilter, target RepairTarget, guard *RepairGuard) (int, string, error) {
+	if err := requireOwner(mc); err != nil {
+		return 0, "", err
+	}
+	return svc.store.ApplyRepairGuarded(svc.auditContext(ctx, mc), filter, target, guard)
+}
+
+// ApplyMigration runs explicit schema migration from the admin/dashboard context.
+func (svc *MemoryService) ApplyMigration(ctx context.Context, mc MemoryContext) (MigrationReport, error) {
+	if err := requireOwner(mc); err != nil {
+		return MigrationReport{}, err
+	}
+	if mc.Normalize().ChatKind != ChatKindAdmin {
+		return MigrationReport{}, fmt.Errorf("memstore: migration requires the dashboard/admin context")
+	}
+	return svc.store.ApplyMigration(svc.auditContext(ctx, mc))
+}
+
+// ApplyUpgrade runs the explicit upgrade wizard from the admin/dashboard context.
+func (svc *MemoryService) ApplyUpgrade(ctx context.Context, mc MemoryContext) (UpgradeReport, error) {
+	if err := requireOwner(mc); err != nil {
+		return UpgradeReport{}, err
+	}
+	if mc.Normalize().ChatKind != ChatKindAdmin {
+		return UpgradeReport{}, fmt.Errorf("memstore: upgrade requires the dashboard/admin context")
+	}
+	return svc.store.ApplyUpgrade(svc.auditContext(ctx, mc))
 }
 
 func firstNonEmpty(values ...string) string {

@@ -2929,7 +2929,7 @@ func (t *ToolsConfig) toolConfigFor(name string) (*ToolConfig, bool) {
 
 func (t *ToolsConfig) IsToolEnabled(name string) bool {
 	switch name {
-	case "web":
+	case "web", "web_search":
 		return t.Web.Enabled
 	case "cron":
 		return t.Cron.Enabled
