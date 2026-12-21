@@ -82,57 +82,43 @@ func migrateLegacyAgentDefaultsModel(m map[string]any) {
 
 // loadConfigV1 loads a version 1 config (current schema)
 func loadConfig(data []byte) (*Config, error) {
+	var raw any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, wrapJSONError(data, err, "config.json")
+	}
+	return loadConfigWithRaw(data, raw)
+}
+
+func loadConfigWithRaw(data []byte, raw any) (*Config, error) {
 	cfg := DefaultConfig()
-	evolutionModeExplicit := configObjectHasField(data, "evolution", "mode")
-	evolutionExplicitWithoutMode := configObjectHasTopLevelField(data, "evolution") && !evolutionModeExplicit
+	evolutionExplicitWithoutMode := false
+	if rawObj, ok := raw.(map[string]any); ok {
+		if evoVal, hasEvo := rawObj["evolution"]; hasEvo {
+			evoObj, isMap := evoVal.(map[string]any)
+			if !isMap {
+				evolutionExplicitWithoutMode = true
+			} else if _, hasMode := evoObj["mode"]; !hasMode {
+				evolutionExplicitWithoutMode = true
+			}
+		}
 
-	// Pre-scan the JSON to check how many model_list entries the user provided.
-	// Go's JSON decoder reuses existing slice backing-array elements rather than
-	// zero-initializing them, so fields absent from the user's JSON (e.g. api_base)
-	// would silently inherit values from the DefaultConfig template at the same
-	// index position. We only reset cfg.ModelList when the user actually provides
-	// entries; when count is 0 we keep DefaultConfig's built-in list as fallback.
-	var tmp Config
-	if err := decodeJSONWithDiagnostics(data, &tmp, "config.json"); err != nil {
-		return nil, err
-	}
-	if len(tmp.ModelList) > 0 {
-		cfg.ModelList = nil
+		// Go's JSON decoder reuses existing slice backing-array elements rather than
+		// zero-initializing them, so fields absent from the user's JSON (e.g. api_base)
+		// would silently inherit values from the DefaultConfig template at the same
+		// index position. We only reset cfg.ModelList when the user actually provides
+		// entries; when count is 0 we keep DefaultConfig's built-in list as fallback.
+		if models, ok := rawObj["model_list"].([]any); ok && len(models) > 0 {
+			cfg.ModelList = nil
+		}
 	}
 
-	if err := decodeJSONWithDiagnostics(data, cfg, "config.json"); err != nil {
+	if err := decodeJSONWithDiagnosticsFromRaw(data, raw, cfg, "config.json"); err != nil {
 		return nil, err
 	}
 	if evolutionExplicitWithoutMode {
 		cfg.Evolution.Mode = ""
 	}
 	return cfg, nil
-}
-
-func configObjectHasTopLevelField(data []byte, field string) bool {
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return false
-	}
-	_, ok := raw[field]
-	return ok
-}
-
-func configObjectHasField(data []byte, objectField, nestedField string) bool {
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return false
-	}
-	objectData, ok := raw[objectField]
-	if !ok {
-		return false
-	}
-	var object map[string]json.RawMessage
-	if err := json.Unmarshal(objectData, &object); err != nil {
-		return false
-	}
-	_, ok = object[nestedField]
-	return ok
 }
 
 func mergeAPIKeys(apiKey string, apiKeys []string) []string {

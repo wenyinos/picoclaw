@@ -302,13 +302,19 @@ func (rt *Runtime) RunColdPathOnce(ctx context.Context, workspace string) error 
 	admittedCount := 0
 	newRuleCount := 0
 	if rt.patternClusterer != nil {
-		recordsForOrganizer, evidenceRecordsForOrganizer, inputErr := rt.recordsForColdPathInputs(
+		recordsForOrganizer, evidenceRecordsForOrganizer, judgedUpdates, inputErr := rt.recordsForColdPathInputs(
 			ctx,
 			workspace,
 			taskRecords,
 		)
 		if inputErr != nil {
 			return inputErr
+		}
+		if len(judgedUpdates) > 0 {
+			if saveErr := store.SaveTaskJudgeResults(judgedUpdates); saveErr != nil {
+				return saveErr
+			}
+			taskRecords = applyJudgeUpdates(taskRecords, judgedUpdates)
 		}
 		recordsForOrganizer = rt.filterRecordsByMinSuccessRatio(
 			workspace,
@@ -402,6 +408,7 @@ func (rt *Runtime) RunColdPathOnce(ctx context.Context, workspace string) error 
 	}
 	appliedExistingDrafts := 0
 	changedExistingDrafts := false
+	var dirtyExistingDrafts []SkillDraft
 	for _, draft := range existingDrafts {
 		if draft.WorkspaceID != workspace || draft.Status != DraftStatusCandidate {
 			continue
@@ -434,9 +441,7 @@ func (rt *Runtime) RunColdPathOnce(ctx context.Context, workspace string) error 
 		draft.ScanFindings = appendUniqueStrings(draft.ScanFindings, review.Findings...)
 		changedExistingDrafts = true
 		if draft.Status != DraftStatusCandidate || mode != "apply" || applier == nil {
-			if saveErr := store.SaveDrafts([]SkillDraft{draft}); saveErr != nil {
-				return saveErr
-			}
+			dirtyExistingDrafts = append(dirtyExistingDrafts, draft)
 			continue
 		}
 		updatedDraft, applyErr := rt.applyCandidateDraft(ctx, workspace, store, applier, draft, runID)
@@ -446,6 +451,11 @@ func (rt *Runtime) RunColdPathOnce(ctx context.Context, workspace string) error 
 		if updatedDraft.Status == DraftStatusAccepted {
 			appliedExistingDrafts++
 			changedExistingDrafts = true
+		}
+	}
+	if len(dirtyExistingDrafts) > 0 {
+		if saveErr := store.SaveDrafts(dirtyExistingDrafts); saveErr != nil {
+			return saveErr
 		}
 	}
 	if changedExistingDrafts {
@@ -466,9 +476,31 @@ func (rt *Runtime) RunColdPathOnce(ctx context.Context, workspace string) error 
 	})
 
 	processedRules := 0
+	var dirtyNewDrafts []SkillDraft
+	flushDirtyNewDrafts := func() error {
+		if len(dirtyNewDrafts) == 0 {
+			return nil
+		}
+		saveErr := store.SaveDrafts(dirtyNewDrafts)
+		if saveErr == nil {
+			dirtyNewDrafts = nil
+		}
+		return saveErr
+	}
+	flushDirtyNewDraftsBestEffort := func() {
+		if saveErr := flushDirtyNewDrafts(); saveErr != nil {
+			logger.WarnCF("evolution", "Failed to flush queued skill drafts before early return", map[string]any{
+				"workspace": workspace,
+				"count":     len(dirtyNewDrafts),
+				"error":     saveErr.Error(),
+				"run_id":    runID,
+			})
+		}
+	}
 	for _, rule := range readyRules {
 		select {
 		case <-ctx.Done():
+			flushDirtyNewDraftsBestEffort()
 			return ctx.Err()
 		default:
 		}
@@ -491,6 +523,7 @@ func (rt *Runtime) RunColdPathOnce(ctx context.Context, workspace string) error 
 		rule = enrichRuleWithDraftEvidence(rule, evidence)
 		matches, err := recaller.RecallSimilarSkills(rule)
 		if err != nil {
+			flushDirtyNewDraftsBestEffort()
 			return err
 		}
 		logger.DebugCF("evolution", "Generating skill draft", map[string]any{
@@ -503,6 +536,7 @@ func (rt *Runtime) RunColdPathOnce(ctx context.Context, workspace string) error 
 
 		draft, err := generateDraftWithEvidence(ctx, generator, rule, matches, evidence)
 		if err != nil {
+			flushDirtyNewDraftsBestEffort()
 			return err
 		}
 
@@ -521,17 +555,16 @@ func (rt *Runtime) RunColdPathOnce(ctx context.Context, workspace string) error 
 			var err error
 			draft, err = rt.applyCandidateDraft(ctx, workspace, store, applier, draft, runID)
 			if err != nil {
+				flushDirtyNewDraftsBestEffort()
 				return err
 			}
 			draftSaved = true
 		}
 
 		if !draftSaved {
-			if err := store.SaveDrafts([]SkillDraft{draft}); err != nil {
-				return err
-			}
+			dirtyNewDrafts = append(dirtyNewDrafts, draft)
 		}
-		logger.DebugCF("evolution", "Saved skill draft", map[string]any{
+		logger.DebugCF("evolution", "Queued skill draft for save", map[string]any{
 			"workspace":    workspace,
 			"draft_id":     draft.ID,
 			"target_skill": draft.TargetSkillName,
@@ -540,6 +573,9 @@ func (rt *Runtime) RunColdPathOnce(ctx context.Context, workspace string) error 
 		})
 		existingBySource[rule.ID] = struct{}{}
 		processedRules++
+	}
+	if err := flushDirtyNewDrafts(); err != nil {
+		return err
 	}
 
 	logger.InfoCF("evolution", "Finished cold path run", map[string]any{
@@ -556,9 +592,10 @@ func (rt *Runtime) recordsForColdPathInputs(
 	ctx context.Context,
 	workspace string,
 	records []LearningRecord,
-) ([]LearningRecord, []LearningRecord, error) {
+) ([]LearningRecord, []LearningRecord, []LearningRecord, error) {
 	admitted := make([]LearningRecord, 0, len(records))
 	evidence := make([]LearningRecord, 0, len(records))
+	var judgedUpdates []LearningRecord
 	judge := rt.successJudgeForWorkspace(workspace)
 
 	for _, record := range records {
@@ -575,18 +612,21 @@ func (rt *Runtime) recordsForColdPathInputs(
 		}
 
 		evidenceRecord := record
-		if record.Success != nil && *record.Success && judge != nil {
+		if !record.SuccessJudged && record.Success != nil && *record.Success && judge != nil {
 			decision, err := judge.JudgeTaskRecord(ctx, record)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			judgedSuccess := decision.Success
 			evidenceRecord.Success = &judgedSuccess
+			evidenceRecord.SuccessJudged = true
+			evidenceRecord.SuccessJudgeReason = strings.TrimSpace(decision.Reason)
+			judgedUpdates = append(judgedUpdates, evidenceRecord)
 			if !decision.Success {
 				logger.DebugCF("evolution", "Rejected task record by success judge", map[string]any{
 					"workspace": workspace,
 					"record_id": record.ID,
-					"reason":    strings.TrimSpace(decision.Reason),
+					"reason":    evidenceRecord.SuccessJudgeReason,
 				})
 			}
 		}
@@ -596,7 +636,33 @@ func (rt *Runtime) recordsForColdPathInputs(
 		}
 		admitted = append(admitted, evidenceRecord)
 	}
-	return admitted, evidence, nil
+	return admitted, evidence, judgedUpdates, nil
+}
+
+func applyJudgeUpdates(records, updates []LearningRecord) []LearningRecord {
+	if len(updates) == 0 {
+		return records
+	}
+	updateByKey := make(map[string]LearningRecord, len(updates))
+	for _, update := range updates {
+		key := learningRecordMergeKey(update)
+		if key == "" {
+			continue
+		}
+		updateByKey[key] = update
+	}
+	out := append([]LearningRecord(nil), records...)
+	for i := range out {
+		key := learningRecordMergeKey(out[i])
+		update, ok := updateByKey[key]
+		if !ok {
+			continue
+		}
+		out[i].Success = update.Success
+		out[i].SuccessJudged = update.SuccessJudged
+		out[i].SuccessJudgeReason = update.SuccessJudgeReason
+	}
+	return out
 }
 
 func (rt *Runtime) filterRecordsByMinSuccessRatio(

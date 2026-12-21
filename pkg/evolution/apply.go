@@ -71,12 +71,12 @@ func (a *Applier) applyDraftWithRollback(
 	}
 
 	skillDir := filepath.Join(workspace, "skills", draft.TargetSkillName)
-	if mkdirErr := os.MkdirAll(skillDir, 0o755); mkdirErr != nil {
+	if mkdirErr := os.MkdirAll(skillDir, 0o700); mkdirErr != nil {
 		return nil, mkdirErr
 	}
 
 	skillPath := filepath.Join(skillDir, "SKILL.md")
-	if err := fileutil.WriteFileAtomic(skillPath, []byte(renderedBody), 0o644); err != nil {
+	if err := fileutil.WriteFileAtomic(skillPath, []byte(renderedBody), 0o600); err != nil {
 		return nil, err
 	}
 
@@ -107,12 +107,12 @@ func (a *Applier) backupCurrentSkill(
 		skillName,
 		a.now().Format("20060102-150405.000000000"),
 	)
-	if err := os.MkdirAll(backupDir, 0o755); err != nil {
+	if err := os.MkdirAll(backupDir, 0o700); err != nil {
 		return "", "", false, err
 	}
 
 	backupPath = filepath.Join(backupDir, "SKILL.md")
-	if err := fileutil.WriteFileAtomic(backupPath, data, 0o644); err != nil {
+	if err := fileutil.WriteFileAtomic(backupPath, data, 0o600); err != nil {
 		return "", "", false, err
 	}
 	return string(data), backupPath, true, nil
@@ -124,7 +124,7 @@ func (a *Applier) rollbackSkill(skillPath, backupPath string, hadOriginal bool) 
 		if err != nil {
 			return err
 		}
-		return fileutil.WriteFileAtomic(skillPath, data, 0o644)
+		return fileutil.WriteFileAtomic(skillPath, data, 0o600)
 	}
 	if err := os.Remove(skillPath); err != nil && !os.IsNotExist(err) {
 		return err

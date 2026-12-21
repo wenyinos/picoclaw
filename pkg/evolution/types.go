@@ -86,6 +86,8 @@ type LearningRecord struct {
 	Source               map[string]any        `json:"source,omitempty"`
 	Status               RecordStatus          `json:"status"`
 	Success              *bool                 `json:"success,omitempty"`
+	SuccessJudged        bool                  `json:"success_judged,omitempty"`
+	SuccessJudgeReason   string                `json:"success_judge_reason,omitempty"`
 	ToolKinds            []string              `json:"tool_kinds,omitempty"`
 	ToolExecutions       []ToolExecutionRecord `json:"tool_executions,omitempty"`
 	InitialSkillNames    []string              `json:"initial_skill_names,omitempty"`

@@ -266,10 +266,14 @@ func storeAudioStream(
 		}
 	}()
 
-	_, err = io.Copy(file, stream)
+	written, err := io.Copy(file, io.LimitReader(stream, maxAudioBytes+1))
 	if err != nil {
 		_ = file.Close()
 		return "", fmt.Errorf("failed to write tts audio: %w", err)
+	}
+	if written > maxAudioBytes {
+		_ = file.Close()
+		return "", fmt.Errorf("tts audio exceeds %d byte limit", maxAudioBytes)
 	}
 
 	err = file.Close()

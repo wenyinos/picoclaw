@@ -1291,3 +1291,91 @@ func (p *llmDraftRuntimeProvider) GetDefaultModel() string {
 	}
 	return "runtime-test-model"
 }
+
+func TestEvolutionJudgeNotRepeated(t *testing.T) {
+	root := t.TempDir()
+	paths := evolution.NewPaths(root, "")
+	store := evolution.NewStore(paths)
+	ok := true
+
+	records := []evolution.LearningRecord{
+		{
+			ID:             "task-pass",
+			Kind:           evolution.RecordKindTask,
+			WorkspaceID:    root,
+			CreatedAt:      time.Unix(1700000000, 0).UTC(),
+			Summary:        "verified weather query",
+			UserGoal:       "check weather",
+			FinalOutput:    "Sunny in Beijing",
+			ToolExecutions: []evolution.ToolExecutionRecord{{Name: "exec", Success: true}},
+			Success:        &ok,
+		},
+		{
+			ID:             "task-reject",
+			Kind:           evolution.RecordKindTask,
+			WorkspaceID:    root,
+			CreatedAt:      time.Unix(1700000001, 0).UTC(),
+			Summary:        "false positive weather query",
+			UserGoal:       "check weather",
+			FinalOutput:    "Unable to reach API",
+			ToolExecutions: []evolution.ToolExecutionRecord{{Name: "exec", Success: true}},
+			Success:        &ok,
+		},
+	}
+	if err := store.AppendLearningRecords(records); err != nil {
+		t.Fatalf("AppendLearningRecords: %v", err)
+	}
+
+	judge := &stubSuccessJudge{
+		decisions: map[string]evolution.TaskSuccessDecision{
+			"task-pass":   {Success: true, Reason: "verified answer"},
+			"task-reject": {Success: false, Reason: "api failure"},
+		},
+	}
+
+	rt, err := evolution.NewRuntime(evolution.RuntimeOptions{
+		Config: config.EvolutionConfig{Enabled: true, Mode: "draft"},
+		Now:    func() time.Time { return time.Unix(1700001000, 0).UTC() },
+		SuccessJudgeFactory: func(string) evolution.SuccessJudge {
+			return judge
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewRuntime: %v", err)
+	}
+
+	if err := rt.RunColdPathOnce(context.Background(), root); err != nil {
+		t.Fatalf("first RunColdPathOnce: %v", err)
+	}
+	if len(judge.calls) != 2 {
+		t.Fatalf("first run judge calls = %v, want 2 calls", judge.calls)
+	}
+
+	if err := rt.RunColdPathOnce(context.Background(), root); err != nil {
+		t.Fatalf("second RunColdPathOnce: %v", err)
+	}
+	if len(judge.calls) != 2 {
+		t.Fatalf("second run repeated judge calls: got %v, want still 2 calls", judge.calls)
+	}
+
+	persisted, err := store.LoadTaskRecords()
+	if err != nil {
+		t.Fatalf("LoadTaskRecords: %v", err)
+	}
+	byID := make(map[string]evolution.LearningRecord, len(persisted))
+	for _, rec := range persisted {
+		byID[rec.ID] = rec
+	}
+	if !byID["task-pass"].SuccessJudged || byID["task-pass"].Success == nil || !*byID["task-pass"].Success {
+		t.Fatalf("task-pass judge state mismatch: %+v", byID["task-pass"])
+	}
+	if byID["task-pass"].SuccessJudgeReason != "verified answer" {
+		t.Fatalf("task-pass reason = %q, want %q", byID["task-pass"].SuccessJudgeReason, "verified answer")
+	}
+	if !byID["task-reject"].SuccessJudged || byID["task-reject"].Success == nil || *byID["task-reject"].Success {
+		t.Fatalf("task-reject judge state mismatch: %+v", byID["task-reject"])
+	}
+	if byID["task-reject"].SuccessJudgeReason != "api failure" {
+		t.Fatalf("task-reject reason = %q, want %q", byID["task-reject"].SuccessJudgeReason, "api failure")
+	}
+}

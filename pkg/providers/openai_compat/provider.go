@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -762,7 +763,7 @@ func parseStreamResponse(
 	}
 
 	scanner := bufio.NewScanner(reader)
-	scanner.Buffer(make([]byte, 0, 1024*1024), 10*1024*1024) // 1MB initial, 10MB max
+	scanner.Buffer(make([]byte, 0, 64<<10), 10*1024*1024) // 64KiB initial, 10MB max
 	var eventData strings.Builder
 	for scanner.Scan() {
 		// Check for context cancellation between chunks
@@ -803,13 +804,16 @@ func parseStreamResponse(
 		}
 	}
 
-	// Assemble tool calls from accumulated deltas
+	// Assemble tool calls from accumulated deltas in ascending index order
+	// so sparse or non-zero-based indices are preserved.
 	var toolCalls []ToolCall
-	for i := 0; i < len(activeTools); i++ {
-		acc, ok := activeTools[i]
-		if !ok {
-			continue
-		}
+	toolIndices := make([]int, 0, len(activeTools))
+	for idx := range activeTools {
+		toolIndices = append(toolIndices, idx)
+	}
+	sort.Ints(toolIndices)
+	for _, idx := range toolIndices {
+		acc := activeTools[idx]
 		args := make(map[string]any)
 		raw := acc.argsJSON.String()
 		if raw != "" {

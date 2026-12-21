@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/sipeed/picoclaw/pkg/config"
@@ -157,5 +158,62 @@ func TestContextBuilder_DoesNotInjectLegacyMemoryFiles(t *testing.T) {
 		if strings.Contains(system, marker) {
 			t.Fatalf("system prompt still reads legacy memory marker %q:\n%s", marker, system)
 		}
+	}
+}
+
+func TestBuildMessagesFromPromptWithUsage_ConcurrentIsolatedMemoryTokens(t *testing.T) {
+	workspace := t.TempDir()
+	store, err := memstore.Open(filepath.Join(workspace, "memory", "memory.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	ctx := context.Background()
+	if _, err := store.Add(ctx, memstore.AddInput{
+		Text: "用户喜欢在雨天喝手冲咖啡", Layer: memstore.LayerProfile, Importance: 0.9, Audience: "private",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	cb := NewContextBuilder(workspace).WithLongTermMemory(store, config.MemoryConfig{
+		Enabled: true, BudgetTokens: 1200,
+	})
+
+	const workers = 8
+	const iters = 10
+	errCh := make(chan error, workers)
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		wantMemory := w%2 == 0
+		go func() {
+			defer wg.Done()
+			for i := 0; i < iters; i++ {
+				req := PromptBuildRequest{
+					Ctx:                         ctx,
+					CurrentMessage:              "今天喝点什么",
+					Channel:                     "pico",
+					ChatID:                      "chat1",
+					ChatKind:                    "private",
+					SuppressDefaultSystemPrompt: !wantMemory,
+				}
+				_, tokens := cb.BuildMessagesFromPromptWithUsage(req)
+				if wantMemory && tokens <= 0 {
+					errCh <- context.DeadlineExceeded
+					t.Errorf("expected positive memoryTokens for memory-enabled build, got %d", tokens)
+					return
+				}
+				if !wantMemory && tokens != 0 {
+					t.Errorf("expected zero memoryTokens for suppressed build, got %d", tokens)
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	close(errCh)
+	if len(errCh) > 0 {
+		t.FailNow()
 	}
 }

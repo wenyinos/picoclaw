@@ -453,9 +453,10 @@ func (al *AgentLoop) askSideQuestion(
 			media,
 		)
 	}
+	promptReq.Ctx = ctx
 	promptReq.SuppressToolUseRule = true
 	promptReq.ToolUseFallback = false
-	messages := agent.ContextBuilder.BuildMessagesFromPrompt(promptReq)
+	messages, _ := agent.ContextBuilder.BuildMessagesFromPromptWithUsage(promptReq)
 
 	maxMediaSize := al.GetConfig().Agents.Defaults.GetMaxMediaSize()
 	currentTurnStart := len(messages)

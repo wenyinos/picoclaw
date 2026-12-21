@@ -58,11 +58,23 @@ type ContextBuilder struct {
 	// that may not update the top-level skill root directory mtime.
 	skillFilesAtCache map[string]time.Time
 
+	// skillDirsAtCache snapshots directory mtimes under skill roots at cache
+	// build time so sourceFilesChangedLocked can detect new/deleted files via
+	// cheap os.Stat calls before falling back to a full recursive WalkDir.
+	skillDirsAtCache map[string]time.Time
+
+	// lastSkillWalkAt stores the UnixNano timestamp of the last full recursive
+	// skill tree walk. When known file and directory mtimes are unchanged,
+	// full WalkDir scans are skipped for skillWalkThrottleTTL.
+	lastSkillWalkAt atomic.Int64
+
 	// lastMemoryTokens is the rendered fixed+retrieval memory size from the
 	// latest prompt build. Context-usage accounting uses this actual value rather
 	// than adding the configured budget as if it were always consumed.
 	lastMemoryTokens atomic.Int64
 }
+
+const skillWalkThrottleTTL = 2 * time.Second
 
 func (cb *ContextBuilder) WithToolDiscovery(useBM25, useRegex bool) *ContextBuilder {
 	if useBM25 || useRegex {
@@ -398,6 +410,8 @@ func (cb *ContextBuilder) BuildSystemPromptWithCache() string {
 	cb.cachedAt = baseline.maxMtime
 	cb.existedAtCache = baseline.existed
 	cb.skillFilesAtCache = baseline.skillFiles
+	cb.skillDirsAtCache = baseline.skillDirs
+	cb.lastSkillWalkAt.Store(time.Now().UnixNano())
 
 	logger.DebugCF("agent", "System prompt cached",
 		map[string]any{
@@ -557,6 +571,8 @@ func (cb *ContextBuilder) InvalidateCache() {
 	cb.cachedAt = time.Time{}
 	cb.existedAtCache = nil
 	cb.skillFilesAtCache = nil
+	cb.skillDirsAtCache = nil
+	cb.lastSkillWalkAt.Store(0)
 
 	logger.DebugCF("agent", "System prompt cache invalidated", nil)
 }
@@ -569,8 +585,7 @@ func (cb *ContextBuilder) InvalidateCache() {
 // workspace: it contributes a section to the same prompt part, so a WebUI edit
 // must invalidate the cache exactly like an edited AGENT.md would.
 func (cb *ContextBuilder) sourcePaths() []string {
-	agentDefinition := cb.LoadAgentDefinition()
-	paths := agentDefinition.trackedPaths(cb.workspace)
+	paths := candidateTrackedPaths(cb.workspace)
 	paths = append(paths, cb.instructionsPath)
 	return uniquePaths(paths)
 }
@@ -594,6 +609,7 @@ func (cb *ContextBuilder) skillRoots() []string {
 type cacheBaseline struct {
 	existed    map[string]bool
 	skillFiles map[string]time.Time
+	skillDirs  map[string]time.Time
 	maxMtime   time.Time
 }
 
@@ -608,6 +624,7 @@ func (cb *ContextBuilder) buildCacheBaseline() cacheBaseline {
 
 	existed := make(map[string]bool, len(allPaths))
 	skillFiles := make(map[string]time.Time)
+	skillDirs := make(map[string]time.Time)
 	var maxMtime time.Time
 
 	for _, p := range allPaths {
@@ -618,17 +635,24 @@ func (cb *ContextBuilder) buildCacheBaseline() cacheBaseline {
 		}
 	}
 
-	// Walk all skill roots recursively to snapshot skill files and mtimes.
-	// Use os.Stat (not d.Info) for consistency with sourceFilesChanged checks.
+	// Walk all skill roots recursively to snapshot skill files, directories,
+	// and mtimes. Use os.Stat (not d.Info) for consistency with change checks.
 	for _, root := range skillRoots {
 		_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
-			if walkErr == nil && !d.IsDir() {
-				if info, err := os.Stat(path); err == nil {
-					skillFiles[path] = info.ModTime()
-					if info.ModTime().After(maxMtime) {
-						maxMtime = info.ModTime()
-					}
-				}
+			if walkErr != nil {
+				return nil
+			}
+			info, err := os.Stat(path)
+			if err != nil {
+				return nil
+			}
+			if d.IsDir() {
+				skillDirs[path] = info.ModTime()
+			} else {
+				skillFiles[path] = info.ModTime()
+			}
+			if info.ModTime().After(maxMtime) {
+				maxMtime = info.ModTime()
 			}
 			return nil
 		})
@@ -644,7 +668,7 @@ func (cb *ContextBuilder) buildCacheBaseline() cacheBaseline {
 		maxMtime = time.Unix(1, 0)
 	}
 
-	return cacheBaseline{existed: existed, skillFiles: skillFiles, maxMtime: maxMtime}
+	return cacheBaseline{existed: existed, skillFiles: skillFiles, skillDirs: skillDirs, maxMtime: maxMtime}
 }
 
 // sourceFilesChangedLocked checks whether any workspace source file has been
@@ -674,7 +698,7 @@ func (cb *ContextBuilder) sourceFilesChangedLocked() bool {
 			return true
 		}
 	}
-	if skillFilesChangedSince(cb.skillRoots(), cb.skillFilesAtCache) {
+	if cb.skillFilesChangedSinceLocked(cb.skillRoots()) {
 		return true
 	}
 
@@ -715,10 +739,37 @@ func (cb *ContextBuilder) fileChangedSince(path string) bool {
 // if the callback returned nil when its err parameter is non-nil.
 var errWalkStop = errors.New("walk stop")
 
+// skillFilesChangedSinceLocked compares the current recursive skill file tree
+// against the cache-time snapshot. Known file and directory mtimes are checked
+// immediately via os.Stat; full recursive WalkDir is skipped within
+// skillWalkThrottleTTL when all known files and directories are unchanged.
+func (cb *ContextBuilder) skillFilesChangedSinceLocked(skillRoots []string) bool {
+	if cb.skillFilesAtCache == nil || cb.skillDirsAtCache == nil {
+		return true
+	}
+
+	if skillFilesChangedSince(skillRoots, cb.skillFilesAtCache, cb.skillDirsAtCache, cb.lastSkillWalkAt.Load(), skillWalkThrottleTTL) {
+		return true
+	}
+
+	lastWalk := cb.lastSkillWalkAt.Load()
+	if lastWalk == 0 || time.Since(time.Unix(0, lastWalk)) >= skillWalkThrottleTTL {
+		cb.lastSkillWalkAt.Store(time.Now().UnixNano())
+	}
+	return false
+}
+
 // skillFilesChangedSince compares the current recursive skill file tree
 // against the cache-time snapshot. Any create/delete/mtime drift invalidates
-// the cache.
-func skillFilesChangedSince(skillRoots []string, filesAtCache map[string]time.Time) bool {
+// the cache. When known files and directories are unchanged and the last full
+// walk occurred within walkTTL, the recursive WalkDir is skipped.
+func skillFilesChangedSince(
+	skillRoots []string,
+	filesAtCache map[string]time.Time,
+	dirsAtCache map[string]time.Time,
+	lastWalkNano int64,
+	walkTTL time.Duration,
+) bool {
 	// Defensive: if the snapshot was never initialized, force rebuild.
 	if filesAtCache == nil {
 		return true
@@ -734,6 +785,19 @@ func skillFilesChangedSince(skillRoots []string, filesAtCache map[string]time.Ti
 		}
 		if !info.ModTime().Equal(cachedMtime) {
 			return true
+		}
+	}
+
+	// Fast check: verify known skill directory mtimes before walking.
+	if dirsAtCache != nil {
+		for dir, cachedMtime := range dirsAtCache {
+			info, err := os.Stat(dir)
+			if err != nil || !info.ModTime().Equal(cachedMtime) {
+				return true
+			}
+		}
+		if walkTTL > 0 && lastWalkNano > 0 && time.Since(time.Unix(0, lastWalkNano)) < walkTTL {
+			return false
 		}
 	}
 
@@ -754,6 +818,12 @@ func skillFilesChangedSince(skillRoots []string, filesAtCache map[string]time.Ti
 				return nil
 			}
 			if d.IsDir() {
+				if dirsAtCache != nil {
+					if _, ok := dirsAtCache[path]; !ok {
+						changed = true
+						return errWalkStop
+					}
+				}
 				return nil
 			}
 			if _, ok := filesAtCache[path]; !ok {
@@ -908,8 +978,20 @@ func (cb *ContextBuilder) BuildMessages(
 }
 
 func (cb *ContextBuilder) BuildMessagesFromPrompt(req PromptBuildRequest) []providers.Message {
+	messages, _ := cb.BuildMessagesFromPromptWithUsage(req)
+	return messages
+}
+
+// BuildMessagesFromPromptWithUsage builds the provider message list for req
+// and returns the rendered long-term memory token usage for this build alone,
+// avoiding cross-turn races on shared ContextBuilder state.
+func (cb *ContextBuilder) BuildMessagesFromPromptWithUsage(req PromptBuildRequest) ([]providers.Message, int) {
+	reqCtx := req.Ctx
+	if reqCtx == nil {
+		reqCtx = context.Background()
+	}
 	messages := []providers.Message{}
-	cb.lastMemoryTokens.Store(0)
+	memoryTokens := 0
 
 	// The default static part (identity, bootstrap, skills, memory) is cached
 	// locally to avoid repeated file I/O and string building on every call
@@ -947,7 +1029,7 @@ func (cb *ContextBuilder) BuildMessagesFromPrompt(req PromptBuildRequest) []prov
 		promptParts = append(promptParts, cb.buildActiveSkillsPromptParts(activeSkills)...)
 	}
 	if !req.SuppressDefaultSystemPrompt {
-		if contributedParts, err := cb.promptRegistryOrDefault().Collect(context.Background(), req); err != nil {
+		if contributedParts, err := cb.promptRegistryOrDefault().Collect(reqCtx, req); err != nil {
 			logger.WarnCF("agent", "Prompt contributor collection failed", map[string]any{
 				"error": err.Error(),
 			})
@@ -1003,7 +1085,7 @@ func (cb *ContextBuilder) BuildMessagesFromPrompt(req PromptBuildRequest) []prov
 		// by audience/channel here, where the current channel is known.
 		memoryEnabled := cb.longTerm != nil && cb.longTermCfg.Enabled
 		if memoryEnabled {
-			if err := cb.longTerm.RequireOperational(context.Background()); err != nil {
+			if err := cb.longTerm.RequireOperational(reqCtx); err != nil {
 				memoryEnabled = false
 				logger.WarnCF("memory", "long-term memory disabled until recovery completes", map[string]any{
 					"reason": err.Error(),
@@ -1017,7 +1099,7 @@ func (cb *ContextBuilder) BuildMessagesFromPrompt(req PromptBuildRequest) []prov
 				fixedBudget = 600
 			}
 			fixed, usage := cb.longTerm.BuildFixedContextForDomain(
-				context.Background(), fixedBudget, cb.longTermCfg.InjectFictional,
+				reqCtx, fixedBudget, cb.longTermCfg.InjectFictional,
 				req.Channel, req.ChatKind, cb.longTermCfg.PrivateChannelExclusions,
 				req.DomainID,
 			)
@@ -1038,7 +1120,7 @@ func (cb *ContextBuilder) BuildMessagesFromPrompt(req PromptBuildRequest) []prov
 			}
 		}
 
-		memoryTokens := fixedUsage.TotalTokens
+		memoryTokens = fixedUsage.TotalTokens
 		if memoryEnabled && strings.TrimSpace(req.CurrentMessage) != "" {
 			budget := cb.longTermCfg.BudgetTokens - fixedUsage.TotalTokens
 			if budget < 0 {
@@ -1047,12 +1129,12 @@ func (cb *ContextBuilder) BuildMessagesFromPrompt(req PromptBuildRequest) []prov
 			var queryVec []float32
 			var embeddingModel string
 			if cb.embeddingCfg != nil {
-				if v, m, ok := queryEmbeddingVector(context.Background(), cb.embeddingCfg, cb.embeddingCache, req.CurrentMessage); ok {
+				if v, m, ok := queryEmbeddingVector(reqCtx, cb.embeddingCfg, cb.embeddingCache, req.CurrentMessage); ok {
 					queryVec, embeddingModel = v, m
 				}
 			}
 			if retrieval := cb.longTerm.BuildRetrievalContextForWithEmbedding(
-				context.Background(), req.CurrentMessage, req.Channel, req.ChatKind, budget,
+				reqCtx, req.CurrentMessage, req.Channel, req.ChatKind, budget,
 				cb.longTermCfg.InjectFictional, cb.longTermCfg.PrivateChannelExclusions,
 				queryVec, embeddingModel, req.DomainID,
 				cb.longTermCfg.EffectiveSemanticMinSimilarity(),
@@ -1163,7 +1245,7 @@ func (cb *ContextBuilder) BuildMessagesFromPrompt(req PromptBuildRequest) []prov
 		messages = append(messages, userPromptMessage("", nil))
 	}
 
-	return messages
+	return messages, memoryTokens
 }
 
 func sanitizeHistoryForProvider(history []providers.Message) []providers.Message {

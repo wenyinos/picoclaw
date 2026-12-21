@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -336,4 +337,99 @@ func TestPromoteTools_ConcurrentWithTickTTL(t *testing.T) {
 		reg.TickTTL()
 	}
 	<-done
+}
+
+func TestBM25SearchToolConcurrent(t *testing.T) {
+	reg := NewToolRegistry()
+	for i := 0; i < 10; i++ {
+		reg.RegisterHidden(&mockSearchableTool{
+			name: fmt.Sprintf("alpha_tool_%d", i),
+			desc: "concurrent alpha search target",
+		})
+	}
+
+	tool := NewBM25SearchTool(reg, 3, 5)
+	ctx := context.Background()
+
+	var wg sync.WaitGroup
+	// Concurrent readers
+	for g := 0; g < 6; g++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for i := 0; i < 100; i++ {
+				q := "alpha"
+				if (id+i)%2 == 0 {
+					q = "beta"
+				}
+				_ = tool.Execute(ctx, map[string]any{"query": q})
+			}
+		}(g)
+	}
+	// Concurrent writers invalidating registry version
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 40; i++ {
+			reg.RegisterHidden(&mockSearchableTool{
+				name: fmt.Sprintf("beta_tool_%d", i),
+				desc: "concurrent beta search target",
+			})
+		}
+	}()
+	wg.Wait()
+
+	res := tool.Execute(ctx, map[string]any{"query": "beta"})
+	if !strings.Contains(res.ForLLM, "beta_tool_") {
+		t.Fatalf("expected beta_tool_ in result, got: %s", res.ForLLM)
+	}
+}
+
+func TestToolRegistry_SessionTTLIsolation(t *testing.T) {
+	reg := NewToolRegistry()
+	reg.Register(&mockSearchableTool{name: "core_tool", desc: "core"})
+	reg.RegisterHidden(&mockSearchableTool{name: "hidden_a", desc: "hidden a"})
+	reg.RegisterHidden(&mockSearchableTool{name: "hidden_b", desc: "hidden b"})
+
+	reg.PromoteToolsForSession("sess-1", []string{"hidden_a", "core_tool"}, 2)
+	reg.PromoteToolsForSession("sess-2", []string{"hidden_b"}, 1)
+
+	// Default session must remain unaffected.
+	if got := reg.HiddenToolsForSession(""); len(got) != 0 {
+		t.Fatalf("expected no promoted tools in default session, got %d", len(got))
+	}
+	if _, ok := reg.Get("hidden_a"); ok {
+		t.Fatalf("expected hidden_a to stay hidden in default session")
+	}
+
+	// Session 1 only sees hidden_a (core_tool is excluded from HiddenToolsForSession).
+	s1 := reg.HiddenToolsForSession("sess-1")
+	if len(s1) != 1 || s1[0].Name() != "hidden_a" {
+		t.Fatalf("unexpected sess-1 hidden tools: %v", s1)
+	}
+
+	// Session 2 only sees hidden_b.
+	s2 := reg.HiddenToolsForSession("sess-2")
+	if len(s2) != 1 || s2[0].Name() != "hidden_b" {
+		t.Fatalf("unexpected sess-2 hidden tools: %v", s2)
+	}
+
+	// Tick sess-2 expires hidden_b without affecting sess-1.
+	reg.TickTTLForSession("sess-2")
+	if got := reg.HiddenToolsForSession("sess-2"); len(got) != 0 {
+		t.Fatalf("expected sess-2 hidden tools to expire, got %d", len(got))
+	}
+	if got := reg.HiddenToolsForSession("sess-1"); len(got) != 1 || got[0].Name() != "hidden_a" {
+		t.Fatalf("expected sess-1 hidden_a to remain active, got %v", got)
+	}
+
+	// Tick sess-1 twice expires hidden_a.
+	reg.TickTTLForSession("sess-1")
+	if got := reg.HiddenToolsForSession("sess-1"); len(got) != 1 {
+		t.Fatalf("expected sess-1 hidden_a to still have TTL=1, got %d", len(got))
+	}
+	reg.TickTTLForSession("sess-1")
+	if got := reg.HiddenToolsForSession("sess-1"); len(got) != 0 {
+		t.Fatalf("expected sess-1 hidden_a to expire, got %d", len(got))
+	}
 }

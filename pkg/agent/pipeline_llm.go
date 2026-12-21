@@ -453,20 +453,17 @@ func (p *Pipeline) CallLLM(
 			buildMessages := func(trimmedHistory []providers.Message) []providers.Message {
 				fullHistory := append(append([]providers.Message(nil), trimmedHistory...), protectedTurnTail...)
 				rebuildPromptReq := promptBuildRequestForTurn(ts, fullHistory, exec.summary, "", nil, p.Cfg)
+				rebuildPromptReq.Ctx = turnCtx
 				rebuildPromptReq.ActiveSkills = append([]string(nil), contextualSkills...)
-				rebuilt := ts.agent.ContextBuilder.BuildMessagesFromPrompt(rebuildPromptReq)
-				return resolveMediaRefs(
-					rebuilt,
-					p.MediaStore,
-					maxMediaSize,
-					len(rebuilt)-len(protectedTurnTail),
-					imagePolicyFromConfig(p.Cfg),
-				)
+				rebuilt, rebuiltMemoryTokens := ts.agent.ContextBuilder.BuildMessagesFromPromptWithUsage(rebuildPromptReq)
+				exec.memoryTokens = rebuiltMemoryTokens
+				return rebuilt
 			}
 			originalHistoryCount := len(exec.history)
 			var fit bool
 			var trimmedStableHistory []providers.Message
-			trimmedStableHistory, exec.callMessages, fit = trimHistoryToFitContextWindow(
+			var trimmedMessages []providers.Message
+			trimmedStableHistory, trimmedMessages, fit = trimHistoryToFitContextWindow(
 				stableHistory,
 				func(trimmedHistory []providers.Message) []providers.Message {
 					rebuilt := buildMessages(trimmedHistory)
@@ -479,12 +476,23 @@ func (p *Pipeline) CallLLM(
 				exec.providerToolDefs,
 				ts.agent.MaxTokens,
 			)
+			if exec.gracefulTerminal && len(trimmedMessages) > 0 {
+				trimmedMessages = trimmedMessages[:len(trimmedMessages)-1]
+			}
 			exec.history = append(trimmedStableHistory, protectedTurnTail...)
-			exec.messages = buildMessages(trimmedStableHistory)
-			exec.currentTurnStart = len(exec.messages) - len(protectedTurnTail)
+			exec.currentTurnStart = len(trimmedMessages) - len(protectedTurnTail)
+			exec.messages = resolveMediaRefs(
+				trimmedMessages,
+				p.MediaStore,
+				maxMediaSize,
+				exec.currentTurnStart,
+				imagePolicyFromConfig(p.Cfg),
+			)
 			if exec.gracefulTerminal {
 				msgs := append([]providers.Message(nil), exec.messages...)
 				exec.callMessages = append(msgs, ts.interruptHintMessage())
+			} else {
+				exec.callMessages = exec.messages
 			}
 			if dropped := originalHistoryCount - len(exec.history); dropped > 0 {
 				logger.WarnCF("agent", "Trimmed rebuilt history after context retry compaction", map[string]any{

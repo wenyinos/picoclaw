@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/utils"
@@ -87,15 +88,19 @@ func (t *RegexSearchTool) Execute(ctx context.Context, args map[string]any) *Too
 	return formatDiscoveryResponse(t.registry, res, t.ttl)
 }
 
+type bm25Snapshot struct {
+	version uint64
+	cached  *bm25CachedEngine
+}
+
 type BM25SearchTool struct {
 	registry         *ToolRegistry
 	ttl              int
 	maxSearchResults int
 
 	// Cache: rebuilt only when the registry version changes.
-	cacheMu      sync.Mutex
-	cachedEngine *bm25CachedEngine
-	cacheVersion uint64
+	cacheMu  sync.Mutex
+	snapshot atomic.Pointer[bm25Snapshot]
 }
 
 func NewBM25SearchTool(r *ToolRegistry, ttl int, maxSearchResults int) *BM25SearchTool {
@@ -273,9 +278,9 @@ func buildBM25Engine(docs []searchDoc) *utils.BM25Engine[searchDoc] {
 // getOrBuildEngine returns a cached BM25 engine, rebuilding it only when
 // the registry version has changed (new tools registered).
 func (t *BM25SearchTool) getOrBuildEngine() *bm25CachedEngine {
-	// Fast path: optimistic check without locking.
-	if t.cachedEngine != nil && t.cacheVersion == t.registry.Version() {
-		return t.cachedEngine
+	// Fast path: lock-free snapshot check.
+	if snap := t.snapshot.Load(); snap != nil && snap.version == t.registry.Version() {
+		return snap.cached
 	}
 
 	t.cacheMu.Lock()
@@ -283,24 +288,22 @@ func (t *BM25SearchTool) getOrBuildEngine() *bm25CachedEngine {
 
 	// Snapshot + version are read under a single registry RLock,
 	// guaranteeing consistency (no TOCTOU).
-	snap := t.registry.SnapshotHiddenTools()
+	hiddenSnap := t.registry.SnapshotHiddenTools()
 
 	// Re-check: another goroutine may have rebuilt while we waited for cacheMu.
-	if t.cachedEngine != nil && t.cacheVersion == snap.Version {
-		return t.cachedEngine
+	if prev := t.snapshot.Load(); prev != nil && prev.version == hiddenSnap.Version {
+		return prev.cached
 	}
 
-	docs := snapshotToSearchDocs(snap)
+	docs := snapshotToSearchDocs(hiddenSnap)
 	if len(docs) == 0 {
-		t.cachedEngine = nil
-		t.cacheVersion = snap.Version
+		t.snapshot.Store(&bm25Snapshot{version: hiddenSnap.Version, cached: nil})
 		return nil
 	}
 
 	cached := &bm25CachedEngine{engine: buildBM25Engine(docs)}
-	t.cachedEngine = cached
-	t.cacheVersion = snap.Version
-	logger.DebugCF("discovery", "BM25 engine rebuilt", map[string]any{"docs": len(docs), "version": snap.Version})
+	t.snapshot.Store(&bm25Snapshot{version: hiddenSnap.Version, cached: cached})
+	logger.DebugCF("discovery", "BM25 engine rebuilt", map[string]any{"docs": len(docs), "version": hiddenSnap.Version})
 	return cached
 }
 

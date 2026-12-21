@@ -66,7 +66,7 @@ func (s *Store) AppendPatternRecords(records []LearningRecord) error {
 	return s.appendJSONLRecords(context.Background(), s.paths.PatternRecords, records)
 }
 
-func (s *Store) appendJSONLRecords(ctx context.Context, path string, records []LearningRecord) error {
+func (s *Store) appendJSONLRecords(ctx context.Context, path string, records []LearningRecord) (err error) {
 	if len(records) == 0 {
 		return nil
 	}
@@ -80,11 +80,11 @@ func (s *Store) appendJSONLRecords(ctx context.Context, path string, records []L
 	unlock := lockStoreFile(path)
 	defer unlock()
 
-	if mkdirErr := os.MkdirAll(filepath.Dir(path), 0o755); mkdirErr != nil {
+	if mkdirErr := os.MkdirAll(filepath.Dir(path), 0o700); mkdirErr != nil {
 		return mkdirErr
 	}
 
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
@@ -98,10 +98,12 @@ func (s *Store) appendJSONLRecords(ctx context.Context, path string, records []L
 	for _, record := range records {
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			err = ctx.Err()
+			return err
 		default:
 		}
-		if err := enc.Encode(record); err != nil {
+		if encodeErr := enc.Encode(record); encodeErr != nil {
+			err = encodeErr
 			return err
 		}
 	}
@@ -280,8 +282,56 @@ func (s *Store) saveJSONLRecords(path string, records []LearningRecord) error {
 	return s.saveJSONLRecordsLocked(path, records)
 }
 
+func (s *Store) SaveTaskJudgeResults(updates []LearningRecord) error {
+	if len(updates) == 0 {
+		return nil
+	}
+
+	updateByKey := make(map[string]LearningRecord, len(updates))
+	for _, update := range updates {
+		key := learningRecordMergeKey(update)
+		if key == "" {
+			continue
+		}
+		updateByKey[key] = update
+	}
+	if len(updateByKey) == 0 {
+		return nil
+	}
+
+	unlock := lockStoreFile(s.paths.TaskRecords)
+	defer unlock()
+
+	current, err := s.loadRecordsFromPath(s.paths.TaskRecords)
+	if err != nil {
+		return err
+	}
+	legacy, err := s.loadLegacyTaskRecords()
+	if err != nil {
+		return err
+	}
+	records := mergeLearningRecordsByID(legacy, current)
+
+	changed := false
+	for i := range records {
+		key := learningRecordMergeKey(records[i])
+		update, ok := updateByKey[key]
+		if !ok {
+			continue
+		}
+		records[i].Success = update.Success
+		records[i].SuccessJudged = update.SuccessJudged
+		records[i].SuccessJudgeReason = update.SuccessJudgeReason
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	return s.saveJSONLRecordsLocked(s.paths.TaskRecords, records)
+}
+
 func (s *Store) saveJSONLRecordsLocked(path string, records []LearningRecord) error {
-	if mkdirErr := os.MkdirAll(filepath.Dir(path), 0o755); mkdirErr != nil {
+	if mkdirErr := os.MkdirAll(filepath.Dir(path), 0o700); mkdirErr != nil {
 		return mkdirErr
 	}
 
@@ -292,7 +342,7 @@ func (s *Store) saveJSONLRecordsLocked(path string, records []LearningRecord) er
 			return err
 		}
 	}
-	return fileutil.WriteFileAtomic(path, buf.Bytes(), 0o644)
+	return fileutil.WriteFileAtomic(path, buf.Bytes(), 0o600)
 }
 
 func mergeLearningRecordsByID(base, updates []LearningRecord) []LearningRecord {
@@ -357,7 +407,7 @@ func (s *Store) SaveDrafts(drafts []SkillDraft) error {
 	if err != nil {
 		return err
 	}
-	return fileutil.WriteFileAtomic(s.paths.SkillDrafts, data, 0o644)
+	return fileutil.WriteFileAtomic(s.paths.SkillDrafts, data, 0o600)
 }
 
 func (s *Store) LoadDrafts() ([]SkillDraft, error) {
@@ -387,7 +437,7 @@ func (s *Store) SaveProfile(profile SkillProfile) error {
 	unlock := lockStoreFile(path)
 	defer unlock()
 
-	if mkdirErr := os.MkdirAll(filepath.Dir(path), 0o755); mkdirErr != nil {
+	if mkdirErr := os.MkdirAll(filepath.Dir(path), 0o700); mkdirErr != nil {
 		return mkdirErr
 	}
 
@@ -395,7 +445,7 @@ func (s *Store) SaveProfile(profile SkillProfile) error {
 	if err != nil {
 		return err
 	}
-	return fileutil.WriteFileAtomic(path, data, 0o644)
+	return fileutil.WriteFileAtomic(path, data, 0o600)
 }
 
 func (s *Store) LoadProfile(skillName string) (SkillProfile, error) {
@@ -428,7 +478,7 @@ func (s *Store) UpdateProfile(
 	if !exists && isZeroSkillProfile(profile) {
 		return nil
 	}
-	if mkdirErr := os.MkdirAll(filepath.Dir(targetPath), 0o755); mkdirErr != nil {
+	if mkdirErr := os.MkdirAll(filepath.Dir(targetPath), 0o700); mkdirErr != nil {
 		return mkdirErr
 	}
 
@@ -436,7 +486,7 @@ func (s *Store) UpdateProfile(
 	if err != nil {
 		return err
 	}
-	return fileutil.WriteFileAtomic(targetPath, data, 0o644)
+	return fileutil.WriteFileAtomic(targetPath, data, 0o600)
 }
 
 func (s *Store) loadProfileForWorkspace(workspaceID, skillName string) (SkillProfile, error) {

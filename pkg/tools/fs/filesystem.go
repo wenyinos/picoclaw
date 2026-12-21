@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -442,37 +444,22 @@ func (t *ReadFileTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 	sniff := make([]byte, 512)
 	sniffN, _ := file.Read(sniff)
 
-	// Reset read position to beginning before applying the caller's offset.
+	var reader io.Reader = file
 	if seeker, ok := file.(io.Seeker); ok {
-		_, err = seeker.Seek(0, io.SeekStart)
-		if err != nil {
+		if _, err = seeker.Seek(0, io.SeekStart); err != nil {
 			return ErrorResult(fmt.Sprintf("failed to reset file position after sniff: %v", err))
 		}
+		if offset > 0 {
+			if _, err = seeker.Seek(offset, io.SeekStart); err != nil {
+				return ErrorResult(fmt.Sprintf("failed to seek to offset %d: %v", offset, err))
+			}
+		}
 	} else {
-		// Non-seekable: we consumed sniffN bytes above; account for them when
-		// discarding to reach the requested offset below.
-		// If offset < sniffN the data we already read covers it, which we
-		// cannot replay on a non-seekable stream — return a clear error.
-		if offset < int64(sniffN) && offset > 0 {
-			return ErrorResult(
-				"non-seekable file: cannot seek to an offset within the first 512 bytes after binary detection",
-			)
-		}
-	}
-
-	// Seek to the requested offset.
-	if seeker, ok := file.(io.Seeker); ok {
-		_, err = seeker.Seek(offset, io.SeekStart)
-		if err != nil {
-			return ErrorResult(fmt.Sprintf("failed to seek to offset %d: %v", offset, err))
-		}
-	} else if offset > 0 {
-		// Fallback for non-seekable streams: discard leading bytes.
-		// sniffN bytes were already consumed above, so subtract them.
-		remaining := offset - int64(sniffN)
-		if remaining > 0 {
-			_, err = io.CopyN(io.Discard, file, remaining)
-			if err != nil {
+		// Non-seekable: replay the sniffed prefix so offset==0 and
+		// 0 < offset < sniffN read exact bytes without dropping the header.
+		reader = io.MultiReader(bytes.NewReader(sniff[:sniffN]), file)
+		if offset > 0 {
+			if _, err = io.CopyN(io.Discard, reader, offset); err != nil {
 				return ErrorResult(fmt.Sprintf("failed to advance to offset %d: %v", offset, err))
 			}
 		}
@@ -482,7 +469,7 @@ func (t *ReadFileTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 	// without relying on totalSize (which may be -1 for non-seekable streams).
 	// This avoids the false-positive TRUNCATED message on the last page.
 	probe := make([]byte, length+1)
-	n, err := io.ReadFull(file, probe)
+	n, err := io.ReadFull(reader, probe)
 	// FIX: io.ReadFull returns io.ErrUnexpectedEOF for partial reads (0 < n < len),
 	// and io.EOF only when n == 0. Both are normal terminal conditions — only
 	// other errors are genuine failures.
@@ -1085,13 +1072,36 @@ func (h *hostFs) ReadDir(path string) ([]os.DirEntry, error) {
 	return os.ReadDir(path)
 }
 
+func isProtectedMemoryDBPath(path string) bool {
+	if strings.TrimSpace(path) == "" {
+		return false
+	}
+	clean := filepath.ToSlash(filepath.Clean(path))
+	base := filepath.Base(clean)
+	parent := filepath.Base(filepath.Dir(clean))
+	if parent != "memory" {
+		return false
+	}
+	return strings.HasPrefix(base, "memory.db") || strings.HasPrefix(base, "forget-ledger.db")
+}
+
+func protectedMemoryDBError(path string) error {
+	return fmt.Errorf("access denied: refusing to directly modify protected memory database file %q", path)
+}
+
 func (h *hostFs) WriteFile(path string, data []byte) error {
+	if isProtectedMemoryDBPath(path) {
+		return protectedMemoryDBError(path)
+	}
 	// Use unified atomic write utility with explicit sync for flash storage reliability.
 	// Using 0o600 (owner read/write only) for secure default permissions.
 	return fileutil.WriteFileAtomic(path, data, 0o600)
 }
 
 func (h *hostFs) WriteFileNoReplace(path string, data []byte) error {
+	if isProtectedMemoryDBPath(path) {
+		return protectedMemoryDBError(path)
+	}
 	return fileutil.WriteFileAtomicNoReplace(path, data, 0o600)
 }
 
@@ -1160,11 +1170,28 @@ func (r *sandboxFs) ReadFile(path string) ([]byte, error) {
 func writeTempInRoot(root *os.Root, data []byte) (string, error) {
 	// Use atomic write pattern with explicit sync for flash storage reliability.
 	// Using 0o600 (owner read/write only) for secure default permissions.
-	tmpRelPath := fmt.Sprintf(".tmp-%d-%d", os.Getpid(), time.Now().UnixNano())
-	tmpFile, err := root.OpenFile(tmpRelPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		root.Remove(tmpRelPath)
+	var tmpRelPath string
+	var tmpFile *os.File
+	for attempt := 0; attempt < 8; attempt++ {
+		var suffix [8]byte
+		if _, err := rand.Read(suffix[:]); err != nil {
+			tmpRelPath = fmt.Sprintf(".tmp-%d-%d-%d", os.Getpid(), time.Now().UnixNano(), attempt)
+		} else {
+			tmpRelPath = fmt.Sprintf(".tmp-%d-%s", os.Getpid(), hex.EncodeToString(suffix[:]))
+		}
+		var err error
+		tmpFile, err = root.OpenFile(tmpRelPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err == nil {
+			break
+		}
+		if errors.Is(err, fs.ErrExist) {
+			// Do NOT remove the colliding file: it may belong to a concurrent writer.
+			continue
+		}
 		return "", fmt.Errorf("failed to open temp file: %w", err)
+	}
+	if tmpFile == nil {
+		return "", fmt.Errorf("failed to open unique temp file after retries")
 	}
 	if _, err := tmpFile.Write(data); err != nil {
 		_ = tmpFile.Close()
@@ -1194,6 +1221,9 @@ func syncRootDir(root *os.Root) {
 
 func (r *sandboxFs) WriteFile(path string, data []byte) error {
 	return r.execute(path, func(root *os.Root, relPath string) error {
+		if isProtectedMemoryDBPath(relPath) {
+			return protectedMemoryDBError(path)
+		}
 		dir := filepath.Dir(relPath)
 		if dir != "." && dir != "/" {
 			if err := root.MkdirAll(dir, 0o755); err != nil {
@@ -1216,6 +1246,9 @@ func (r *sandboxFs) WriteFile(path string, data []byte) error {
 
 func (r *sandboxFs) WriteFileNoReplace(path string, data []byte) error {
 	return r.execute(path, func(root *os.Root, relPath string) error {
+		if isProtectedMemoryDBPath(relPath) {
+			return protectedMemoryDBError(path)
+		}
 		dir := filepath.Dir(relPath)
 		if dir != "." && dir != "/" {
 			if err := root.MkdirAll(dir, 0o755); err != nil {

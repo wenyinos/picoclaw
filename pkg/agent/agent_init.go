@@ -40,6 +40,9 @@ func NewAgentLoop(
 		if agent, ok := registry.GetAgent(agentID); ok {
 			rl.RegisterCandidates(agent.Candidates)
 			rl.RegisterCandidates(agent.LightCandidates)
+			if len(agent.ImageCandidates) > 0 {
+				rl.RegisterCandidates(agent.ImageCandidates)
+			}
 		}
 	}
 	fallbackChain := providers.NewFallbackChain(cooldown, rl)

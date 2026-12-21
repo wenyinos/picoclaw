@@ -51,6 +51,7 @@ type SendImageTool struct {
 	client            *http.Client
 	tavilyEndpoint    string
 	tavilyKeys        []string
+	tavilyKeyPool     *APIKeyPool
 	tavilyEnabled     bool
 	serpAPIEndpoint   string
 	serpAPIKey        string
@@ -144,6 +145,7 @@ func (t *SendImageTool) SetChannelGate(gate func(channel string) error) {
 // only when the host explicitly enables it and at least one API key is present.
 func (t *SendImageTool) SetTavilySearch(keys []string, baseURL string, enabled bool) {
 	t.tavilyKeys = append([]string(nil), keys...)
+	t.tavilyKeyPool = NewAPIKeyPool(t.tavilyKeys)
 	t.tavilyEndpoint = strings.TrimSpace(baseURL)
 	if t.tavilyEndpoint == "" {
 		t.tavilyEndpoint = tavilyImageSearchEndpoint
@@ -475,7 +477,10 @@ func (t *SendImageTool) searchTavilyImages(ctx context.Context, query string, co
 	if endpoint == "" {
 		endpoint = tavilyImageSearchEndpoint
 	}
-	keyPool := NewAPIKeyPool(t.tavilyKeys)
+	keyPool := t.tavilyKeyPool
+	if keyPool == nil {
+		keyPool = NewAPIKeyPool(t.tavilyKeys)
+	}
 	iter := keyPool.NewIterator()
 	var lastErr error
 
@@ -658,6 +663,13 @@ func (t *SendImageTool) downloadImage(
 	contentType := detectImageMIME(body)
 	if contentType == "" {
 		return "", "", errors.New("downloaded content is not a supported image")
+	}
+	dims, err := media.InspectImageBytes(body)
+	if err != nil {
+		return "", "", fmt.Errorf("invalid image: %w", err)
+	}
+	if err := media.ValidateImageDimensions(dims, media.MaxImagePixels); err != nil {
+		return "", "", fmt.Errorf("rejected image: %w", err)
 	}
 
 	path := filepath.Join(dir, media.ImageCachePrefix+uuid.NewString()+imageExtension(contentType))

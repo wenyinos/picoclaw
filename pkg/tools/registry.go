@@ -21,12 +21,13 @@ type ToolEntry struct {
 }
 
 type ToolRegistry struct {
-	tools      map[string]*ToolEntry
-	mu         sync.RWMutex
-	version    atomic.Uint64 // incremented on Register/RegisterHidden for cache invalidation
-	mediaStore media.MediaStore
-	allowlist  map[string]struct{}
-	chatPolicy func(toolName, chatKind string) bool
+	tools       map[string]*ToolEntry
+	sessionTTLs map[string]map[string]int
+	mu          sync.RWMutex
+	version     atomic.Uint64 // incremented on Register/RegisterHidden for cache invalidation
+	mediaStore  media.MediaStore
+	allowlist   map[string]struct{}
+	chatPolicy  func(toolName, chatKind string) bool
 }
 
 type mediaStoreAware interface {
@@ -146,36 +147,124 @@ func (r *ToolRegistry) SetMediaStore(store media.MediaStore) {
 	}
 }
 
-// PromoteTools atomically sets the TTL for multiple non-core tools.
-// This prevents a concurrent TickTTL from decrementing between promotions.
+// PromoteTools atomically sets the TTL for multiple non-core tools in the
+// default session (sessionKey ""). This prevents a concurrent TickTTL from
+// decrementing between promotions.
 func (r *ToolRegistry) PromoteTools(names []string, ttl int) {
+	r.PromoteToolsForSession("", names, ttl)
+}
+
+// PromoteToolsForSession atomically sets the TTL for multiple non-core tools
+// scoped to sessionKey. An empty sessionKey updates the legacy default TTL.
+func (r *ToolRegistry) PromoteToolsForSession(sessionKey string, names []string, ttl int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	promoted := 0
-	for _, name := range names {
-		if entry, exists := r.tools[name]; exists {
-			if !entry.IsCore {
+	if sessionKey == "" {
+		for _, name := range names {
+			if entry, exists := r.tools[name]; exists && !entry.IsCore {
 				entry.TTL = ttl
 				promoted++
 			}
+		}
+	} else {
+		if ttl > 0 && r.sessionTTLs == nil {
+			r.sessionTTLs = make(map[string]map[string]int)
+		}
+		var perSession map[string]int
+		if r.sessionTTLs != nil {
+			perSession = r.sessionTTLs[sessionKey]
+		}
+		for _, name := range names {
+			entry, exists := r.tools[name]
+			if !exists || entry.IsCore {
+				continue
+			}
+			if ttl <= 0 {
+				if perSession != nil {
+					delete(perSession, name)
+				}
+				continue
+			}
+			if perSession == nil {
+				perSession = make(map[string]int)
+				r.sessionTTLs[sessionKey] = perSession
+			}
+			perSession[name] = ttl
+			promoted++
+		}
+		if perSession != nil && len(perSession) == 0 {
+			delete(r.sessionTTLs, sessionKey)
 		}
 	}
 	logger.DebugCF(
 		"tools",
 		"PromoteTools completed",
-		map[string]any{"requested": len(names), "promoted": promoted, "ttl": ttl},
+		map[string]any{"session_key": sessionKey, "requested": len(names), "promoted": promoted, "ttl": ttl},
 	)
 }
 
-// TickTTL decreases TTL only for non-core tools
+// TickTTL decreases TTL only for non-core tools in the default session ("").
 func (r *ToolRegistry) TickTTL() {
+	r.TickTTLForSession("")
+}
+
+// TickTTLForSession decreases TTL only for non-core tools scoped to sessionKey.
+func (r *ToolRegistry) TickTTLForSession(sessionKey string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for _, entry := range r.tools {
-		if !entry.IsCore && entry.TTL > 0 {
-			entry.TTL--
+	if sessionKey == "" {
+		for _, entry := range r.tools {
+			if !entry.IsCore && entry.TTL > 0 {
+				entry.TTL--
+			}
+		}
+		return
+	}
+	perSession := r.sessionTTLs[sessionKey]
+	if len(perSession) == 0 {
+		return
+	}
+	for name, ttl := range perSession {
+		if ttl <= 1 {
+			delete(perSession, name)
+			continue
+		}
+		perSession[name] = ttl - 1
+	}
+	if len(perSession) == 0 {
+		delete(r.sessionTTLs, sessionKey)
+	}
+}
+
+// HiddenToolsForSession returns all currently promoted non-core tools for the
+// given sessionKey in deterministic sorted order.
+func (r *ToolRegistry) HiddenToolsForSession(sessionKey string) []Tool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	sorted := r.sortedToolNames()
+	var tools []Tool
+	for _, name := range sorted {
+		entry := r.tools[name]
+		if entry.IsCore {
+			continue
+		}
+		if r.toolTTLLocked(name, entry, sessionKey) > 0 {
+			tools = append(tools, entry.Tool)
 		}
 	}
+	return tools
+}
+
+func (r *ToolRegistry) toolTTLLocked(name string, entry *ToolEntry, sessionKey string) int {
+	if sessionKey == "" {
+		return entry.TTL
+	}
+	if r.sessionTTLs == nil {
+		return 0
+	}
+	return r.sessionTTLs[sessionKey][name]
 }
 
 // Version returns the current registry version (atomically).
@@ -529,6 +618,16 @@ func (r *ToolRegistry) Clone() *ToolRegistry {
 			Tool:   entry.Tool,
 			IsCore: entry.IsCore,
 			TTL:    entry.TTL,
+		}
+	}
+	if len(r.sessionTTLs) > 0 {
+		clone.sessionTTLs = make(map[string]map[string]int, len(r.sessionTTLs))
+		for sessionKey, perSession := range r.sessionTTLs {
+			copied := make(map[string]int, len(perSession))
+			for name, ttl := range perSession {
+				copied[name] = ttl
+			}
+			clone.sessionTTLs[sessionKey] = copied
 		}
 	}
 	return clone

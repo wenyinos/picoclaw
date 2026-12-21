@@ -2477,3 +2477,30 @@ func TestProvider_CrossOriginRedirectDenied(t *testing.T) {
 		t.Fatalf("cross-origin redirect reached target hits=%d auth=%q", targetHits, targetAuth)
 	}
 }
+
+func TestParseStreamResponse_SparseToolIndices(t *testing.T) {
+	sse := strings.Join([]string{
+		`data: {"choices":[{"delta":{"tool_calls":[{"index":3,"id":"call_3","function":{"name":"search","arguments":"{\"q\":\"b\"}"}}]}}]}`,
+		"",
+		`data: {"choices":[{"delta":{"tool_calls":[{"index":1,"id":"call_1","function":{"name":"lookup","arguments":"{\"q\":\"a\"}"}}]}}]}`,
+		"",
+		`data: {"choices":[{"finish_reason":"tool_calls"}]}`,
+		"",
+		"data: [DONE]",
+		"",
+	}, "\n")
+
+	resp, err := parseStreamResponse(t.Context(), strings.NewReader(sse), nil)
+	if err != nil {
+		t.Fatalf("parseStreamResponse() error = %v", err)
+	}
+	if len(resp.ToolCalls) != 2 {
+		t.Fatalf("len(ToolCalls) = %d, want 2 (%#v)", len(resp.ToolCalls), resp.ToolCalls)
+	}
+	if resp.ToolCalls[0].ID != "call_1" || resp.ToolCalls[0].Name != "lookup" {
+		t.Fatalf("ToolCalls[0] = %#v, want call_1/lookup", resp.ToolCalls[0])
+	}
+	if resp.ToolCalls[1].ID != "call_3" || resp.ToolCalls[1].Name != "search" {
+		t.Fatalf("ToolCalls[1] = %#v, want call_3/search", resp.ToolCalls[1])
+	}
+}

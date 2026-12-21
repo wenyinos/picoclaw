@@ -218,9 +218,9 @@ func CreateProviderFromConfig(cfg *config.ModelConfig) (LLMProvider, string, err
 		if apiBase == "" {
 			apiBase = getDefaultAPIBase(protocol)
 		}
-		extraBody := cfg.ExtraBody
-		if extraBody == nil {
-			extraBody = make(map[string]any)
+		extraBody := make(map[string]any, len(cfg.ExtraBody)+1)
+		for k, v := range cfg.ExtraBody {
+			extraBody[k] = v
 		}
 		if _, ok := extraBody["reasoning_split"]; !ok {
 			extraBody["reasoning_split"] = true
@@ -265,11 +265,13 @@ func CreateProviderFromConfig(cfg *config.ModelConfig) (LLMProvider, string, err
 		if cfg.APIKey() == "" {
 			return nil, "", fmt.Errorf("api_key is required for anthropic-messages protocol (model: %s)", cfg.Model)
 		}
-		return finalizeProviderFromConfig(anthropicmessages.NewProviderWithTimeout(
+		return finalizeProviderFromConfig(anthropicmessages.NewProviderWithOptions(
 			cfg.APIKey(),
 			apiBase,
+			cfg.Proxy,
 			userAgent,
 			cfg.RequestTimeout,
+			cfg.CustomHeaders,
 		), modelID, cfg)
 
 	case "alibaba-coding-anthropic":
@@ -281,11 +283,13 @@ func CreateProviderFromConfig(cfg *config.ModelConfig) (LLMProvider, string, err
 		if cfg.APIKey() == "" {
 			return nil, "", fmt.Errorf("api_key is required for %q protocol (model: %s)", protocol, cfg.Model)
 		}
-		return finalizeProviderFromConfig(anthropicmessages.NewProviderWithTimeout(
+		return finalizeProviderFromConfig(anthropicmessages.NewProviderWithOptions(
 			cfg.APIKey(),
 			apiBase,
+			cfg.Proxy,
 			userAgent,
 			cfg.RequestTimeout,
+			cfg.CustomHeaders,
 		), modelID, cfg)
 
 	case "claude-cli":

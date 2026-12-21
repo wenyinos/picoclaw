@@ -87,6 +87,7 @@ type turnResult struct {
 	modelName    string
 	status       TurnEndStatus
 	followUps    []bus.InboundMessage
+	contextUsage *bus.ContextUsage
 }
 
 // =============================================================================
@@ -122,6 +123,8 @@ type turnExecution struct {
 
 	// Turn output
 	finalContent string
+	memoryTokens int
+	contextUsage *bus.ContextUsage
 
 	// Iteration tracking
 	iteration int

@@ -293,11 +293,8 @@ func (s *FileMediaStore) cleanExpiredOrphans(match func(string) bool) int {
 		return 0
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	cutoff := s.nowFunc().Add(-maxAge)
-	removed := 0
+	var candidates []string
 	for _, entry := range entries {
 		if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 {
 			continue
@@ -310,14 +307,30 @@ func (s *FileMediaStore) cleanExpiredOrphans(match func(string) bool) int {
 		if err != nil || !info.Mode().IsRegular() || !info.ModTime().Before(cutoff) {
 			continue
 		}
-		path := normalizeMediaPath(filepath.Join(dir, name))
+		candidates = append(candidates, normalizeMediaPath(filepath.Join(dir, name)))
+	}
+	if len(candidates) == 0 {
+		return 0
+	}
+
+	var toRemove []string
+	s.mu.RLock()
+	for _, path := range candidates {
 		if state, registered := s.pathStates[path]; registered && state.refCount > 0 {
 			continue
 		}
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			logger.WarnCF("media", "orphan cleanup: failed to remove file", map[string]any{
-				"error": err.Error(),
-			})
+		toRemove = append(toRemove, path)
+	}
+	s.mu.RUnlock()
+
+	removed := 0
+	for _, path := range toRemove {
+		if err := os.Remove(path); err != nil {
+			if !os.IsNotExist(err) {
+				logger.WarnCF("media", "orphan cleanup: failed to remove file", map[string]any{
+					"error": err.Error(),
+				})
+			}
 			continue
 		}
 		removed++
@@ -413,8 +426,9 @@ func (s *FileMediaStore) Start() {
 		go func() {
 			runCleanup := func() {
 				removed := s.CleanExpired()
-				removed += s.cleanExpiredTTSOrphans()
-				removed += s.cleanExpiredImageOrphans()
+				removed += s.cleanExpiredOrphans(func(name string) bool {
+					return isTTSCacheFile(name) || isImageCacheFile(name)
+				})
 				if removed > 0 {
 					logger.InfoCF("media", "cleanup: removed expired entries", map[string]any{
 						"count": removed,

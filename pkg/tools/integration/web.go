@@ -32,14 +32,16 @@ const (
 	deepSeekSearchTimeout = 30 * time.Second // DeepSeek Search
 	fetchTimeout          = 60 * time.Second // WebFetchTool
 
-	defaultMaxChars = 50000
-	maxRedirects    = 5
+	defaultMaxChars        = 50000
+	maxWebFetchChars       = 200000
+	defaultFetchLimitBytes = 10 << 20
+	maxRedirects           = 5
 )
 
 // Pre-compiled regexes for HTML text extraction
 var (
-	reScript     = regexp.MustCompile(`<script[\s\S]*?</script>`)
-	reStyle      = regexp.MustCompile(`<style[\s\S]*?</style>`)
+	reScript     = regexp.MustCompile(`(?i)<script[\s\S]*?</script>`)
+	reStyle      = regexp.MustCompile(`(?i)<style[\s\S]*?</style>`)
 	reTags       = regexp.MustCompile(`<[^>]+>`)
 	reWhitespace = regexp.MustCompile(`[^\S\n]+`)
 	reBlankLines = regexp.MustCompile(`\n{3,}`)
@@ -1127,7 +1129,14 @@ func (t *WebFetchTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 			maxChars = int(mc)
 		}
 	}
+	if maxChars > maxWebFetchChars {
+		maxChars = maxWebFetchChars
+	}
 
+	limit := t.fetchLimitBytes
+	if limit <= 0 {
+		limit = defaultFetchLimitBytes
+	}
 	doFetch := func(ua string) (*http.Response, []byte, error) {
 		req, reqErr := http.NewRequestWithContext(ctx, "GET", urlStr, nil)
 		if reqErr != nil {
@@ -1139,9 +1148,12 @@ func (t *WebFetchTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 		if doErr != nil {
 			return nil, nil, fmt.Errorf("request failed: %w", doErr)
 		}
-		resp.Body = http.MaxBytesReader(nil, resp.Body, t.fetchLimitBytes)
+		resp.Body = http.MaxBytesReader(nil, resp.Body, limit)
 
-		b, readErr := io.ReadAll(resp.Body)
+		b, readErr := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+		if readErr == nil && int64(len(b)) > limit {
+			return resp, nil, &http.MaxBytesError{Limit: limit}
+		}
 		return resp, b, readErr
 	}
 
@@ -1257,9 +1269,10 @@ func (t *WebFetchTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 		extractor = "raw"
 	}
 
-	truncated := len(text) > maxChars
+	runes := []rune(text)
+	truncated := len(runes) > maxChars
 	if truncated {
-		text = text[:maxChars] + "\n[Content truncated due to size limit]"
+		text = string(runes[:maxChars]) + "\n[Content truncated due to size limit]"
 	}
 
 	result := map[string]any{

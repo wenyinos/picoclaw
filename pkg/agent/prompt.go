@@ -106,6 +106,8 @@ type PromptPart struct {
 }
 
 type PromptBuildRequest struct {
+	Ctx context.Context
+
 	History []providers.Message
 	Summary string
 

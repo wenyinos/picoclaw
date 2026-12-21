@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -57,8 +58,53 @@ type Config struct {
 	// BuildInfo contains build-time version information
 	BuildInfo BuildInfo `json:"build_info,omitempty" yaml:"-"`
 
-	// cache for sensitive values and compiled regex (computed once)
-	sensitiveCache *SensitiveDataCache
+	// cache for sensitive values and compiled regex (computed once, lock-free reads)
+	sensitiveCache atomic.Pointer[strings.Replacer]
+}
+
+// configPersistView is a shallow serialization projection of Config without
+// non-serializable runtime fields (such as atomic caches) so SaveConfig can
+// filter virtual models without mutating cfg.ModelList in place.
+type configPersistView struct {
+	Version           int                     `json:"version"             yaml:"-"`
+	Isolation         IsolationConfig         `json:"isolation,omitempty" yaml:"-"`
+	Agents            AgentsConfig            `json:"agents"              yaml:"-"`
+	Session           SessionConfig           `json:"session,omitempty"   yaml:"-"`
+	Evolution         EvolutionConfig         `json:"evolution,omitempty" yaml:"-"`
+	Channels          ChannelsConfig          `json:"channel_list"        yaml:"channel_list"`
+	ModelList         SecureModelList         `json:"model_list"          yaml:"model_list"`
+	Gateway           GatewayConfig           `json:"gateway"             yaml:"-"`
+	Events            EventsConfig            `json:"events,omitempty"    yaml:"-"`
+	Hooks             HooksConfig             `json:"hooks,omitempty"     yaml:"-"`
+	Tools             ToolsConfig             `json:"tools"               yaml:",inline"`
+	Heartbeat         HeartbeatConfig         `json:"heartbeat"           yaml:"-"`
+	Devices           DevicesConfig           `json:"devices"             yaml:"-"`
+	Voice             VoiceConfig             `json:"voice"               yaml:"voice"`
+	Memory            MemoryConfig            `json:"memory,omitempty"    yaml:"-"`
+	ProactiveDelivery ProactiveDeliveryConfig `json:"proactive_delivery,omitempty" yaml:"-"`
+	BuildInfo         BuildInfo               `json:"build_info,omitempty" yaml:"-"`
+}
+
+func newConfigPersistView(cfg *Config, version int, models SecureModelList) configPersistView {
+	return configPersistView{
+		Version:           version,
+		Isolation:         cfg.Isolation,
+		Agents:            cfg.Agents,
+		Session:           cfg.Session,
+		Evolution:         cfg.Evolution,
+		Channels:          cfg.Channels,
+		ModelList:         models,
+		Gateway:           cfg.Gateway,
+		Events:            cfg.Events,
+		Hooks:             cfg.Hooks,
+		Tools:             cfg.Tools,
+		Heartbeat:         cfg.Heartbeat,
+		Devices:           cfg.Devices,
+		Voice:             cfg.Voice,
+		Memory:            cfg.Memory,
+		ProactiveDelivery: cfg.ProactiveDelivery,
+		BuildInfo:         cfg.BuildInfo,
+	}
 }
 
 // MemoryConfig controls the SQLite-backed long-term memory subsystem.
@@ -2136,6 +2182,8 @@ func loadConfigWithLock(path string, migratedCfg **Config, takeReadLock bool) (*
 			defer handle.Release()
 		}
 	}
+	secResolverLoadMu.Lock()
+	defer secResolverLoadMu.Unlock()
 	updateResolver(filepath.Dir(path))
 
 	data, err := os.ReadFile(path)
@@ -2150,11 +2198,10 @@ func loadConfigWithLock(path string, migratedCfg **Config, takeReadLock bool) (*
 		return nil, err
 	}
 
-	// First, try to detect config version by reading the version field
-	var versionInfo struct {
-		Version int `json:"version"`
-	}
-	if e := json.Unmarshal(data, &versionInfo); e != nil {
+	// Parse top-level JSON once and reuse it for version detection, unknown-field
+	// diagnostics, and evolution/model_list pre-checks.
+	var raw any
+	if e := json.Unmarshal(data, &raw); e != nil {
 		e = wrapJSONError(data, e, "config.json")
 		logger.ErrorCF("config", formatDiagnosticLogMessage("Malformed config file", e), map[string]any{"path": path})
 		return nil, e
@@ -2164,13 +2211,27 @@ func loadConfigWithLock(path string, migratedCfg **Config, takeReadLock bool) (*
 		return DefaultConfig(), nil
 	}
 
+	version := 0
+	if rawObj, ok := raw.(map[string]any); ok {
+		if v, exists := rawObj["version"]; exists {
+			switch tv := v.(type) {
+			case float64:
+				version = int(tv)
+			case json.Number:
+				if parsed, convErr := tv.Int64(); convErr == nil {
+					version = int(parsed)
+				}
+			}
+		}
+	}
+
 	// Load config based on detected version
 	var cfg *Config
-	switch versionInfo.Version {
+	switch version {
 	case 0:
 		logger.InfoF(
 			"config migrate start",
-			map[string]any{"from": versionInfo.Version, "to": CurrentVersion},
+			map[string]any{"from": version, "to": CurrentVersion},
 		)
 		if err = validateLegacyConfigDiagnostics(data); err != nil {
 			logger.ErrorCF(
@@ -2226,7 +2287,7 @@ func loadConfigWithLock(path string, migratedCfg **Config, takeReadLock bool) (*
 		// V1→V3 migration: rename channels→channel_list, infer Enabled, migrate channel configs
 		logger.InfoF(
 			"config migrate start",
-			map[string]any{"from": versionInfo.Version, "to": CurrentVersion},
+			map[string]any{"from": version, "to": CurrentVersion},
 		)
 		if err = validateLegacyConfigDiagnostics(data); err != nil {
 			logger.ErrorCF(
@@ -2276,13 +2337,13 @@ func loadConfigWithLock(path string, migratedCfg **Config, takeReadLock bool) (*
 		*migratedCfg = cfg
 		logger.InfoF(
 			"config migrate success",
-			map[string]any{"from": versionInfo.Version, "to": CurrentVersion},
+			map[string]any{"from": version, "to": CurrentVersion},
 		)
 	case 2:
 		// V2→V3 migration: rename channels→channel_list, convert flat→nested
 		logger.InfoF(
 			"config migrate start",
-			map[string]any{"from": versionInfo.Version, "to": CurrentVersion},
+			map[string]any{"from": version, "to": CurrentVersion},
 		)
 		if err = validateLegacyConfigDiagnostics(data); err != nil {
 			logger.ErrorCF(
@@ -2326,22 +2387,32 @@ func loadConfigWithLock(path string, migratedCfg **Config, takeReadLock bool) (*
 		*migratedCfg = cfg
 		logger.InfoF(
 			"config migrate success",
-			map[string]any{"from": versionInfo.Version, "to": CurrentVersion},
+			map[string]any{"from": version, "to": CurrentVersion},
 		)
 	case CurrentVersion:
-		return loadCurrentConfig(path, data)
+		return loadCurrentConfigWithRaw(path, data, raw)
 
 	default:
-		return nil, fmt.Errorf("unsupported config version: %d", versionInfo.Version)
+		return nil, fmt.Errorf("unsupported config version: %d", version)
 	}
 
-	return finalizeLoadedConfig(cfg, data)
+	return finalizeLoadedConfigWithRaw(cfg, data, raw)
 }
 
 // loadCurrentConfig loads a v3 config and its paired security file without
 // running legacy migrations (which may write while the caller holds a lock).
 func loadCurrentConfig(path string, data []byte) (*Config, error) {
-	cfg, err := loadConfig(data)
+	var raw any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		err = wrapJSONError(data, err, "config.json")
+		logger.ErrorCF("config", formatDiagnosticLogMessage("Failed to load config", err), map[string]any{"path": path})
+		return nil, err
+	}
+	return loadCurrentConfigWithRaw(path, data, raw)
+}
+
+func loadCurrentConfigWithRaw(path string, data []byte, raw any) (*Config, error) {
+	cfg, err := loadConfigWithRaw(data, raw)
 	if err != nil {
 		logger.ErrorCF(
 			"config",
@@ -2355,11 +2426,21 @@ func loadCurrentConfig(path string, data []byte) (*Config, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("failed to load security config: %w", err)
 	}
-	return finalizeLoadedConfig(cfg, data)
+	return finalizeLoadedConfigWithRaw(cfg, data, raw)
 }
 
 func finalizeLoadedConfig(cfg *Config, data []byte) (*Config, error) {
-	applyLegacyBindingsMigration(data, cfg)
+	return finalizeLoadedConfigWithRaw(cfg, data, nil)
+}
+
+func finalizeLoadedConfigWithRaw(cfg *Config, data []byte, raw any) (*Config, error) {
+	if rawObj, ok := raw.(map[string]any); ok {
+		if _, hasBindings := rawObj["bindings"]; hasBindings {
+			applyLegacyBindingsMigration(data, cfg)
+		}
+	} else {
+		applyLegacyBindingsMigration(data, cfg)
+	}
 
 	gatewayHostBeforeEnv := cfg.Gateway.Host
 
@@ -2592,34 +2673,39 @@ func SaveConfig(path string, cfg *Config) error {
 }
 
 func saveConfigWithoutLock(path string, cfg *Config) error {
-	if cfg.Version < CurrentVersion {
+	version := cfg.Version
+	if version < CurrentVersion {
+		version = CurrentVersion
 		cfg.Version = CurrentVersion
 	}
-	// Filter out virtual models before serializing to config file
-	nonVirtualModels := make([]*ModelConfig, 0, len(cfg.ModelList))
+	// Filter out virtual models into a shallow view so concurrent readers of
+	// cfg.ModelList never observe an in-place slice swap.
+	nonVirtualModels := make(SecureModelList, 0, len(cfg.ModelList))
 	for _, m := range cfg.ModelList {
 		if !m.isVirtual {
 			nonVirtualModels = append(nonVirtualModels, m)
 		}
 	}
-	// Temporarily replace ModelList with filtered version for serialization
-	originalModelList := cfg.ModelList
-	defer func() {
-		// Restore original ModelList after serialization
-		cfg.ModelList = originalModelList
-	}()
-	cfg.ModelList = nonVirtualModels
+	view := newConfigPersistView(cfg, version, nonVirtualModels)
 
-	securityData, err := marshalSecurityConfig(cfg)
+	securityData, err := encodeSecurityYAML(&view)
 	if err != nil {
 		logger.ErrorCF("config", "cannot save .security.yml", map[string]any{"error": err})
 		return err
 	}
-	data, err := json.MarshalIndent(cfg, "", "  ")
+	rawJSON, err := json.Marshal(&view)
 	if err != nil {
 		return err
 	}
-	return writeConfigPair(path, securityData, data)
+	cleanedJSON, err := stripSentinelFields(rawJSON)
+	if err != nil {
+		return err
+	}
+	var formatted bytes.Buffer
+	if err := json.Indent(&formatted, cleanedJSON, "", "  "); err != nil {
+		return err
+	}
+	return writeConfigPair(path, securityData, formatted.Bytes())
 }
 
 func (c *Config) WorkspacePath() string {

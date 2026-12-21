@@ -118,6 +118,16 @@ func loadAgentDefinition(workspace string) AgentContextDefinition {
 	return definition
 }
 
+func candidateTrackedPaths(workspace string) []string {
+	return uniquePaths([]string{
+		filepath.Join(workspace, string(AgentDefinitionSourceAgent)),
+		filepath.Join(workspace, "SOUL.md"),
+		filepath.Join(workspace, "USER.md"),
+		filepath.Join(workspace, string(AgentDefinitionSourceAgents)),
+		filepath.Join(workspace, "IDENTITY.md"),
+	})
+}
+
 func (definition AgentContextDefinition) trackedPaths(workspace string) []string {
 	paths := []string{
 		filepath.Join(workspace, string(AgentDefinitionSourceAgent)),

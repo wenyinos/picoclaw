@@ -6,6 +6,8 @@
 package agent
 
 import (
+	"sort"
+
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/tokenizer"
 )
@@ -116,9 +118,10 @@ func isOverContextBudget(
 	return total > contextWindow
 }
 
-// trimHistoryToFitContextWindow rebuilds the prompt from progressively newer
-// history slices until it fits within the context window. Oldest complete turns
-// are dropped first so tool-call sequences remain intact.
+// trimHistoryToFitContextWindow locates the earliest legal turn boundary whose
+// remaining history fits within the context window using prefix sums and binary
+// search over turn boundaries, then validates the selected cut with build().
+// Oldest complete turns are dropped first so tool-call sequences remain intact.
 func trimHistoryToFitContextWindow(
 	history []providers.Message,
 	build func([]providers.Message) []providers.Message,
@@ -131,39 +134,50 @@ func trimHistoryToFitContextWindow(
 		return history, messages, true
 	}
 
-	trimmedHistory := append([]providers.Message(nil), history...)
-	for len(trimmedHistory) > 0 {
-		dropUntil := nextHistoryTrimStart(trimmedHistory)
-		if dropUntil <= 0 || dropUntil >= len(trimmedHistory) {
-			trimmedHistory = nil
-		} else {
-			trimmedHistory = append([]providers.Message(nil), trimmedHistory[dropUntil:]...)
-		}
+	historyPrefix := make([]int, len(history)+1)
+	for i, msg := range history {
+		historyPrefix[i+1] = historyPrefix[i] + EstimateMessageTokens(msg)
+	}
+	baseTokens := EstimateToolDefsTokens(toolDefs) + maxTokens
+	msgTokens := 0
+	for _, m := range messages {
+		msgTokens += EstimateMessageTokens(m)
+	}
+	overheadTokens := (msgTokens - historyPrefix[len(history)]) + baseTokens
+	if overheadTokens < baseTokens {
+		overheadTokens = baseTokens
+	}
 
-		messages = build(trimmedHistory)
-		if !isOverContextBudget(contextWindow, messages, toolDefs, maxTokens) {
-			return trimmedHistory, messages, true
+	starts := make([]int, 0, len(history)+1)
+	for _, b := range parseTurnBoundaries(history) {
+		if b > 0 && b < len(history) {
+			starts = append(starts, b)
+		}
+	}
+	starts = append(starts, len(history))
+
+	idx := sort.Search(len(starts), func(i int) bool {
+		remaining := historyPrefix[len(history)] - historyPrefix[starts[i]]
+		return overheadTokens+remaining <= contextWindow
+	})
+	if idx >= len(starts) {
+		idx = len(starts) - 1
+	}
+
+	for i := idx; i < len(starts); i++ {
+		cut := starts[i]
+		var trimmed []providers.Message
+		if cut < len(history) {
+			trimmed = append([]providers.Message(nil), history[cut:]...)
+		}
+		rebuilt := build(trimmed)
+		if !isOverContextBudget(contextWindow, rebuilt, toolDefs, maxTokens) {
+			return trimmed, rebuilt, true
+		}
+		if i == len(starts)-1 {
+			return nil, rebuilt, false
 		}
 	}
 
 	return nil, messages, false
-}
-
-func nextHistoryTrimStart(history []providers.Message) int {
-	if len(history) == 0 {
-		return 0
-	}
-
-	turns := parseTurnBoundaries(history)
-	if len(turns) >= 2 {
-		return turns[1]
-	}
-	if len(turns) == 1 {
-		if turns[0] > 0 {
-			return turns[0]
-		}
-		return len(history)
-	}
-
-	return len(history)
 }

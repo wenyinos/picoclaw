@@ -1,10 +1,9 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
-	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -102,8 +101,54 @@ func (f *FlexibleStringSlice) UnmarshalText(text []byte) error {
 }
 
 const (
-	notHere = `"[NOT_HERE]"`
+	notHere      = `"[NOT_HERE]"`
+	notHereValue = "[NOT_HERE]"
 )
+
+// stripSentinelFields removes any JSON object entry whose value is the
+// "[NOT_HERE]" sentinel emitted by SecureString/SecureStrings.MarshalJSON.
+// Numbers are decoded as json.Number to preserve exact integer precision.
+func stripSentinelFields(data []byte) ([]byte, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var root any
+	if err := dec.Decode(&root); err != nil {
+		return nil, err
+	}
+	cleaned, _ := stripSentinelValue(root)
+	return json.Marshal(cleaned)
+}
+
+func stripSentinelValue(v any) (any, bool) {
+	switch val := v.(type) {
+	case string:
+		if val == notHereValue {
+			return nil, true
+		}
+		return val, false
+	case map[string]any:
+		for k, item := range val {
+			cleaned, drop := stripSentinelValue(item)
+			if drop {
+				delete(val, k)
+			} else {
+				val[k] = cleaned
+			}
+		}
+		return val, false
+	case []any:
+		filtered := val[:0]
+		for _, item := range val {
+			cleaned, drop := stripSentinelValue(item)
+			if !drop {
+				filtered = append(filtered, cleaned)
+			}
+		}
+		return filtered, false
+	default:
+		return v, false
+	}
+}
 
 // SecureStrings is a slice of SecureString
 //
@@ -112,9 +157,6 @@ type SecureStrings []*SecureString
 
 // IsZero returns true if the SecureStrings is nil or empty.
 func (s SecureStrings) IsZero() bool {
-	if !callerFromYaml() {
-		return true
-	}
 	return len(s) == 0
 }
 
@@ -192,25 +234,9 @@ type SecureString struct {
 	raw      string // Persisted raw value (enc://, file://, or plaintext)
 }
 
-func callerFromYaml() bool {
-	_, file, _, ok := runtime.Caller(2)
-	if ok {
-		d := filepath.Dir(file)
-		// check the caller is from yaml.v
-		if !strings.Contains(d, "yaml.v") {
-			return false
-		}
-	}
-	return true
-}
-
-// IsZero returns true if the SecureString is empty
-// if caller not yaml, just return true for prevent marshal this field
+// IsZero returns true if the SecureString is empty.
 func (s SecureString) IsZero() bool {
-	if !callerFromYaml() {
-		return true
-	}
-	return s.resolved == ""
+	return s.resolved == "" && s.raw == ""
 }
 
 func NewSecureString(value string) *SecureString {
@@ -288,8 +314,12 @@ func (s *SecureString) fromRaw(v string) error {
 }
 
 var (
-	secResolverMu sync.RWMutex
-	secResolver   *credential.Resolver
+	// secResolverLoadMu serializes LoadConfig resolver binding and decoding so
+	// concurrent loads from different config directories do not overwrite each
+	// other's file:// base path mid-decode.
+	secResolverLoadMu sync.Mutex
+	secResolverMu     sync.RWMutex
+	secResolver       *credential.Resolver
 )
 
 func updateResolver(path string) {

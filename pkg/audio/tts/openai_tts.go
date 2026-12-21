@@ -196,7 +196,7 @@ func (t *OpenAITTSProvider) doSpeechRequest(
 
 	if resp.StatusCode != http.StatusOK {
 		defer resp.Body.Close()
-		body, readErr := io.ReadAll(resp.Body)
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		if readErr != nil {
 			body = []byte(fmt.Sprintf("(failed to read error body: %v)", readErr))
 		}

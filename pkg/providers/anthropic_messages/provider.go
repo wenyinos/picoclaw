@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -34,38 +35,56 @@ const (
 	defaultAPIVersion     = "2023-06-01"
 	defaultBaseURL        = "https://api.anthropic.com/v1"
 	defaultRequestTimeout = 120 * time.Second
+	maxResponseBodyBytes  = 32 << 20
 )
 
 // Provider implements Anthropic Messages API via HTTP (without SDK).
 // It supports custom endpoints that use Anthropic's native message format.
 type Provider struct {
-	apiKey     string
-	apiBase    string
-	httpClient *http.Client
-	userAgent  string
+	apiKey        string
+	apiBase       string
+	httpClient    *http.Client
+	userAgent     string
+	customHeaders map[string]string
 }
 
 // NewProvider creates a new Anthropic Messages API provider.
 func NewProvider(apiKey, apiBase, userAgent string) *Provider {
-	return NewProviderWithTimeout(apiKey, apiBase, userAgent, 0)
+	return NewProviderWithOptions(apiKey, apiBase, "", userAgent, 0, nil)
 }
 
 // NewProviderWithTimeout creates a provider with custom request timeout.
 func NewProviderWithTimeout(apiKey, apiBase, userAgent string, timeoutSeconds int) *Provider {
+	return NewProviderWithOptions(apiKey, apiBase, "", userAgent, timeoutSeconds, nil)
+}
+
+// NewProviderWithOptions creates a provider with optional proxy, request timeout,
+// and custom HTTP headers while reusing the shared HTTP transport pool.
+func NewProviderWithOptions(
+	apiKey, apiBase, proxy, userAgent string,
+	timeoutSeconds int,
+	customHeaders map[string]string,
+) *Provider {
 	baseURL := common.NormalizeBaseURL(apiBase, defaultBaseURL, true)
 	timeout := defaultRequestTimeout
 	if timeoutSeconds > 0 {
 		timeout = time.Duration(timeoutSeconds) * time.Second
 	}
 
+	httpClient := &http.Client{
+		Timeout:       timeout,
+		CheckRedirect: common.NewOriginBoundCheckRedirectForBase(baseURL),
+	}
+	if _, ok := http.DefaultTransport.(*http.Transport); ok || strings.TrimSpace(proxy) != "" {
+		httpClient.Transport = common.SharedHTTPTransport(proxy)
+	}
+
 	return &Provider{
-		apiKey:    apiKey,
-		apiBase:   baseURL,
-		userAgent: userAgent,
-		httpClient: &http.Client{
-			Timeout:       timeout,
-			CheckRedirect: common.NewOriginBoundCheckRedirectForBase(baseURL),
-		},
+		apiKey:        apiKey,
+		apiBase:       baseURL,
+		userAgent:     userAgent,
+		customHeaders: maps.Clone(customHeaders),
+		httpClient:    httpClient,
 	}
 }
 
@@ -112,6 +131,14 @@ func (p *Provider) Chat(
 	if p.userAgent != "" {
 		req.Header.Set("User-Agent", p.userAgent)
 	}
+	sessionKey := common.ResolveSessionKey(options)
+	for k, v := range p.customHeaders {
+		if strings.TrimSpace(k) == "" {
+			continue
+		}
+		v = strings.ReplaceAll(v, common.SessionKeyPlaceholder, sessionKey)
+		req.Header.Set(k, v)
+	}
 
 	// Execute request
 	resp, err := p.httpClient.Do(req)
@@ -120,10 +147,13 @@ func (p *Provider) Chat(
 	}
 	defer resp.Body.Close()
 
-	// Read response body
-	body, err := io.ReadAll(resp.Body)
+	// Read response body with bounded limit to prevent unbounded allocations.
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBodyBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("reading response body: %w", err)
+	}
+	if len(body) > maxResponseBodyBytes {
+		return nil, fmt.Errorf("response body exceeds %d byte limit", maxResponseBodyBytes)
 	}
 
 	// Check for HTTP errors with detailed messages

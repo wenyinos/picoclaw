@@ -69,7 +69,8 @@ func TestSaveAndLoadSecurityConfig(t *testing.T) {
 		out, err = json.Marshal(s)
 		require.NoError(t, err)
 		t.Logf("output: %v", string(out))
-		assert.Equal(t, "{}", string(out))
+		assert.Equal(t, `{"secret":"[NOT_HERE]"}`, string(out))
+		assert.NotContains(t, string(out), "test")
 	})
 	tmpDir := t.TempDir()
 	secPath := filepath.Join(tmpDir, SecurityConfigFile)
@@ -145,7 +146,13 @@ func TestSaveAndLoadSecurityConfig(t *testing.T) {
 
 	cfg2 := &Config{}
 	t.Run("test for json", func(t *testing.T) {
-		marshal, err := json.Marshal(original)
+		rawMarshal, err := json.Marshal(original)
+		require.NoError(t, err)
+		assert.NotContains(t, string(rawMarshal), "key1")
+		assert.NotContains(t, string(rawMarshal), "key2")
+		assert.NotContains(t, string(rawMarshal), "model2_key")
+
+		marshal, err := stripSentinelFields(rawMarshal)
 		require.NoError(t, err)
 		t.Logf("json: %s", string(marshal))
 		assert.NotContains(t, string(marshal), "\"api_keys\"")
@@ -156,6 +163,41 @@ func TestSaveAndLoadSecurityConfig(t *testing.T) {
 		require.Equal(t, 2, len(cfg2.ModelList))
 		assert.Empty(t, cfg2.ModelList[0].APIKeys)
 		assert.Empty(t, cfg2.ModelList[1].APIKeys)
+	})
+
+	t.Run("test for save and load config pair", func(t *testing.T) {
+		cfgPath := filepath.Join(t.TempDir(), "config.json")
+		require.NoError(t, SaveConfig(cfgPath, original))
+
+		jsonData, err := os.ReadFile(cfgPath)
+		require.NoError(t, err)
+		assert.NotContains(t, string(jsonData), notHere)
+		assert.NotContains(t, string(jsonData), "key1")
+		assert.NotContains(t, string(jsonData), "brave_key")
+		assert.NotContains(t, string(jsonData), "github_token")
+		assert.NotContains(t, string(jsonData), "telegram_token")
+
+		secData, err := os.ReadFile(securityPath(cfgPath))
+		require.NoError(t, err)
+		assert.Contains(t, string(secData), "key1")
+		assert.Contains(t, string(secData), "brave_key")
+		assert.Contains(t, string(secData), "github_token")
+		assert.Contains(t, string(secData), "telegram_token")
+
+		loaded, err := LoadConfig(cfgPath)
+		require.NoError(t, err)
+		require.Len(t, loaded.ModelList, 3)
+		modelKeys := make(map[string][]string)
+		for _, m := range loaded.ModelList {
+			for _, k := range m.APIKeys {
+				modelKeys[m.ModelName] = append(modelKeys[m.ModelName], k.String())
+			}
+		}
+		assert.Equal(t, []string{"key1"}, modelKeys["model1"])
+		assert.Equal(t, []string{"key2"}, modelKeys["model1__key_1"])
+		assert.Equal(t, []string{"model2_key"}, modelKeys["model2"])
+		assert.Equal(t, "brave_key", loaded.Tools.Web.Brave.APIKeys[0].String())
+		assert.Equal(t, "github_token", loaded.Tools.Skills.Github.Token.String())
 	})
 
 	t.Run("test for save yaml", func(t *testing.T) {

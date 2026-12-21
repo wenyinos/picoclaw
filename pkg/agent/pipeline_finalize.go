@@ -61,6 +61,7 @@ func (p *Pipeline) Finalize(
 	// generation must not delay the last content update. Usage still includes
 	// the final assistant message because it was added above.
 	contextUsage := computeContextUsage(ts.agent, ts.sessionKey)
+	exec.contextUsage = contextUsage
 	streamErr := finalizeConfiguredStreamingLLM(turnCtx, ts, exec, finalContent, contextUsage)
 
 	var saveErr error
@@ -144,5 +145,6 @@ func (p *Pipeline) Finalize(
 		modelName:    exec.llmModelName,
 		status:       turnStatus,
 		followUps:    append([]bus.InboundMessage(nil), ts.followUps...),
+		contextUsage: exec.contextUsage,
 	}, nil
 }

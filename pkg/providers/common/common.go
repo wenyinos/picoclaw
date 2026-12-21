@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
@@ -45,33 +46,48 @@ const (
 	defaultMaxIdleConnsPerHost = 16
 )
 
-// NewHTTPClient creates an *http.Client with an optional proxy and a connection
-// pool sized for concurrent chat sessions.
+var (
+	sharedTransportsMu sync.Mutex
+	sharedTransports   = make(map[string]*http.Transport)
+)
+
+// SharedHTTPTransport returns a cached *http.Transport keyed by proxy URL so
+// providers reuse connection pools instead of leaking isolated transports.
+func SharedHTTPTransport(proxyURL string) *http.Transport {
+	key := strings.TrimSpace(proxyURL)
+	sharedTransportsMu.Lock()
+	defer sharedTransportsMu.Unlock()
+	if tr, ok := sharedTransports[key]; ok {
+		return tr
+	}
+
+	var tr *http.Transport
+	if base, ok := http.DefaultTransport.(*http.Transport); ok {
+		// Preserve http.DefaultTransport settings (TLS, HTTP/2, timeouts, etc.)
+		// without mutating the global default transport in place.
+		tr = base.Clone()
+	} else {
+		tr = &http.Transport{}
+	}
+	tr.MaxIdleConns = defaultMaxIdleConns
+	tr.MaxIdleConnsPerHost = defaultMaxIdleConnsPerHost
+	if key != "" {
+		if parsed := mustParseProxy(key); parsed != nil {
+			tr.Proxy = http.ProxyURL(parsed)
+		}
+	}
+	sharedTransports[key] = tr
+	return tr
+}
+
+// NewHTTPClient creates an *http.Client with an optional proxy and a shared
+// connection pool sized for concurrent chat sessions.
 func NewHTTPClient(proxy string) *http.Client {
 	client := &http.Client{
 		Timeout: DefaultRequestTimeout,
 	}
-	if base, ok := http.DefaultTransport.(*http.Transport); ok {
-		// Preserve http.DefaultTransport settings (TLS, HTTP/2, timeouts, etc.)
-		tr := base.Clone()
-		tr.MaxIdleConns = defaultMaxIdleConns
-		tr.MaxIdleConnsPerHost = defaultMaxIdleConnsPerHost
-		if proxy != "" {
-			parsed, err := url.Parse(proxy)
-			if err == nil {
-				tr.Proxy = http.ProxyURL(parsed)
-			} else {
-				log.Printf("common: invalid proxy URL %q: %v", proxy, err)
-			}
-		}
-		client.Transport = tr
-	} else if proxy != "" {
-		// Fallback: minimal transport if DefaultTransport is not *http.Transport.
-		client.Transport = &http.Transport{
-			Proxy:               http.ProxyURL(mustParseProxy(proxy)),
-			MaxIdleConns:        defaultMaxIdleConns,
-			MaxIdleConnsPerHost: defaultMaxIdleConnsPerHost,
-		}
+	if _, ok := http.DefaultTransport.(*http.Transport); ok || strings.TrimSpace(proxy) != "" {
+		client.Transport = SharedHTTPTransport(proxy)
 	}
 	return client
 }
@@ -426,6 +442,8 @@ func (e *HTTPError) Error() string {
 func HandleErrorResponse(resp *http.Response, apiBase string) error {
 	contentType := resp.Header.Get("Content-Type")
 	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 256))
+	// Drain a bounded tail so HTTP keep-alive connections can be returned to the pool.
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 	if readErr != nil {
 		return fmt.Errorf("failed to read response: %w", readErr)
 	}

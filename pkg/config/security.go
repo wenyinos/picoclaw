@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
-	"sync"
 
 	"gopkg.in/yaml.v3"
 
@@ -61,34 +60,44 @@ func loadSecurityConfig(cfg *Config, securityPath string) error {
 	}
 	// savedModelList := cfg.ModelList
 
-	// Parse YAML into a yaml.Node tree to extract channels node
+	// Parse YAML once into a yaml.Node tree and reuse it for channels,
+	// top-level config fields, and legacy skills security fields.
 	var rootNode yaml.Node
 	if err := yaml.Unmarshal(data, &rootNode); err != nil {
 		return fmt.Errorf("failed to parse security config: %w", err)
 	}
 
-	// Extract channels node (support both 'channels' and 'channel_list' keys)
+	// Extract channels and legacy skills nodes from the parsed mapping.
 	var channelsNode *yaml.Node
-	if len(rootNode.Content) > 0 {
+	var skillsNode *yaml.Node
+	if len(rootNode.Content) > 0 && rootNode.Content[0] != nil && rootNode.Content[0].Kind == yaml.MappingNode {
 		content := rootNode.Content[0].Content
-		for i := 0; i < len(content); i += 2 {
-			if i+1 < len(content) {
-				key := content[i].Value
-				if key == "channels" || key == "channel_list" {
-					channelsNode = content[i+1]
-					break
-				}
+		for i := 0; i+1 < len(content); i += 2 {
+			keyNode := content[i]
+			valNode := content[i+1]
+			if keyNode == nil || valNode == nil {
+				continue
+			}
+			key := strings.TrimSpace(keyNode.Value)
+			if channelsNode == nil && (key == "channels" || key == "channel_list") {
+				channelsNode = valNode
+			} else if skillsNode == nil && key == "skills" {
+				skillsNode = valNode
 			}
 		}
 	}
 
-	// Unmarshal non-channel fields from security.yml
+	// Decode non-channel fields from the already-parsed node tree.
 	// This will resolve encrypted values for model_list, tools, etc.
-	if err := yaml.Unmarshal(data, cfg); err != nil {
-		return fmt.Errorf("failed to parse security config %s: %w", securityPath, err)
+	if len(rootNode.Content) > 0 {
+		if err := rootNode.Decode(cfg); err != nil {
+			return fmt.Errorf("failed to parse security config %s: %w", securityPath, err)
+		}
 	}
-	if err := applyLegacySkillsSecurityConfig(cfg, data); err != nil {
-		return fmt.Errorf("failed to parse legacy skills security config: %w", err)
+	if skillsNode != nil {
+		if err := applyLegacySkillsSecurityNode(cfg, skillsNode); err != nil {
+			return fmt.Errorf("failed to parse legacy skills security config: %w", err)
+		}
 	}
 
 	// Restore non-sensitive voice settings and merge only sensitive voice fields
@@ -119,32 +128,6 @@ func loadSecurityConfig(cfg *Config, securityPath string) error {
 		if err := cfg.Channels.UnmarshalYAML(channelsNode); err != nil {
 			return fmt.Errorf("failed to merge channels from security config: %w", err)
 		}
-	}
-
-	return nil
-}
-
-func applyLegacySkillsSecurityConfig(cfg *Config, data []byte) error {
-	var root yaml.Node
-	if err := yaml.Unmarshal(data, &root); err != nil {
-		return err
-	}
-	if len(root.Content) == 0 {
-		return nil
-	}
-
-	rootMap := root.Content[0]
-	if rootMap == nil || rootMap.Kind != yaml.MappingNode {
-		return nil
-	}
-
-	for i := 0; i+1 < len(rootMap.Content); i += 2 {
-		keyNode := rootMap.Content[i]
-		valueNode := rootMap.Content[i+1]
-		if keyNode == nil || valueNode == nil || strings.TrimSpace(keyNode.Value) != "skills" {
-			continue
-		}
-		return applyLegacySkillsSecurityNode(cfg, valueNode)
 	}
 
 	return nil
@@ -217,15 +200,20 @@ func applyLegacySkillsSecurityNode(cfg *Config, skillsNode *yaml.Node) error {
 	return nil
 }
 
-// marshalSecurityConfig encodes the security projection to YAML.
-func marshalSecurityConfig(sec *Config) ([]byte, error) {
+// encodeSecurityYAML encodes a security projection to YAML.
+func encodeSecurityYAML(v any) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
-	if err := enc.Encode(sec); err != nil {
+	if err := enc.Encode(v); err != nil {
 		return nil, fmt.Errorf("failed to marshal security config: %w", err)
 	}
 	return buf.Bytes(), nil
+}
+
+// marshalSecurityConfig encodes the security projection to YAML.
+func marshalSecurityConfig(sec *Config) ([]byte, error) {
+	return encodeSecurityYAML(sec)
 }
 
 // saveSecurityConfig saves the security configuration to security.yml
@@ -237,45 +225,39 @@ func saveSecurityConfig(securityPath string, sec *Config) error {
 	return fileutil.WriteFileAtomic(securityPath, data, 0o600)
 }
 
-// SensitiveDataCache caches the strings.Replacer for filtering sensitive data.
-// Computed once on first access via sync.Once.
-type SensitiveDataCache struct {
-	replacer *strings.Replacer
-	once     sync.Once
-}
-
 // SensitiveDataReplacer returns the strings.Replacer for filtering sensitive data.
-// It is computed once on first access via sync.Once.
+// It uses an atomic pointer cache so concurrent readers are lock-free and race-free.
 func (sec *Config) SensitiveDataReplacer() *strings.Replacer {
-	sec.initSensitiveCache()
-	return sec.sensitiveCache.replacer
+	if sec == nil {
+		return strings.NewReplacer()
+	}
+	if r := sec.sensitiveCache.Load(); r != nil {
+		return r
+	}
+	r := sec.buildSensitiveDataReplacer()
+	if sec.sensitiveCache.CompareAndSwap(nil, r) {
+		return r
+	}
+	return sec.sensitiveCache.Load()
 }
 
-// initSensitiveCache initializes the sensitive data cache if not already done.
-func (sec *Config) initSensitiveCache() {
-	if sec.sensitiveCache == nil {
-		sec.sensitiveCache = &SensitiveDataCache{}
+func (sec *Config) buildSensitiveDataReplacer() *strings.Replacer {
+	values := sec.collectSensitiveValues()
+	if len(values) == 0 {
+		return strings.NewReplacer()
 	}
-	sec.sensitiveCache.once.Do(func() {
-		values := sec.collectSensitiveValues()
-		if len(values) == 0 {
-			sec.sensitiveCache.replacer = strings.NewReplacer()
-			return
-		}
 
-		// Build old/new pairs for strings.Replacer
-		var pairs []string
-		for _, v := range values {
-			if len(v) > 3 {
-				pairs = append(pairs, v, "[FILTERED]")
-			}
+	// Build old/new pairs for strings.Replacer
+	var pairs []string
+	for _, v := range values {
+		if len(v) > 3 {
+			pairs = append(pairs, v, "[FILTERED]")
 		}
-		if len(pairs) == 0 {
-			sec.sensitiveCache.replacer = strings.NewReplacer()
-			return
-		}
-		sec.sensitiveCache.replacer = strings.NewReplacer(pairs...)
-	})
+	}
+	if len(pairs) == 0 {
+		return strings.NewReplacer()
+	}
+	return strings.NewReplacer(pairs...)
 }
 
 // collectSensitiveValues collects all sensitive strings from SecurityConfig using reflection.

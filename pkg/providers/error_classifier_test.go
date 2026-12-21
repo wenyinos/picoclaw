@@ -498,3 +498,22 @@ func TestIsImageSizeError(t *testing.T) {
 		t.Error("should not match normal error")
 	}
 }
+
+func TestClassifyError_WrappedContextErrors(t *testing.T) {
+	wrappedCancel := fmt.Errorf("request aborted: %w", context.Canceled)
+	if got := ClassifyError(wrappedCancel, "openai", "gpt-4o"); got != nil {
+		t.Fatalf("ClassifyError(wrapped context.Canceled) = %+v, want nil", got)
+	}
+
+	wrappedDeadline := fmt.Errorf("upstream call failed: %w", context.DeadlineExceeded)
+	got := ClassifyError(wrappedDeadline, "openai", "gpt-4o")
+	if got == nil {
+		t.Fatal("ClassifyError(wrapped context.DeadlineExceeded) = nil, want FailoverTimeout")
+	}
+	if got.Reason != FailoverTimeout {
+		t.Fatalf("reason = %q, want %q", got.Reason, FailoverTimeout)
+	}
+	if !errors.Is(got.Wrapped, context.DeadlineExceeded) {
+		t.Fatalf("wrapped error = %v, want context.DeadlineExceeded", got.Wrapped)
+	}
+}

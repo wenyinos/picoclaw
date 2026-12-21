@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/gomarkdown/markdown"
 	"github.com/gomarkdown/markdown/ast"
@@ -55,11 +57,20 @@ func (info SkillInfo) validate() error {
 	return errs
 }
 
+type cachedSkillMeta struct {
+	modTime  time.Time
+	size     int64
+	metadata *SkillMetadata
+}
+
 type SkillsLoader struct {
 	workspace       string
 	workspaceSkills string // workspace skills (project-level)
 	globalSkills    string // global skills (~/.picoclaw/skills)
 	builtinSkills   string // builtin skills
+
+	metaCacheMu sync.RWMutex
+	metaCache   map[string]cachedSkillMeta
 }
 
 // SkillRoots returns all unique skill root directories used by this loader.
@@ -91,6 +102,7 @@ func NewSkillsLoader(workspace string, globalSkills string, builtinSkills string
 		workspaceSkills: filepath.Join(workspace, "skills"),
 		globalSkills:    globalSkills, // ~/.picoclaw/skills
 		builtinSkills:   builtinSkills,
+		metaCache:       make(map[string]cachedSkillMeta),
 	}
 }
 
@@ -217,7 +229,25 @@ func (sl *SkillsLoader) BuildSkillsSummary() string {
 	return strings.Join(lines, "\n")
 }
 
+func cloneSkillMetadata(meta *SkillMetadata) *SkillMetadata {
+	if meta == nil {
+		return nil
+	}
+	copied := *meta
+	return &copied
+}
+
 func (sl *SkillsLoader) getSkillMetadata(skillPath string) *SkillMetadata {
+	info, statErr := os.Stat(skillPath)
+	if statErr == nil {
+		sl.metaCacheMu.RLock()
+		if cached, ok := sl.metaCache[skillPath]; ok && cached.modTime.Equal(info.ModTime()) && cached.size == info.Size() {
+			sl.metaCacheMu.RUnlock()
+			return cloneSkillMetadata(cached.metadata)
+		}
+		sl.metaCacheMu.RUnlock()
+	}
+
 	content, err := os.ReadFile(skillPath)
 	if err != nil {
 		logger.WarnCF("skills", "Failed to read skill metadata",
@@ -230,43 +260,57 @@ func (sl *SkillsLoader) getSkillMetadata(skillPath string) *SkillMetadata {
 
 	frontmatter, bodyContent := splitFrontmatter(string(content))
 	dirName := filepath.Base(filepath.Dir(skillPath))
-	title, bodyDescription := extractMarkdownMetadata(bodyContent)
+
+	var fmName, fmDesc string
+	if frontmatter != "" {
+		// Try JSON first (for backward compatibility)
+		var jsonMeta struct {
+			Name        string `json:"name"`
+			Description string `json:"description"`
+		}
+		if err := json.Unmarshal([]byte(frontmatter), &jsonMeta); err == nil {
+			fmName = jsonMeta.Name
+			fmDesc = jsonMeta.Description
+		} else {
+			// Fall back to simple YAML parsing
+			yamlMeta := sl.parseSimpleYAML(frontmatter)
+			fmName = yamlMeta["name"]
+			fmDesc = yamlMeta["description"]
+		}
+	}
 
 	metadata := &SkillMetadata{
-		Name:        dirName,
-		Description: bodyDescription,
+		Name:        fmName,
+		Description: fmDesc,
 	}
-	if title != "" && namePattern.MatchString(title) && len(title) <= MaxNameLength {
-		metadata.Name = title
-	}
-
-	if frontmatter == "" {
-		return metadata
-	}
-
-	// Try JSON first (for backward compatibility)
-	var jsonMeta struct {
-		Name        string `json:"name"`
-		Description string `json:"description"`
-	}
-	if err := json.Unmarshal([]byte(frontmatter), &jsonMeta); err == nil {
-		if jsonMeta.Name != "" {
-			metadata.Name = jsonMeta.Name
+	// Only invoke the markdown AST parser when frontmatter is missing name or description.
+	if metadata.Name == "" || metadata.Description == "" {
+		title, bodyDescription := extractMarkdownMetadata(bodyContent)
+		if metadata.Name == "" {
+			if title != "" && namePattern.MatchString(title) && len(title) <= MaxNameLength {
+				metadata.Name = title
+			} else {
+				metadata.Name = dirName
+			}
 		}
-		if jsonMeta.Description != "" {
-			metadata.Description = jsonMeta.Description
+		if metadata.Description == "" {
+			metadata.Description = bodyDescription
 		}
-		return metadata
 	}
 
-	// Fall back to simple YAML parsing
-	yamlMeta := sl.parseSimpleYAML(frontmatter)
-	if name := yamlMeta["name"]; name != "" {
-		metadata.Name = name
+	if statErr == nil {
+		sl.metaCacheMu.Lock()
+		if sl.metaCache == nil {
+			sl.metaCache = make(map[string]cachedSkillMeta)
+		}
+		sl.metaCache[skillPath] = cachedSkillMeta{
+			modTime:  info.ModTime(),
+			size:     info.Size(),
+			metadata: cloneSkillMetadata(metadata),
+		}
+		sl.metaCacheMu.Unlock()
 	}
-	if description := yamlMeta["description"]; description != "" {
-		metadata.Description = description
-	}
+
 	return metadata
 }
 

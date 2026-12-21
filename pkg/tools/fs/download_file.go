@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sipeed/picoclaw/pkg/fileutil"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
@@ -127,13 +126,6 @@ func (t *DownloadFileTool) Execute(ctx context.Context, args map[string]any) *To
 	if resp.ContentLength > t.maxSize {
 		return ErrorResult(fmt.Sprintf("download exceeds %d bytes", t.maxSize))
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, t.maxSize+1))
-	if err != nil {
-		return ErrorResult(fmt.Sprintf("read download: %v", err))
-	}
-	if int64(len(body)) > t.maxSize {
-		return ErrorResult(fmt.Sprintf("download exceeds %d bytes", t.maxSize))
-	}
 
 	filename := strings.TrimSpace(stringArg(args, "filename"))
 	if filename == "" {
@@ -151,16 +143,64 @@ func (t *DownloadFileTool) Execute(ctx context.Context, args map[string]any) *To
 	if err != nil {
 		return ErrorResult(err.Error())
 	}
-	if !boolArg(args, "overwrite") {
+	if isProtectedMemoryDBPath(dest) {
+		return ErrorResult(protectedMemoryDBError(dest).Error())
+	}
+	overwrite := boolArg(args, "overwrite")
+	if !overwrite {
 		if _, statErr := os.Stat(dest); statErr == nil {
 			return ErrorResult(fmt.Sprintf("destination already exists: %s (set overwrite=true to replace it)", dest))
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
+	destDir := filepath.Dir(dest)
+	if err := os.MkdirAll(destDir, 0o700); err != nil {
 		return ErrorResult(fmt.Sprintf("create download directory: %v", err))
 	}
-	if err := fileutil.WriteFileAtomic(dest, body, 0o600); err != nil {
-		return ErrorResult(fmt.Sprintf("write download: %v", err))
+
+	tmp, err := os.CreateTemp(destDir, ".download-*.tmp")
+	if err != nil {
+		return ErrorResult(fmt.Sprintf("create temp download file: %v", err))
+	}
+	tmpPath := tmp.Name()
+	removeTmp := true
+	defer func() {
+		if removeTmp {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	written, err := io.Copy(tmp, io.LimitReader(resp.Body, t.maxSize+1))
+	if err != nil {
+		_ = tmp.Close()
+		return ErrorResult(fmt.Sprintf("read download: %v", err))
+	}
+	if written > t.maxSize {
+		_ = tmp.Close()
+		return ErrorResult(fmt.Sprintf("download exceeds %d bytes", t.maxSize))
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return ErrorResult(fmt.Sprintf("chmod download: %v", err))
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return ErrorResult(fmt.Sprintf("sync download: %v", err))
+	}
+	if err := tmp.Close(); err != nil {
+		return ErrorResult(fmt.Sprintf("close download: %v", err))
+	}
+	if !overwrite {
+		if err := os.Link(tmpPath, dest); err != nil {
+			if os.IsExist(err) {
+				return ErrorResult(fmt.Sprintf("destination already exists: %s (set overwrite=true to replace it)", dest))
+			}
+			return ErrorResult(fmt.Sprintf("write download: %v", err))
+		}
+	} else {
+		if err := os.Rename(tmpPath, dest); err != nil {
+			return ErrorResult(fmt.Sprintf("write download: %v", err))
+		}
+		removeTmp = false
 	}
 
 	displayPath := dest
@@ -171,7 +211,7 @@ func (t *DownloadFileTool) Execute(ctx context.Context, args map[string]any) *To
 	}
 	return NewToolResult(fmt.Sprintf(
 		"Downloaded %d bytes to %s (content-type: %s)",
-		len(body),
+		written,
 		displayPath,
 		strings.TrimSpace(resp.Header.Get("Content-Type")),
 	))
@@ -232,7 +272,24 @@ func sanitizeDownloadFilename(name string) string {
 		return "download.bin"
 	}
 	if len(name) > 120 {
-		name = strings.TrimSuffix(name[:100], ".") + filepath.Ext(name)
+		origExt := filepath.Ext(name)
+		ext := origExt
+		if len(ext) > 20 {
+			ext = ext[:20]
+		}
+		stem := strings.TrimSuffix(name, origExt)
+		maxStem := 120 - len(ext)
+		if maxStem < 1 {
+			maxStem = 1
+		}
+		if len(stem) > maxStem {
+			stem = stem[:maxStem]
+		}
+		stem = strings.TrimRight(stem, "._-")
+		if stem == "" {
+			stem = "download"
+		}
+		name = stem + ext
 	}
 	return name
 }

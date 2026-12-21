@@ -317,6 +317,9 @@ func (b Channel) MarshalJSON() ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
+		if cleaned, err := stripSentinelFields(raw); err == nil {
+			raw = cleaned
+		}
 		raw = preserveExplicitDisabledStreaming(raw, b.Settings)
 		settings = raw
 	} else {

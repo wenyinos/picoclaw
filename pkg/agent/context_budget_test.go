@@ -905,3 +905,83 @@ func TestTrimHistoryToFitContextWindow_ClearsSingleOversizedTurn(t *testing.T) {
 		t.Fatalf("messages len = %d, want 0", len(messages))
 	}
 }
+
+func TestTrimHistoryToFitContextWindow_BinarySearchBoundariesAndMonotonicity(t *testing.T) {
+	const numTurns = 20
+	history := make([]providers.Message, 0, numTurns*2)
+	for i := 0; i < numTurns; i++ {
+		history = append(history,
+			msgUser(strings.Repeat("u ", 40)),
+			msgAssistant(strings.Repeat("a ", 40)),
+		)
+	}
+	sysMsg := providers.Message{Role: "system", Content: strings.Repeat("sys ", 30)}
+	userMsg := msgUser("current question")
+
+	var buildCalls int
+	build := func(h []providers.Message) []providers.Message {
+		buildCalls++
+		msgs := make([]providers.Message, 0, len(h)+2)
+		msgs = append(msgs, sysMsg)
+		msgs = append(msgs, h...)
+		msgs = append(msgs, userMsg)
+		return msgs
+	}
+
+	// Single fit probe: only one build call when already within budget.
+	full := build(history)
+	fullTokens := 0
+	for _, m := range full {
+		fullTokens += EstimateMessageTokens(m)
+	}
+	buildCalls = 0
+	trimmed, _, fit := trimHistoryToFitContextWindow(history, build, fullTokens+100, nil, 0)
+	if !fit || len(trimmed) != len(history) {
+		t.Fatalf("fit=%v len=%d, want true and %d", fit, len(trimmed), len(history))
+	}
+	if buildCalls != 1 {
+		t.Fatalf("buildCalls=%d when within budget, want 1", buildCalls)
+	}
+
+	// Binary search efficiency: over-budget case calls build() only twice
+	// (initial probe + final validation) instead of O(T) linear steps.
+	buildCalls = 0
+	targetBudget := EstimateMessageTokens(sysMsg) + EstimateMessageTokens(userMsg) +
+		EstimateMessageTokens(history[0])*10
+	trimmed, rebuilt, fit := trimHistoryToFitContextWindow(history, build, targetBudget, nil, 0)
+	if !fit {
+		t.Fatal("expected trimmed history to fit target budget")
+	}
+	if isOverContextBudget(targetBudget, rebuilt, nil, 0) {
+		t.Fatal("rebuilt messages exceed target budget")
+	}
+	if len(trimmed) == 0 || trimmed[0].Role != "user" {
+		t.Fatalf("expected non-empty trimmed history starting at user boundary, got len=%d", len(trimmed))
+	}
+	if buildCalls != 2 {
+		t.Fatalf("buildCalls=%d for binary-searched trim, want 2", buildCalls)
+	}
+
+	// Monotonicity: increasing budget never drops more history than a smaller budget.
+	prevKept := -1
+	baseOverhead := EstimateMessageTokens(sysMsg) + EstimateMessageTokens(userMsg)
+	for budget := baseOverhead - 10; budget <= fullTokens+20; budget += EstimateMessageTokens(history[0]) {
+		got, gotMsgs, ok := trimHistoryToFitContextWindow(history, build, budget, nil, 0)
+		if !ok {
+			if budget >= baseOverhead {
+				t.Fatalf("budget=%d >= baseOverhead=%d should fit at least empty history", budget, baseOverhead)
+			}
+			continue
+		}
+		if isOverContextBudget(budget, gotMsgs, nil, 0) {
+			t.Fatalf("budget=%d returned over-budget messages", budget)
+		}
+		if len(got) > 0 && got[0].Role != "user" {
+			t.Fatalf("budget=%d cut inside a turn: first role=%q", budget, got[0].Role)
+		}
+		if len(got) < prevKept {
+			t.Fatalf("non-monotonic trim at budget=%d: kept %d < prev %d", budget, len(got), prevKept)
+		}
+		prevKept = len(got)
+	}
+}

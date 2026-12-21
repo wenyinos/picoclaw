@@ -7,17 +7,23 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"golang.org/x/term"
 )
+
+var jsonFieldTypeMapCache sync.Map // map[reflect.Type]map[string]reflect.Type
 
 func decodeJSONWithDiagnostics(data []byte, target any, label string) error {
 	var raw any
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return wrapJSONError(data, err, label)
 	}
+	return decodeJSONWithDiagnosticsFromRaw(data, raw, target, label)
+}
 
+func decodeJSONWithDiagnosticsFromRaw(data []byte, raw any, target any, label string) error {
 	unknownFields := collectUnknownJSONFields(raw, reflect.TypeOf(target), "")
 	if len(unknownFields) > 0 {
 		sort.Strings(unknownFields)
@@ -392,8 +398,18 @@ func collectUnknownJSONFields(raw any, targetType reflect.Type, path string) []s
 }
 
 func jsonFieldTypeMap(t reflect.Type) map[string]reflect.Type {
+	t = derefType(t)
+	if t == nil {
+		return nil
+	}
+	if cached, ok := jsonFieldTypeMapCache.Load(t); ok {
+		return cached.(map[string]reflect.Type)
+	}
 	result := make(map[string]reflect.Type)
-	populateJSONFieldTypeMap(result, derefType(t))
+	populateJSONFieldTypeMap(result, t)
+	if actual, loaded := jsonFieldTypeMapCache.LoadOrStore(t, result); loaded {
+		return actual.(map[string]reflect.Type)
+	}
 	return result
 }
 
