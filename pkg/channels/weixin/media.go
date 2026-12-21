@@ -36,6 +36,7 @@ const (
 	weixinMediaMaxBytes         = 100 << 20
 	weixinTypingKeepAlive       = 5 * time.Second
 	weixinUploadRetryMax        = 3
+	weixinUploadRetryDelay      = 500 * time.Millisecond
 	weixinDownloadRetryMax      = 2
 	weixinDownloadRetryDelay    = 300 * time.Millisecond
 	weixinVoiceTranscodeTimeout = 15 * time.Second
@@ -903,6 +904,14 @@ func (c *WeixinChannel) uploadBufferToCDN(
 		if strings.Contains(lastErr.Error(), "client error") || attempt == weixinUploadRetryMax {
 			break
 		}
+		delay := weixinUploadRetryDelay * time.Duration(1<<(attempt-1))
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return "", ctx.Err()
+		case <-timer.C:
+		}
 	}
 
 	return "", lastErr
@@ -1141,7 +1150,7 @@ func (c *WeixinChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMess
 		// does not repeat them.
 		remaining := cloneMediaParts(msg.Parts, failedAt)
 		c.enqueueOutbound(msg.ChatID, queuedWeixinOutbound{Parts: remaining})
-		return nil, nil
+		return nil, fmt.Errorf("weixin send media: %w: %v", basechannels.ErrRateLimit, err)
 	}
 	if c.remainingPause() > 0 {
 		return nil, fmt.Errorf("weixin send media: %w", basechannels.ErrSendFailed)

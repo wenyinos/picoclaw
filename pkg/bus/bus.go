@@ -92,6 +92,14 @@ type ReasoningStreamer interface {
 	FinalizeReasoning(ctx context.Context, content string) error
 }
 
+type streamDelegateHolder struct {
+	delegate StreamDelegate
+}
+
+type eventPublisherHolder struct {
+	publisher EventPublisher
+}
+
 type MessageBus struct {
 	inbound       chan InboundMessage
 	outbound      chan OutboundMessage
@@ -104,8 +112,8 @@ type MessageBus struct {
 	closed         atomic.Bool
 	wg             sync.WaitGroup
 	publishMu      sync.Mutex
-	streamDelegate atomic.Value // stores StreamDelegate
-	eventPublisher atomic.Value // stores EventPublisher
+	streamDelegate atomic.Value // stores streamDelegateHolder
+	eventPublisher atomic.Value // stores eventPublisherHolder
 	inboundStats   streamStats
 	outboundStats  streamStats
 	mediaStats     streamStats
@@ -316,18 +324,25 @@ func (mb *MessageBus) VoiceControlsChan() <-chan VoiceControl {
 
 // SetStreamDelegate registers a StreamDelegate (typically the channel Manager).
 func (mb *MessageBus) SetStreamDelegate(d StreamDelegate) {
-	mb.streamDelegate.Store(d)
+	mb.streamDelegate.Store(streamDelegateHolder{delegate: d})
 }
 
 // SetEventPublisher registers a runtime event publisher for bus errors and lifecycle events.
 func (mb *MessageBus) SetEventPublisher(p EventPublisher) {
-	mb.eventPublisher.Store(p)
+	mb.eventPublisher.Store(eventPublisherHolder{publisher: p})
+}
+
+func (mb *MessageBus) loadEventPublisher() EventPublisher {
+	if h, ok := mb.eventPublisher.Load().(eventPublisherHolder); ok {
+		return h.publisher
+	}
+	return nil
 }
 
 // GetStreamer returns a Streamer for the given channel+chatID+session via the delegate.
 func (mb *MessageBus) GetStreamer(ctx context.Context, channel, chatID, sessionKey string) (Streamer, bool) {
-	if d, ok := mb.streamDelegate.Load().(StreamDelegate); ok && d != nil {
-		return d.GetStreamer(ctx, channel, chatID, sessionKey)
+	if h, ok := mb.streamDelegate.Load().(streamDelegateHolder); ok && h.delegate != nil {
+		return h.delegate.GetStreamer(ctx, channel, chatID, sessionKey)
 	}
 	return nil, false
 }

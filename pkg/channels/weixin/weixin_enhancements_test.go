@@ -57,8 +57,8 @@ func TestWeixinQuotaQueuesAndFlushesOnNextInbound(t *testing.T) {
 	if _, err := ch.Send(context.Background(), bus.OutboundMessage{
 		ChatID:  "user-1",
 		Content: "queued reply",
-	}); err != nil {
-		t.Fatalf("Send() error = %v", err)
+	}); !errors.Is(err, channels.ErrRateLimit) {
+		t.Fatalf("Send() error = %v, want channels.ErrRateLimit", err)
 	}
 	if got := ch.outboundQueue.length("user-1"); got != 1 {
 		t.Fatalf("queue length = %d, want 1", got)

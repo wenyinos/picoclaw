@@ -897,3 +897,75 @@ func TestCloseIdempotent(t *testing.T) {
 		t.Fatalf("expected ErrBusClosed after multiple closes, got %v", err)
 	}
 }
+
+type stubStreamDelegateA struct{}
+
+func (stubStreamDelegateA) GetStreamer(context.Context, string, string, string) (Streamer, bool) {
+	return nil, false
+}
+
+type stubStreamDelegateB struct{}
+
+func (stubStreamDelegateB) GetStreamer(context.Context, string, string, string) (Streamer, bool) {
+	return nil, true
+}
+
+type stubEventPublisherA struct{}
+
+func (stubEventPublisherA) Publish(context.Context, runtimeevents.Event) runtimeevents.PublishResult {
+	return runtimeevents.PublishResult{}
+}
+
+func (stubEventPublisherA) PublishNonBlocking(runtimeevents.Event) runtimeevents.PublishResult {
+	return runtimeevents.PublishResult{}
+}
+
+type stubEventPublisherB struct{}
+
+func (stubEventPublisherB) Publish(context.Context, runtimeevents.Event) runtimeevents.PublishResult {
+	return runtimeevents.PublishResult{}
+}
+
+func (stubEventPublisherB) PublishNonBlocking(runtimeevents.Event) runtimeevents.PublishResult {
+	return runtimeevents.PublishResult{}
+}
+
+func TestAtomicValueHoldersAllowNilAndTypeSwitch(t *testing.T) {
+	mb := NewMessageBus()
+	defer mb.Close()
+
+	// Switching between nil and distinct concrete implementations must not panic.
+	mb.SetStreamDelegate(nil)
+	if _, ok := mb.GetStreamer(context.Background(), "ch", "chat", "sess"); ok {
+		t.Fatal("expected false for nil stream delegate")
+	}
+	mb.SetStreamDelegate(stubStreamDelegateA{})
+	if _, ok := mb.GetStreamer(context.Background(), "ch", "chat", "sess"); ok {
+		t.Fatal("expected false for delegate A")
+	}
+	mb.SetStreamDelegate(stubStreamDelegateB{})
+	if _, ok := mb.GetStreamer(context.Background(), "ch", "chat", "sess"); !ok {
+		t.Fatal("expected true for delegate B")
+	}
+	mb.SetStreamDelegate(nil)
+	if _, ok := mb.GetStreamer(context.Background(), "ch", "chat", "sess"); ok {
+		t.Fatal("expected false after resetting stream delegate to nil")
+	}
+
+	mb.SetEventPublisher(nil)
+	if mb.loadEventPublisher() != nil {
+		t.Fatal("expected nil event publisher")
+	}
+	mb.SetEventPublisher(stubEventPublisherA{})
+	if mb.loadEventPublisher() == nil {
+		t.Fatal("expected publisher A")
+	}
+	mb.SetEventPublisher(stubEventPublisherB{})
+	if mb.loadEventPublisher() == nil {
+		t.Fatal("expected publisher B")
+	}
+	mb.SetEventPublisher(nil)
+	if mb.loadEventPublisher() != nil {
+		t.Fatal("expected nil after resetting event publisher")
+	}
+}

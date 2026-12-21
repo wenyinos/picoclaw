@@ -24,7 +24,56 @@ const (
 	weixinConfigRetryMax       = time.Hour
 	weixinSessionPauseDuration = time.Hour
 	weixinSessionExpiredCode   = -14
+	weixinTypingCacheMax       = 1024
+	weixinContextTokensMax     = 4096
 )
+
+func (c *WeixinChannel) storeContextToken(userID, token string) {
+	if _, exists := c.contextTokens.Load(userID); !exists {
+		count := 0
+		c.contextTokens.Range(func(_, _ any) bool {
+			count++
+			return count < weixinContextTokensMax
+		})
+		if count >= weixinContextTokensMax {
+			evict := weixinContextTokensMax / 4
+			if evict < 1 {
+				evict = 1
+			}
+			c.contextTokens.Range(func(k, _ any) bool {
+				c.contextTokens.Delete(k)
+				evict--
+				return evict > 0
+			})
+		}
+	}
+	c.contextTokens.Store(userID, token)
+}
+
+func (c *WeixinChannel) pruneTypingCacheLocked(now time.Time) {
+	if len(c.typingCache) < weixinTypingCacheMax {
+		return
+	}
+	for id, entry := range c.typingCache {
+		if now.After(entry.nextFetchAt) {
+			delete(c.typingCache, id)
+		}
+	}
+	if len(c.typingCache) < weixinTypingCacheMax {
+		return
+	}
+	var oldestKey string
+	var oldestAt time.Time
+	for id, entry := range c.typingCache {
+		if oldestKey == "" || entry.nextFetchAt.Before(oldestAt) {
+			oldestKey = id
+			oldestAt = entry.nextFetchAt
+		}
+	}
+	if oldestKey != "" {
+		delete(c.typingCache, oldestKey)
+	}
+}
 
 type typingTicketCacheEntry struct {
 	ticket      string
@@ -211,6 +260,9 @@ func (c *WeixinChannel) getTypingTicket(ctx context.Context, userID string) (str
 	if err == nil && resp != nil && resp.Ret == 0 && resp.Errcode == 0 {
 		ticket := strings.TrimSpace(resp.TypingTicket)
 		c.typingMu.Lock()
+		if _, exists := c.typingCache[userID]; !exists {
+			c.pruneTypingCacheLocked(now)
+		}
 		c.typingCache[userID] = typingTicketCacheEntry{
 			ticket:      ticket,
 			nextFetchAt: now.Add(weixinConfigCacheTTL),
@@ -234,6 +286,9 @@ func (c *WeixinChannel) getTypingTicket(ctx context.Context, userID string) (str
 	}
 
 	c.typingMu.Lock()
+	if _, exists := c.typingCache[userID]; !exists {
+		c.pruneTypingCacheLocked(now)
+	}
 	c.typingCache[userID] = typingTicketCacheEntry{
 		ticket:      cachedTicket,
 		nextFetchAt: now.Add(retryDelay),

@@ -1,15 +1,18 @@
 package utils
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -134,6 +137,107 @@ type DownloadOptions struct {
 	BlockPrivateTargets bool
 }
 
+type downloadTransportKey struct {
+	proxyURL            string
+	blockPrivateTargets bool
+}
+
+var (
+	downloadTransportsMu sync.Mutex
+	downloadTransports   = make(map[downloadTransportKey]http.RoundTripper)
+)
+
+func getDownloadRoundTripper(proxyURL string, blockPrivateTargets bool) (http.RoundTripper, error) {
+	key := downloadTransportKey{
+		proxyURL:            proxyURL,
+		blockPrivateTargets: blockPrivateTargets,
+	}
+
+	downloadTransportsMu.Lock()
+	if rt, ok := downloadTransports[key]; ok {
+		downloadTransportsMu.Unlock()
+		return rt, nil
+	}
+	downloadTransportsMu.Unlock()
+
+	var base *http.Transport
+	if dt, ok := http.DefaultTransport.(*http.Transport); ok && dt != nil {
+		base = dt.Clone()
+	} else {
+		base = &http.Transport{}
+	}
+
+	if proxyURL != "" {
+		parsedProxy, err := url.Parse(proxyURL)
+		if err != nil {
+			return nil, fmt.Errorf("invalid proxy URL: %w", err)
+		}
+		base.Proxy = http.ProxyURL(parsedProxy)
+	}
+
+	var rt http.RoundTripper = base
+	if blockPrivateTargets {
+		dialer := &net.Dialer{
+			Timeout:   15 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}
+		base.DialContext = NewSafeDialContext(dialer, nil, nil)
+		rt = &safeProxyGuardRoundTripper{
+			base: base,
+		}
+	}
+
+	downloadTransportsMu.Lock()
+	if existing, ok := downloadTransports[key]; ok {
+		downloadTransportsMu.Unlock()
+		return existing, nil
+	}
+	downloadTransports[key] = rt
+	downloadTransportsMu.Unlock()
+	return rt, nil
+}
+
+func newDownloadClient(opts DownloadOptions) (*http.Client, error) {
+	rt, err := getDownloadRoundTripper(opts.ProxyURL, opts.BlockPrivateTargets)
+	if err != nil {
+		return nil, err
+	}
+
+	client := &http.Client{
+		Transport: rt,
+		Timeout:   opts.Timeout,
+	}
+	if opts.BlockPrivateTargets {
+		const maxRedirects = 10
+		client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			if len(via) >= maxRedirects {
+				return fmt.Errorf("stopped after %d redirects", maxRedirects)
+			}
+			if req.URL.Scheme != "http" && req.URL.Scheme != "https" {
+				return fmt.Errorf("only http/https redirect targets are allowed")
+			}
+			*req = *req.WithContext(context.WithValue(req.Context(), allowedFirstHopHostKey{}, ""))
+			if IsObviousPrivateHost(req.URL.Hostname(), nil, nil) {
+				return fmt.Errorf("redirect target is private or local network host")
+			}
+			if tr := unwrapTransport(client.Transport); tr != nil && tr.Proxy != nil {
+				proxyURL, proxyErr := tr.Proxy(req)
+				if proxyErr != nil {
+					return fmt.Errorf("failed to resolve proxy for redirect target: %w", proxyErr)
+				}
+				if proxyURL != nil {
+					if err := ValidateSafeHTTPURLWithDNS(req.Context(), req.URL.String(), nil, nil); err != nil {
+						return fmt.Errorf("redirect target rejected: %w", err)
+					}
+				}
+			}
+			AllowConfiguredProxyFirstHop(req, client.Transport)
+			return nil
+		}
+	}
+	return client, nil
+}
+
 // DownloadFile downloads a file from URL to a local temp directory.
 // Returns the local file path or empty string on error.
 func DownloadFile(urlStr, filename string, opts DownloadOptions) string {
@@ -157,8 +261,6 @@ func DownloadFile(urlStr, filename string, opts DownloadOptions) string {
 	safeName := SanitizeFilename(filename)
 	localPath := filepath.Join(mediaDir, uuid.New().String()[:8]+"_"+safeName)
 
-	var client *http.Client
-	var err error
 	if opts.BlockPrivateTargets {
 		validateErr := ValidateSafeHTTPURL(urlStr, nil, nil)
 		if validateErr != nil {
@@ -168,32 +270,13 @@ func DownloadFile(urlStr, filename string, opts DownloadOptions) string {
 			})
 			return ""
 		}
-		client, err = CreateSafeHTTPClient(SafeHTTPClientOptions{
-			ProxyURL:     opts.ProxyURL,
-			Timeout:      opts.Timeout,
-			MaxRedirects: 10,
+	}
+	client, err := newDownloadClient(opts)
+	if err != nil {
+		logger.ErrorCF(opts.LoggerPrefix, "Failed to create download client", map[string]any{
+			"error": err.Error(),
 		})
-		if err != nil {
-			logger.ErrorCF(opts.LoggerPrefix, "Failed to create safe download client", map[string]any{
-				"error": err.Error(),
-			})
-			return ""
-		}
-	} else {
-		client = &http.Client{Timeout: opts.Timeout}
-		if opts.ProxyURL != "" {
-			proxyURL, parseErr := url.Parse(opts.ProxyURL)
-			if parseErr != nil {
-				logger.ErrorCF(opts.LoggerPrefix, "Invalid proxy URL for download", map[string]any{
-					"error": parseErr.Error(),
-					"proxy": opts.ProxyURL,
-				})
-				return ""
-			}
-			client.Transport = &http.Transport{
-				Proxy: http.ProxyURL(proxyURL),
-			}
-		}
+		return ""
 	}
 
 	req, err := http.NewRequest(http.MethodGet, urlStr, nil)

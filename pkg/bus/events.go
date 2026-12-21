@@ -28,8 +28,8 @@ func (mb *MessageBus) publishFailure(stream string, scope runtimeevents.Scope, e
 	if mb == nil || err == nil {
 		return
 	}
-	publisher, ok := mb.eventPublisher.Load().(EventPublisher)
-	if !ok || publisher == nil {
+	publisher := mb.loadEventPublisher()
+	if publisher == nil {
 		return
 	}
 
@@ -60,8 +60,8 @@ func (mb *MessageBus) publishDrop(
 	if mb == nil {
 		return
 	}
-	publisher, ok := mb.eventPublisher.Load().(EventPublisher)
-	if !ok || publisher == nil {
+	publisher := mb.loadEventPublisher()
+	if publisher == nil {
 		return
 	}
 
@@ -93,8 +93,8 @@ func (mb *MessageBus) publishCloseEvent(kind runtimeevents.Kind, drained int) {
 	if mb == nil {
 		return
 	}
-	publisher, ok := mb.eventPublisher.Load().(EventPublisher)
-	if !ok || publisher == nil {
+	publisher := mb.loadEventPublisher()
+	if publisher == nil {
 		return
 	}
 

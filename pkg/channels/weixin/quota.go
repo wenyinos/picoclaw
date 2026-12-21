@@ -15,6 +15,8 @@ import (
 const (
 	// weixinOutboundQueueMax bounds the in-process outbound backlog per chat.
 	weixinOutboundQueueMax = 20
+	// weixinOutboundChatsMax caps the number of distinct chats kept in memory.
+	weixinOutboundChatsMax = 256
 	// weixinTextChunkMax keeps replies under the platform's ~2000 character
 	// practical limit with room for markdown fences.
 	weixinTextChunkMax      = 1800
@@ -109,6 +111,12 @@ func (q *weixinOutboundQueue) enqueue(chatID string, items ...queuedWeixinOutbou
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
+	if _, exists := q.items[chatID]; !exists && len(q.items) >= weixinOutboundChatsMax {
+		for k := range q.items {
+			delete(q.items, k)
+			break
+		}
+	}
 	queue := append(q.items[chatID], items...)
 	if len(queue) > weixinOutboundQueueMax {
 		// Keep the newest backlog; old entries were already superseded by newer

@@ -279,10 +279,7 @@ func (c *QQChannel) handleGroupMessageData(data *qqGroupMessageData, mentioned b
 		"media_count":  len(mediaPaths),
 	})
 
-	c.chatType.Store(chatID, "group")
-	c.lastMsgID.Store(chatID, data.ID)
-	c.lastEventID.Delete(chatID)
-	c.msgSeqCounters.Store(chatID, newSeqCounter())
+	c.recordChatState(chatID, "group", data.ID, newSeqCounter())
 
 	metadata := map[string]string{
 		"account_id": senderID,

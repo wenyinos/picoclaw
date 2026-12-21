@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 
 	"github.com/mymmrac/telego"
 	th "github.com/mymmrac/telego/telegohandler"
@@ -47,19 +48,19 @@ var (
 const (
 	defaultMediaGroupDelay = 500 * time.Millisecond
 	telegramCaptionLimit   = 1024
+	maxPendingMediaGroups  = 1000
+	mediaGroupTTL          = 30 * time.Second
 )
 
 type TelegramChannel struct {
 	*channels.BaseChannel
-	bot       *telego.Bot
-	bh        *th.BotHandler
-	bc        *config.Channel
-	chatIDsMu sync.Mutex
-	chatIDs   map[string]int64
-	ctx       context.Context
-	cancel    context.CancelFunc
-	tgCfg     *config.TelegramSettings
-	progress  *channels.ToolFeedbackAnimator
+	bot      *telego.Bot
+	bh       *th.BotHandler
+	bc       *config.Channel
+	ctx      context.Context
+	cancel   context.CancelFunc
+	tgCfg    *config.TelegramSettings
+	progress *channels.ToolFeedbackAnimator
 
 	registerFunc      func(context.Context, []commands.Definition) error
 	commandRegDelayFn func(int) time.Duration
@@ -74,6 +75,7 @@ type telegramMediaGroup struct {
 	messages   []*telego.Message
 	timer      *time.Timer
 	generation uint64
+	createdAt  time.Time
 }
 
 type telegramMessageParts struct {
@@ -135,7 +137,6 @@ func NewTelegramChannel(
 		BaseChannel: base,
 		bot:         bot,
 		bc:          bc,
-		chatIDs:     make(map[string]int64),
 		tgCfg:       telegramCfg,
 
 		mediaGroups:     make(map[string]*telegramMediaGroup),
@@ -1045,9 +1046,13 @@ func (c *TelegramChannel) bufferMediaGroupMessage(ctx context.Context, message *
 	if c.mediaGroups == nil {
 		c.mediaGroups = make(map[string]*telegramMediaGroup)
 	}
+	now := time.Now()
 	group := c.mediaGroups[key]
 	if group == nil {
-		group = &telegramMediaGroup{}
+		if len(c.mediaGroups) >= maxPendingMediaGroups {
+			c.evictMediaGroupsLocked(now)
+		}
+		group = &telegramMediaGroup{createdAt: now}
 		c.mediaGroups[key] = group
 	}
 	group.messages = append(group.messages, &msgCopy)
@@ -1071,6 +1076,34 @@ func (c *TelegramChannel) bufferMediaGroupMessage(ctx context.Context, message *
 		"message_id":     message.MessageID,
 	})
 	return nil
+}
+
+func (c *TelegramChannel) evictMediaGroupsLocked(now time.Time) {
+	var oldestKey string
+	var oldestTime time.Time
+	for k, g := range c.mediaGroups {
+		if !g.createdAt.IsZero() && now.Sub(g.createdAt) >= mediaGroupTTL {
+			if g.timer != nil {
+				g.timer.Stop()
+			}
+			delete(c.mediaGroups, k)
+			continue
+		}
+		if oldestKey == "" || g.createdAt.Before(oldestTime) {
+			oldestKey = k
+			oldestTime = g.createdAt
+		}
+	}
+	if len(c.mediaGroups) >= maxPendingMediaGroups && oldestKey != "" {
+		if g := c.mediaGroups[oldestKey]; g != nil && g.timer != nil {
+			g.timer.Stop()
+		}
+		delete(c.mediaGroups, oldestKey)
+		logger.WarnCF("telegram", "Evicted oldest pending media group due to capacity limit", map[string]any{
+			"key":   oldestKey,
+			"limit": maxPendingMediaGroups,
+		})
+	}
 }
 
 func (c *TelegramChannel) flushPendingMediaGroups(ctx context.Context) {
@@ -1203,9 +1236,6 @@ func (c *TelegramChannel) handleMessages(ctx context.Context, messages []*telego
 	}
 
 	chatID := message.Chat.ID
-	c.chatIDsMu.Lock()
-	c.chatIDs[platformID] = chatID
-	c.chatIDsMu.Unlock()
 
 	content := ""
 	mediaPaths := []string{}
@@ -1552,8 +1582,13 @@ func (c *TelegramChannel) downloadFileWithInfo(file *telego.File, ext string) st
 
 	// Use FilePath as filename for better identification
 	filename := file.FilePath + ext
+	proxyURL := ""
+	if c.tgCfg != nil {
+		proxyURL = c.tgCfg.Proxy
+	}
 	return utils.DownloadFile(url, filename, utils.DownloadOptions{
 		LoggerPrefix: "telegram",
+		ProxyURL:     proxyURL,
 	})
 }
 
@@ -1697,10 +1732,10 @@ func (c *TelegramChannel) isBotMentioned(message *telego.Message) bool {
 	if c.bot != nil {
 		botUsername = c.bot.Username()
 	}
-	runes := []rune(text)
+	utf16Units := utf16.Encode([]rune(text))
 
 	for _, entity := range entities {
-		entityText, ok := telegramEntityText(runes, entity)
+		entityText, ok := telegramEntityText(utf16Units, entity)
 		if !ok {
 			continue
 		}
@@ -1730,15 +1765,15 @@ func telegramEntityTextAndList(message *telego.Message) (string, []telego.Messag
 	return message.Caption, message.CaptionEntities
 }
 
-func telegramEntityText(runes []rune, entity telego.MessageEntity) (string, bool) {
+func telegramEntityText(utf16Units []uint16, entity telego.MessageEntity) (string, bool) {
 	if entity.Offset < 0 || entity.Length <= 0 {
 		return "", false
 	}
 	end := entity.Offset + entity.Length
-	if entity.Offset >= len(runes) || end > len(runes) {
+	if entity.Offset >= len(utf16Units) || end > len(utf16Units) {
 		return "", false
 	}
-	return string(runes[entity.Offset:end]), true
+	return string(utf16.Decode(utf16Units[entity.Offset:end])), true
 }
 
 func isBotCommandEntityForThisBot(entityText, botUsername string) bool {
@@ -1873,6 +1908,9 @@ func (s *telegramStreamer) Update(ctx context.Context, content string) error {
 }
 
 func (s *telegramStreamer) Finalize(ctx context.Context, content string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	if s.rich {
 		richMsg := &telego.SendRichMessageParams{
 			ChatID:          tu.ID(s.chatID),
@@ -1882,7 +1920,7 @@ func (s *telegramStreamer) Finalize(ctx context.Context, content string) error {
 			},
 		}
 		if _, err := s.bot.SendRichMessage(ctx, richMsg); err == nil {
-			s.Cancel(ctx)
+			s.clearDraft(ctx)
 			return nil
 		} else {
 			logger.WarnCF("telegram", "sendRichMessage final failed, falling back to SendMessage", map[string]any{
@@ -1899,7 +1937,8 @@ func (s *telegramStreamer) Finalize(ctx context.Context, content string) error {
 	tgMsg.ParseMode = telego.ModeHTML
 
 	if _, err := s.bot.SendMessage(ctx, tgMsg); err != nil {
-		// Fallback to plain text
+		// Fallback to plain text using the original unescaped content
+		tgMsg.Text = content
 		tgMsg.ParseMode = ""
 		if _, err = s.bot.SendMessage(ctx, tgMsg); err != nil {
 			logger.ErrorCF("telegram", "Finalize failed after HTML and plain-text attempts", map[string]any{
@@ -1910,7 +1949,7 @@ func (s *telegramStreamer) Finalize(ctx context.Context, content string) error {
 			return fmt.Errorf("telegram finalize: %w", err)
 		}
 	}
-	s.Cancel(ctx)
+	s.clearDraft(ctx)
 	return nil
 }
 

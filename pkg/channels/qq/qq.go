@@ -1168,6 +1168,33 @@ func (c *QQChannel) dedupJanitor() {
 	}
 }
 
+const qqChatStateMaxSize = 2048
+
+func (c *QQChannel) recordChatState(chatID, kind, msgID string, counter *atomic.Uint64) {
+	if _, exists := c.chatType.Load(chatID); !exists {
+		count := 0
+		c.chatType.Range(func(_, _ any) bool {
+			count++
+			return count < qqChatStateMaxSize
+		})
+		if count >= qqChatStateMaxSize {
+			evict := qqChatStateMaxSize / 4
+			c.chatType.Range(func(k, _ any) bool {
+				c.chatType.Delete(k)
+				c.lastMsgID.Delete(k)
+				c.lastEventID.Delete(k)
+				c.msgSeqCounters.Delete(k)
+				evict--
+				return evict > 0
+			})
+		}
+	}
+	c.chatType.Store(chatID, kind)
+	c.lastMsgID.Store(chatID, msgID)
+	c.lastEventID.Delete(chatID)
+	c.msgSeqCounters.Store(chatID, counter)
+}
+
 // isHTTPURL returns true if s starts with http:// or https://.
 func isHTTPURL(s string) bool {
 	return strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://")

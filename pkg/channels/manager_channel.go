@@ -55,6 +55,18 @@ func hiddenValues(key string, value map[string]any, ch *config.Channel) {
 		if settings, ok := v.(*config.PicoSettings); ok {
 			value["token"] = settings.Token.String()
 		}
+	case "pico_client":
+		if settings, ok := v.(*config.PicoClientSettings); ok {
+			value["token"] = settings.Token.String()
+		}
+	case "weixin":
+		if settings, ok := v.(*config.WeixinSettings); ok {
+			value["token"] = settings.Token.String()
+		}
+	case "vk":
+		if settings, ok := v.(*config.VKSettings); ok {
+			value["token"] = settings.Token.String()
+		}
 	case "telegram":
 		if settings, ok := v.(*config.TelegramSettings); ok {
 			value["token"] = settings.Token.String()

@@ -127,6 +127,7 @@ func (c *DiscordChannel) Start(ctx context.Context) error {
 	// Get bot user ID before opening session to avoid race condition
 	botUser, err := c.session.User("@me")
 	if err != nil {
+		c.cancel()
 		return fmt.Errorf("failed to get bot user: %w", err)
 	}
 	c.botUserID = botUser.ID
@@ -137,6 +138,7 @@ func (c *DiscordChannel) Start(ctx context.Context) error {
 	go c.listenVoiceControl(c.ctx)
 
 	if err := c.session.Open(); err != nil {
+		c.cancel()
 		return fmt.Errorf("failed to open discord session: %w", err)
 	}
 
@@ -266,7 +268,9 @@ func (c *DiscordChannel) voiceConnectionForTTS(channelID string) (*discordgo.Voi
 		return nil, false
 	}
 
+	c.session.RLock()
 	vc, ok := c.session.VoiceConnections[ch.GuildID]
+	c.session.RUnlock()
 	if !ok || vc == nil {
 		return nil, false
 	}
@@ -292,6 +296,12 @@ func (c *DiscordChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMes
 
 	// Collect all files into a single ChannelMessageSendComplex call
 	files := make([]*discordgo.File, 0, len(msg.Parts))
+	opened := make([]*os.File, 0, len(msg.Parts))
+	defer func() {
+		for _, f := range opened {
+			_ = f.Close()
+		}
+	}()
 	var caption string
 
 	for _, part := range msg.Parts {
@@ -312,7 +322,7 @@ func (c *DiscordChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMes
 			})
 			continue
 		}
-		// Note: discordgo reads from the Reader and we can't close it before send
+		opened = append(opened, file)
 
 		filename := part.Filename
 		if filename == "" {
@@ -337,47 +347,24 @@ func (c *DiscordChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMes
 	sendCtx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
 
-	type mediaResult struct {
-		id  string
-		err error
-	}
-	done := make(chan mediaResult, 1)
-	go func() {
-		sentMsg, err := c.session.ChannelMessageSendComplex(channelID, &discordgo.MessageSend{
+	sentMsg, err := c.session.ChannelMessageSendComplex(
+		channelID,
+		&discordgo.MessageSend{
 			Content: caption,
 			Files:   files,
-		})
-		if err != nil {
-			done <- mediaResult{err: err}
-			return
+		},
+		discordgo.WithContext(sendCtx),
+	)
+	if err != nil {
+		if sendCtx.Err() != nil {
+			return nil, sendCtx.Err()
 		}
-		done <- mediaResult{id: sentMsg.ID}
-	}()
-
-	select {
-	case r := <-done:
-		// Close all file readers
-		for _, f := range files {
-			if closer, ok := f.Reader.(*os.File); ok {
-				closer.Close()
-			}
-		}
-		if r.err != nil {
-			return nil, fmt.Errorf("discord send media: %w", channels.ErrTemporary)
-		}
-		if hasTrackedMsg {
-			c.dismissTrackedToolFeedbackMessage(ctx, channelID, trackedMsgID)
-		}
-		return []string{r.id}, nil
-	case <-sendCtx.Done():
-		// Close all file readers
-		for _, f := range files {
-			if closer, ok := f.Reader.(*os.File); ok {
-				closer.Close()
-			}
-		}
-		return nil, sendCtx.Err()
+		return nil, fmt.Errorf("discord send media: %w", channels.ErrTemporary)
 	}
+	if hasTrackedMsg {
+		c.dismissTrackedToolFeedbackMessage(ctx, channelID, trackedMsgID)
+	}
+	return []string{sentMsg.ID}, nil
 }
 
 // EditMessage implements channels.MessageEditor.
@@ -489,44 +476,32 @@ func (c *DiscordChannel) sendChunk(ctx context.Context, channelID, content, repl
 	sendCtx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
 
-	type result struct {
-		id  string
+	var (
+		msg *discordgo.Message
 		err error
+	)
+
+	// If we have an ID, we send the message as "Reply"
+	if replyToID != "" {
+		msg, err = c.session.ChannelMessageSendComplex(channelID, &discordgo.MessageSend{
+			Content: content,
+			Reference: &discordgo.MessageReference{
+				MessageID: replyToID,
+				ChannelID: channelID,
+			},
+		}, discordgo.WithContext(sendCtx))
+	} else {
+		// Otherwise, we send a normal message
+		msg, err = c.session.ChannelMessageSend(channelID, content, discordgo.WithContext(sendCtx))
 	}
-	done := make(chan result, 1)
-	go func() {
-		var (
-			msg *discordgo.Message
-			err error
-		)
 
-		// If we have an ID, we send the message as "Reply"
-		if replyToID != "" {
-			msg, err = c.session.ChannelMessageSendComplex(channelID, &discordgo.MessageSend{
-				Content: content,
-				Reference: &discordgo.MessageReference{
-					MessageID: replyToID,
-					ChannelID: channelID,
-				},
-			})
-		} else {
-			// Otherwise, we send a normal message
-			msg, err = c.session.ChannelMessageSend(channelID, content)
+	if err != nil {
+		if sendCtx.Err() != nil {
+			return "", sendCtx.Err()
 		}
-
-		if err != nil {
-			done <- result{err: fmt.Errorf("discord send: %w", channels.ErrTemporary)}
-			return
-		}
-		done <- result{id: msg.ID}
-	}()
-
-	select {
-	case r := <-done:
-		return r.id, r.err
-	case <-sendCtx.Done():
-		return "", sendCtx.Err()
+		return "", fmt.Errorf("discord send: %w", channels.ErrTemporary)
 	}
+	return msg.ID, nil
 }
 
 // appendContent safely appends content to existing text
@@ -723,25 +698,38 @@ func (c *DiscordChannel) startTyping(chatID string) {
 	}
 	stop := make(chan struct{})
 	c.typingStop[chatID] = stop
+	ctx := c.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	c.typingMu.Unlock()
 
 	go func() {
-		if err := c.session.ChannelTyping(chatID); err != nil {
+		defer func() {
+			c.typingMu.Lock()
+			if c.typingStop[chatID] == stop {
+				delete(c.typingStop, chatID)
+			}
+			c.typingMu.Unlock()
+		}()
+
+		if err := c.session.ChannelTyping(chatID, discordgo.WithContext(ctx)); err != nil {
 			logger.DebugCF("discord", "ChannelTyping error", map[string]any{"chatID": chatID, "err": err})
 		}
 		ticker := time.NewTicker(8 * time.Second)
 		defer ticker.Stop()
-		timeout := time.After(5 * time.Minute)
+		timer := time.NewTimer(5 * time.Minute)
+		defer timer.Stop()
 		for {
 			select {
 			case <-stop:
 				return
-			case <-timeout:
+			case <-timer.C:
 				return
-			case <-c.ctx.Done():
+			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				if err := c.session.ChannelTyping(chatID); err != nil {
+				if err := c.session.ChannelTyping(chatID, discordgo.WithContext(ctx)); err != nil {
 					logger.DebugCF("discord", "ChannelTyping error", map[string]any{"chatID": chatID, "err": err})
 				}
 			}
@@ -899,7 +887,9 @@ func (c *DiscordChannel) listenVoiceControl(ctx context.Context) {
 			if ctrl.Type == "command" && ctrl.Action == "leave" {
 				if strings.HasPrefix(ctrl.SessionID, "discord_vc_") {
 					guildID := strings.TrimPrefix(ctrl.SessionID, "discord_vc_")
+					c.session.RLock()
 					vc, exists := c.session.VoiceConnections[guildID]
+					c.session.RUnlock()
 					if exists && vc != nil {
 						vc.Disconnect(ctx)
 					}

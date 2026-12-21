@@ -29,21 +29,59 @@ func (c *DeltaChatChannel) listen() {
 		"account_id": c.accountID,
 		"email":      c.selfAddr,
 	})
+	const (
+		initialBackoff = time.Second
+		maxBackoff     = 30 * time.Second
+	)
+	backoff := initialBackoff
+	waitBackoff := func() bool {
+		timer := time.NewTimer(backoff)
+		defer timer.Stop()
+		select {
+		case <-c.ctx.Done():
+			return false
+		case <-timer.C:
+		}
+		if backoff < maxBackoff {
+			backoff *= 2
+			if backoff > maxBackoff {
+				backoff = maxBackoff
+			}
+		}
+		return true
+	}
+
 	for c.IsRunning() && c.ctx.Err() == nil {
 		raw, err := c.rpc.call(c.ctx, "wait_next_msgs", c.accountID)
 		if err != nil {
 			if c.ctx.Err() != nil || !c.IsRunning() {
 				return
 			}
-			logger.ErrorCF("deltachat", "wait_next_msgs failed", map[string]any{"error": err.Error()})
-			time.Sleep(time.Second)
+			logger.ErrorCF("deltachat", "wait_next_msgs failed", map[string]any{
+				"error":   err.Error(),
+				"backoff": backoff.String(),
+			})
+			if !waitBackoff() {
+				return
+			}
 			continue
 		}
 
 		var messageIDs []int64
 		if err := json.Unmarshal(raw, &messageIDs); err != nil {
+			if c.ctx.Err() != nil || !c.IsRunning() {
+				return
+			}
+			logger.ErrorCF("deltachat", "failed to decode wait_next_msgs payload", map[string]any{
+				"error":   err.Error(),
+				"backoff": backoff.String(),
+			})
+			if !waitBackoff() {
+				return
+			}
 			continue
 		}
+		backoff = initialBackoff
 
 		if len(messageIDs) > 0 {
 			logger.DebugCF("deltachat", "Received message batch", map[string]any{

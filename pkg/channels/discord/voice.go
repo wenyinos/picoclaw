@@ -84,7 +84,9 @@ func (c *DiscordChannel) handleVoiceCommand(s *discordgo.Session, m *discordgo.M
 		}
 		return true
 	} else if m.Content == "!vc leave" {
+		s.RLock()
 		vc, exists := s.VoiceConnections[m.GuildID]
+		s.RUnlock()
 		if exists && vc != nil {
 			if err := vc.Disconnect(c.ctx); err != nil {
 				logger.InfoCF("discord", "Failed to disconnect from voice channel", map[string]any{

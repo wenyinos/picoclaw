@@ -2,6 +2,7 @@ package pico
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -41,6 +42,7 @@ type picoConn struct {
 	writeTimeout time.Duration
 	writeMu      sync.Mutex
 	closed       atomic.Bool
+	connCtx      context.Context    // canceled when this connection closes
 	cancel       context.CancelFunc // cancels per-connection goroutines (e.g. pingLoop)
 }
 
@@ -259,11 +261,18 @@ func (c *PicoChannel) createAndAddConnection(conn *websocket.Conn, sessionID str
 	if conn != nil {
 		conn.SetReadLimit(picoMaxWSReadBytes)
 	}
+	parentCtx := c.ctx
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	connCtx, connCancel := context.WithCancel(parentCtx)
 	pc := &picoConn{
 		id:           connID,
 		conn:         conn,
 		sessionID:    sessionID,
 		writeTimeout: writeTimeout,
+		connCtx:      connCtx,
+		cancel:       connCancel,
 	}
 
 	c.connections[pc.id] = pc
@@ -1170,7 +1179,7 @@ func (c *PicoChannel) authenticate(r *http.Request) bool {
 	// Check Authorization header
 	auth := r.Header.Get("Authorization")
 	if after, ok := strings.CutPrefix(auth, "Bearer "); ok {
-		if after == token {
+		if subtle.ConstantTimeCompare([]byte(after), []byte(token)) == 1 {
 			return true
 		}
 	}
@@ -1182,7 +1191,7 @@ func (c *PicoChannel) authenticate(r *http.Request) bool {
 
 	// Check query parameter only when explicitly allowed
 	if c.config.AllowTokenQuery {
-		if r.URL.Query().Get("token") == token {
+		if subtle.ConstantTimeCompare([]byte(r.URL.Query().Get("token")), []byte(token)) == 1 {
 			return true
 		}
 	}
@@ -1194,8 +1203,12 @@ func (c *PicoChannel) authenticate(r *http.Request) bool {
 // the configured token, or "" if none do.
 func (c *PicoChannel) matchedSubprotocol(r *http.Request) string {
 	token := c.config.Token.String()
+	if token == "" {
+		return ""
+	}
 	for _, proto := range websocket.Subprotocols(r) {
-		if after, ok := strings.CutPrefix(proto, "token."); ok && after == token {
+		if after, ok := strings.CutPrefix(proto, "token."); ok &&
+			subtle.ConstantTimeCompare([]byte(after), []byte(token)) == 1 {
 			return proto
 		}
 	}
@@ -1226,12 +1239,23 @@ func (c *PicoChannel) readLoop(pc *picoConn) {
 		return nil
 	})
 
+	connCtx := pc.connCtx
+	if connCtx == nil {
+		parentCtx := c.ctx
+		if parentCtx == nil {
+			parentCtx = context.Background()
+		}
+		var connCancel context.CancelFunc
+		connCtx, connCancel = context.WithCancel(parentCtx)
+		defer connCancel()
+	}
+
 	// Start ping ticker
 	pingInterval := time.Duration(c.config.PingInterval) * time.Second
 	if pingInterval <= 0 {
 		pingInterval = 30 * time.Second
 	}
-	go c.pingLoop(pc, pingInterval)
+	go c.pingLoop(connCtx, pc, pingInterval)
 
 	for {
 		select {
@@ -1265,13 +1289,13 @@ func (c *PicoChannel) readLoop(pc *picoConn) {
 }
 
 // pingLoop sends periodic ping frames to keep the connection alive.
-func (c *PicoChannel) pingLoop(pc *picoConn, interval time.Duration) {
+func (c *PicoChannel) pingLoop(connCtx context.Context, pc *picoConn, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
 	for {
 		select {
-		case <-c.ctx.Done():
+		case <-connCtx.Done():
 			return
 		case <-ticker.C:
 			if pc.closed.Load() {

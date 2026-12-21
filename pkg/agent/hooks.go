@@ -285,13 +285,14 @@ func (hm *HookManager) Mount(reg HookRegistration) error {
 	}
 
 	hm.mu.Lock()
-	defer hm.mu.Unlock()
-
-	if existing, ok := hm.hooks[reg.Name]; ok {
-		closeHookIfPossible(existing.Hook)
-	}
+	existing, hadExisting := hm.hooks[reg.Name]
 	hm.hooks[reg.Name] = reg
 	hm.rebuildOrdered()
+	hm.mu.Unlock()
+
+	if hadExisting {
+		closeHookIfPossible(existing.Hook)
+	}
 	return nil
 }
 
@@ -301,13 +302,14 @@ func (hm *HookManager) Unmount(name string) {
 	}
 
 	hm.mu.Lock()
-	defer hm.mu.Unlock()
-
-	if existing, ok := hm.hooks[name]; ok {
-		closeHookIfPossible(existing.Hook)
-	}
+	existing, hadExisting := hm.hooks[name]
 	delete(hm.hooks, name)
 	hm.rebuildOrdered()
+	hm.mu.Unlock()
+
+	if hadExisting {
+		closeHookIfPossible(existing.Hook)
+	}
 }
 
 func (hm *HookManager) dispatchRuntimeEvents(ch <-chan runtimeevents.Event) {

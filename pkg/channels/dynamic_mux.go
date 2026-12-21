@@ -42,31 +42,26 @@ func (dm *dynamicServeMux) Unhandle(pattern string) {
 // the request URL path. It supports both exact path matches and subtree
 // (trailing-slash) prefix matches, choosing the longest prefix on collision.
 func (dm *dynamicServeMux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	dm.mu.RLock()
-	defer dm.mu.RUnlock()
-
 	path := r.URL.Path
 
-	// Exact match first.
-	if h, ok := dm.handlers[path]; ok {
-		h.ServeHTTP(w, r)
-		return
-	}
-
-	// Longest subtree prefix match (patterns ending with "/").
-	var bestLen int
-	var bestHandler http.Handler
-	for pattern, handler := range dm.handlers {
-		if strings.HasSuffix(pattern, "/") && strings.HasPrefix(path, pattern) {
-			if len(pattern) > bestLen {
-				bestLen = len(pattern)
-				bestHandler = handler
+	dm.mu.RLock()
+	handler, ok := dm.handlers[path]
+	if !ok {
+		// Longest subtree prefix match (patterns ending with "/").
+		var bestLen int
+		for pattern, h := range dm.handlers {
+			if strings.HasSuffix(pattern, "/") && strings.HasPrefix(path, pattern) {
+				if len(pattern) > bestLen {
+					bestLen = len(pattern)
+					handler = h
+				}
 			}
 		}
 	}
+	dm.mu.RUnlock()
 
-	if bestHandler != nil {
-		bestHandler.ServeHTTP(w, r)
+	if handler != nil {
+		handler.ServeHTTP(w, r)
 		return
 	}
 

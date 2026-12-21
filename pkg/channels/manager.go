@@ -44,9 +44,31 @@ const (
 	janitorInterval = 10 * time.Second
 	typingStopTTL   = 5 * time.Minute
 	placeholderTTL  = 10 * time.Minute
+	streamActiveTTL = 10 * time.Minute
 
 	streamAuxiliaryTombstoneTTL = 30 * time.Second
+	preSendHookTimeout          = 500 * time.Millisecond
 )
+
+func runWithShortTimeout(fn func(), timeout time.Duration) {
+	if fn == nil {
+		return
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		fn()
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+		logger.WarnCF("channels", "preSend hook timed out", map[string]any{
+			"timeout": timeout.String(),
+		})
+	}
+}
 
 // typingEntry wraps a typing stop function with a creation timestamp for TTL eviction.
 type typingEntry struct {
@@ -385,10 +407,26 @@ func prepareToolFeedbackMessageContent(ch Channel, content string) string {
 }
 
 func (m *Manager) toolFeedbackSeparateMessagesEnabled() bool {
-	if m == nil || m.config == nil {
+	if m == nil {
 		return false
 	}
-	return m.config.Agents.Defaults.IsToolFeedbackSeparateMessagesEnabled()
+	m.mu.RLock()
+	cfg := m.config
+	m.mu.RUnlock()
+	if cfg == nil {
+		return false
+	}
+	return cfg.Agents.Defaults.IsToolFeedbackSeparateMessagesEnabled()
+}
+
+func (m *Manager) splitOnMarkerEnabled() bool {
+	if m == nil {
+		return false
+	}
+	m.mu.RLock()
+	cfg := m.config
+	m.mu.RUnlock()
+	return cfg != nil && cfg.Agents.Defaults.SplitOnMarker
 }
 
 // RecordPlaceholder registers a placeholder message for later editing.
@@ -473,7 +511,7 @@ func (m *Manager) preSend(ctx context.Context, name string, msg bus.OutboundMess
 	if !isAuxiliaryMessage || isFinalMessage {
 		if v, loaded := m.typingStops.LoadAndDelete(key); loaded {
 			if entry, ok := v.(typingEntry); ok {
-				entry.stop() // idempotent, safe
+				runWithShortTimeout(entry.stop, preSendHookTimeout) // idempotent, safe
 			}
 		}
 	}
@@ -481,7 +519,7 @@ func (m *Manager) preSend(ctx context.Context, name string, msg bus.OutboundMess
 	// 2. Undo reaction
 	if v, loaded := m.reactionUndos.LoadAndDelete(key); loaded {
 		if entry, ok := v.(reactionEntry); ok {
-			entry.undo() // idempotent, safe
+			runWithShortTimeout(entry.undo, preSendHookTimeout) // idempotent, safe
 		}
 	}
 
@@ -612,14 +650,14 @@ func (m *Manager) preSendMedia(ctx context.Context, name string, msg bus.Outboun
 	// 1. Stop typing
 	if v, loaded := m.typingStops.LoadAndDelete(key); loaded {
 		if entry, ok := v.(typingEntry); ok {
-			entry.stop() // idempotent, safe
+			runWithShortTimeout(entry.stop, preSendHookTimeout) // idempotent, safe
 		}
 	}
 
 	// 2. Undo reaction
 	if v, loaded := m.reactionUndos.LoadAndDelete(key); loaded {
 		if entry, ok := v.(reactionEntry); ok {
-			entry.undo() // idempotent, safe
+			runWithShortTimeout(entry.undo, preSendHookTimeout) // idempotent, safe
 		}
 	}
 
@@ -752,11 +790,11 @@ func (m *Manager) GetStreamer(ctx context.Context, channelName, chatID, sessionK
 				}
 			}
 		}
-		m.streamActive.Store(streamKey, true)
+		m.streamActive.Store(streamKey, time.Now())
 		m.streamAuxiliaryTombstones.Store(streamKey, time.Now())
 	}
 
-	if m.config != nil && m.config.Agents.Defaults.SplitOnMarker {
+	if m.splitOnMarkerEnabled() {
 		return &splitMarkerStreamer{
 			current:     streamer,
 			reasoning:   reasoningStreamerFrom(streamer),
@@ -1065,17 +1103,25 @@ func (s *finalizeHookStreamer) ClearFinalizedStreamMarker() {
 // buildChannelInstance creates a channel instance and injects shared
 // dependencies without modifying the manager maps.
 func (m *Manager) buildChannelInstance(typeName, channelName string) (Channel, error) {
+	return m.buildChannelInstanceWithConfig(typeName, channelName, m.config, m.mediaStore)
+}
+
+func (m *Manager) buildChannelInstanceWithConfig(
+	typeName, channelName string,
+	cfg *config.Config,
+	store media.MediaStore,
+) (Channel, error) {
 	f, ok := getFactory(typeName)
 	if !ok {
 		return nil, fmt.Errorf("channel factory %q is not registered", typeName)
 	}
-	ch, err := f(channelName, typeName, m.config, m.bus)
+	ch, err := f(channelName, typeName, cfg, m.bus)
 	if err != nil {
 		return nil, err
 	}
-	if m.mediaStore != nil {
+	if store != nil {
 		if setter, ok := ch.(mediaStoreSetter); ok {
-			setter.SetMediaStore(m.mediaStore)
+			setter.SetMediaStore(store)
 		}
 	}
 	if setter, ok := ch.(interface{ SetPlaceholderRecorder(r PlaceholderRecorder) }); ok {
@@ -1499,8 +1545,9 @@ func (m *Manager) StartAll(ctx context.Context) error {
 }
 
 var (
-	errShutdownDrainTimeout = errors.New("channel shutdown: outbound drain deadline exceeded")
-	workerDrainTimeout      = 10 * time.Second
+	errShutdownDrainTimeout  = errors.New("channel shutdown: outbound drain deadline exceeded")
+	workerDrainTimeout       = 10 * time.Second
+	workerCancelGraceTimeout = 1 * time.Second
 )
 
 func (m *Manager) StopAll(ctx context.Context) error {
@@ -1550,8 +1597,10 @@ func (m *Manager) StopAll(ctx context.Context) error {
 		workers = append(workers, namedWorker{name: name, w: w})
 	}
 	channels := make(map[string]Channel, len(m.channels))
+	channelTypes := make(map[string]string, len(m.channels))
 	for name, channel := range m.channels {
 		channels[name] = channel
+		channelTypes[name] = channelTypeForEvent(m, name)
 	}
 	m.mu.Unlock()
 
@@ -1572,17 +1621,27 @@ func (m *Manager) StopAll(ctx context.Context) error {
 		}
 		close(done)
 	}()
+	drainTimer := time.NewTimer(drainTimeout)
+	defer drainTimer.Stop()
 	timedOut := false
 	select {
 	case <-done:
-	case <-time.After(drainTimeout):
+	case <-drainTimer.C:
 		timedOut = true
 		for _, nw := range workers {
 			if nw.w.cancel != nil {
 				nw.w.cancel()
 			}
 		}
-		<-done
+		graceTimer := time.NewTimer(workerCancelGraceTimeout)
+		defer graceTimer.Stop()
+		select {
+		case <-done:
+		case <-graceTimer.C:
+			logger.WarnCF("channels", "Timed out waiting for canceled channel workers to exit on shutdown", map[string]any{
+				"grace_timeout": workerCancelGraceTimeout.String(),
+			})
+		}
 	}
 	for _, nw := range workers {
 		if nw.w.cancel != nil {
@@ -1620,7 +1679,7 @@ func (m *Manager) StopAll(ctx context.Context) error {
 			name,
 			runtimeevents.Scope{Channel: name},
 			runtimeevents.SeverityInfo,
-			ChannelLifecyclePayload{Type: channelTypeForEvent(m, name)},
+			ChannelLifecyclePayload{Type: channelTypes[name]},
 		)
 	}
 
@@ -1677,7 +1736,7 @@ func (m *Manager) runWorker(ctx context.Context, name string, w *channelWorker) 
 			// consume the whole final message before any marker chunk leaks.
 			if m.finalizedStreamActiveForMessage(name, msg) {
 				chunks = []string{msg.Content}
-			} else if m.config != nil && m.config.Agents.Defaults.SplitOnMarker && !outboundMessageIsToolFeedback(msg) {
+			} else if m.splitOnMarkerEnabled() && !outboundMessageIsToolFeedback(msg) {
 				if markerChunks := SplitByMarker(msg.Content); len(markerChunks) > 1 {
 					for _, chunk := range markerChunks {
 						chunkMsg := msg
@@ -2315,6 +2374,12 @@ func (m *Manager) runTTLJanitor(ctx context.Context) {
 				}
 				return true
 			})
+			m.streamActive.Range(func(key, value any) bool {
+				if createdAt, ok := value.(time.Time); ok && now.Sub(createdAt) > streamActiveTTL {
+					m.streamActive.Delete(key)
+				}
+				return true
+			})
 		}
 	}
 }
@@ -2358,12 +2423,17 @@ func (m *Manager) GetEnabledChannels() []string {
 func (m *Manager) Reload(ctx context.Context, cfg *config.Config) error {
 	m.stopMu.Lock()
 	defer m.stopMu.Unlock()
-	m.mu.Lock()
 
-	oldConfig := m.config
-	m.config = cfg
+	m.mu.RLock()
+	oldHashes := make(map[string]string, len(m.channelHashes))
+	for k, v := range m.channelHashes {
+		oldHashes[k] = v
+	}
+	store := m.mediaStore
+	m.mu.RUnlock()
+
 	list := toChannelHashes(cfg)
-	added, removed, changed := compareChannels(m.channelHashes, list)
+	added, removed, changed := compareChannels(oldHashes, list)
 
 	rebuildNames := append(append([]string{}, added...), changed...)
 	candidates := make(map[string]Channel, len(rebuildNames))
@@ -2371,17 +2441,14 @@ func (m *Manager) Reload(ctx context.Context, cfg *config.Config) error {
 	for _, name := range rebuildNames {
 		bc := cfg.Channels.Get(name)
 		if bc == nil || !bc.Enabled {
-			m.config = oldConfig
-			m.mu.Unlock()
 			return fmt.Errorf("channel %s: configuration missing or disabled", name)
 		}
 		typeName := bc.Type
 		if typeName == "" {
 			typeName = name
 		}
-		ch, err := m.buildChannelInstance(typeName, name)
+		ch, err := m.buildChannelInstanceWithConfig(typeName, name, cfg, store)
 		if err != nil {
-			m.config = oldConfig
 			m.publishChannelEvent(
 				runtimeevents.KindChannelLifecycleStartFailed,
 				name,
@@ -2389,12 +2456,14 @@ func (m *Manager) Reload(ctx context.Context, cfg *config.Config) error {
 				runtimeevents.SeverityError,
 				ChannelLifecyclePayload{Type: typeName, Error: err.Error()},
 			)
-			m.mu.Unlock()
 			return fmt.Errorf("initialize channel %s: %w", name, err)
 		}
 		candidates[name] = ch
 		typeNames[name] = typeName
 	}
+
+	// Start candidate channels outside m.mu so slow handshakes never stall
+	// outbound dispatchers or status readers.
 	started := make([]Channel, 0, len(rebuildNames))
 	for _, name := range rebuildNames {
 		ch := candidates[name]
@@ -2402,7 +2471,6 @@ func (m *Manager) Reload(ctx context.Context, cfg *config.Config) error {
 			for _, startedCh := range started {
 				_ = startedCh.Stop(ctx)
 			}
-			m.config = oldConfig
 			m.publishChannelEvent(
 				runtimeevents.KindChannelLifecycleStartFailed,
 				name,
@@ -2410,7 +2478,6 @@ func (m *Manager) Reload(ctx context.Context, cfg *config.Config) error {
 				runtimeevents.SeverityError,
 				ChannelLifecyclePayload{Type: typeNames[name], Error: err.Error()},
 			)
-			m.mu.Unlock()
 			return fmt.Errorf("start channel %s: %w", name, err)
 		}
 		started = append(started, ch)
@@ -2422,6 +2489,9 @@ func (m *Manager) Reload(ctx context.Context, cfg *config.Config) error {
 		w    *channelWorker
 	}
 	retire := make([]retired, 0, len(removed)+len(changed))
+
+	m.mu.Lock()
+	m.config = cfg
 	removeOldLocked := func(name string) {
 		oldCh := m.channels[name]
 		oldW := m.workers[name]
@@ -2480,8 +2550,22 @@ func (m *Manager) Reload(ctx context.Context, cfg *config.Config) error {
 	for _, r := range retire {
 		if r.w != nil {
 			r.w.closeQueues()
-			<-r.w.done
-			<-r.w.mediaDone
+			timer := time.NewTimer(workerDrainTimeout)
+			waitDone := func(ch <-chan struct{}) bool {
+				select {
+				case <-ch:
+					return true
+				case <-timer.C:
+					return false
+				}
+			}
+			if !waitDone(r.w.done) || !waitDone(r.w.mediaDone) {
+				logger.WarnCF("channels", "Timed out waiting for retired channel worker drain on reload", map[string]any{
+					"channel": r.name,
+					"timeout": workerDrainTimeout.String(),
+				})
+			}
+			timer.Stop()
 			if r.w.cancel != nil {
 				r.w.cancel()
 			}

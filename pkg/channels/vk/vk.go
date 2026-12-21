@@ -68,11 +68,12 @@ func (c *VKChannel) Start(ctx context.Context) error {
 
 	c.ctx, c.cancel = context.WithCancel(ctx)
 
-	groupID := c.getVKCfg().GroupID
-	if groupID == 0 {
+	cfg := c.getVKCfg()
+	if cfg == nil || cfg.GroupID == 0 {
 		c.cancel()
 		return fmt.Errorf("group_id is required for VK bot")
 	}
+	groupID := cfg.GroupID
 
 	lp, err := longpoll.NewLongPoll(c.vk, groupID)
 	if err != nil {

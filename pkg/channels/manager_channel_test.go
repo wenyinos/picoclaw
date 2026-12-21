@@ -209,3 +209,56 @@ func TestToChannelHashes_TeamsWebhookWithWebhooks(t *testing.T) {
 	assert.Equal(t, 1, len(h))
 	assert.Contains(t, h, "teams_webhook")
 }
+
+func TestToChannelHashes_WeixinVKPicoClientTokenChanges(t *testing.T) {
+	cases := []struct {
+		name     string
+		chType   string
+		settings func(token string) string
+	}{
+		{
+			name:   "weixin",
+			chType: config.ChannelWeixin,
+			settings: func(token string) string {
+				return `{"enabled":true,"token":"` + token + `"}`
+			},
+		},
+		{
+			name:   "vk",
+			chType: config.ChannelVK,
+			settings: func(token string) string {
+				return `{"enabled":true,"group_id":123,"token":"` + token + `"}`
+			},
+		},
+		{
+			name:   "pico_client",
+			chType: config.ChannelPicoClient,
+			settings: func(token string) string {
+				return `{"enabled":true,"url":"ws://example.com","token":"` + token + `"}`
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg1 := config.DefaultConfig()
+			cfg1.Channels[tc.name] = &config.Channel{
+				Enabled:  true,
+				Type:     tc.chType,
+				Settings: config.RawNode(tc.settings("token-one")),
+			}
+			cfg2 := config.DefaultConfig()
+			cfg2.Channels[tc.name] = &config.Channel{
+				Enabled:  true,
+				Type:     tc.chType,
+				Settings: config.RawNode(tc.settings("token-two")),
+			}
+
+			h1 := toChannelHashes(cfg1)
+			h2 := toChannelHashes(cfg2)
+			assert.Contains(t, h1, tc.name)
+			assert.NotContains(t, h1[tc.name], "token-one")
+			assert.NotEqual(t, h1[tc.name], h2[tc.name])
+		})
+	}
+}

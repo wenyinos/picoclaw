@@ -158,10 +158,7 @@ func (c *QQChannel) handleC2CMessageData(data *qqC2CMessageData) error {
 		"media_count": len(mediaPaths),
 	})
 
-	c.chatType.Store(senderID, "direct")
-	c.lastMsgID.Store(senderID, data.ID)
-	c.lastEventID.Delete(senderID)
-	c.msgSeqCounters.Store(senderID, new(atomic.Uint64))
+	c.recordChatState(senderID, "direct", data.ID, new(atomic.Uint64))
 
 	metadata := map[string]string{
 		"account_id": senderID,
@@ -188,10 +185,7 @@ func (c *QQChannel) replyVoiceNotRecognized(
 	messageID,
 	chatKind string,
 ) {
-	c.chatType.Store(chatID, chatKind)
-	c.lastMsgID.Store(chatID, messageID)
-	c.lastEventID.Delete(chatID)
-	c.msgSeqCounters.Store(chatID, new(atomic.Uint64))
+	c.recordChatState(chatID, chatKind, messageID, new(atomic.Uint64))
 
 	_, err := c.Send(ctx, bus.OutboundMessage{
 		Channel: c.Name(),

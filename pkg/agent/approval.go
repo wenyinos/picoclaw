@@ -188,6 +188,32 @@ func (al *AgentLoop) resolveApproval(id, userID string, approved bool) (bool, st
 	return true, "Approval rejected."
 }
 
+const approvalReplyTimeout = 10 * time.Second
+
+func (al *AgentLoop) sendApprovalReplyAsync(channel, chatID, reply string) {
+	cm := al.channelManager
+	if cm == nil {
+		return
+	}
+	msg := bus.OutboundMessage{
+		Channel: channel,
+		ChatID:  chatID,
+		Context: bus.NewOutboundContext(channel, chatID, ""),
+		Content: reply,
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), approvalReplyTimeout)
+		defer cancel()
+		if err := cm.SendMessage(ctx, msg); err != nil {
+			logger.WarnCF("agent", "Failed to send approval reply", map[string]any{
+				"channel": channel,
+				"chat_id": chatID,
+				"error":   err.Error(),
+			})
+		}
+	}()
+}
+
 // tryHandleApprovalCommand handles /approval <id> approve|reject while a turn
 // is blocked waiting for the decision. It runs in the main loop before session
 // steering so it is not queued behind the waiting turn.
@@ -205,14 +231,7 @@ func (al *AgentLoop) tryHandleApprovalCommand(msg bus.InboundMessage) bool {
 	if !handled {
 		reply = "Approval failed: " + reply
 	}
-	if al.channelManager != nil {
-		_ = al.channelManager.SendMessage(context.Background(), bus.OutboundMessage{
-			Channel: msg.Channel,
-			ChatID:  msg.ChatID,
-			Context: bus.NewOutboundContext(msg.Channel, msg.ChatID, ""),
-			Content: reply,
-		})
-	}
+	al.sendApprovalReplyAsync(msg.Channel, msg.ChatID, reply)
 	return true
 }
 
@@ -237,13 +256,8 @@ func (al *AgentLoop) tryHandleApprovalText(msg bus.InboundMessage) bool {
 		return false
 	}
 	handled, reply := al.resolveApproval(p.id, msg.SenderID, approved)
-	if al.channelManager != nil && handled {
-		_ = al.channelManager.SendMessage(context.Background(), bus.OutboundMessage{
-			Channel: msg.Channel,
-			ChatID:  msg.ChatID,
-			Context: bus.NewOutboundContext(msg.Channel, msg.ChatID, ""),
-			Content: reply,
-		})
+	if handled {
+		al.sendApprovalReplyAsync(msg.Channel, msg.ChatID, reply)
 	}
 	return handled
 }

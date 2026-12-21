@@ -41,18 +41,34 @@ func defaultReqIDStorePath() string {
 	return filepath.Join(os.TempDir(), "picoclaw-wecom-reqid-store.json")
 }
 
+const wecomMaxRoutes = 2048
+
 func (s *reqIDStore) Put(chatID, reqID string, chatType uint32, ttl time.Duration) error {
 	if reqID == "" || chatID == "" {
 		return nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.deleteExpiredLocked(time.Now())
+	now := time.Now()
+	s.deleteExpiredLocked(now)
+	if _, exists := s.routes[chatID]; !exists && len(s.routes) >= wecomMaxRoutes {
+		var oldestKey string
+		var oldestExpiry time.Time
+		for k, r := range s.routes {
+			if oldestKey == "" || r.ExpiresAt.Before(oldestExpiry) {
+				oldestKey = k
+				oldestExpiry = r.ExpiresAt
+			}
+		}
+		if oldestKey != "" {
+			delete(s.routes, oldestKey)
+		}
+	}
 	s.routes[chatID] = wecomRoute{
 		ReqID:     reqID,
 		ChatID:    chatID,
 		ChatType:  chatType,
-		ExpiresAt: time.Now().Add(ttl),
+		ExpiresAt: now.Add(ttl),
 	}
 	return s.saveLocked()
 }

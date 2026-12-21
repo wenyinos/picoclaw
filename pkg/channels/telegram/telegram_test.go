@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf16"
 
 	"github.com/mymmrac/telego"
 	ta "github.com/mymmrac/telego/telegoapi"
@@ -157,7 +158,6 @@ func newTestChannelWithConstructor(
 	return &TelegramChannel{
 		BaseChannel: base,
 		bot:         bot,
-		chatIDs:     make(map[string]int64),
 		bc:          &config.Channel{Type: config.ChannelTelegram, Enabled: true},
 		tgCfg:       &config.TelegramSettings{},
 		progress:    channels.NewToolFeedbackAnimator(nil),
@@ -1384,7 +1384,6 @@ func TestHandleMessage_ForumTopic_SetsMetadata(t *testing.T) {
 	messageBus := bus.NewMessageBus()
 	ch := &TelegramChannel{
 		BaseChannel: channels.NewBaseChannel("telegram", nil, messageBus, nil),
-		chatIDs:     make(map[string]int64),
 		ctx:         context.Background(),
 	}
 
@@ -1420,7 +1419,6 @@ func TestHandleMessage_NoForum_NoThreadMetadata(t *testing.T) {
 	messageBus := bus.NewMessageBus()
 	ch := &TelegramChannel{
 		BaseChannel: channels.NewBaseChannel("telegram", nil, messageBus, nil),
-		chatIDs:     make(map[string]int64),
 		ctx:         context.Background(),
 	}
 
@@ -1454,7 +1452,6 @@ func TestHandleMessage_ReplyThread_NonForum_NoIsolation(t *testing.T) {
 	messageBus := bus.NewMessageBus()
 	ch := &TelegramChannel{
 		BaseChannel: channels.NewBaseChannel("telegram", nil, messageBus, nil),
-		chatIDs:     make(map[string]int64),
 		ctx:         context.Background(),
 	}
 
@@ -1507,7 +1504,6 @@ func assertHandleMessageQuotedUserReply(
 	messageBus := bus.NewMessageBus()
 	ch := &TelegramChannel{
 		BaseChannel: channels.NewBaseChannel("telegram", nil, messageBus, nil),
-		chatIDs:     make(map[string]int64),
 		ctx:         context.Background(),
 	}
 
@@ -1667,7 +1663,6 @@ func TestHandleMessage_EmptyContent_Ignored(t *testing.T) {
 	messageBus := bus.NewMessageBus()
 	ch := &TelegramChannel{
 		BaseChannel: channels.NewBaseChannel("telegram", nil, messageBus, nil),
-		chatIDs:     make(map[string]int64),
 		ctx:         context.Background(),
 	}
 
@@ -1699,7 +1694,6 @@ func TestHandleMessage_LocationForwardedAsText(t *testing.T) {
 	messageBus := bus.NewMessageBus()
 	ch := &TelegramChannel{
 		BaseChannel: channels.NewBaseChannel("telegram", nil, messageBus, nil),
-		chatIDs:     make(map[string]int64),
 		ctx:         context.Background(),
 	}
 
@@ -1896,7 +1890,6 @@ func newMediaGroupTestChannel(delay time.Duration) (*bus.MessageBus, *TelegramCh
 	messageBus := bus.NewMessageBus()
 	ch := &TelegramChannel{
 		BaseChannel:     channels.NewBaseChannel("telegram", nil, messageBus, nil),
-		chatIDs:         make(map[string]int64),
 		ctx:             context.Background(),
 		mediaGroups:     make(map[string]*telegramMediaGroup),
 		mediaGroupDelay: delay,
@@ -1916,4 +1909,87 @@ func testMediaGroupMessage(mediaGroupID string) telego.Message {
 		},
 		MediaGroupID: mediaGroupID,
 	}
+}
+
+func TestTelegramEntityText_UTF16Emoji(t *testing.T) {
+	// "😀 hi @mybot" in UTF-16 code units:
+	// "😀" = 2 units (surrogate pair), " hi " = 4 units, "@mybot" = offset 6, length 6.
+	text := "😀 hi @mybot"
+	units := utf16.Encode([]rune(text))
+
+	got, ok := telegramEntityText(units, telego.MessageEntity{
+		Type:   telego.EntityTypeMention,
+		Offset: 6,
+		Length: 6,
+	})
+	require.True(t, ok)
+	assert.Equal(t, "@mybot", got)
+
+	// Command after multiple supplementary-plane emoji.
+	cmdText := "🎉🚀 /help"
+	cmdUnits := utf16.Encode([]rune(cmdText))
+	cmd, ok := telegramEntityText(cmdUnits, telego.MessageEntity{
+		Type:   telego.EntityTypeBotCommand,
+		Offset: 5,
+		Length: 5,
+	})
+	require.True(t, ok)
+	assert.Equal(t, "/help", cmd)
+
+	// Out-of-bounds entity is rejected cleanly.
+	_, ok = telegramEntityText(cmdUnits, telego.MessageEntity{
+		Type:   telego.EntityTypeBotCommand,
+		Offset: 5,
+		Length: 99,
+	})
+	assert.False(t, ok)
+}
+
+func TestBeginStream_FinalizePlainTextFallbackResetsHTML(t *testing.T) {
+	sendCount := 0
+	caller := &stubCaller{
+		callFn: func(ctx context.Context, url string, data *ta.RequestData) (*ta.Response, error) {
+			if strings.Contains(url, "sendMessageDraft") {
+				return &ta.Response{Ok: true, Result: []byte("true")}, nil
+			}
+			if strings.Contains(url, "sendMessage") {
+				sendCount++
+				if sendCount == 1 {
+					return nil, errors.New("Bad Request: can't parse entities")
+				}
+				return successResponse(t), nil
+			}
+			return nil, errors.New("unexpected API endpoint: " + url)
+		},
+	}
+	ch := newTestChannel(t, caller)
+	ch.tgCfg.Streaming = config.StreamingConfig{Enabled: true}
+
+	streamer, err := ch.BeginStream(context.Background(), "12345")
+	require.NoError(t, err)
+	require.NoError(t, streamer.Update(context.Background(), "**partial**"))
+
+	const content = "**hello** <world>"
+	require.NoError(t, streamer.Finalize(context.Background(), content))
+
+	// Expected calls:
+	// 0: sendMessageDraft (Update)
+	// 1: sendMessage (HTML, fails)
+	// 2: sendMessage (plain-text fallback with raw content)
+	// 3: sendMessageDraft (clearDraft without deadlock)
+	require.Len(t, caller.calls, 4)
+	assert.Contains(t, caller.calls[1].URL, "sendMessage")
+	assert.Contains(t, caller.calls[2].URL, "sendMessage")
+	assert.Contains(t, caller.calls[3].URL, "sendMessageDraft")
+
+	var firstReq, fallbackReq struct {
+		Text      string `json:"text"`
+		ParseMode string `json:"parse_mode"`
+	}
+	require.NoError(t, json.Unmarshal(caller.calls[1].Data.BodyRaw, &firstReq))
+	require.NoError(t, json.Unmarshal(caller.calls[2].Data.BodyRaw, &fallbackReq))
+
+	assert.Equal(t, telego.ModeHTML, firstReq.ParseMode)
+	assert.Equal(t, "", fallbackReq.ParseMode)
+	assert.Equal(t, content, fallbackReq.Text)
 }

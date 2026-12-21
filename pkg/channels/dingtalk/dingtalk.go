@@ -284,6 +284,22 @@ func (c *DingTalkChannel) onChatBotMessageReceived(
 	}
 
 	// Store the session webhook for this chat so we can reply later
+	if _, exists := c.sessionWebhooks.Load(chatID); !exists {
+		const maxSessionWebhooks = 1024
+		count := 0
+		c.sessionWebhooks.Range(func(_, _ any) bool {
+			count++
+			return count < maxSessionWebhooks
+		})
+		if count >= maxSessionWebhooks {
+			evict := maxSessionWebhooks / 4
+			c.sessionWebhooks.Range(func(k, _ any) bool {
+				c.sessionWebhooks.Delete(k)
+				evict--
+				return evict > 0
+			})
+		}
+	}
 	c.sessionWebhooks.Store(chatID, data.SessionWebhook)
 
 	metadata := map[string]string{

@@ -373,7 +373,7 @@ func (c *WeixinChannel) handleInboundMessage(ctx context.Context, msg WeixinMess
 
 	// Store context_token for outbound reply association
 	if msg.ContextToken != "" {
-		c.contextTokens.Store(fromUserID, msg.ContextToken)
+		c.storeContextToken(fromUserID, msg.ContextToken)
 		c.persistContextTokens()
 	}
 
@@ -445,7 +445,7 @@ func (c *WeixinChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]st
 					remaining = append(remaining, queuedWeixinOutbound{Text: pending})
 				}
 				c.enqueueOutbound(toUserID, remaining...)
-				return nil, nil
+				return nil, fmt.Errorf("weixin send: %w: %v", channels.ErrRateLimit, err)
 			}
 			if c.remainingPause() > 0 {
 				return nil, fmt.Errorf("weixin send: %w", channels.ErrSendFailed)

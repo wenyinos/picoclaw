@@ -67,7 +67,6 @@ func TestHandleMessage_ScopedAllowlistsEnforced(t *testing.T) {
 	messageBus := bus.NewMessageBus()
 	ch := &TelegramChannel{
 		BaseChannel: channels.NewBaseChannel("telegram", nil, messageBus, telegramBaseAllowFrom(channelConfig, tgConfig)),
-		chatIDs:     make(map[string]int64),
 		ctx:         context.Background(),
 		bc:          channelConfig,
 		tgCfg:       tgConfig,

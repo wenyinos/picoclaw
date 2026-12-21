@@ -14,7 +14,10 @@ import (
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
-const messageCacheTTL = 30 * time.Second
+const (
+	messageCacheTTL     = 30 * time.Second
+	messageCacheMaxSize = 1024
+)
 
 const (
 	maxReplyContextLen = 600
@@ -150,7 +153,30 @@ func (c *FeishuChannel) fetchMessageByID(ctx context.Context, messageID string) 
 	// Items[0] contains the target message - the Feishu API returns a list
 	// but we request a single message by ID, so the list always has at most one item.
 	msg := resp.Data.Items[0]
-	c.messageCache.Store(messageID, &cachedMessage{msg: msg, expiry: time.Now().Add(messageCacheTTL)})
+	now := time.Now()
+	if _, exists := c.messageCache.Load(messageID); !exists {
+		count := 0
+		c.messageCache.Range(func(k, v any) bool {
+			if entry, ok := v.(*cachedMessage); !ok || now.After(entry.expiry) {
+				c.messageCache.Delete(k)
+				return true
+			}
+			count++
+			return true
+		})
+		if count >= messageCacheMaxSize {
+			evict := messageCacheMaxSize / 4
+			if evict < 1 {
+				evict = 1
+			}
+			c.messageCache.Range(func(k, _ any) bool {
+				c.messageCache.Delete(k)
+				evict--
+				return evict > 0
+			})
+		}
+	}
+	c.messageCache.Store(messageID, &cachedMessage{msg: msg, expiry: now.Add(messageCacheTTL)})
 	return msg, nil
 }
 

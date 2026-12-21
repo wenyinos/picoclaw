@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -209,5 +211,90 @@ func TestAliasChannelFingerprintTracksDeclaredTypeCredential(t *testing.T) {
 	added, removed, changed := compareChannels(h1, h2)
 	if len(added) != 0 || len(removed) != 0 || len(changed) != 1 || changed[0] != "my_tg" {
 		t.Fatalf("diff added=%v removed=%v changed=%v", added, removed, changed)
+	}
+}
+
+func TestDynamicServeMux_ConcurrentServeAndRegister(t *testing.T) {
+	mux := newDynamicServeMux()
+	entered := make(chan struct{})
+	release := make(chan struct{})
+
+	mux.Handle("/slow/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-entered:
+		default:
+			close(entered)
+		}
+		<-release
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	serveDone := make(chan struct{})
+	go func() {
+		defer close(serveDone)
+		req := httptest.NewRequest(http.MethodGet, "/slow/test", nil)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Errorf("slow handler status = %d, want 200", rec.Code)
+		}
+	}()
+
+	<-entered
+
+	// While /slow/test is executing, Handle must not block on dm.mu.RLock.
+	registerDone := make(chan struct{})
+	go func() {
+		defer close(registerDone)
+		mux.Handle("/fast", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusAccepted)
+		}))
+	}()
+
+	select {
+	case <-registerDone:
+	case <-time.After(time.Second):
+		close(release)
+		t.Fatal("dynamicServeMux.Handle blocked while another handler was serving")
+	}
+
+	reqFast := httptest.NewRequest(http.MethodGet, "/fast", nil)
+	recFast := httptest.NewRecorder()
+	mux.ServeHTTP(recFast, reqFast)
+	if recFast.Code != http.StatusAccepted {
+		close(release)
+		t.Fatalf("fast handler status = %d, want 202", recFast.Code)
+	}
+
+	close(release)
+	<-serveDone
+
+	// Concurrent stress test for ServeHTTP, Handle, and Unhandle under -race.
+	var wg sync.WaitGroup
+	for i := 0; i < 16; i++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			pattern := fmt.Sprintf("/dyn/%d", id%4)
+			for j := 0; j < 100; j++ {
+				mux.Handle(pattern, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					w.WriteHeader(http.StatusOK)
+				}))
+				req := httptest.NewRequest(http.MethodGet, pattern, nil)
+				rec := httptest.NewRecorder()
+				mux.ServeHTTP(rec, req)
+				if j%3 == 0 {
+					mux.Unhandle(pattern)
+				}
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	reqMiss := httptest.NewRequest(http.MethodGet, "/nonexistent", nil)
+	recMiss := httptest.NewRecorder()
+	mux.ServeHTTP(recMiss, reqMiss)
+	if recMiss.Code != http.StatusNotFound {
+		t.Fatalf("missing handler status = %d, want 404", recMiss.Code)
 	}
 }

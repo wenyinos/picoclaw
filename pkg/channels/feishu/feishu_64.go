@@ -718,7 +718,7 @@ func (c *FeishuChannel) handleMessageReceive(ctx context.Context, event *larkim.
 		inboundCtx.SpaceType = "tenant"
 		inboundCtx.SpaceID = *sender.TenantKey
 	}
-	c.lastInbound.Store(chatID, inboundCtx)
+	storeBoundedSyncMap(&c.lastInbound, chatID, inboundCtx, 1024)
 
 	c.HandleInboundContext(ctx, chatID, content, mediaRefs, inboundCtx, senderInfo)
 	if c.config != nil && c.config.AssistantCenterCard && isNewSessionCommand(content) {
@@ -1200,6 +1200,28 @@ func (c *FeishuChannel) autoTopicMention(message *larkim.EventMessage) bool {
 	return ok
 }
 
+func storeBoundedSyncMap(m *sync.Map, key string, val any, maxEntries int) {
+	if _, exists := m.Load(key); !exists {
+		count := 0
+		m.Range(func(_, _ any) bool {
+			count++
+			return count < maxEntries
+		})
+		if count >= maxEntries {
+			evict := maxEntries / 4
+			if evict < 1 {
+				evict = 1
+			}
+			m.Range(func(k, _ any) bool {
+				m.Delete(k)
+				evict--
+				return evict > 0
+			})
+		}
+	}
+	m.Store(key, val)
+}
+
 // threadReplyTarget keeps the inbound message ID as the thread root. Feishu
 // automatically continues an existing thread when the replied message already
 // belongs to one, so the current inbound message is the correct reply target.
@@ -1247,7 +1269,7 @@ func (c *FeishuChannel) createMessage(
 			)
 		}
 		if opts.autoTopicRoot != "" {
-			c.autoTopicRoots.Store(opts.autoTopicRoot, struct{}{})
+			storeBoundedSyncMap(&c.autoTopicRoots, opts.autoTopicRoot, struct{}{}, 2048)
 		}
 		if resp.Data != nil && resp.Data.MessageId != nil {
 			return *resp.Data.MessageId, nil

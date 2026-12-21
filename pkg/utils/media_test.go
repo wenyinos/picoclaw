@@ -3,9 +3,13 @@ package utils
 import (
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSanitizeURLForLog(t *testing.T) {
@@ -117,4 +121,76 @@ func TestSanitizeErrorForLog(t *testing.T) {
 			t.Fatalf("SanitizeErrorForLog missing bot redaction: %q", got)
 		}
 	})
+}
+
+func TestDownloadFile_ReusesSharedTransport(t *testing.T) {
+	rtDirect1, err := getDownloadRoundTripper("", false)
+	if err != nil {
+		t.Fatalf("getDownloadRoundTripper(direct, false) #1 failed: %v", err)
+	}
+	rtDirect2, err := getDownloadRoundTripper("", false)
+	if err != nil {
+		t.Fatalf("getDownloadRoundTripper(direct, false) #2 failed: %v", err)
+	}
+	if rtDirect1 != rtDirect2 {
+		t.Fatal("expected identical RoundTripper instance for same (proxy, blockPrivateTargets)")
+	}
+
+	rtSafe1, err := getDownloadRoundTripper("", true)
+	if err != nil {
+		t.Fatalf("getDownloadRoundTripper(direct, true) #1 failed: %v", err)
+	}
+	rtSafe2, err := getDownloadRoundTripper("", true)
+	if err != nil {
+		t.Fatalf("getDownloadRoundTripper(direct, true) #2 failed: %v", err)
+	}
+	if rtSafe1 != rtSafe2 {
+		t.Fatal("expected identical safe RoundTripper instance for same (proxy, blockPrivateTargets)")
+	}
+	if rtSafe1 == rtDirect1 {
+		t.Fatal("expected different RoundTripper instances for different blockPrivateTargets")
+	}
+	if _, ok := rtSafe1.(*safeProxyGuardRoundTripper); !ok {
+		t.Fatalf("expected safeProxyGuardRoundTripper when blockPrivateTargets=true, got %T", rtSafe1)
+	}
+	if tr := unwrapTransport(rtSafe1); tr == nil || tr.DialContext == nil {
+		t.Fatal("expected safe transport to preserve DialContext")
+	}
+
+	rtProxy, err := getDownloadRoundTripper("http://127.0.0.1:8080", true)
+	if err != nil {
+		t.Fatalf("getDownloadRoundTripper(proxy, true) failed: %v", err)
+	}
+	if rtProxy == rtSafe1 {
+		t.Fatal("expected different RoundTripper instances for different proxyURL")
+	}
+	if tr := unwrapTransport(rtProxy); tr == nil || tr.Proxy == nil {
+		t.Fatal("expected proxied transport to preserve Proxy")
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("ok-media"))
+	}))
+	defer srv.Close()
+
+	p1 := DownloadFile(srv.URL+"/a.txt", "a.txt", DownloadOptions{Timeout: 5 * time.Second})
+	if p1 == "" {
+		t.Fatal("first DownloadFile failed")
+	}
+	defer os.Remove(p1)
+
+	p2 := DownloadFile(srv.URL+"/b.txt", "b.txt", DownloadOptions{Timeout: 5 * time.Second})
+	if p2 == "" {
+		t.Fatal("second DownloadFile failed")
+	}
+	defer os.Remove(p2)
+
+	// SSRF guard must still block loopback targets when BlockPrivateTargets is enabled.
+	if blocked := DownloadFile(srv.URL+"/c.txt", "c.txt", DownloadOptions{
+		Timeout:             5 * time.Second,
+		BlockPrivateTargets: true,
+	}); blocked != "" {
+		os.Remove(blocked)
+		t.Fatal("expected DownloadFile with BlockPrivateTargets=true to reject loopback URL")
+	}
 }

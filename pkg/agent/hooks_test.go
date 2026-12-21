@@ -1576,3 +1576,87 @@ func TestCloneStringAnyMap_EmptyMapReturnsNonNil(t *testing.T) {
 		}
 	})
 }
+
+type blockingCloseHook struct {
+	started chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func newBlockingCloseHook() *blockingCloseHook {
+	return &blockingCloseHook{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+}
+
+func (h *blockingCloseHook) Close() error {
+	h.once.Do(func() {
+		close(h.started)
+	})
+	<-h.release
+	return nil
+}
+
+func TestHookManager_MountUnmountCloseOutsideLock(t *testing.T) {
+	hm := NewHookManager(nil)
+	defer hm.Close()
+
+	first := newBlockingCloseHook()
+	second := newBlockingCloseHook()
+
+	if err := hm.Mount(NamedHook("replaceable", first)); err != nil {
+		t.Fatalf("initial Mount() error = %v", err)
+	}
+
+	mountDone := make(chan error, 1)
+	go func() {
+		mountDone <- hm.Mount(NamedHook("replaceable", second))
+	}()
+
+	select {
+	case <-first.started:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for replaced hook Close() to start")
+	}
+
+	// snapshotHooks must not block while the replaced hook is closing.
+	snap := hm.snapshotHooks()
+	if len(snap) != 1 || snap[0].Hook != second {
+		t.Fatalf("snapshotHooks() = %#v, want replacement hook already visible", snap)
+	}
+
+	close(first.release)
+	select {
+	case err := <-mountDone:
+		if err != nil {
+			t.Fatalf("replacement Mount() error = %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for replacement Mount() to finish")
+	}
+
+	unmountDone := make(chan struct{})
+	go func() {
+		hm.Unmount("replaceable")
+		close(unmountDone)
+	}()
+
+	select {
+	case <-second.started:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for unmounted hook Close() to start")
+	}
+
+	snap = hm.snapshotHooks()
+	if len(snap) != 0 {
+		t.Fatalf("snapshotHooks() = %#v, want empty after Unmount", snap)
+	}
+
+	close(second.release)
+	select {
+	case <-unmountDone:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for Unmount() to finish")
+	}
+}

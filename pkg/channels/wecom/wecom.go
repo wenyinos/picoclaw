@@ -338,7 +338,8 @@ func (c *WeComChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMessa
 }
 
 func (c *WeComChannel) connectLoop() {
-	backoff := time.Second
+	const initialBackoff = time.Second
+	backoff := initialBackoff
 	for {
 		select {
 		case <-c.ctx.Done():
@@ -346,7 +347,11 @@ func (c *WeComChannel) connectLoop() {
 		default:
 		}
 
-		if err := c.runConnection(); err != nil {
+		connected, err := c.runConnection()
+		if connected {
+			backoff = initialBackoff
+		}
+		if err != nil {
 			logger.WarnCF("wecom", "WeCom connection lost", map[string]any{
 				"error":   err.Error(),
 				"backoff": backoff.String(),
@@ -368,7 +373,7 @@ func (c *WeComChannel) connectLoop() {
 	}
 }
 
-func (c *WeComChannel) runConnection() error {
+func (c *WeComChannel) runConnection() (bool, error) {
 	dialCtx, cancel := context.WithTimeout(c.ctx, wecomConnectTimeout)
 	defer cancel()
 
@@ -377,9 +382,12 @@ func (c *WeComChannel) runConnection() error {
 		_ = resp.Body.Close()
 	}
 	if err != nil {
-		return fmt.Errorf("%w: %v", channels.ErrTemporary, err)
+		return false, fmt.Errorf("%w: %v", channels.ErrTemporary, err)
 	}
 	conn.SetReadLimit(wecomMaxWSReadBytes)
+
+	connCtx, connCancel := context.WithCancel(c.ctx)
+	defer connCancel()
 
 	c.connMu.Lock()
 	c.conn = conn
@@ -399,7 +407,7 @@ func (c *WeComChannel) runConnection() error {
 		readErrCh <- c.readLoop(conn)
 	}()
 
-	if writeErr := c.writeAndWait(conn, wecomCommand{
+	if writeErr := c.writeAndWait(connCtx, conn, wecomCommand{
 		Cmd:     wecomCmdSubscribe,
 		Headers: wecomHeaders{ReqID: randomID(10)},
 		Body: map[string]string{
@@ -407,28 +415,29 @@ func (c *WeComChannel) runConnection() error {
 			"secret": c.config.Secret.String(),
 		},
 	}, wecomCommandTimeout); writeErr != nil {
-		return writeErr
+		return false, writeErr
 	}
 
 	heartbeatDone := make(chan struct{})
 	go func() {
 		defer close(heartbeatDone)
-		c.heartbeatLoop(conn)
+		c.heartbeatLoop(connCtx, conn)
 	}()
 
 	err = <-readErrCh
+	connCancel()
 	_ = conn.Close()
 	<-heartbeatDone
-	return err
+	return true, err
 }
 
-func (c *WeComChannel) heartbeatLoop(conn *websocket.Conn) {
+func (c *WeComChannel) heartbeatLoop(connCtx context.Context, conn *websocket.Conn) {
 	ticker := time.NewTicker(wecomHeartbeatInterval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ticker.C:
-			if err := c.writeAndWait(conn, wecomCommand{
+			if err := c.writeAndWait(connCtx, conn, wecomCommand{
 				Cmd:     wecomCmdPing,
 				Headers: wecomHeaders{ReqID: randomID(10)},
 			}, wecomCommandTimeout); err != nil {
@@ -436,7 +445,7 @@ func (c *WeComChannel) heartbeatLoop(conn *websocket.Conn) {
 				_ = conn.Close()
 				return
 			}
-		case <-c.ctx.Done():
+		case <-connCtx.Done():
 			return
 		}
 	}
@@ -563,18 +572,27 @@ func (c *WeComChannel) dispatchIncoming(reqID string, msg wecomIncomingMessage) 
 		}
 	case "image":
 		content = "[image]"
+		if msg.Image == nil {
+			return fmt.Errorf("image payload is empty")
+		}
 		mediaRefs, err = c.collectSingleMedia(c.ctx, scope, msg.MsgID, &mediaPayload{
 			url:    msg.Image.URL,
 			aesKey: msg.Image.AESKey,
 		}, "image", ".jpg")
 	case "file":
 		content = "[file]"
+		if msg.File == nil {
+			return fmt.Errorf("file payload is empty")
+		}
 		mediaRefs, err = c.collectSingleMedia(c.ctx, scope, msg.MsgID, &mediaPayload{
 			url:    msg.File.URL,
 			aesKey: msg.File.AESKey,
 		}, "file", ".bin")
 	case "video":
 		content = "[video]"
+		if msg.Video == nil {
+			return fmt.Errorf("video payload is empty")
+		}
 		mediaRefs, err = c.collectSingleMedia(c.ctx, scope, msg.MsgID, &mediaPayload{
 			url:    msg.Video.URL,
 			aesKey: msg.Video.AESKey,
@@ -831,19 +849,31 @@ func (c *WeComChannel) writeCurrentAck(cmd wecomCommand, timeout time.Duration) 
 	if conn == nil {
 		return wecomEnvelope{}, fmt.Errorf("wecom websocket not connected: %w", channels.ErrTemporary)
 	}
-	return c.writeAndWaitAck(conn, cmd, timeout)
+	return c.writeAndWaitAck(c.ctx, conn, cmd, timeout)
 }
 
-func (c *WeComChannel) writeAndWait(conn *websocket.Conn, cmd wecomCommand, timeout time.Duration) error {
-	_, err := c.writeAndWaitAck(conn, cmd, timeout)
+func (c *WeComChannel) writeAndWait(
+	ctx context.Context,
+	conn *websocket.Conn,
+	cmd wecomCommand,
+	timeout time.Duration,
+) error {
+	_, err := c.writeAndWaitAck(ctx, conn, cmd, timeout)
 	return err
 }
 
 func (c *WeComChannel) writeAndWaitAck(
+	ctx context.Context,
 	conn *websocket.Conn,
 	cmd wecomCommand,
 	timeout time.Duration,
 ) (wecomEnvelope, error) {
+	if ctx == nil {
+		ctx = c.ctx
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if cmd.Headers.ReqID == "" {
 		cmd.Headers.ReqID = randomID(10)
 	}
@@ -885,8 +915,8 @@ func (c *WeComChannel) writeAndWaitAck(
 		return env, nil
 	case <-timer.C:
 		return wecomEnvelope{}, fmt.Errorf("%w: timeout waiting for WeCom ack", channels.ErrTemporary)
-	case <-c.ctx.Done():
-		return wecomEnvelope{}, c.ctx.Err()
+	case <-ctx.Done():
+		return wecomEnvelope{}, ctx.Err()
 	}
 }
 
@@ -988,6 +1018,8 @@ func (c *WeComChannel) replaceTurnStream(chatID, oldStreamID string, updated wec
 	return true
 }
 
+const wecomProgressMaxChats = 1024
+
 // allowProgress throttles intermediary (tool) progress frames per chat.
 func (c *WeComChannel) allowProgress(chatID string) bool {
 	c.progressMu.Lock()
@@ -996,6 +1028,27 @@ func (c *WeComChannel) allowProgress(chatID string) bool {
 	now := time.Now()
 	if last, ok := c.progressAt[chatID]; ok && now.Sub(last) < wecomReasoningMinInterval {
 		return false
+	}
+	if _, exists := c.progressAt[chatID]; !exists && len(c.progressAt) >= wecomProgressMaxChats {
+		staleBefore := now.Add(-wecomReasoningMinInterval * 10)
+		for k, ts := range c.progressAt {
+			if ts.Before(staleBefore) {
+				delete(c.progressAt, k)
+			}
+		}
+		if len(c.progressAt) >= wecomProgressMaxChats {
+			var oldestKey string
+			var oldestTime time.Time
+			for k, ts := range c.progressAt {
+				if oldestKey == "" || ts.Before(oldestTime) {
+					oldestKey = k
+					oldestTime = ts
+				}
+			}
+			if oldestKey != "" {
+				delete(c.progressAt, oldestKey)
+			}
+		}
 	}
 	c.progressAt[chatID] = now
 	return true

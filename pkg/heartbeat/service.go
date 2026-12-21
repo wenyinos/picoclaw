@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
@@ -82,6 +83,8 @@ type HeartbeatService struct {
 	enabled        bool
 	mu             sync.RWMutex
 	stopChan       chan struct{}
+	wg             sync.WaitGroup
+	executing      atomic.Bool
 }
 
 // NewHeartbeatService creates a new heartbeat service
@@ -156,6 +159,7 @@ func (hs *HeartbeatService) Start() error {
 	}
 
 	hs.stopChan = make(chan struct{})
+	hs.wg.Add(1)
 	go hs.runLoop(hs.stopChan)
 
 	logger.InfoCF("heartbeat", "Heartbeat service started", map[string]any{
@@ -168,15 +172,17 @@ func (hs *HeartbeatService) Start() error {
 // Stop gracefully stops the heartbeat service
 func (hs *HeartbeatService) Stop() {
 	hs.mu.Lock()
-	defer hs.mu.Unlock()
-
 	if hs.stopChan == nil {
+		hs.mu.Unlock()
 		return
 	}
 
 	logger.InfoC("heartbeat", "Stopping heartbeat service")
 	close(hs.stopChan)
 	hs.stopChan = nil
+	hs.mu.Unlock()
+
+	hs.wg.Wait()
 }
 
 // IsRunning returns whether the service is running
@@ -188,18 +194,22 @@ func (hs *HeartbeatService) IsRunning() bool {
 
 // runLoop runs the heartbeat ticker
 func (hs *HeartbeatService) runLoop(stopChan chan struct{}) {
+	defer hs.wg.Done()
+
 	ticker := time.NewTicker(hs.interval)
 	defer ticker.Stop()
 
-	// Run first heartbeat after initial delay
-	time.AfterFunc(time.Second, func() {
-		hs.executeHeartbeat()
-	})
+	// Run first heartbeat after initial delay inside runLoop so all executions
+	// are serialized and Stop waits for clean exit.
+	firstTimer := time.NewTimer(time.Second)
+	defer firstTimer.Stop()
 
 	for {
 		select {
 		case <-stopChan:
 			return
+		case <-firstTimer.C:
+			hs.executeHeartbeat()
 		case <-ticker.C:
 			hs.executeHeartbeat()
 		}
@@ -208,6 +218,10 @@ func (hs *HeartbeatService) runLoop(stopChan chan struct{}) {
 
 // executeHeartbeat performs a single heartbeat check
 func (hs *HeartbeatService) executeHeartbeat() {
+	if !hs.executing.CompareAndSwap(false, true) {
+		return
+	}
+	defer hs.executing.Store(false)
 	hs.mu.RLock()
 	enabled := hs.enabled
 	handler := hs.handler

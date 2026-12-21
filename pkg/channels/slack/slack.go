@@ -368,7 +368,7 @@ func (c *SlackChannel) handleMessageEvent(ev *slackevents.MessageEvent) {
 		chatID = channelID + "/" + threadTS
 	}
 
-	c.pendingAcks.Store(chatID, slackMessageRef{
+	c.storePendingAck(chatID, slackMessageRef{
 		ChannelID: channelID,
 		Timestamp: messageTS,
 	})
@@ -573,7 +573,7 @@ func (c *SlackChannel) handleAppMention(ev *slackevents.AppMentionEvent) {
 		chatID = channelID + "/" + messageTS
 	}
 
-	c.pendingAcks.Store(chatID, slackMessageRef{
+	c.storePendingAck(chatID, slackMessageRef{
 		ChannelID: channelID,
 		Timestamp: messageTS,
 	})
@@ -692,6 +692,28 @@ func (c *SlackChannel) downloadSlackFile(file slack.File) string {
 			"Authorization": "Bearer " + c.config.BotToken.String(),
 		},
 	})
+}
+
+// storePendingAck bounds pendingAcks so messages that never produce a reply
+// cannot grow the map indefinitely.
+func (c *SlackChannel) storePendingAck(chatID string, ref slackMessageRef) {
+	if _, exists := c.pendingAcks.Load(chatID); !exists {
+		const maxPendingAcks = 1024
+		count := 0
+		c.pendingAcks.Range(func(_, _ any) bool {
+			count++
+			return count < maxPendingAcks
+		})
+		if count >= maxPendingAcks {
+			evict := maxPendingAcks / 4
+			c.pendingAcks.Range(func(k, _ any) bool {
+				c.pendingAcks.Delete(k)
+				evict--
+				return evict > 0
+			})
+		}
+	}
+	c.pendingAcks.Store(chatID, ref)
 }
 
 func (c *SlackChannel) stripBotMention(text string) string {
