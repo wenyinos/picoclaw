@@ -5,7 +5,7 @@ const config = {
   semi: false,
   printWidth: 80,
   tabWidth: 2,
-  importOrder: ["<BUILTIN_MODULES>", "<THIRD_PARTY_MODULES>", "^@/", "^[./]"],
+  importOrder: ["^node:", "<THIRD_PARTY_MODULES>", "^@/", "^[./]"],
   importOrderSeparation: true,
   importOrderSortSpecifiers: true,
   plugins: [
