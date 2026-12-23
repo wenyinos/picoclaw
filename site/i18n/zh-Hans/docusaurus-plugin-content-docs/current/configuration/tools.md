@@ -30,7 +30,7 @@ title: 工具配置
 }
 ```
 
-- 除硬件工具（`i2c`、`spi`、`serial`）默认关闭外，其余工具默认开启。
+- 除硬件工具（`i2c`、`spi`、`serial`）和可选 CLI 集成（`bilibili`、`xiaohongshu`）默认关闭外，其余工具默认开启。
 - 强制仅私聊（群聊开关锁定）：`exec`、`run_program`、`find_skills`、`install_skill`、`mcp` 及 discovery 工具、`zhihu_knowledge`、`zhihu_tools`。
 - 其余文件/媒体/搜索/消息/定时任务工具默认私聊 + 群聊可用；渠道能力、密钥和工具自身门禁仍然生效。
 - `memory` 没有工具卡片，继续按受众规则过滤群聊/公开内容。
@@ -559,6 +559,19 @@ MCP 工具以 `mcp_<服务器名>_<工具名>` 的命名格式注册，与内置
 - 知识库动作：`list`、`items`、`search`、`upload`。上传上限 100 MB，只接受工作区相对路径，拒绝绝对路径、`..` 与符号链接逃逸。
 - 小工具：`pdf_parse`、`ppt_generate`、`task_status`；创建任务超时不自动重试，PDF/PPT 共享知乎每日额度（普通 10 次/天、低额度 2 次/天，成功才计费）。
 - `tools.web.zhihu_search.base_url` 是完整 endpoint；`tools.zhihu_api.base_url` 只取 origin，即使填完整 URL 也不会携带旧路径。
+
+## Bilibili 与小红书 CLI 工具
+
+这两个可选工具封装本机安装的命令行程序，默认禁用；对应命令不在 `PATH` 中时工具页显示为阻塞（`bili` 为 `requires_bili_cli`，`xhs` 为 `requires_xhs_cli`）。
+
+| 配置项 | 默认值 | 用途 |
+|---|---|---|
+| `tools.bilibili.enabled` | `false` | 启用 `bilibili` 工具（`uv tool install bilibili-cli`） |
+| `tools.xiaohongshu.enabled` | `false` | 启用 `xiaohongshu` 工具（`uv tool install xiaohongshu-cli`） |
+
+- 凭证由 CLI 自行保存（`~/.bilibili-cli/credential.json`、`~/.xiaohongshu-cli/cookies.json`，目录 0700、文件 0600）。`login` 支持 `method=qrcode`（将二维码 PNG 发到聊天，后台轮询最长约 4 分钟，结束后发固定通知且不唤醒模型）或 `method=cookies`（写入模型转发的用户 Cookie，并通过 `status` 校验）。
+- 只读动作在私聊和群聊均可用；登录/退出及所有写入或删除动作仅限私聊。删除类动作需要 `confirm=true`。本地文件参数必须位于 workspace 内；`bilibili audio` 输出固定到 `<workspace>/media/bilibili-audio-*`。
+- 同一时间只允许一个登录/扫码进程；Cookie、二维码 URL 和已保存凭证不会出现在工具结果或日志中。
 
 ## 文件工具
 

@@ -1,5 +1,10 @@
 # 变更日志
 
+## 未发布
+
+- 新增可选的 `bilibili` 与 `xiaohongshu` 工具：分别封装本机 `bili` / `xhs` 命令行（默认禁用，工具卡片可开启；卡片说明需先 `uv tool install bilibili-cli` / `xiaohongshu-cli`），群聊只读、私聊可登录与写入；本地文件仅接受工作区相对路径，删除类需 `confirm=true`。
+- 支持 `login` 的二维码登录（聊天窗口返回二维码 PNG，后台轮询后发固定通知，同一时间仅一个登录进程）与 Cookie 登录（模型转发用户粘贴内容，写入 CLI 自己的凭证文件并校验后保存）；凭证由命令行工具自行管理，不新增配置字段或数据库改动。新增 5 语言状态文案与工具页阻塞原因（`requires_bili_cli` / `requires_xhs_cli`）。
+
 ## v1.2.0
 
 1.2.0 是全仓代码审查全面整改与工程质量升级版本（17 笔整改提交，Phase 1 → Phase 5）。主库 Schema 保持 v4、配置 Schema 保持 v3，无需数据库迁移，旧 `config.json` 可直接加载；未删除或重命名任何已发布的 JSON 配置字段，未引入 SILK 出站编码。完整说明见 [1.2.0 发布说明](docs/releases/v1.2.0.md)。

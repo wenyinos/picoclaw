@@ -37,7 +37,7 @@ Every tool card now has separate **Private** and **Group** switches; `enabled` i
 }
 ```
 
-- Defaults: every tool is enabled except the hardware tools (`i2c`, `spi`, `serial`), which stay disabled.
+- Defaults: every tool is enabled except the hardware tools (`i2c`, `spi`, `serial`) and the optional CLI integrations (`bilibili`, `xiaohongshu`), which stay disabled.
 - Hard private-only (Group switch locked off): `exec`, `run_program`, `find_skills`, `install_skill`, `mcp` and its discovery tools, `zhihu_knowledge`, `zhihu_tools`.
 - File, media, message, search, cron and the remaining tools default to private + group; channel capability, credentials and tool-specific gates still apply.
 - The `memory` tool has no card and keeps its audience filtering in group/public chats.
@@ -291,6 +291,23 @@ Runs Zhihu small-tool async jobs: PDF parsing and PPT generation. **Enabled by d
 - `task_status`: resumes a `pdf`/`ppt` task by id. A polling timeout never retries task creation automatically; the returned `task_id` can be resumed.
 - Task creation uses `Idempotency-Key`; identical parameters replay the same task. PDF and PPT share the Zhihu small-tools daily quota (10/day regular, 2/day low quota; successful tasks only). Error codes such as `30001`/`30002`/`40003` are surfaced verbatim without silent retries.
 - Not supported: arbitrary host-path upload, knowledge-base create/delete, automatic voice/image triggers from PDF/PPT.
+
+## Bilibili and Xiaohongshu CLI tools
+
+Two opt-in tools wrap locally installed command-line programs (no Python code is bundled with PicoClaw). Both are **disabled by default** and appear in the Tools page with a blocked status until their CLI is on `PATH` (`requires_bili_cli` / `requires_xhs_cli`).
+
+| Setting | Type | Default | Description |
+|---|---|---|---|
+| `tools.bilibili.enabled` | bool | `false` | Enable the `bilibili` tool |
+| `tools.xiaohongshu.enabled` | bool | `false` | Enable the `xiaohongshu` tool |
+
+- Install the CLIs separately: `uv tool install bilibili-cli` provides `bili`; `uv tool install xiaohongshu-cli` provides `xhs`. Ensure the uv tool bin directory is on `PATH` for the gateway process.
+- The CLI owns its saved credential files (`~/.bilibili-cli/credential.json` and `~/.xiaohongshu-cli/cookies.json`, `0700`/`0600`). PicoClaw only writes them when the user chooses `login` with `method=cookies` and passes the pasted cookie string.
+- `login` with `method=qrcode` sends a QR PNG to the active chat and keeps the CLI polling in the background (up to 4 minutes). The result is reported with a fixed notice in that chat without waking the model. Only one login/QR process runs at a time.
+- Chat scope: read actions (`status`, `whoami`, search/read/content/feed/history/profile actions) work in private and group chats; `login`, `logout` and every write action (like/coin/triple/unfollow/dynamic-post/dynamic-delete/audio, and the Xiaohongshu interaction/creator actions) are rejected in group chats.
+- Destructive actions (`unfollow`, `dynamic-delete`, `delete`, `delete-comment`) require `confirm=true`; the CLI is then called non-interactively.
+- Local file arguments are workspace-relative only; absolute paths, `~`, `..` and symlink escapes are rejected. `bilibili` `audio` writes under `<workspace>/media/bilibili-audio-*`.
+- Cookie values, QR URLs and saved credentials are never echoed in tool results or logs. Pasting a cookie sends it through model tool arguments, so choose `method=cookies` only when the session history may hold it.
 
 ## Workspace Tools
 

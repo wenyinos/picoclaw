@@ -30,7 +30,7 @@ Each tool card has separate **Private** and **Group** switches; `enabled` is der
 }
 ```
 
-- All tools are enabled by default except hardware tools (`i2c`, `spi`, `serial`).
+- All tools are enabled by default except hardware tools (`i2c`, `spi`, `serial`) and the optional CLI integrations (`bilibili`, `xiaohongshu`).
 - Hard private-only (Group locked off): `exec`, `run_program`, `find_skills`, `install_skill`, `mcp` + discovery tools, `zhihu_knowledge`, `zhihu_tools`.
 - Other file/media/search/message/cron tools default to private + group; channel capabilities, credentials and tool-specific gates still apply.
 - `memory` has no card and keeps its audience filtering for group/public chats.
@@ -563,6 +563,19 @@ All Zhihu tools are **enabled by default** but show as blocked until `tools.web.
 - Knowledge actions: `list`, `items`, `search`, `upload`. Uploads are capped at 100 MB, require a workspace-relative path, and reject absolute paths, `..` and symlink escapes.
 - Small tools: `pdf_parse`, `ppt_generate`, `task_status`; task creation is never retried automatically and PDF/PPT share the Zhihu daily small-tool quota (10/day regular, 2/day low quota; successful tasks only).
 - `tools.web.zhihu_search.base_url` is a full endpoint; `tools.zhihu_api.base_url` is only the origin. Supplying a full URL to the latter still uses just its origin.
+
+## Bilibili and Xiaohongshu CLI tools
+
+Two opt-in tools wrap locally installed command-line programs. Both are disabled by default and show as blocked until their CLI is on `PATH` (`requires_bili_cli` for `bili`, `requires_xhs_cli` for `xhs`).
+
+| Setting | Default | Purpose |
+|---|---|---|
+| `tools.bilibili.enabled` | `false` | Enable the `bilibili` tool (`uv tool install bilibili-cli`) |
+| `tools.xiaohongshu.enabled` | `false` | Enable the `xiaohongshu` tool (`uv tool install xiaohongshu-cli`) |
+
+- The CLI owns its credentials (`~/.bilibili-cli/credential.json`, `~/.xiaohongshu-cli/cookies.json`, `0700`/`0600`). `login` accepts `method=qrcode` (sends a QR PNG to chat, polls in the background up to ~4 minutes and reports a fixed notice without waking the model) or `method=cookies` (writes the model-forwarded user cookie string and verifies it with `status`).
+- Reads work in private and group chats; login/logout and all write or delete actions are private-chat only. Destructive actions require `confirm=true`. Local file arguments must stay inside the workspace; `bilibili audio` writes under `<workspace>/media/bilibili-audio-*`.
+- Only one login/QR process runs at a time; cookies, QR URLs and saved credentials never appear in tool results or logs.
 
 ## File Tools
 

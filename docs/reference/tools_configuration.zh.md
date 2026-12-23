@@ -39,7 +39,7 @@ PicoClaw 的工具配置位于 `config.json` 的 `tools` 字段中。
 }
 ```
 
-- 默认：除硬件工具（`i2c`、`spi`、`serial`）默认关闭外，其余工具默认开启。
+- 默认：除硬件工具（`i2c`、`spi`、`serial`）和可选 CLI 集成（`bilibili`、`xiaohongshu`）默认关闭外，其余工具默认开启。
 - 强制仅私聊（群聊开关锁定不可开）：`exec`、`run_program`、`find_skills`、`install_skill`、`mcp` 及其 discovery 工具、`zhihu_knowledge`、`zhihu_tools`。
 - 文件、媒体、消息、搜索、定时任务等其余工具默认私聊 + 群聊可用；仍需满足渠道能力、密钥和工具自身门禁。
 - `memory` 工具不在工具卡片中，仍按记忆受众规则在群聊/公开渠道只返回共享内容。
@@ -254,6 +254,23 @@ web:
 - `task_status`：按 `task_kind=pdf|ppt` 与 `task_id` 查询并完成未结束任务。轮询超时不会自动重试创建任务；返回的 `task_id` 可直接恢复。
 - 创建任务使用 `Idempotency-Key`，同一参数重复调用返回同一任务。小工具 PDF/PPT 共享每日额度（普通 10 次/天、低额度 2 次/天，任务成功才计费）；`30001`/`30002`/`40003` 等错误码原样返回，不静默重试。
 - 不支持任意主机路径上传、知识库创建/删除、PPT/PDF 自动语音或图片触发。
+
+## Bilibili 与小红书 CLI 工具
+
+这两个可选工具封装本机安装的命令行程序（PicoClaw 不分发 Python 代码）。两者**默认禁用**，在工具页中若未在 `PATH` 找到对应命令则显示为阻塞（`requires_bili_cli` / `requires_xhs_cli`）。
+
+| 配置项 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `tools.bilibili.enabled` | bool | `false` | 启用 `bilibili` 工具 |
+| `tools.xiaohongshu.enabled` | bool | `false` | 启用 `xiaohongshu` 工具 |
+
+- 命令行需单独安装：`uv tool install bilibili-cli` 提供 `bili`；`uv tool install xiaohongshu-cli` 提供 `xhs`。请确保 uv 工具 bin 目录在 gateway 进程的 `PATH` 中。
+- 登录凭证由 CLI 自行保存（`~/.bilibili-cli/credential.json` 与 `~/.xiaohongshu-cli/cookies.json`，目录 0700、文件 0600）。PicoClaw 仅在用户选择 `login` 且 `method=cookies`、传入粘贴的 Cookie 时写入这些文件。
+- `login` 的 `method=qrcode` 会把二维码 PNG 发到当前聊天，并让 CLI 在后台继续轮询（最长约 4 分钟）；结束后只在该聊天发固定通知，不唤醒模型。同一时间只允许一个登录/扫码进程。
+- 聊天范围：只读动作（`status`、`whoami`、搜索/内容/信息流/资料等读取动作）在私聊和群聊均可用；`login`、`logout` 及所有写动作（点赞/投币/三连/取消关注/发动态/删动态/音频，以及小红书互动与发布动作）在群聊中被拒绝。
+- 删除/取消关注类动作（`unfollow`、`dynamic-delete`、`delete`、`delete-comment`）需要 `confirm=true`，之后以非交互方式调用 CLI。
+- 本地文件参数只接受 workspace 相对路径；绝对路径、`~`、`..` 和符号链接逃逸都会被拒绝。`bilibili` 的 `audio` 输出固定写在 `<workspace>/media/bilibili-audio-*`。
+- Cookie 值、二维码 URL 和已保存凭证不会出现在工具结果或日志中。粘贴 Cookie 会经过模型工具参数，仅在可接受会话历史保存该值时使用 `method=cookies`。
 
 ## Workspace 工具
 
