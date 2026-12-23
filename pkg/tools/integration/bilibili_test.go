@@ -8,7 +8,18 @@ import (
 	"testing"
 )
 
+func installFakeCLI(t *testing.T, name string) {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatalf("write fake %s: %v", name, err)
+	}
+	t.Setenv("PATH", dir)
+}
+
 func TestBilibiliReadActionsAllowedInGroup(t *testing.T) {
+	installFakeCLI(t, bilibiliCLIName)
 	tool := NewBilibiliTool(t.TempDir())
 	var gotArgs []string
 	tool.run = func(_ context.Context, _ string, args []string, _ cliExecOptions) (cliCommandResult, error) {
@@ -54,6 +65,7 @@ func TestBilibiliWriteActionsRejectedInGroup(t *testing.T) {
 }
 
 func TestBilibiliPrivateWriteAndConfirm(t *testing.T) {
+	installFakeCLI(t, bilibiliCLIName)
 	tool := NewBilibiliTool(t.TempDir())
 	var gotArgs []string
 	tool.run = func(_ context.Context, _ string, args []string, _ cliExecOptions) (cliCommandResult, error) {
@@ -76,6 +88,7 @@ func TestBilibiliPrivateWriteAndConfirm(t *testing.T) {
 }
 
 func TestBilibiliAudioOutputStaysInWorkspace(t *testing.T) {
+	installFakeCLI(t, bilibiliCLIName)
 	workspace := t.TempDir()
 	tool := NewBilibiliTool(workspace)
 	var gotArgs []string
@@ -103,6 +116,7 @@ func TestBilibiliAudioOutputStaysInWorkspace(t *testing.T) {
 }
 
 func TestBilibiliCookieLoginWritesAndVerifiesCredential(t *testing.T) {
+	installFakeCLI(t, bilibiliCLIName)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	tool := NewBilibiliTool(t.TempDir())
@@ -140,6 +154,7 @@ func TestBilibiliCookieLoginWritesAndVerifiesCredential(t *testing.T) {
 }
 
 func TestBilibiliCookieLoginRestoresOnValidationFailure(t *testing.T) {
+	installFakeCLI(t, bilibiliCLIName)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	tool := NewBilibiliTool(t.TempDir())

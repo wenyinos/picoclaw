@@ -8,7 +8,18 @@ import (
 	"testing"
 )
 
+func installFakeXhsCLI(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, xiaohongshuCLIName)
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatalf("write fake xhs: %v", err)
+	}
+	t.Setenv("PATH", dir)
+}
+
 func TestXiaohongshuReadActionsAllowedInGroup(t *testing.T) {
+	installFakeXhsCLI(t)
 	tool := NewXiaohongshuTool(t.TempDir())
 	var gotArgs []string
 	tool.run = func(_ context.Context, _ string, args []string, _ cliExecOptions) (cliCommandResult, error) {
@@ -51,6 +62,7 @@ func TestXiaohongshuWriteActionsRejectedInGroup(t *testing.T) {
 }
 
 func TestXiaohongshuPostValidatesWorkspaceImages(t *testing.T) {
+	installFakeXhsCLI(t)
 	workspace := t.TempDir()
 	img := filepath.Join(workspace, "pic.png")
 	if err := os.WriteFile(img, []byte("png"), 0o600); err != nil {
@@ -85,6 +97,7 @@ func TestXiaohongshuPostValidatesWorkspaceImages(t *testing.T) {
 }
 
 func TestXiaohongshuCookieLoginWritesAndVerifiesCookies(t *testing.T) {
+	installFakeXhsCLI(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	tool := NewXiaohongshuTool(t.TempDir())
