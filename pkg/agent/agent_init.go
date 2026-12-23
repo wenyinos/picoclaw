@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -412,6 +413,21 @@ func registerSharedTools(
 			}
 		}
 
+		if cfg.Tools.IsToolEnabled("bilibili") {
+			bilibiliTool := tools.NewBilibiliTool(agent.Workspace)
+			bilibiliTool.SetNotifyCallback(func(ctx context.Context, channel, chatID, content string) error {
+				return al.sendLoginNotification(ctx, channel, chatID, content)
+			})
+			agent.Tools.Register(bilibiliTool)
+		}
+		if cfg.Tools.IsToolEnabled("xiaohongshu") {
+			xiaohongshuTool := tools.NewXiaohongshuTool(agent.Workspace)
+			xiaohongshuTool.SetNotifyCallback(func(ctx context.Context, channel, chatID, content string) error {
+				return al.sendLoginNotification(ctx, channel, chatID, content)
+			})
+			agent.Tools.Register(xiaohongshuTool)
+		}
+
 		if ttsProvider != nil {
 			sendTTSTool := tools.NewSendTTSTool(ttsProvider, nil)
 			sendTTSTool.SetChannelGate(al.voiceChannelGate)
@@ -581,6 +597,24 @@ func registerSharedTools(
 
 		warnOnUnknownAgentToolDeclarations(agentID, agent.Workspace, agent.Definition, agent.Tools)
 	}
+}
+
+// sendLoginNotification delivers a fixed CLI login result notice to the
+// originating chat without waking the model.
+func (al *AgentLoop) sendLoginNotification(ctx context.Context, channel, chatID, content string) error {
+	if al == nil || strings.TrimSpace(channel) == "" || strings.TrimSpace(chatID) == "" || strings.TrimSpace(content) == "" {
+		return fmt.Errorf("login notification target is incomplete")
+	}
+	msg := bus.OutboundMessage{
+		Channel: channel,
+		ChatID:  chatID,
+		Context: bus.NewOutboundContext(channel, chatID, ""),
+		Content: content,
+	}
+	if al.channelManager != nil {
+		return al.channelManager.SendMessage(ctx, msg)
+	}
+	return al.bus.PublishOutbound(ctx, msg)
 }
 
 // voiceChannelGate applies the trusted channel-level checks for voice output.

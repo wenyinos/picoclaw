@@ -41,6 +41,8 @@ type (
 	ZhihuSiteSearchTool     = integrationtools.ZhihuSiteSearchTool
 	ZhihuHotlistTool        = integrationtools.ZhihuHotlistTool
 	ZhihuZhidaTool          = integrationtools.ZhihuZhidaTool
+	BilibiliTool            = integrationtools.BilibiliTool
+	XiaohongshuTool         = integrationtools.XiaohongshuTool
 )
 
 func NewMCPTool(manager MCPManager, serverName string, tool *mcp.Tool) *MCPTool {
@@ -116,6 +118,14 @@ func NewZhihuHotlistTool(secret, baseURL, proxy string) (*ZhihuHotlistTool, erro
 
 func NewZhihuZhidaTool(secret, baseURL, proxy string) (*ZhihuZhidaTool, error) {
 	return integrationtools.NewZhihuZhidaTool(secret, baseURL, proxy)
+}
+
+func NewBilibiliTool(workspace string) *BilibiliTool {
+	return integrationtools.NewBilibiliTool(workspace)
+}
+
+func NewXiaohongshuTool(workspace string) *XiaohongshuTool {
+	return integrationtools.NewXiaohongshuTool(workspace)
 }
 
 func NewAPIKeyPool(keys []string) *APIKeyPool {
