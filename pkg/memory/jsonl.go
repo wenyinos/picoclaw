@@ -88,6 +88,11 @@ type JSONLStore struct {
 	flushWG     sync.WaitGroup
 	closeOnce   sync.Once
 	closed      atomic.Bool
+
+	// writeMu drains every addMsg call before Close starts its final flush,
+	// so a writer that passed the closed check cannot add a new pending key
+	// after flushAll already ranged over the map.
+	writeMu sync.RWMutex
 }
 
 // NewJSONLStore creates a new JSONL-backed store rooted at dir.
@@ -227,11 +232,13 @@ func (s *JSONLStore) ListSessions() []string {
 // Close stops the flush worker and writes every queued message to disk.
 func (s *JSONLStore) Close() error {
 	s.closeOnce.Do(func() {
+		s.writeMu.Lock()
 		s.closed.Store(true)
 		close(s.stopCh)
 		s.flushWG.Wait()
 		s.flushAll()
 		unregisterStore(s)
+		s.writeMu.Unlock()
 	})
 	return nil
 }

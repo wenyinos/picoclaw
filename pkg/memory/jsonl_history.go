@@ -143,6 +143,8 @@ func (s *JSONLStore) addMsg(sessionKey string, msg providers.Message) error {
 		now := time.Now()
 		msg.CreatedAt = &now
 	}
+	s.writeMu.RLock()
+	defer s.writeMu.RUnlock()
 	if s.closed.Load() {
 		return s.addMsgSync(sessionKey, msg)
 	}
