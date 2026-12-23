@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -22,6 +23,20 @@ const (
 	cliMaxLLMRunes    = 24000
 )
 
+// cliUserHomeDir returns the current OS user's home. os.UserHomeDir relies on
+// $HOME; systemd user managers normally inject it even with linger, but if a
+// unit unsets HOME fall back to the passwd/NSS record so user-level uv paths
+// still resolve.
+func cliUserHomeDir() string {
+	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+		return home
+	}
+	if current, err := user.Current(); err == nil && strings.TrimSpace(current.HomeDir) != "" {
+		return current.HomeDir
+	}
+	return ""
+}
+
 // cliCandidateDirs returns the extra directories where uv tool install puts
 // CLI entrypoints when the gateway runs under systemd with a minimal PATH.
 func cliCandidateDirs() []string {
@@ -29,7 +44,7 @@ func cliCandidateDirs() []string {
 	if xdg := strings.TrimSpace(os.Getenv("XDG_BIN_HOME")); xdg != "" {
 		dirs = append(dirs, xdg)
 	}
-	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+	if home := cliUserHomeDir(); home != "" {
 		dirs = append(dirs, filepath.Join(home, ".local", "bin"))
 		dirs = append(dirs, filepath.Join(home, ".local", "share", "uv", "tools", "bin"))
 	}
