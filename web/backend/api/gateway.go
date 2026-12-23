@@ -335,6 +335,12 @@ func computeConfigSignature(cfg *config.Config) string {
 	if cfg.Tools.GroupFile.Enabled {
 		toolSignatures = append(toolSignatures, "group_file")
 	}
+	if cfg.Tools.Bilibili.Enabled {
+		toolSignatures = append(toolSignatures, "bilibili")
+	}
+	if cfg.Tools.Xiaohongshu.Enabled {
+		toolSignatures = append(toolSignatures, "xiaohongshu")
+	}
 	if cfg.Tools.ZhihuKnowledge.Enabled {
 		toolSignatures = append(toolSignatures, "zhihu_knowledge")
 	}
@@ -406,7 +412,8 @@ func computeConfigSignature(cfg *config.Config) string {
 		"group_history", "group_file",
 		"spawn", "spawn_status", "subagent", "load_image", "i2c", "spi",
 		"serial", "zhihu_knowledge", "zhihu_tools", "zhihu_site_search",
-		"zhihu_hotlist", "zhihu_zhida", "tool_search_tool_regex", "tool_search_tool_bm25",
+		"zhihu_hotlist", "zhihu_zhida", "bilibili", "xiaohongshu",
+		"tool_search_tool_regex", "tool_search_tool_bm25",
 	} {
 		private, group, _ := cfg.Tools.ChatScopeForTool(name)
 		scopeParts = append(scopeParts, name+"="+strconv.FormatBool(private)+"/"+strconv.FormatBool(group))

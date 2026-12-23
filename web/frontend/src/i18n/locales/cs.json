@@ -796,7 +796,9 @@
           "requires_mcp_discovery": "Nejprve aktivujte `tools.mcp.discovery`, aby byly nástroje MCP discovery dostupné.",
           "requires_web_search_provider": "Nakonfigurujte alespoň jednoho připraveného externího providera webového vyhledávání.",
           "requires_search_provider": "Před použitím web_search nakonfigurujte a povolte Tavily, SerpAPI, DeepSeek Search nebo Zhihu Search.",
-          "requires_tts_provider": "Před použitím send_tts nakonfigurujte a povolte poskytovatele MiMo nebo Qwen-Audio-TTS na stránce Hlas."
+          "requires_tts_provider": "Před použitím send_tts nakonfigurujte a povolte poskytovatele MiMo nebo Qwen-Audio-TTS na stránce Hlas.",
+          "requires_bili_cli": "Před použitím nástroje bilibili nainstalujte příkaz `bili` (`uv tool install bilibili-cli`) a zajistěte, aby byl v PATH.",
+          "requires_xhs_cli": "Před použitím nástroje xiaohongshu nainstalujte příkaz `xhs` (`uv tool install xiaohongshu-cli`) a zajistěte, aby byl v PATH."
         },
         "group_history": {
           "tab": "Historie skupin",

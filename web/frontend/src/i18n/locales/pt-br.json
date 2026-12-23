@@ -796,7 +796,9 @@
           "requires_mcp_discovery": "Habilite `tools.mcp.discovery` antes que as ferramentas de descoberta MCP fiquem disponíveis.",
           "requires_web_search_provider": "Configure ao menos um provedor externo de pesquisa web pronto para uso.",
           "requires_search_provider": "Configure e ative Tavily, SerpAPI, DeepSeek Search ou Zhihu Search antes de usar web_search.",
-          "requires_tts_provider": "Configure e ative um provedor MiMo ou Qwen-Audio-TTS na página de Voz antes de usar send_tts."
+          "requires_tts_provider": "Configure e ative um provedor MiMo ou Qwen-Audio-TTS na página de Voz antes de usar send_tts.",
+          "requires_bili_cli": "Instale o comando `bili` (`uv tool install bilibili-cli`) e garanta que esteja no PATH antes de usar a ferramenta bilibili.",
+          "requires_xhs_cli": "Instale o comando `xhs` (`uv tool install xiaohongshu-cli`) e garanta que esteja no PATH antes de usar a ferramenta xiaohongshu."
         },
         "group_history": {
           "tab": "Histórico de grupo",

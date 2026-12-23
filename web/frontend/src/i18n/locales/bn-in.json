@@ -796,7 +796,9 @@
           "requires_mcp_discovery": "MCP আবিষ্কার টুল উপলব্ধ হওয়ার আগে `tools.mcp.discovery` সক্ষম করুন।",
           "requires_web_search_provider": "কমপক্ষে একটি প্রস্তুত বাহ্যিক ওয়েব-অনুসন্ধান প্রোভাইডার কনফিগার করুন।",
           "requires_search_provider": "web_search ব্যবহারের আগে Tavily, SerpAPI, DeepSeek Search বা Zhihu Search কনফিগার ও সক্রিয় করুন।",
-          "requires_tts_provider": "send_tts ব্যবহারের আগে ভয়েস পেজে একটি MiMo বা Qwen-Audio-TTS প্রোভাইডার কনফিগার ও সক্রিয় করুন।"
+          "requires_tts_provider": "send_tts ব্যবহারের আগে ভয়েস পেজে একটি MiMo বা Qwen-Audio-TTS প্রোভাইডার কনফিগার ও সক্রিয় করুন।",
+          "requires_bili_cli": "bilibili টুল ব্যবহারের আগে `bili` কমান্ড ইনস্টল করুন (`uv tool install bilibili-cli`) এবং PATH-এ আছে নিশ্চিত করুন।",
+          "requires_xhs_cli": "xiaohongshu টুল ব্যবহারের আগে `xhs` কমান্ড ইনস্টল করুন (`uv tool install xiaohongshu-cli`) এবং PATH-এ আছে নিশ্চিত করুন।"
         },
         "group_history": {
           "tab": "গ্রুপ ইতিহাস",

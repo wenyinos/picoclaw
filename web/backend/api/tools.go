@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os/exec"
 	"runtime"
 	"strings"
 
@@ -201,6 +202,18 @@ var toolCatalog = []toolCatalogEntry{
 		Description: "Synthesize an MP3 voice reply and send it to the active chat when voice is enabled for that channel.",
 		Category:    "communication",
 		ConfigKey:   "send_tts",
+	},
+	{
+		Name:        "bilibili",
+		Description: "Bilibili account and content via the 'bili' command (install with `uv tool install bilibili-cli`). Credentials are managed by the CLI. Reads work in private and group chats; login/logout and writes are private-chat only.",
+		Category:    "web",
+		ConfigKey:   "bilibili",
+	},
+	{
+		Name:        "xiaohongshu",
+		Description: "Xiaohongshu account and content via the 'xhs' command (install with `uv tool install xiaohongshu-cli`). Credentials are managed by the CLI. Reads work in private and group chats; login/logout and writes are private-chat only.",
+		Category:    "web",
+		ConfigKey:   "xiaohongshu",
 	},
 	{
 		Name:        "zhihu_knowledge",
@@ -406,6 +419,24 @@ func buildToolSupport(cfg *config.Config) []toolSupportItem {
 					status = "enabled"
 				}
 			}
+		case "bilibili":
+			if cfg.Tools.IsToolEnabled(entry.ConfigKey) {
+				if _, err := exec.LookPath("bili"); err != nil {
+					status = "blocked"
+					reasonCode = "requires_bili_cli"
+				} else {
+					status = "enabled"
+				}
+			}
+		case "xiaohongshu":
+			if cfg.Tools.IsToolEnabled(entry.ConfigKey) {
+				if _, err := exec.LookPath("xhs"); err != nil {
+					status = "blocked"
+					reasonCode = "requires_xhs_cli"
+				} else {
+					status = "enabled"
+				}
+			}
 		case "i2c", "spi":
 			status, reasonCode = resolveHardwareToolSupport(cfg.Tools.IsToolEnabled(entry.ConfigKey))
 		case "serial":
@@ -538,6 +569,10 @@ func applyToolState(cfg *config.Config, toolName string, enabled bool) error {
 		cfg.Tools.ZhihuHotlist.Enabled = enabled
 	case "zhihu_zhida":
 		cfg.Tools.ZhihuZhida.Enabled = enabled
+	case "bilibili":
+		cfg.Tools.Bilibili.Enabled = enabled
+	case "xiaohongshu":
+		cfg.Tools.Xiaohongshu.Enabled = enabled
 	case "find_skills":
 		cfg.Tools.FindSkills.Enabled = enabled
 		if enabled {

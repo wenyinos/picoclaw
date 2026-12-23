@@ -865,7 +865,9 @@
           "requires_mcp_discovery": "需要先启用 `tools.mcp.discovery`，MCP 发现工具才会可用。",
           "requires_web_search_provider": "请至少配置一个可用的外部网络搜索 provider。",
           "requires_tts_provider": "请先在“语音”页配置并启用 MiMo 或 Qwen-Audio-TTS，再使用 send_tts。",
-          "requires_search_provider": "请先配置并启用 Tavily、SerpAPI、DeepSeek 搜索或知乎全网搜索，再使用 web_search。"
+          "requires_search_provider": "请先配置并启用 Tavily、SerpAPI、DeepSeek 搜索或知乎全网搜索，再使用 web_search。",
+          "requires_bili_cli": "请先安装 `bili` 命令行工具（`uv tool install bilibili-cli`）并确保在 PATH 中，再使用 bilibili 工具。",
+          "requires_xhs_cli": "请先安装 `xhs` 命令行工具（`uv tool install xiaohongshu-cli`）并确保在 PATH 中，再使用 xiaohongshu 工具。"
         },
         "group_history": {
           "tab": "群聊记录",
