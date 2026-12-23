@@ -1,9 +1,30 @@
 # 变更日志
 
-## 未发布
+## v1.2.5
 
-- 新增可选的 `bilibili` 与 `xiaohongshu` 工具：分别封装本机 `bili` / `xhs` 命令行（默认禁用，工具卡片可开启；卡片说明需先 `uv tool install bilibili-cli` / `xiaohongshu-cli`），群聊只读、私聊可登录与写入；本地文件仅接受工作区相对路径，删除类需 `confirm=true`。
-- 支持 `login` 的二维码登录（聊天窗口返回二维码 PNG，后台轮询后发固定通知，同一时间仅一个登录进程）与 Cookie 登录（模型转发用户粘贴内容，写入 CLI 自己的凭证文件并校验后保存）；凭证由命令行工具自行管理，不新增配置字段或数据库改动。新增 5 语言状态文案与工具页阻塞原因（`requires_bili_cli` / `requires_xhs_cli`）。
+1.2.5 新增可选的 `bilibili` 与 `xiaohongshu` 本机命令行集成工具，并明确服务端需安装的外部组件。主库 Schema 保持 v4、配置 Schema 保持 v3，无需数据库迁移；旧 `config.json` 可直接加载，未删除或重命名任何已发布 JSON 配置字段，未新增 Go/前端依赖或 SILK 出站。完整说明见 [1.2.5 发布说明](docs/releases/v1.2.5.md)。
+
+### 新增工具
+
+- **`bilibili`**（封装 `bili`，`uv tool install bilibili-cli`）与 **`xiaohongshu`**（封装 `xhs`，`uv tool install xiaohongshu-cli`）默认禁用；后台工具页各有一张卡片，对应命令不在 `PATH` 时显示阻塞原因 `requires_bili_cli` / `requires_xhs_cli`，描述写明需先安装命令行工具。
+- 工具内部用 `os/exec` 直接调用 CLI，不经过 `exec` 工具、不拼接 shell；参数按白名单构造。只读动作在私聊和群聊均可用；登录/退出及所有写动作仅私聊，删除类动作需 `confirm=true`。
+- 本地文件参数限制在 workspace 内，拒绝绝对路径、`~`、`..` 与符号链接逃逸；`bilibili audio` 输出固定到 `<workspace>/media/bilibili-audio-*`。`bilibili audio` 默认切分模式需选装 PyAV（`uv tool install 'bilibili-cli[audio]'`），`no_split` 不需要。
+- `login` 支持 `method=qrcode`（二维码 PNG 发到当前聊天，后台轮询最长约 4 分钟，结束后发固定通知、不唤醒模型；全局同一时间仅一个登录进程）与 `method=cookies`（模型转发用户粘贴的 Cookie，原子写入 `~/.bilibili-cli/credential.json` 或 `~/.xiaohongshu-cli/cookies.json`，再用 `status` 校验，失败恢复旧文件）。凭证由 CLI 管理，工具结果与日志不回显凭证。
+- 后台配置签名纳入两个工具开关；5 语言（en/zh/pt-BR/bn-IN/cs）补齐状态文案；支持 `PICOCLAW_TOOLS_BILIBILI_*` / `PICOCLAW_TOOLS_XIAOHONGSHU_*` 环境变量前缀。
+- 新增 6 笔提交（配置、公共 CLI 执行/解析与登录锁、两个工具动作、宿主固定通知接线、后台卡片/状态/签名、文档与站点），并补充配置/工具/API/五语言相关单测。
+
+### 升级
+
+- 主库 Schema 仍为 v4，配置 Schema 仍为 v3；无需数据库迁移。
+- 服务端安装 `bili` / `xhs` 命令并将 uv 工具 bin 目录加入 gateway 的 `PATH`，再到「工具」页开启对应卡片；默认禁用状态下不会触发任何 CLI。
+- 已有的 `config.json` 直接加载；新字段缺失时保持禁用默认值。
+- 需要 `bilibili audio` 默认切分时安装 `uv tool install 'bilibili-cli[audio]'`；不需要浏览器、Camoufox、Xvfb、ffmpeg 或其他 Python 包。
+
+### 验证
+
+- `go test -tags 'stdjson,goolm' ./pkg/config ./pkg/tools/integration ./pkg/tools ./pkg/agent ./web/backend/api -count=1` 通过。
+- 前端 `pnpm run lint`、`pnpm run build` 通过；`make lint-docs`、`cd site && npm run build` 通过。
+- 真实只读冒烟：通过工具代码调用 `bili hot` / `bili search` 成功返回结构化 JSON；`xhs status` / `xhs search` 在未登录环境返回 `not_authenticated` 明确错误；小红书无头扫码流程能输出二维码 URL 标记并按预期轮询。
 
 ## v1.2.0
 

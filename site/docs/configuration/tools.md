@@ -573,7 +573,7 @@ Two opt-in tools wrap locally installed command-line programs. Both are disabled
 | `tools.bilibili.enabled` | `false` | Enable the `bilibili` tool (`uv tool install bilibili-cli`) |
 | `tools.xiaohongshu.enabled` | `false` | Enable the `xiaohongshu` tool (`uv tool install xiaohongshu-cli`) |
 
-- The CLI owns its credentials (`~/.bilibili-cli/credential.json`, `~/.xiaohongshu-cli/cookies.json`, `0700`/`0600`). `login` accepts `method=qrcode` (sends a QR PNG to chat, polls in the background up to ~4 minutes and reports a fixed notice without waking the model) or `method=cookies` (writes the model-forwarded user cookie string and verifies it with `status`).
+- The CLI owns its credentials (`~/.bilibili-cli/credential.json`, `~/.xiaohongshu-cli/cookies.json`, `0700`/`0600`). `login` accepts `method=qrcode` (sends a QR PNG to chat, polls in the background up to ~4 minutes and reports a fixed notice without waking the model; one global login process) or `method=cookies` (writes the model-forwarded user cookie string and verifies it with `status`). Install the commands first (`uv tool install bilibili-cli` and `uv tool install xiaohongshu-cli`); `bilibili audio` default splitting additionally needs `uv tool install 'bilibili-cli[audio]'` (PyAV). No browser, Camoufox, Xvfb or ffmpeg is required.
 - Reads work in private and group chats; login/logout and all write or delete actions are private-chat only. Destructive actions require `confirm=true`. Local file arguments must stay inside the workspace; `bilibili audio` writes under `<workspace>/media/bilibili-audio-*`.
 - Only one login/QR process runs at a time; cookies, QR URLs and saved credentials never appear in tool results or logs.
 

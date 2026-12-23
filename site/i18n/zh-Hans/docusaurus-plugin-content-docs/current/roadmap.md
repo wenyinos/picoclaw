@@ -5,7 +5,14 @@ title: 路线图与边界
 
 # 路线图与边界
 
-本页区分 1.2.0 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 起的记忆能力全部为 opt-in、默认关闭。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；其 5.13.0 渠道能力面是对齐目标，不是运行时依赖。
+本页区分 1.2.5 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 起的记忆能力全部为 opt-in、默认关闭。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；其 5.13.0 渠道能力面是对齐目标，不是运行时依赖。
+
+## 1.2.5 已交付
+
+- **可选 CLI 集成**：`bilibili`（`bili`，`uv tool install bilibili-cli`）与 `xiaohongshu`（`xhs`，`uv tool install xiaohongshu-cli`）工具默认禁用，卡片显示 `requires_bili_cli` / `requires_xhs_cli` 阻塞原因。
+- **访问边界**：私聊与群聊可读，登录/退出与写入仅私聊，删除类需 `confirm=true`；本地路径限制在 workspace 内，`bilibili audio` 输出到 `<workspace>/media/bilibili-audio-*`（默认切分另需可选 `bilibili-cli[audio]` PyAV）。
+- **登录**：二维码 PNG 发到聊天并后台轮询、结束后发固定通知（不唤醒模型、全局仅一个登录进程）；或把粘贴的 Cookie 写入 CLI 自己的凭证文件并用 `status` 校验。
+- 主库 Schema v4、配置 Schema v3 不变；未新增 Go/前端依赖，无需数据库迁移。
 
 ## 1.2.0 已交付
 

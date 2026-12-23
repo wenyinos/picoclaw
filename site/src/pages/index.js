@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '1.2.0',
+    value: '1.2.5',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -35,30 +35,30 @@ const releaseHighlights = [
   {
     number: '01',
     titleId: 'release.backup-verified.title',
-    title: 'Security & concurrency hardening',
+    title: 'Optional CLI tools',
     bodyId: 'release.backup-verified.body',
-    body: 'Multi-bot redaction, IPAllowlist ordering, ExecTool auth and process-group timeouts, proxy DNS SSRF protection, Seahorse summary DAG fixes, unified Memory API governance, zero deadlocks/closed-channel panics, and fail-closed resourcelock.',
+    body: 'New bilibili (bili) and xiaohongshu (xhs) tools default off, show requires_bili_cli / requires_xhs_cli until the CLI is on PATH, and run fixed argv directly with no shell or exec-tool path.',
   },
   {
     number: '02',
     titleId: 'release.full-migration.title',
-    title: 'Performance & smaller bundle',
+    title: 'Chat boundaries & paths',
     bodyId: 'release.full-migration.body',
-    body: 'Zero-allocation vector cosine scanning, lower-complexity applyMMR, single-pass LoadConfig parsing, and YAML-free ContextBuilder hot path. Frontend lazy-loads 5 locales and trims highlighting, shrinking the entry bundle from 956.26 kB to 561.73 kB (173.26 kB gzip, ~41% smaller).',
+    body: 'Read actions work in private and group chats; login/logout and all writes are private-chat only; deletes require confirm=true. Local file arguments stay inside the workspace and bilibili audio writes under media/bilibili-audio-*.',
   },
   {
     number: '03',
     titleId: 'release.restore-safety.title',
-    title: 'Modular refactor & 5-locale parity',
+    title: 'QR and cookie login',
     bodyId: 'release.restore-safety.body',
-    body: '19 oversized Go files (1,000+ lines each) split into 61 cohesive same-package modules. Large frontend pages modularized with zero window.confirm calls, a shared <LanguageSwitcher />, and check-i18n.mjs validating 1,442 keys across 5 locales.',
+    body: 'login method=qrcode sends a QR PNG to chat and polls in the background with a fixed notice (no model wake-up, one global process); method=cookies writes pasted cookies to CLI-owned credential files and verifies with status.',
   },
   {
     number: '04',
     titleId: 'release.backup-policy.title',
-    title: 'Strict CI, lint & native tests',
+    title: 'Deployment components & safeguards',
     bodyId: 'release.backup-policy.body',
-    body: 'Zero go vet warnings (7 copylocks fixed), high-value golangci-lint issues cleared with ineffassign enabled, CI hardened with -race/format/audit/release gates, plus new pkg/tokenizer and zero-dependency Node native frontend unit tests (34 cases).',
+    body: 'Install bili and xhs with uv tool install; optional bilibili-cli[audio] adds PyAV only for audio splitting. No browser, Camoufox, Xvfb or ffmpeg is required. Schema v4/config v3 stay unchanged with no new Go or frontend dependencies.',
   },
 ];
 
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 1.2.0: security and concurrency hardening, performance and 41% smaller frontend bundle, modular Go/React refactor with 5-locale parity, and strict CI/lint gates. Schema v4 and config schema v3 unchanged."
+      description="PicoClaw 1.2.5: optional bilibili and xiaohongshu CLI integrations with group read-only limits, private login/write gates, QR PNG login and cookie login, plus the 1.2.0 security/concurrency, performance and modular refactor baseline. Schema v4 and config schema v3 unchanged."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v1.2.0 · Current stable</Translate>
+            <Translate id="homepage.badge">v1.2.5 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,16 +251,18 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 1.2.0</Translate>
+                <Translate id="release.title">New in 1.2.5</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  1.2.0 strengthens security and concurrency, speeds up hot
-                  paths and cuts the frontend entry bundle by ~41%, splits
-                  oversized Go and React modules with 5-locale parity, and
-                  enforces strict CI, lint and native unit tests. Memory schema
-                  v4 and config schema v3 are unchanged; no migration is
-                  required and existing config.json files load directly.
+                  1.2.5 adds optional bilibili and xiaohongshu tools that wrap
+                  locally installed bili and xhs CLI programs (disabled by
+                  default, with CLI availability status and tool cards), group
+                  read-only / private login and write gates, QR PNG login with
+                  background polling and cookie login to CLI-owned credentials.
+                  Memory schema v4 and config schema v3 are unchanged; no
+                  migration is required and existing config.json files load
+                  directly.
                 </Translate>
               </p>
             </div>
@@ -367,7 +369,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 1.2.0 release. The upstream project is sipeed/picoclaw.
+                the 1.2.5 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

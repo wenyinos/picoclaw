@@ -5,7 +5,16 @@ title: Changelog
 
 # Changelog
 
-## 1.2.0 — current stable
+## 1.2.5 — current stable
+
+1.2.5 adds two opt-in tools that wrap locally installed command-line programs: `bilibili` (`uv tool install bilibili-cli`, command `bili`) and `xiaohongshu` (`uv tool install xiaohongshu-cli`, command `xhs`). Memory schema stays **v4**, config schema stays **v3**, existing `config.json` files load directly, and no Go/frontend dependencies were added.
+
+- Both tools are disabled by default and appear as blocked (`requires_bili_cli` / `requires_xhs_cli`) until their CLI is on the gateway `PATH`; their cards state the install commands and manage private/group scope.
+- The tools run the CLI directly with fixed argv (no shell, not through `exec`). Read actions work in private and group chats; login/logout and all write/delete actions are private-chat only; destructive actions require `confirm=true`. Local file arguments must stay inside the workspace, and `bilibili audio` writes under `<workspace>/media/bilibili-audio-*`.
+- `login` supports `method=qrcode` (sends a QR PNG to the active chat, polls in the background for up to ~4 minutes and posts a fixed notice without waking the model; one login process globally) or `method=cookies` (writes the pasted cookie to the CLI-owned credential file and verifies with `status`).
+- The gateway host must install `bili` and `xhs`; `uv tool install 'bilibili-cli[audio]'` adds PyAV only for `bilibili audio` default splitting. No browser, Camoufox, Xvfb or ffmpeg is required; confirmed read-only smoke passed for `bili hot`/`bili search` and unauthenticated `xhs` paths.
+
+## 1.2.0 — previous stable
 
 1.2.0 hardens security and concurrency, optimizes hot paths and frontend bundle size, refactors oversized Go and React files with 5-locale parity, and tightens CI, lint and native unit tests. Memory schema remains **v4** and config schema remains **v3**; no database migration is required, existing `config.json` files load directly, and no published JSON config fields were removed or renamed.
 

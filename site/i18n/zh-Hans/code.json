@@ -1,6 +1,6 @@
 {
   "homepage.badge": {
-    "message": "v1.2.0 · 当前稳定版"
+    "message": "v1.2.5 · 当前稳定版"
   },
   "homepage.title": {
     "message": "PicoClaw"
@@ -30,34 +30,34 @@
     "message": "版本重点"
   },
   "release.title": {
-    "message": "1.2.0 新特性"
+    "message": "1.2.5 新特性"
   },
   "release.subtitle": {
-    "message": "1.2.0 完成安全并发加固、性能优化、代码模块化拆解、五语言校验和 CI/lint 门禁升级，并补齐了原生单测。主库 Schema v4、配置 Schema v3 保持不变，无需数据库迁移，旧 config.json 可直接加载。"
+    "message": "1.2.5 新增可选的 bilibili（bili）与 xiaohongshu（xhs）本机 CLI 工具：默认禁用，命令不在 PATH 时显示 requires_bili_cli / requires_xhs_cli；群聊只读、私聊登录与写入，删除需 confirm；二维码 PNG 发到聊天并后台轮询，或写入 Cookie 到 CLI 凭证文件并用 status 校验。主库 Schema v4、配置 Schema v3 保持不变，无需数据库迁移，旧 config.json 可直接加载。"
   },
   "release.matrix-media.title": {
     "message": "Matrix 加密媒体"
   },
   "release.matrix-media.body": {
-    "message": "图片、文件、音频、视频在上传前使用 AES-256-CTR 加密，并以 Matrix `file` 对象发送；加密房间内的明文媒体会被拒绝。"
+    "message": "bilibili（bili，uv tool install bilibili-cli）与 xiaohongshu（xhs，uv tool install xiaohongshu-cli）两个工具默认关闭，卡片显示 requires_bili_cli / requires_xhs_cli，命令安装并加入 PATH 后可在工具页开启。"
   },
   "release.matrix-inbound.title": {
     "message": "入站密文校验"
   },
   "release.matrix-inbound.body": {
-    "message": "下载的密文先校验 SHA-256，再解密后写入 MediaStore；`info.mimetype` 缺失时按文件名回退。"
+    "message": "只读动作在私聊和群聊均可用；登录/退出及所有写入仅限私聊，删除类动作需 confirm=true；本地文件参数限制在 workspace 内，bilibili audio 输出到 media/bilibili-audio-*。"
   },
   "release.matrix-boundary.title": {
     "message": "Schema 不变"
   },
   "release.matrix-boundary.body": {
-    "message": "1.0.1 保持 Schema v4、配置 Schema v3，旧 config.json 可直接加载；设备验证、密钥备份/SSSS 与交叉签名 UI 仍是后续项。"
+    "message": "login 的 method=qrcode 把二维码 PNG 发到聊天并后台轮询（不唤醒模型、全局仅一个登录进程）；method=cookies 把粘贴内容写入 CLI 自有凭证文件并用 status 校验。"
   },
   "release.parallel.title": {
     "message": "最大并行会话数"
   },
   "release.parallel.body": {
-    "message": "后台设置支持 1–8 个并行会话 turn：1 为全串行，2–8 允许不同会话并行，同一会话的消息仍串行。保存到 `agents.defaults.max_parallel_turns`，重启 Gateway 后生效。"
+    "message": "服务端需安装 bili 与 xhs（uv tool install bilibili-cli / xiaohongshu-cli）；bilibili audio 默认切分另需 uv tool install bilibili-cli[audio]（PyAV）。不需要浏览器、Camoufox、Xvfb 或 ffmpeg。"
   },
   "release.index.title": {
     "message": "手动创建索引"
@@ -279,7 +279,7 @@
     "message": "项目链接"
   },
   "community.body": {
-    "message": "本站文档对应 wenyinos/picoclaw fork 的 1.2.0 版本。上游项目为 sipeed/picoclaw。"
+    "message": "本站文档对应 wenyinos/picoclaw fork 的 1.2.5 版本。上游项目为 sipeed/picoclaw。"
   },
   "community.issues": {
     "message": "问题反馈"
@@ -674,28 +674,28 @@
     "message": "新增可选的 `run_program` 工具，用 argv 数组执行 allowlist 程序，不经过 shell；`exec` 仍是私聊 shell 维护脚本入口。"
   },
   "release.backup-verified.title": {
-    "message": "安全与并发加固"
+    "message": "可选 CLI 工具"
   },
   "release.backup-verified.body": {
-    "message": "安全与治理方面补齐多 Bot 脱敏、IPAllowlist 顺序、`ExecTool` 鉴权和进程组超时、代理 DNS SSRF、Seahorse 摘要 DAG 修复及 Memory API 统一治理。并发与锁方面清零死锁和闭通道 panic，并将 `resourcelock` 改为 fail-closed。"
+    "message": "新增默认关闭的 bilibili（bili）与 xiaohongshu（xhs）工具；命令不在 PATH 时卡片显示 requires_bili_cli / requires_xhs_cli，安装并加入 PATH 后可开启。"
   },
   "release.full-migration.title": {
-    "message": "性能与体积优化"
+    "message": "聊天边界与路径"
   },
   "release.full-migration.body": {
-    "message": "后端实现零分配向量余弦扫描和 `applyMMR` 降阶，`LoadConfig` 改为单次解析，`ContextBuilder` 热路径去掉 YAML。前端按 5 语言动态懒加载并精简高亮，入口主包由 `956.26 kB` 降至 `561.73 kB`（gzip `173.26 kB`，降幅约 41%）。"
+    "message": "只读动作在私聊和群聊均可用；登录/退出及所有写入仅限私聊，删除类需 confirm=true；本地文件参数限制在 workspace 内，bilibili audio 输出到 media/bilibili-audio-*。"
   },
   "release.restore-safety.title": {
-    "message": "架构拆分与五语言一致"
+    "message": "二维码与 Cookie 登录"
   },
   "release.restore-safety.body": {
-    "message": "19 个超千行 Go 文件同包拆分为 61 个内聚模块。前端将大页面拆分为模块并清零 `window.confirm`，统一复用 `<LanguageSwitcher />`，新增 `check-i18n.mjs` 静态校验（5 语言 1,442 keys）。"
+    "message": "login 的 method=qrcode 把二维码 PNG 发到聊天并后台轮询（不唤醒模型、全局仅一个登录进程）；method=cookies 把粘贴内容写入 CLI 自有凭证文件并用 status 校验。"
   },
   "release.backup-policy.title": {
-    "message": "严格门禁与原生单测"
+    "message": "部署组件与保障"
   },
   "release.backup-policy.body": {
-    "message": "`go vet` 0 告警（消除 7 处 `copylocks`），高价值 `golangci-lint` 清零并启用 `ineffassign`。CI 补齐 `-race`、格式、审计和发布硬门禁。新增 `pkg/tokenizer` 以及零新依赖的 Node 原生前端纯逻辑单测（34 用例）。"
+    "message": "服务端需安装 bili 与 xhs（uv tool install bilibili-cli / xiaohongshu-cli）；bilibili audio 默认切分另需 uv tool install bilibili-cli[audio]（PyAV）。不需要浏览器、Camoufox、Xvfb 或 ffmpeg。"
   },
   "release.silk.title": {
     "message": "SILK 语音条"

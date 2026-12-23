@@ -569,7 +569,7 @@ MCP 工具以 `mcp_<服务器名>_<工具名>` 的命名格式注册，与内置
 | `tools.bilibili.enabled` | `false` | 启用 `bilibili` 工具（`uv tool install bilibili-cli`） |
 | `tools.xiaohongshu.enabled` | `false` | 启用 `xiaohongshu` 工具（`uv tool install xiaohongshu-cli`） |
 
-- 凭证由 CLI 自行保存（`~/.bilibili-cli/credential.json`、`~/.xiaohongshu-cli/cookies.json`，目录 0700、文件 0600）。`login` 支持 `method=qrcode`（将二维码 PNG 发到聊天，后台轮询最长约 4 分钟，结束后发固定通知且不唤醒模型）或 `method=cookies`（写入模型转发的用户 Cookie，并通过 `status` 校验）。
+- 凭证由 CLI 自行保存（`~/.bilibili-cli/credential.json`、`~/.xiaohongshu-cli/cookies.json`，目录 0700、文件 0600）。`login` 支持 `method=qrcode`（将二维码 PNG 发到聊天，后台轮询最长约 4 分钟，结束后发固定通知且不唤醒模型；全局同一时间仅一个登录进程）或 `method=cookies`（写入模型转发的用户 Cookie，并通过 `status` 校验）。需先安装命令（`uv tool install bilibili-cli`、`uv tool install xiaohongshu-cli`）；`bilibili audio` 默认切分另需 `uv tool install 'bilibili-cli[audio]'`（PyAV）。不需要浏览器、Camoufox、Xvfb 或 ffmpeg。
 - 只读动作在私聊和群聊均可用；登录/退出及所有写入或删除动作仅限私聊。删除类动作需要 `confirm=true`。本地文件参数必须位于 workspace 内；`bilibili audio` 输出固定到 `<workspace>/media/bilibili-audio-*`。
 - 同一时间只允许一个登录/扫码进程；Cookie、二维码 URL 和已保存凭证不会出现在工具结果或日志中。
 

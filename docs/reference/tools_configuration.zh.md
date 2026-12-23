@@ -264,7 +264,7 @@ web:
 | `tools.bilibili.enabled` | bool | `false` | 启用 `bilibili` 工具 |
 | `tools.xiaohongshu.enabled` | bool | `false` | 启用 `xiaohongshu` 工具 |
 
-- 命令行需单独安装：`uv tool install bilibili-cli` 提供 `bili`；`uv tool install xiaohongshu-cli` 提供 `xhs`。请确保 uv 工具 bin 目录在 gateway 进程的 `PATH` 中。
+- 命令行需单独安装：`uv tool install bilibili-cli` 提供 `bili`；`uv tool install xiaohongshu-cli` 提供 `xhs`。请确保 uv 工具 bin 目录在 gateway 进程的 `PATH` 中。使用 `bilibili audio` 的默认切分模式时，还需选装 PyAV：`uv tool install 'bilibili-cli[audio]'`（`no_split=true` 不需要 `av`）。不需要浏览器、Camoufox、Xvfb、ffmpeg 或其他系统软件包。
 - 登录凭证由 CLI 自行保存（`~/.bilibili-cli/credential.json` 与 `~/.xiaohongshu-cli/cookies.json`，目录 0700、文件 0600）。PicoClaw 仅在用户选择 `login` 且 `method=cookies`、传入粘贴的 Cookie 时写入这些文件。
 - `login` 的 `method=qrcode` 会把二维码 PNG 发到当前聊天，并让 CLI 在后台继续轮询（最长约 4 分钟）；结束后只在该聊天发固定通知，不唤醒模型。同一时间只允许一个登录/扫码进程。
 - 聊天范围：只读动作（`status`、`whoami`、搜索/内容/信息流/资料等读取动作）在私聊和群聊均可用；`login`、`logout` 及所有写动作（点赞/投币/三连/取消关注/发动态/删动态/音频，以及小红书互动与发布动作）在群聊中被拒绝。

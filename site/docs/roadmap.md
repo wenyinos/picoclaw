@@ -5,11 +5,18 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 1.2.0 from what is explicitly not wired. A
+This page separates what is shipped in 1.2.5 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
 capability added since 0.9.15 is opt-in and off by default. `dsh-im` is the IM channel
 plugin for DeepSeek Harness (DSH), an external project; its 5.13.0 channel surface is
 the parity target, not a runtime dependency.
+
+## Shipped in 1.2.5
+
+- **Optional CLI integrations**: `bilibili` (`bili`, `uv tool install bilibili-cli`) and `xiaohongshu` (`xhs`, `uv tool install xiaohongshu-cli`) tools, disabled by default, with `requires_bili_cli` / `requires_xhs_cli` blocked state and tool cards.
+- **Access boundary**: reads in private and group chats; login/logout and writes private-chat only; deletes require `confirm=true`; local paths restricted to the workspace; `bilibili audio` writes under `<workspace>/media/bilibili-audio-*` (default split also needs optional `bilibili-cli[audio]` PyAV).
+- **Login**: QR PNG sent to chat with background polling and a fixed completion notice (no model wake-up; one global login process), or pasted cookies written to CLI-owned credential files and verified with `status`.
+- Schema v4 and config schema v3 unchanged; no new Go/frontend dependencies and no database migration.
 
 ## Shipped in 1.2.0
 

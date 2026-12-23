@@ -11,9 +11,9 @@ PicoClaw is a self-hosted personal AI assistant written in Go. It runs on a lapt
 home server or a small board, connects to the chat apps you already use, executes
 tools, and keeps a workspace you own.
 
-This documentation follows the **`wenyinos/picoclaw` fork** at release **1.2.0**. The
+This documentation follows the **`wenyinos/picoclaw` fork** at release **1.2.5**. The
 upstream project is [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw). The fork's
-0.7–1.2.0 version numbers are an independent release line and do not correspond to
+0.7–1.2.5 version numbers are an independent release line and do not correspond to
 upstream tags; upstream's latest release is v0.3.1.
 
 `dsh-im` refers to the IM channel plugin for DeepSeek Harness (DSH), an external
@@ -22,7 +22,7 @@ target; dsh-im is not a PicoClaw runtime dependency.
 
 ## Why this fork
 
-The 0.7–1.2.0 lines turn the memory V4 foundation into a governed, fail-closed memory
+The 0.7–1.2.5 lines turn the memory V4 foundation into a governed, fail-closed memory
 system and add the dsh-im IM capability surface:
 
 | Area | What you get |
@@ -36,30 +36,27 @@ system and add the dsh-im IM capability surface:
 | 📦 **Portable workspace** | Relative paths, `memory.db` + `forget-ledger.db` as a pair, no machine-specific absolute paths. |
 | 💾 **Backup and migration** | Verified memory archives and full-installation archives with queued restores, rollback copies and post-restore health. |
 
-## What's new in 1.2.0
+## What's new in 1.2.5
 
-1.2.0 focuses on security, concurrency, performance, modularization and strict
-verification while keeping memory schema **v4** and config schema **v3** unchanged.
-No database migration is required, existing `config.json` files load directly, and no
-published JSON config fields were removed or renamed.
+1.2.5 adds two optional local CLI tools while keeping the 1.2.0 security,
+concurrency, performance and engineering-quality baseline (memory schema **v4**,
+config schema **v3**, no migration, existing `config.json` loads directly).
 
-- **Security & concurrency hardening** — multi-bot redaction, `IPAllowlist`
-  ordering, `ExecTool` auth and process-group timeouts, proxy DNS SSRF
-  protection, Seahorse summary DAG fixes, unified Memory API governance, zero
-  deadlocks/closed-channel panics, and fail-closed `resourcelock`.
-- **Performance & smaller bundle** — zero-allocation vector cosine scanning,
-  lower-complexity `applyMMR`, single-pass `LoadConfig` parsing, and YAML-free
-  `ContextBuilder` hot path. Frontend lazy-loads 5 locales and trims highlighting,
-  shrinking the entry bundle from `956.26 kB` to `561.73 kB` (gzip `173.26 kB`, ~41%
-  smaller).
-- **Modular refactor & 5-locale parity** — 19 oversized Go files (1,000+ lines each)
-  split into 61 cohesive same-package modules; large frontend pages modularized with
-  zero `window.confirm` calls, a shared `<LanguageSwitcher />`, and `check-i18n.mjs`
-  validating 1,442 keys across 5 locales.
-- **Strict CI, lint & native tests** — zero `go vet` warnings (7 `copylocks` fixed),
-  high-value `golangci-lint` issues cleared with `ineffassign` enabled, CI hardened
-  with `-race`/format/audit/release gates, plus new `pkg/tokenizer` and zero-dependency
-  Node native frontend unit tests (34 cases).
+- **Optional CLI integrations** — `bilibili` (`bili`, `uv tool install bilibili-cli`)
+  and `xiaohongshu` (`xhs`, `uv tool install xiaohongshu-cli`) are disabled by
+  default; when the command is not on the gateway `PATH` the tool card shows
+  `requires_bili_cli` / `requires_xhs_cli` and the install hint.
+- **Scope and paths** — reads work in private and group chats; login/logout and all
+  writes are private-chat only; deletes require `confirm=true`; local file arguments
+  stay inside the workspace and `bilibili audio` writes under
+  `<workspace>/media/bilibili-audio-*` (default splitting needs the optional
+  `bilibili-cli[audio]` PyAV extra).
+- **Login** — QR PNG sent to chat with background polling and a fixed completion
+  notice (no model wake-up; one global login process), or pasted cookies written to
+  CLI-owned credential files and verified with `status`; credentials are never echoed.
+- **Runtime components** — install `bili` and `xhs` on the gateway host; no browser,
+  Camoufox, Xvfb or ffmpeg is needed. The 1.2.0 baseline capabilities and CI gates are
+  retained.
 
 ## What's new in 1.1.7
 

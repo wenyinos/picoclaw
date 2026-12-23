@@ -9,8 +9,8 @@ slug: /
 
 PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记本、家庭服务器或小板上，接入你常用的聊天应用，执行工具，并维护一个属于你的 workspace。
 
-本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.2.0** 版本。上游项目为
-[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。本 fork 的 0.7–1.2.0
+本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.2.5** 版本。上游项目为
+[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。本 fork 的 0.7–1.2.5
 版本号属于独立发布线，与上游 tag 不对应；上游最新 release 为 v0.3.1。
 
 `dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目。1.0.0 以其
@@ -18,7 +18,7 @@ PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记
 
 ## 这个分支的重点
 
-0.7–1.2.0 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统，并补齐 dsh-im 的
+0.7–1.2.5 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统，并补齐 dsh-im 的
 IM 能力面：
 
 | 领域 | 能力 |
@@ -32,14 +32,14 @@ IM 能力面：
 | 📦 **可迁移 workspace** | 相对路径、成对迁移 `memory.db` + `forget-ledger.db`，不写入机器相关绝对路径。 |
 | 💾 **备份与迁移** | 经过校验的记忆/整机归档，排队还原、回滚副本与恢复后健康检查。 |
 
-## 1.2.0 新特性
+## 1.2.5 新特性
 
-1.2.0 聚焦安全与并发加固、性能与体积优化、架构拆分与五语言一致，以及严格 CI/lint 门禁与原生单测。主库 Schema 保持 **v4**，配置 Schema 保持 **v3**，无需数据库迁移，旧 `config.json` 可直接加载，未删除或重命名任何已发布 JSON 配置字段。
+1.2.5 新增两个可选的 CLI 工具，并保留 1.2.0 的安全、并发、性能与工程质量基线（主库 Schema v4、配置 Schema v3，无需迁移）。
 
-- **安全与并发加固**：多 Bot 脱敏、IPAllowlist 顺序、`ExecTool` 鉴权/进程组超时、代理 DNS SSRF、Seahorse 摘要 DAG 修复、Memory API 统一治理、死锁/闭通道 panic 清零与 `resourcelock` fail-closed。
-- **性能与体积优化**：零分配向量余弦扫描、`applyMMR` 降阶、`LoadConfig` 单次解析、`ContextBuilder` 热路径去 YAML；前端 5 语言动态懒加载与精简高亮，入口主包 `956.26 kB` → `561.73 kB`（gzip `173.26 kB`，降幅约 41%）。
-- **架构拆分与五语言一致**：19 个超千行 Go 文件同包拆分为 61 个内聚模块；前端大页面模块化拆分、`window.confirm` 清零、共享 `<LanguageSwitcher />` 与 `check-i18n.mjs` 静态校验（5 语言 1,442 keys）。
-- **严格门禁与原生单测**：`go vet` 0 告警（消除 7 处 `copylocks`），高价值 `golangci-lint` 清零并启用 `ineffassign`。CI 补齐 `-race`/格式/审计/发布硬门禁，并新增 `pkg/tokenizer` 与零新依赖 Node 原生前端纯逻辑单测（34 用例）。
+- **可选 CLI 集成**：`bilibili`（`bili`，`uv tool install bilibili-cli`）与 `xiaohongshu`（`xhs`，`uv tool install xiaohongshu-cli`）默认禁用；命令不在 gateway 的 `PATH` 时工具卡片显示 `requires_bili_cli` / `requires_xhs_cli` 并提示安装。
+- **权限与路径**：群聊只读，登录/退出及所有写入仅限私聊，删除类需 `confirm=true`；本地文件参数限制在 workspace 内，`bilibili audio` 输出到 `<workspace>/media/bilibili-audio-*`（默认切分选装 `bilibili-cli[audio]` 的 PyAV）。
+- **登录**：二维码 PNG 发到聊天并后台轮询，结束后发固定通知且不唤醒模型（全局仅一个登录进程）；或把用户粘贴的 Cookie 写入 CLI 自有凭证文件并用 `status` 校验。凭证与日志不回显 Cookie。
+- **运行组件**：服务端安装 `bili` 与 `xhs` 即可，不需要浏览器、Camoufox、Xvfb 或 ffmpeg；保留 1.2.0 的既有能力与测试门禁。
 
 ## 1.1.7 新特性
 

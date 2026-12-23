@@ -301,7 +301,7 @@ Two opt-in tools wrap locally installed command-line programs (no Python code is
 | `tools.bilibili.enabled` | bool | `false` | Enable the `bilibili` tool |
 | `tools.xiaohongshu.enabled` | bool | `false` | Enable the `xiaohongshu` tool |
 
-- Install the CLIs separately: `uv tool install bilibili-cli` provides `bili`; `uv tool install xiaohongshu-cli` provides `xhs`. Ensure the uv tool bin directory is on `PATH` for the gateway process.
+- Install the CLIs separately: `uv tool install bilibili-cli` provides `bili`; `uv tool install xiaohongshu-cli` provides `xhs`. Ensure the uv tool bin directory is on `PATH` for the gateway process. For `bilibili audio` default splitting, also install the optional PyAV extra with `uv tool install 'bilibili-cli[audio]'` (`no_split=true` does not need `av`). No browser, Camoufox, Xvfb, ffmpeg or other system package is required.
 - The CLI owns its saved credential files (`~/.bilibili-cli/credential.json` and `~/.xiaohongshu-cli/cookies.json`, `0700`/`0600`). PicoClaw only writes them when the user chooses `login` with `method=cookies` and passes the pasted cookie string.
 - `login` with `method=qrcode` sends a QR PNG to the active chat and keeps the CLI polling in the background (up to 4 minutes). The result is reported with a fixed notice in that chat without waking the model. Only one login/QR process runs at a time.
 - Chat scope: read actions (`status`, `whoami`, search/read/content/feed/history/profile actions) work in private and group chats; `login`, `logout` and every write action (like/coin/triple/unfollow/dynamic-post/dynamic-delete/audio, and the Xiaohongshu interaction/creator actions) are rejected in group chats.

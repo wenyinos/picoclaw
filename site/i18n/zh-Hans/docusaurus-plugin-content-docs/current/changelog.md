@@ -5,7 +5,16 @@ title: 更新日志
 
 # 更新日志
 
-## 1.2.0（当前稳定版）
+## 1.2.5（当前稳定版）
+
+1.2.5 新增两个可选的本机命令行集成工具：`bilibili`（`uv tool install bilibili-cli`，命令 `bili`）与 `xiaohongshu`（`uv tool install xiaohongshu-cli`，命令 `xhs`）。主库 Schema 保持 **v4**、配置 Schema 保持 **v3**，旧 `config.json` 可直接加载，未新增 Go/前端依赖。
+
+- 两个工具默认禁用，对应命令不在 gateway 的 `PATH` 中时卡片显示阻塞原因 `requires_bili_cli` / `requires_xhs_cli`，并写明安装命令；卡片控制私聊/群聊范围。
+- 工具内部以固定参数直接调用 CLI（无 shell、不经过 `exec`）。只读动作在私聊和群聊均可用；登录/退出及所有写入或删除动作仅限私聊，删除类需 `confirm=true`。本地文件参数必须位于 workspace 内，`bilibili audio` 输出到 `<workspace>/media/bilibili-audio-*`。
+- `login` 支持 `method=qrcode`（将二维码 PNG 发到当前聊天，后台轮询最长约 4 分钟，结束后发固定通知、不唤醒模型；全局同一时间仅一个登录进程）或 `method=cookies`（写入用户粘贴的 Cookie 到 CLI 自己的凭证文件并用 `status` 校验）。
+- 服务端需安装 `bili` 与 `xhs`；仅 `bilibili audio` 默认切分时需要 `uv tool install 'bilibili-cli[audio]'` 安装 PyAV。不需要浏览器、Camoufox、Xvfb 或 ffmpeg。真实只读冒烟已确认 `bili hot`/`bili search` 正常，`xhs` 未登录路径返回明确的 `not_authenticated`。
+
+## 1.2.0（上一稳定版）
 
 1.2.0 聚焦安全与并发加固、性能与体积优化、架构拆分与五语言一致，以及严格 CI/lint 门禁与原生单测。主库 Schema 保持 **v4**，配置 Schema 保持 **v3**，无需数据库迁移，旧 `config.json` 可直接加载，未删除或重命名任何已发布 JSON 配置字段。
 
