@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os/exec"
 	"runtime"
 	"strings"
 
@@ -421,7 +420,7 @@ func buildToolSupport(cfg *config.Config) []toolSupportItem {
 			}
 		case "bilibili":
 			if cfg.Tools.IsToolEnabled(entry.ConfigKey) {
-				if _, err := exec.LookPath("bili"); err != nil {
+				if _, err := picotools.ResolveCLIBinary("bili"); err != nil {
 					status = "blocked"
 					reasonCode = "requires_bili_cli"
 				} else {
@@ -430,7 +429,7 @@ func buildToolSupport(cfg *config.Config) []toolSupportItem {
 			}
 		case "xiaohongshu":
 			if cfg.Tools.IsToolEnabled(entry.ConfigKey) {
-				if _, err := exec.LookPath("xhs"); err != nil {
+				if _, err := picotools.ResolveCLIBinary("xhs"); err != nil {
 					status = "blocked"
 					reasonCode = "requires_xhs_cli"
 				} else {

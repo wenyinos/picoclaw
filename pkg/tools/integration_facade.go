@@ -128,6 +128,12 @@ func NewXiaohongshuTool(workspace string) *XiaohongshuTool {
 	return integrationtools.NewXiaohongshuTool(workspace)
 }
 
+// ResolveCLIBinary finds a CLI command on PATH or in standard uv user-install
+// locations (~/.local/bin, ~/.local/share/uv/tools/bin).
+func ResolveCLIBinary(name string) (string, error) {
+	return integrationtools.ResolveCLIBinary(name)
+}
+
 func NewAPIKeyPool(keys []string) *APIKeyPool {
 	return integrationtools.NewAPIKeyPool(keys)
 }

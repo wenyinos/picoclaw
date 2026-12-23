@@ -22,6 +22,66 @@ const (
 	cliMaxLLMRunes    = 24000
 )
 
+// cliCandidateDirs returns the extra directories where uv tool install puts
+// CLI entrypoints when the gateway runs under systemd with a minimal PATH.
+func cliCandidateDirs() []string {
+	dirs := []string{}
+	if xdg := strings.TrimSpace(os.Getenv("XDG_BIN_HOME")); xdg != "" {
+		dirs = append(dirs, xdg)
+	}
+	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+		dirs = append(dirs, filepath.Join(home, ".local", "bin"))
+		dirs = append(dirs, filepath.Join(home, ".local", "share", "uv", "tools", "bin"))
+	}
+	return dirs
+}
+
+// cliSearchPath returns the process PATH augmented with user-level bin
+// directories, deduplicated and preserving order.
+func cliSearchPath() string {
+	parts := make([]string, 0, 6)
+	seen := make(map[string]struct{}, 6)
+	add := func(dir string) {
+		dir = strings.TrimSpace(dir)
+		if dir == "" {
+			return
+		}
+		if _, ok := seen[dir]; ok {
+			return
+		}
+		seen[dir] = struct{}{}
+		parts = append(parts, dir)
+	}
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		add(dir)
+	}
+	for _, dir := range cliCandidateDirs() {
+		add(dir)
+	}
+	return strings.Join(parts, string(os.PathListSeparator))
+}
+
+// ResolveCLIBinary finds a CLI command on PATH first, then in standard uv
+// user-install locations. The returned path is absolute so later execution
+// does not depend on the process PATH.
+func ResolveCLIBinary(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", errors.New("command name is empty")
+	}
+	if path, err := exec.LookPath(name); err == nil {
+		return path, nil
+	}
+	for _, dir := range cliCandidateDirs() {
+		candidate := filepath.Join(dir, name)
+		info, err := os.Stat(candidate)
+		if err == nil && !info.IsDir() && info.Mode().Perm()&0o111 != 0 {
+			return candidate, nil
+		}
+	}
+	return "", fmt.Errorf("%s not found on PATH or in ~/.local/bin; install it with uv tool install", name)
+}
+
 // cliCommandResult captures one CLI invocation.
 type cliCommandResult struct {
 	Stdout   string
@@ -72,9 +132,15 @@ func runCLI(ctx context.Context, binary string, args []string, opts cliExecOptio
 	if opts.Dir != "" {
 		cmd.Dir = opts.Dir
 	}
+	// The gateway is usually started by systemd with a minimal PATH. Append
+	// the user-level bin candidates to the child environment so the CLI and
+	// its own subprocesses resolve tools installed via uv into ~/.local/bin.
+	cmdEnv := os.Environ()
+	cmdEnv = append(cmdEnv, "PATH="+cliSearchPath())
 	if len(opts.Env) > 0 {
-		cmd.Env = append(os.Environ(), opts.Env...)
+		cmdEnv = append(cmdEnv, opts.Env...)
 	}
+	cmd.Env = cmdEnv
 	prepareCLIProcess(cmd)
 	cmd.Cancel = func() error { return terminateCLIProcessTree(cmd) }
 	cmd.WaitDelay = 2 * time.Second

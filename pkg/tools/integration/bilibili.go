@@ -52,7 +52,7 @@ func NewBilibiliTool(workspace string) *BilibiliTool {
 func (t *BilibiliTool) Name() string { return "bilibili" }
 
 func (t *BilibiliTool) Description() string {
-	return "Bilibili CLI integration (bili). Requires the 'bili' command from `uv tool install bilibili-cli` to be installed and on PATH; credentials are managed by the CLI. " +
+	return "Bilibili CLI integration (bili). Requires the 'bili' command from `uv tool install bilibili-cli` to be installed (PATH or uv user bin auto-detected); credentials are managed by the CLI. " +
 		"Read actions work in private and group chats; login/logout and all write actions are private-chat only. " +
 		"Actions: status, whoami, search, video, user, user-videos, hot, rank, feed, favorites, following, history, watch-later, my-dynamics, " +
 		"login (method=qrcode|cookies), logout, like, coin, triple, unfollow, dynamic-post, dynamic-delete, audio. " +
@@ -208,10 +208,18 @@ func (t *BilibiliTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 	return ErrorResult(fmt.Sprintf("unknown action %q", action))
 }
 
+func (t *BilibiliTool) resolveBinary() (string, error) {
+	return ResolveCLIBinary(t.binary)
+}
+
 func (t *BilibiliTool) runJSON(ctx context.Context, op string, args ...string) *ToolResult {
+	binary, err := t.resolveBinary()
+	if err != nil {
+		return ErrorResult(err.Error()).WithError(err)
+	}
 	argv := append(args, "--json")
-	res, err := t.run(ctx, t.binary, argv, cliExecOptions{Dir: t.workspace})
-	return cliResultToTool(op, res, err)
+	res, runErr := t.run(ctx, binary, argv, cliExecOptions{Dir: t.workspace})
+	return cliResultToTool(op, res, runErr)
 }
 
 func (t *BilibiliTool) pageMax(args map[string]any) (int, int, error) {
@@ -413,8 +421,12 @@ func (t *BilibiliTool) executeRead(ctx context.Context, action string, args map[
 func (t *BilibiliTool) executeWrite(ctx context.Context, action string, args map[string]any) *ToolResult {
 	switch action {
 	case "logout":
-		res, err := t.run(ctx, t.binary, []string{"logout"}, cliExecOptions{Dir: t.workspace})
-		return cliResultToTool("bili logout", res, err)
+		binary, err := t.resolveBinary()
+		if err != nil {
+			return ErrorResult(err.Error()).WithError(err)
+		}
+		res, runErr := t.run(ctx, binary, []string{"logout"}, cliExecOptions{Dir: t.workspace})
+		return cliResultToTool("bili logout", res, runErr)
 	case "like":
 		id := strings.TrimSpace(stringArg(args, "id"))
 		if id == "" {
@@ -509,8 +521,12 @@ func (t *BilibiliTool) executeWrite(ctx context.Context, action string, args map
 		if boolArg(args, "no_split") {
 			argv = append(argv, "--no-split")
 		}
-		res, err := t.run(ctx, t.binary, argv, cliExecOptions{Dir: t.workspace, Timeout: 3 * time.Minute})
-		result := cliResultToTool("bili audio", res, err)
+		binary, err := t.resolveBinary()
+		if err != nil {
+			return ErrorResult(err.Error()).WithError(err)
+		}
+		res, runErr := t.run(ctx, binary, argv, cliExecOptions{Dir: t.workspace, Timeout: 3 * time.Minute})
+		result := cliResultToTool("bili audio", res, runErr)
 		if !result.IsError {
 			result.ForLLM += fmt.Sprintf("\nOutput directory: %s", outDir)
 		}
@@ -570,7 +586,12 @@ func (t *BilibiliTool) loginWithCookies(ctx context.Context, raw string) *ToolRe
 	if err := writePrivateJSON(credPath, payload); err != nil {
 		return ErrorResult(err.Error()).WithError(err)
 	}
-	res, err := t.run(ctx, t.binary, []string{"status", "--json"}, cliExecOptions{Dir: t.workspace})
+	binary, binaryErr := t.resolveBinary()
+	if binaryErr != nil {
+		restoreCredentialFile(credPath, previous, existed)
+		return ErrorResult(binaryErr.Error()).WithError(binaryErr)
+	}
+	res, err := t.run(ctx, binary, []string{"status", "--json"}, cliExecOptions{Dir: t.workspace})
 	env := decodeCLIEnvelope(res.Stdout)
 	if err != nil || (env != nil && !env.OK) {
 		restoreCredentialFile(credPath, previous, existed)
@@ -601,10 +622,17 @@ func (t *BilibiliTool) loginWithQR(ctx context.Context) *ToolResult {
 	qrPath := filepath.Join(tempDir, "qrcode.png")
 	runCtx, cancel := context.WithTimeout(context.Background(), bilibiliPollWait)
 
+	binary, err := t.resolveBinary()
+	if err != nil {
+		cancel()
+		sharedCLILoginLock.release()
+		_ = os.RemoveAll(tempDir)
+		return ErrorResult(err.Error()).WithError(err)
+	}
 	argv := []string{"login"}
-	cmd := exec.CommandContext(runCtx, t.binary, argv...)
+	cmd := exec.CommandContext(runCtx, binary, argv...)
 	cmd.Dir = t.workspace
-	cmd.Env = append(os.Environ(), "TMPDIR="+tempDir, "PYTHONUNBUFFERED=1", "COLUMNS=120")
+	cmd.Env = append(os.Environ(), "PATH="+cliSearchPath(), "TMPDIR="+tempDir, "PYTHONUNBUFFERED=1", "COLUMNS=120")
 	prepareCLIProcess(cmd)
 	cmd.Cancel = func() error { return terminateCLIProcessTree(cmd) }
 	cmd.WaitDelay = 2 * time.Second

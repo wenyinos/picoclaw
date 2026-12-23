@@ -57,7 +57,7 @@ func NewXiaohongshuTool(workspace string) *XiaohongshuTool {
 func (t *XiaohongshuTool) Name() string { return "xiaohongshu" }
 
 func (t *XiaohongshuTool) Description() string {
-	return "Xiaohongshu CLI integration (xhs). Requires the 'xhs' command from `uv tool install xiaohongshu-cli` to be installed and on PATH; credentials are managed by the CLI. " +
+	return "Xiaohongshu CLI integration (xhs). Requires the 'xhs' command from `uv tool install xiaohongshu-cli` to be installed (PATH or uv user bin auto-detected); credentials are managed by the CLI. " +
 		"Read actions work in private and group chats; login/logout and all write actions are private-chat only. " +
 		"Actions: status, whoami, search, read, comments, sub-comments, search-user, user, user-posts, feed, hot, topics, favorites, notifications, unread, my-notes, " +
 		"login (method=qrcode|cookies), logout, like, favorite, unfavorite, follow, unfollow, comment, reply, delete-comment, post, delete. " +
@@ -249,10 +249,18 @@ func (t *XiaohongshuTool) Execute(ctx context.Context, args map[string]any) *Too
 	return ErrorResult(fmt.Sprintf("unknown action %q", action))
 }
 
+func (t *XiaohongshuTool) resolveBinary() (string, error) {
+	return ResolveCLIBinary(t.binary)
+}
+
 func (t *XiaohongshuTool) runJSON(ctx context.Context, op string, args ...string) *ToolResult {
+	binary, err := t.resolveBinary()
+	if err != nil {
+		return ErrorResult(err.Error()).WithError(err)
+	}
 	argv := append(args, "--json")
-	res, err := t.run(ctx, t.binary, argv, cliExecOptions{Dir: t.workspace})
-	return cliResultToTool(op, res, err)
+	res, runErr := t.run(ctx, binary, argv, cliExecOptions{Dir: t.workspace})
+	return cliResultToTool(op, res, runErr)
 }
 
 func (t *XiaohongshuTool) executeRead(ctx context.Context, action string, args map[string]any) *ToolResult {
@@ -436,8 +444,12 @@ func (t *XiaohongshuTool) executeRead(ctx context.Context, action string, args m
 func (t *XiaohongshuTool) executeWrite(ctx context.Context, action string, args map[string]any) *ToolResult {
 	switch action {
 	case "logout":
-		res, err := t.run(ctx, t.binary, []string{"logout", "--json"}, cliExecOptions{Dir: t.workspace})
-		return cliResultToTool("xhs logout", res, err)
+		binary, err := t.resolveBinary()
+		if err != nil {
+			return ErrorResult(err.Error()).WithError(err)
+		}
+		res, runErr := t.run(ctx, binary, []string{"logout", "--json"}, cliExecOptions{Dir: t.workspace})
+		return cliResultToTool("xhs logout", res, runErr)
 	case "like":
 		id := strings.TrimSpace(stringArg(args, "id"))
 		if id == "" {
@@ -591,7 +603,12 @@ func (t *XiaohongshuTool) loginWithCookies(ctx context.Context, raw string) *Too
 	if err := writePrivateJSON(cookiePath, payload); err != nil {
 		return ErrorResult(err.Error()).WithError(err)
 	}
-	res, err := t.run(ctx, t.binary, []string{"status", "--json"}, cliExecOptions{Dir: t.workspace})
+	binary, binaryErr := t.resolveBinary()
+	if binaryErr != nil {
+		restoreCredentialFile(cookiePath, previous, existed)
+		return ErrorResult(binaryErr.Error()).WithError(binaryErr)
+	}
+	res, err := t.run(ctx, binary, []string{"status", "--json"}, cliExecOptions{Dir: t.workspace})
 	env := decodeCLIEnvelope(res.Stdout)
 	if err != nil || (env != nil && !env.OK) {
 		restoreCredentialFile(cookiePath, previous, existed)
@@ -613,7 +630,12 @@ func (t *XiaohongshuTool) loginWithQR(ctx context.Context) *ToolResult {
 		sharedCLILoginLock.release()
 		return ErrorResult("login requires an active channel and chat")
 	}
-	python, err := xhsVenvPython(t.binary)
+	binary, err := t.resolveBinary()
+	if err != nil {
+		sharedCLILoginLock.release()
+		return ErrorResult(err.Error()).WithError(err)
+	}
+	python, err := xhsVenvPython(binary)
 	if err != nil {
 		sharedCLILoginLock.release()
 		return ErrorResult(err.Error()).WithError(err)
@@ -632,7 +654,7 @@ qr.qrcode_login(prefer_browser_assisted=False)
 `
 	cmd := exec.CommandContext(runCtx, python, "-c", script)
 	cmd.Dir = t.workspace
-	cmd.Env = append(os.Environ(), "PYTHONUNBUFFERED=1")
+	cmd.Env = append(os.Environ(), "PATH="+cliSearchPath(), "PYTHONUNBUFFERED=1")
 	prepareCLIProcess(cmd)
 	cmd.Cancel = func() error { return terminateCLIProcessTree(cmd) }
 	cmd.WaitDelay = 2 * time.Second
@@ -782,7 +804,7 @@ func (t *XiaohongshuTool) sendLoginNotification(channel, chatID, content string)
 // xhsVenvPython resolves the uv tool virtualenv Python next to the installed
 // xhs executable (the uv tool bin directory holds both).
 func xhsVenvPython(binary string) (string, error) {
-	resolved, err := exec.LookPath(binary)
+	resolved, err := ResolveCLIBinary(binary)
 	if err != nil {
 		return "", fmt.Errorf("xhs command not found; install it with `uv tool install xiaohongshu-cli`")
 	}

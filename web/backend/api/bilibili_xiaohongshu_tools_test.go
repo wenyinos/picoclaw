@@ -36,6 +36,8 @@ func TestBilibiliXiaohongshuCatalogDefaults(t *testing.T) {
 }
 
 func TestBilibiliXiaohongshuBlockedWithoutCLI(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_BIN_HOME", "")
 	t.Setenv("PATH", t.TempDir())
 	cfg := config.DefaultConfig()
 	cfg.Tools.Bilibili.Enabled = true
@@ -49,6 +51,7 @@ func TestBilibiliXiaohongshuBlockedWithoutCLI(t *testing.T) {
 }
 
 func TestBilibiliXiaohongshuEnabledWithCLI(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	binDir := t.TempDir()
 	for _, name := range []string{"bili", "xhs"} {
 		path := filepath.Join(binDir, name)

@@ -6,7 +6,7 @@
 
 ### 新增工具
 
-- **`bilibili`**（封装 `bili`，`uv tool install bilibili-cli`）与 **`xiaohongshu`**（封装 `xhs`，`uv tool install xiaohongshu-cli`）默认禁用；后台工具页各有一张卡片，对应命令不在 `PATH` 时显示阻塞原因 `requires_bili_cli` / `requires_xhs_cli`，描述写明需先安装命令行工具。
+- **`bilibili`**（封装 `bili`，`uv tool install bilibili-cli`）与 **`xiaohongshu`**（封装 `xhs`，`uv tool install xiaohongshu-cli`）默认禁用；后台工具页各有一张卡片，对应命令不在 `PATH` 或用户级 uv 目录（`$XDG_BIN_HOME`、`~/.local/bin`、`~/.local/share/uv/tools/bin`）时显示阻塞原因 `requires_bili_cli` / `requires_xhs_cli`，描述写明需先安装命令行工具。
 - 工具内部用 `os/exec` 直接调用 CLI，不经过 `exec` 工具、不拼接 shell；参数按白名单构造。只读动作在私聊和群聊均可用；登录/退出及所有写动作仅私聊，删除类动作需 `confirm=true`。
 - 本地文件参数限制在 workspace 内，拒绝绝对路径、`~`、`..` 与符号链接逃逸；`bilibili audio` 输出固定到 `<workspace>/media/bilibili-audio-*`。`bilibili audio` 默认切分模式需选装 PyAV（`uv tool install 'bilibili-cli[audio]'`），`no_split` 不需要。
 - `login` 支持 `method=qrcode`（二维码 PNG 发到当前聊天，后台轮询最长约 4 分钟，结束后发固定通知、不唤醒模型；全局同一时间仅一个登录进程）与 `method=cookies`（模型转发用户粘贴的 Cookie，原子写入 `~/.bilibili-cli/credential.json` 或 `~/.xiaohongshu-cli/cookies.json`，再用 `status` 校验，失败恢复旧文件）。凭证由 CLI 管理，工具结果与日志不回显凭证。
@@ -16,7 +16,7 @@
 ### 升级
 
 - 主库 Schema 仍为 v4，配置 Schema 仍为 v3；无需数据库迁移。
-- 服务端安装 `bili` / `xhs` 命令并将 uv 工具 bin 目录加入 gateway 的 `PATH`，再到「工具」页开启对应卡片；默认禁用状态下不会触发任何 CLI。
+- 服务端安装 `bili` / `xhs` 命令（工具会自动查找用户级 uv 目录；仍找不到时可在 `/usr/local/bin` 创建链接：`sudo ln -s ~/.local/bin/bili /usr/local/bin/bili`、`sudo ln -s ~/.local/bin/xhs /usr/local/bin/xhs`），再到「工具」页开启对应卡片；默认禁用状态下不会触发任何 CLI。
 - 已有的 `config.json` 直接加载；新字段缺失时保持禁用默认值。
 - 需要 `bilibili audio` 默认切分时安装 `uv tool install 'bilibili-cli[audio]'`；不需要浏览器、Camoufox、Xvfb、ffmpeg 或其他 Python 包。
 
