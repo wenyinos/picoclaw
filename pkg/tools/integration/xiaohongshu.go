@@ -12,8 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sipeed/picoclaw/pkg/media"
 	"rsc.io/qr"
+
+	"github.com/sipeed/picoclaw/pkg/media"
 )
 
 const (
@@ -68,8 +69,37 @@ func (t *XiaohongshuTool) Parameters() map[string]any {
 		"type": "object",
 		"properties": map[string]any{
 			"action": map[string]any{
-				"type":        "string",
-				"enum":        []string{"status", "whoami", "search", "read", "comments", "sub-comments", "search-user", "user", "user-posts", "feed", "hot", "topics", "favorites", "notifications", "unread", "my-notes", "login", "logout", "like", "favorite", "unfavorite", "follow", "unfollow", "comment", "reply", "delete-comment", "post", "delete"},
+				"type": "string",
+				"enum": []string{
+					"status",
+					"whoami",
+					"search",
+					"read",
+					"comments",
+					"sub-comments",
+					"search-user",
+					"user",
+					"user-posts",
+					"feed",
+					"hot",
+					"topics",
+					"favorites",
+					"notifications",
+					"unread",
+					"my-notes",
+					"login",
+					"logout",
+					"like",
+					"favorite",
+					"unfavorite",
+					"follow",
+					"unfollow",
+					"comment",
+					"reply",
+					"delete-comment",
+					"post",
+					"delete",
+				},
 				"description": "Operation to run.",
 			},
 			"method": map[string]any{
@@ -111,14 +141,28 @@ func (t *XiaohongshuTool) Parameters() map[string]any {
 				"enum":        []string{"all", "video", "image"},
 				"description": "For action=search: note type filter.",
 			},
-			"page": map[string]any{"type": "integer", "description": "Page number for search (1-indexed) or my-notes (0-indexed)."},
+			"page": map[string]any{
+				"type":        "integer",
+				"description": "Page number for search (1-indexed) or my-notes (0-indexed).",
+			},
 			"cursor": map[string]any{
 				"type":        "string",
 				"description": "Pagination cursor for comments/sub-comments/user-posts/favorites/notifications.",
 			},
 			"category": map[string]any{
-				"type":        "string",
-				"enum":        []string{"fashion", "food", "cosmetics", "movie", "career", "love", "home", "gaming", "travel", "fitness"},
+				"type": "string",
+				"enum": []string{
+					"fashion",
+					"food",
+					"cosmetics",
+					"movie",
+					"career",
+					"love",
+					"home",
+					"gaming",
+					"travel",
+					"fitness",
+				},
 				"description": "For action=hot: category.",
 			},
 			"notification_type": map[string]any{
@@ -742,8 +786,8 @@ func xhsVenvPython(binary string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("xhs command not found; install it with `uv tool install xiaohongshu-cli`")
 	}
-	if real, err := filepath.EvalSymlinks(resolved); err == nil {
-		resolved = real
+	if resolvedPath, err := filepath.EvalSymlinks(resolved); err == nil {
+		resolved = resolvedPath
 	}
 	binDir := filepath.Dir(resolved)
 	for _, name := range []string{"python", "python3"} {
@@ -755,20 +799,23 @@ func xhsVenvPython(binary string) (string, error) {
 	return "", errors.New("xhs virtualenv python not found; install with `uv tool install xiaohongshu-cli`")
 }
 
-func readAllLimited(r io.Reader, max int) ([]byte, error) {
+func readAllLimited(r io.Reader, maxBytes int) ([]byte, error) {
 	var out []byte
 	buf := make([]byte, 32*1024)
 	for {
 		n, err := r.Read(buf)
 		if n > 0 {
-			if len(out)+n > max {
-				out = append(out, buf[:max-len(out)]...)
+			if len(out)+n > maxBytes {
+				out = append(out, buf[:maxBytes-len(out)]...)
 			} else {
 				out = append(out, buf[:n]...)
 			}
 		}
 		if err != nil {
-			return out, nil
+			if errors.Is(err, io.EOF) {
+				return out, nil
+			}
+			return out, err
 		}
 	}
 }

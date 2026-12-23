@@ -43,7 +43,9 @@ func TestDecodeCLIEnvelopeAndResult(t *testing.T) {
 	if ok == nil || !ok.OK {
 		t.Fatalf("ok envelope = %#v", ok)
 	}
-	failed := decodeCLIEnvelope(`{"ok":false,"schema_version":"1","error":{"code":"not_authenticated","message":"未登录"}}`)
+	failed := decodeCLIEnvelope(
+		`{"ok":false,"schema_version":"1","error":{"code":"not_authenticated","message":"未登录"}}`,
+	)
 	if failed == nil || failed.OK || failed.Error == nil || failed.Error.Code != "not_authenticated" {
 		t.Fatalf("failed envelope = %#v", failed)
 	}

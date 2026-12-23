@@ -16,7 +16,10 @@ func TestBilibiliReadActionsAllowedInGroup(t *testing.T) {
 		return cliCommandResult{Stdout: `{"ok":true,"data":{"items":[1]}}`}, nil
 	}
 	ctx := WithToolChatKind(WithToolContext(context.Background(), "telegram", "group-1"), "group")
-	res := tool.Execute(ctx, map[string]any{"action": "search", "query": "猫", "search_type": "video", "page": float64(2), "max": float64(5)})
+	res := tool.Execute(
+		ctx,
+		map[string]any{"action": "search", "query": "猫", "search_type": "video", "page": float64(2), "max": float64(5)},
+	)
 	if res.IsError {
 		t.Fatalf("group read rejected: %s", res.ForLLM)
 	}

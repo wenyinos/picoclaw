@@ -602,7 +602,8 @@ func registerSharedTools(
 // sendLoginNotification delivers a fixed CLI login result notice to the
 // originating chat without waking the model.
 func (al *AgentLoop) sendLoginNotification(ctx context.Context, channel, chatID, content string) error {
-	if al == nil || strings.TrimSpace(channel) == "" || strings.TrimSpace(chatID) == "" || strings.TrimSpace(content) == "" {
+	if al == nil || strings.TrimSpace(channel) == "" || strings.TrimSpace(chatID) == "" ||
+		strings.TrimSpace(content) == "" {
 		return fmt.Errorf("login notification target is incomplete")
 	}
 	msg := bus.OutboundMessage{

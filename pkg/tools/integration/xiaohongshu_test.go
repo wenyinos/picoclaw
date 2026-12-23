@@ -69,7 +69,8 @@ func TestXiaohongshuPostValidatesWorkspaceImages(t *testing.T) {
 	if res.IsError {
 		t.Fatalf("post failed: %s", res.ForLLM)
 	}
-	if !strings.Contains(strings.Join(gotArgs, " "), "--images "+img) || !strings.Contains(strings.Join(gotArgs, " "), "--private") {
+	if !strings.Contains(strings.Join(gotArgs, " "), "--images "+img) ||
+		!strings.Contains(strings.Join(gotArgs, " "), "--private") {
 		t.Fatalf("args = %v", gotArgs)
 	}
 	res = tool.Execute(ctx, map[string]any{

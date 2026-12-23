@@ -34,12 +34,11 @@ var bilibiliWriteActions = map[string]bool{
 }
 
 type BilibiliTool struct {
-	workspace     string
-	mediaStore    media.MediaStore
-	notify        func(ctx context.Context, channel, chatID, content string) error
-	binary        string
-	run           func(ctx context.Context, binary string, args []string, opts cliExecOptions) (cliCommandResult, error)
-	loginLockHeld func() bool
+	workspace  string
+	mediaStore media.MediaStore
+	notify     func(ctx context.Context, channel, chatID, content string) error
+	binary     string
+	run        func(ctx context.Context, binary string, args []string, opts cliExecOptions) (cliCommandResult, error)
 }
 
 func NewBilibiliTool(workspace string) *BilibiliTool {
@@ -65,8 +64,32 @@ func (t *BilibiliTool) Parameters() map[string]any {
 		"type": "object",
 		"properties": map[string]any{
 			"action": map[string]any{
-				"type":        "string",
-				"enum":        []string{"status", "whoami", "search", "video", "user", "user-videos", "hot", "rank", "feed", "favorites", "following", "history", "watch-later", "my-dynamics", "login", "logout", "like", "coin", "triple", "unfollow", "dynamic-post", "dynamic-delete", "audio"},
+				"type": "string",
+				"enum": []string{
+					"status",
+					"whoami",
+					"search",
+					"video",
+					"user",
+					"user-videos",
+					"hot",
+					"rank",
+					"feed",
+					"favorites",
+					"following",
+					"history",
+					"watch-later",
+					"my-dynamics",
+					"login",
+					"logout",
+					"like",
+					"coin",
+					"triple",
+					"unfollow",
+					"dynamic-post",
+					"dynamic-delete",
+					"audio",
+				},
 				"description": "Operation to run.",
 			},
 			"method": map[string]any{
@@ -113,9 +136,18 @@ func (t *BilibiliTool) Parameters() map[string]any {
 				"type":        "integer",
 				"description": "For action=coin: number of coins (1 or 2).",
 			},
-			"undo":              map[string]any{"type": "boolean", "description": "For action=like: undo instead of like."},
-			"subtitle":          map[string]any{"type": "boolean", "description": "For action=video: include subtitles."},
-			"subtitle_timeline": map[string]any{"type": "boolean", "description": "For action=video: include subtitle timeline."},
+			"undo": map[string]any{
+				"type":        "boolean",
+				"description": "For action=like: undo instead of like.",
+			},
+			"subtitle": map[string]any{
+				"type":        "boolean",
+				"description": "For action=video: include subtitles.",
+			},
+			"subtitle_timeline": map[string]any{
+				"type":        "boolean",
+				"description": "For action=video: include subtitle timeline.",
+			},
 			"subtitle_format": map[string]any{
 				"type":        "string",
 				"enum":        []string{"timeline", "srt"},
@@ -183,20 +215,20 @@ func (t *BilibiliTool) runJSON(ctx context.Context, op string, args ...string) *
 }
 
 func (t *BilibiliTool) pageMax(args map[string]any) (int, int, error) {
-	page, max := 1, 0
+	page, limit := 1, 0
 	if v, ok := intArg(args, "page"); ok {
 		page = v
 	}
 	if v, ok := intArg(args, "max"); ok {
-		max = v
+		limit = v
 	}
 	if page < 1 {
 		return 0, 0, errors.New("page must be >= 1")
 	}
-	if max < 0 {
+	if limit < 0 {
 		return 0, 0, errors.New("max must be > 0")
 	}
-	return page, max, nil
+	return page, limit, nil
 }
 
 func (t *BilibiliTool) executeRead(ctx context.Context, action string, args map[string]any) *ToolResult {
@@ -220,13 +252,13 @@ func (t *BilibiliTool) executeRead(ctx context.Context, action string, args map[
 		if searchType != "user" && searchType != "video" {
 			return ErrorResult("search_type must be user or video")
 		}
-		page, max, err := t.pageMax(args)
+		page, limit, err := t.pageMax(args)
 		if err != nil {
 			return ErrorResult(err.Error())
 		}
 		argv := []string{"search", query, "--type", searchType, "--page", fmt.Sprintf("%d", page)}
-		if max > 0 {
-			argv = append(argv, "--max", fmt.Sprintf("%d", max))
+		if limit > 0 {
+			argv = append(argv, "--max", fmt.Sprintf("%d", limit))
 		}
 		return t.runJSON(ctx, "bili search", argv...)
 	case "video":
@@ -278,21 +310,21 @@ func (t *BilibiliTool) executeRead(ctx context.Context, action string, args map[
 			return ErrorResult(err.Error())
 		}
 		argv := []string{"user-videos", uid}
-		if max, ok := intArg(args, "max"); ok {
-			if max < 1 {
+		if limit, ok := intArg(args, "max"); ok {
+			if limit < 1 {
 				return ErrorResult("max must be >= 1")
 			}
-			argv = append(argv, "--max", fmt.Sprintf("%d", max))
+			argv = append(argv, "--max", fmt.Sprintf("%d", limit))
 		}
 		return t.runJSON(ctx, "bili user-videos", argv...)
 	case "hot":
-		page, max, err := t.pageMax(args)
+		page, limit, err := t.pageMax(args)
 		if err != nil {
 			return ErrorResult(err.Error())
 		}
 		argv := []string{"hot", "--page", fmt.Sprintf("%d", page)}
-		if max > 0 {
-			argv = append(argv, "--max", fmt.Sprintf("%d", max))
+		if limit > 0 {
+			argv = append(argv, "--max", fmt.Sprintf("%d", limit))
 		}
 		return t.runJSON(ctx, "bili hot", argv...)
 	case "rank":
@@ -304,11 +336,11 @@ func (t *BilibiliTool) executeRead(ctx context.Context, action string, args map[
 			return ErrorResult("day must be 3 or 7")
 		}
 		argv := []string{"rank", "--day", fmt.Sprintf("%d", day)}
-		if max, ok := intArg(args, "max"); ok {
-			if max < 1 {
+		if limit, ok := intArg(args, "max"); ok {
+			if limit < 1 {
 				return ErrorResult("max must be >= 1")
 			}
-			argv = append(argv, "--max", fmt.Sprintf("%d", max))
+			argv = append(argv, "--max", fmt.Sprintf("%d", limit))
 		}
 		return t.runJSON(ctx, "bili rank", argv...)
 	case "feed":
@@ -341,13 +373,13 @@ func (t *BilibiliTool) executeRead(ctx context.Context, action string, args map[
 		}
 		return t.runJSON(ctx, "bili following", "following", "--page", fmt.Sprintf("%d", page))
 	case "history":
-		page, max, err := t.pageMax(args)
+		page, limit, err := t.pageMax(args)
 		if err != nil {
 			return ErrorResult(err.Error())
 		}
 		argv := []string{"history", "--page", fmt.Sprintf("%d", page)}
-		if max > 0 {
-			argv = append(argv, "--max", fmt.Sprintf("%d", max))
+		if limit > 0 {
+			argv = append(argv, "--max", fmt.Sprintf("%d", limit))
 		}
 		return t.runJSON(ctx, "bili history", argv...)
 	case "watch-later":
@@ -367,11 +399,11 @@ func (t *BilibiliTool) executeRead(ctx context.Context, action string, args map[
 			}
 			argv = append(argv, "--offset", raw)
 		}
-		if max, ok := intArg(args, "max"); ok {
-			if max < 1 || max > 50 {
+		if limit, ok := intArg(args, "max"); ok {
+			if limit < 1 || limit > 50 {
 				return ErrorResult("max must be between 1 and 50")
 			}
-			argv = append(argv, "--max", fmt.Sprintf("%d", max))
+			argv = append(argv, "--max", fmt.Sprintf("%d", limit))
 		}
 		return t.runJSON(ctx, "bili my-dynamics", argv...)
 	}

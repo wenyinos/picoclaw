@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -334,44 +333,7 @@ func cliUserHome() (string, error) {
 
 // resolveCLIWorkspacePath validates a workspace-relative file path.
 func resolveCLIWorkspacePath(workspace, raw string, maxBytes int64) (string, error) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return "", errors.New("file_path is required")
-	}
-	if strings.ContainsRune(raw, 0) || filepath.IsAbs(raw) || strings.HasPrefix(raw, "~") {
-		return "", errors.New("file_path must be a workspace-relative path")
-	}
-	clean := filepath.Clean(raw)
-	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-		return "", errors.New("file_path escapes the workspace")
-	}
-	root, err := filepath.Abs(workspace)
-	if err != nil {
-		return "", fmt.Errorf("resolve workspace: %w", err)
-	}
-	if resolvedRoot, err := filepath.EvalSymlinks(root); err == nil {
-		root = resolvedRoot
-	}
-	joined := filepath.Join(root, clean)
-	resolved, err := filepath.EvalSymlinks(joined)
-	if err != nil {
-		return "", fmt.Errorf("resolve file: %w", err)
-	}
-	rel, err := filepath.Rel(root, resolved)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", errors.New("file_path escapes the workspace")
-	}
-	info, err := os.Stat(resolved)
-	if err != nil {
-		return "", fmt.Errorf("stat file: %w", err)
-	}
-	if !info.Mode().IsRegular() {
-		return "", errors.New("file_path must point to a regular file")
-	}
-	if maxBytes > 0 && info.Size() > maxBytes {
-		return "", fmt.Errorf("file exceeds %d bytes", maxBytes)
-	}
-	return resolved, nil
+	return resolveZhihuWorkspaceFile(workspace, raw, maxBytes)
 }
 
 // resolveCLIWorkspaceDir resolves a workspace-relative directory, creating it
@@ -437,9 +399,4 @@ func rejectFlagLike(values ...string) error {
 		}
 	}
 	return nil
-}
-
-func copyLimited(dst io.Writer, src io.Reader, max int64) error {
-	_, err := io.Copy(dst, io.LimitReader(src, max))
-	return err
 }
