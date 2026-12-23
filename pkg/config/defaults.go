@@ -379,6 +379,8 @@ func DefaultConfig() *Config {
 					MaxResults: 10,
 				},
 			},
+			Bilibili:        NewToolConfig(false, false, false),
+			Xiaohongshu:     NewToolConfig(false, false, false),
 			ZhihuKnowledge:  NewToolConfig(true, true, false),
 			ZhihuTools:      NewToolConfig(true, true, false),
 			ZhihuSiteSearch: NewToolConfig(true, true, true),

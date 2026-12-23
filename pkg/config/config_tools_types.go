@@ -447,7 +447,9 @@ type ToolsConfig struct {
 	SendFile        ToolConfig         `json:"send_file"         yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_SEND_FILE_"`
 	SendImage       ToolConfig         `json:"send_image"        yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_SEND_IMAGE_"`
 	SendTTS         ToolConfig         `json:"send_tts"          yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_SEND_TTS_"`
-	ZhihuKnowledge  ToolConfig         `json:"zhihu_knowledge"   yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_ZHIHU_KNOWLEDGE_"`
+	Bilibili        ToolConfig         `json:"bilibili"         yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_BILIBILI_"`
+	Xiaohongshu     ToolConfig         `json:"xiaohongshu"      yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_XIAOHONGSHU_"`
+	ZhihuKnowledge  ToolConfig         `json:"zhihu_knowledge"  yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_ZHIHU_KNOWLEDGE_"`
 	ZhihuTools      ToolConfig         `json:"zhihu_tools"       yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_ZHIHU_TOOLS_"`
 	ZhihuSiteSearch ToolConfig         `json:"zhihu_site_search" yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_ZHIHU_SITE_SEARCH_"`
 	ZhihuHotlist    ToolConfig         `json:"zhihu_hotlist"     yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_ZHIHU_HOTLIST_"`

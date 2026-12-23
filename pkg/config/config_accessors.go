@@ -796,6 +796,10 @@ func (t *ToolsConfig) toolConfigFor(name string) (*ToolConfig, bool) {
 		return &t.ZhihuHotlist, true
 	case "zhihu_zhida":
 		return &t.ZhihuZhida, true
+	case "bilibili":
+		return &t.Bilibili, true
+	case "xiaohongshu":
+		return &t.Xiaohongshu, true
 	}
 	return nil, false
 }
@@ -872,6 +876,10 @@ func (t *ToolsConfig) IsToolEnabled(name string) bool {
 		return t.ZhihuHotlist.Enabled
 	case "zhihu_zhida":
 		return t.ZhihuZhida.Enabled
+	case "bilibili":
+		return t.Bilibili.Enabled
+	case "xiaohongshu":
+		return t.Xiaohongshu.Enabled
 	case "write_file":
 		return t.WriteFile.Enabled
 	case "mcp":
