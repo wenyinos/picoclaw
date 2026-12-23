@@ -125,6 +125,11 @@ pnpm run format
 - 测试应控制时钟、时区和随机种子；不要用固定日期生成短 TTL，再按真实日期读取。检索/benchmark 要断言实际存量与最终命中，不把 Add 次数当规模。
 - `make check` 包含依赖下载和格式化；`make fmt`、`make fix`、前端 `check` 会改文件。根 `make test` 还会调用 Web 检查；Docker 集成测试用 `make integration-test`，需要 Docker Compose。执行前先确认范围和副作用。
 - 纯文档任务可只做文档验证；不能以 docs lint 代替业务测试，也不能把既有失败藏起来。记录实际执行命令、通过/失败/未运行及原因；超时或中止不算通过。
+- **Go 改动提交前必须运行与 CI 一致的 `golangci-lint` 门禁**（`release.yml`/`pr.yml` 使用 v2.16.0，本地版本不同时先确认结果一致；不得只跑 `go build` 或 `gofmt`）：
+  - 改动区间基线：`golangci-lint run --build-tags=stdjson,goolm --new-from-rev=v<上一发布tag>`（例如 v1.2.5）。
+  - 全仓严格规则：`golangci-lint run --no-config --build-tags=stdjson,goolm --default=none --enable=rowserrcheck,ineffassign,wastedassign,unused,nosprintfhostport,unconvert,musttag --new-from-rev=v<上一发布tag>`。
+  - 格式：`golangci-lint fmt`（gci/gofmt/gofumpt/goimports/golines）；格式化后只能暂存相关文件，不混入无关文件。
+  - `golangci-lint` 有 `dupl`/`gci`/`golines`/`nilerr`/`predeclared`/`unused` 等默认 `enabled all` 规则；新增工具/代码必须本地清零后再提交 Push/Release。
 
 ### 2.4 运行与维护入口
 
@@ -360,7 +365,7 @@ Dashboard 前端支持 **5 种 UI 语言**：`en`、`zh`、`pt-BR`、`bn-IN`、`
 
 **仅在用户明确要求版本发布时执行。** “补全文档并提交推送”不等于授权改版本号、打 tag、触发 Release 或部署；普通提交按第 10 节处理。
 
-1. 通过测试：目标包 `go test -tags 'stdjson' ... -count=1`，前端 `lint` + `build`。
+1. 通过测试：目标包 `go test -tags 'stdjson' ... -count=1`，前端 `lint` + `build`；且本地 `golangci-lint` 门禁全部通过（第 2.3 节：`--new-from-rev=v<上一发布tag>` 与严格规则均 0 issues，`golangci-lint fmt` 无 diff）。
 2. 写中文发布说明 `docs/releases/v<version>.md`（缺失会导致 Release workflow 直接失败）。
 3. 同步 `site/` 文档站（第 6.1 节）：首页版本与新特性、intro、changelog、roadmap、当前行为页面及中文镜像；运行 `make lint-docs` 与 `cd site && npm run build`，确认无断链/warning。
 4. 更新 `CHANGELOG.md` 顶部为新版本，按“新增/修复/升级/已知边界”组织。
