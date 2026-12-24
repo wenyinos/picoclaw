@@ -323,6 +323,8 @@ picoclaw memory cancel-restore [--full]
 
 `PICOCLAW_HOME/.locks` 下的跨进程锁使用操作系统建议锁，按规范化资源路径（home、workspace、数据库与备份目录）建立锁键。Gateway 启动、快照创建、暂存、取消以及记忆/整机还原共用同一组锁：共享锁允许备份与运行中的 gateway 并存，替换操作使用独占锁。锁文件在持锁期间不会被删除，不要手工删除 `.locks` 下的条目。配置写入在配置文件同目录的 `.locks`（默认 `PICOCLAW_HOME/.locks`）中使用独立 `config-write` 命名空间，`LoadConfig` 获取共享读锁；Cron 对 `<workspace>/cron/jobs.json` 的修改使用 `<workspace>/cron/.locks` 下的跨进程锁串行化。
 
+整机备份/还原的锁语义：创建整机备份（`CreateFullBackup`）与排队还原（`RequestFullRestore`、归档暂存）对 home 数据路径持**共享**锁，同时对备份目录持独占锁；应用已排队整机还原（`ApplyPendingFullRestore`）则对 home、备份目录、配置、workspace 与记忆库目录全部持**独占**锁。因此当整机备份仍持有共享锁时，重启应用还原会等待 `restoreLockWait`（30 秒）后返回明确的“another full backup or restore is running”错误，不会死锁。运维上请等运行中的整机备份完成（或停止它）后再重启应用还原。
+
 ### 清理租约与修复预览
 
 清理任务使用带 fencing 的租约：每次领取写入唯一 `lease_owner` 令牌，worker 在清理期间续租，最终回执、失败、阻塞和完成更新只有在令牌仍归属本次领取时才能成功。租约过期的 worker 不能续租、完成，也不能覆盖新一次尝试写入的回执。在删除前中断的 `running` 尝试不会被自动提升为 `verified_absent`：仅凭 `root_no_match` 不能证明副本已不存在，必须等每个 locator 都有 `removed` 或显式缺失证明后任务才能完成，否则保持 blocked。

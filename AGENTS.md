@@ -205,7 +205,7 @@ pnpm run format
 
 - 所有入口（Web/API/CLI/工具/导入/抽取）必须遵守 `MemoryService` 的授权与治理语义；内部可复用 Store 治理方法，但 Store 不是完整的调用者授权边界，不能因方法可调用就暴露给模型或普通 API。不得新增旁路写 SQL。
 - 去重身份按域隔离：唯一索引 `(domain_id, content_hash) WHERE status='active'`；模板折叠、近重合并、自动标量替换都限定同一 `domain_id`，不得跨域合并。
-- 正文变更必须走 `Correct`（新版本 + 保留旧证据）；调用侧对 `Update` 只开放元数据白名单，不能假定底层已完全禁止正文更新。`pinned_core` 的正文/受众/作用域/状态变更需要可信批准；模型自报 `force` 不构成批准。
+- 正文变更必须走 `Correct`（新版本 + 保留旧证据）；调用侧对 `Update` 只开放元数据白名单，不能假定底层已完全禁止正文更新。`pinned_core` 的正文/受众/作用域/状态/realm/layer 变更需要可信批准；模型自报 `force` 不构成批准。
 - 用户确认必须绑定批准事件；不得用 `confidence >= 0.95` 或模型自述冒充确认。
 - 模型工具只能预览永久遗忘，不能自批；审批计划带 `expected_revision`，变更后必须报冲突。确认、核心修改、遗忘的可信 actor/批准事件来自宿主，不能使用模型生成的 `Force`、`ForceStatus`、`BypassForgetTombstone` 或 confirmed 标志替代。boundary 变更的唯一例外是 Web 提案：只在 `memory.boundary_proposal_channels`（仅 Pico 类型 web chat，默认 `["pico"]`）中生成 pending `boundary_add`/`boundary_correct` 计划，必须由 owner 在 Dashboard 批准或拒绝，不能直接写 `entries`；`supersedes_id` 指向 boundary 也走同一提案路径。
 - 渠道/chat/session/scope 必须从 `pkg/tools/shared` 的请求级上下文取得；查询或工具参数只能缩小权限。不要把管理查询 `Get/List/SearchEntries` 当成普通请求的自动鉴权入口。

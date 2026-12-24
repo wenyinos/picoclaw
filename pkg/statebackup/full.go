@@ -136,6 +136,11 @@ func fullDataSpecs(home, configPath, workspace, memoryDBPath string, mode resour
 	return specs
 }
 
+// acquireFullOperationLock takes the shared full-operation lock set by
+// default: the backup directory is always Exclusive, while home data paths
+// use Shared for backup/queue operations and Exclusive when applying a queued
+// restore. A restore apply therefore waits up to timeout for an in-progress
+// backup and then fails explicitly; it does not deadlock.
 func acquireFullOperationLock(
 	ctx context.Context,
 	home, configPath, workspace, memoryDBPath string,
