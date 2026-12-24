@@ -13,6 +13,11 @@ on:
         description: "Published stable release tag to download and upload"
         required: true
         type: string
+    secrets:
+      VOLC_TOS_ACCESS_KEY:
+        required: false
+      VOLC_TOS_SECRET_KEY:
+        required: false
 
 permissions:
   contents: read

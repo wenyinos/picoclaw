@@ -162,6 +162,80 @@ func TestReloadHandler_MethodNotAllowed(t *testing.T) {
 	}
 }
 
+func TestReloadHandler_EmptyTokenRejected(t *testing.T) {
+	s := newTestServer()
+	s.authToken = ""
+	called := false
+	s.SetReloadFunc(func() error {
+		called = true
+		return nil
+	})
+
+	for _, auth := range []string{"", "Bearer anything"} {
+		req := httptest.NewRequest(http.MethodPost, "/reload", nil)
+		if auth != "" {
+			req.Header.Set("Authorization", auth)
+		}
+		w := httptest.NewRecorder()
+
+		s.reloadHandler(w, req)
+
+		if w.Code != http.StatusServiceUnavailable && w.Code != http.StatusUnauthorized {
+			t.Errorf("reload with empty server token (auth %q) = %d, want 503 or 401", auth, w.Code)
+		}
+		var resp map[string]string
+		if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+			t.Fatalf("failed to decode response: %v", err)
+		}
+		if resp["error"] == "" {
+			t.Errorf("reload with empty server token (auth %q) missing JSON error", auth)
+		}
+	}
+	if called {
+		t.Error("reload function must not be called when token is not configured")
+	}
+}
+
+func TestReloadHandler_Unauthorized(t *testing.T) {
+	s := newTestServer()
+	called := false
+	s.SetReloadFunc(func() error {
+		called = true
+		return nil
+	})
+
+	for _, auth := range []string{"", "Bearer wrong", "Basic test"} {
+		req := httptest.NewRequest(http.MethodPost, "/reload", nil)
+		if auth != "" {
+			req.Header.Set("Authorization", auth)
+		}
+		w := httptest.NewRecorder()
+
+		s.reloadHandler(w, req)
+
+		if w.Code != http.StatusUnauthorized {
+			t.Errorf("reload with auth %q = %d, want %d", auth, w.Code, http.StatusUnauthorized)
+		}
+	}
+	if called {
+		t.Error("reload function must not be called when token is invalid")
+	}
+}
+
+func TestReloadHandler_MethodNotAllowedWithEmptyToken(t *testing.T) {
+	s := newTestServer()
+	s.authToken = ""
+
+	req := httptest.NewRequest(http.MethodGet, "/reload", nil)
+	w := httptest.NewRecorder()
+
+	s.reloadHandler(w, req)
+
+	if w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("reload GET with empty token = %d, want %d", w.Code, http.StatusMethodNotAllowed)
+	}
+}
+
 func TestReloadHandler_NoReloadFunc(t *testing.T) {
 	s := newTestServer()
 

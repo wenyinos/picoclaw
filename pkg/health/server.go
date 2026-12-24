@@ -20,7 +20,7 @@ type Server struct {
 	checks     map[string]Check
 	startTime  time.Time
 	reloadFunc func() error
-	authToken  string // optional bearer token for protected endpoints
+	authToken  string // required bearer token for protected endpoints
 }
 
 type Check struct {
@@ -132,14 +132,19 @@ func (s *Server) reloadHandler(w http.ResponseWriter, r *http.Request) {
 	requiredToken := s.authToken
 	s.mu.RUnlock()
 
-	if requiredToken != "" {
-		given := extractBearerToken(r.Header.Get("Authorization"))
-		if given == "" || subtle.ConstantTimeCompare([]byte(given), []byte(requiredToken)) != 1 {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusUnauthorized)
-			json.NewEncoder(w).Encode(map[string]string{"error": "unauthorized"})
-			return
-		}
+	if requiredToken == "" {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		json.NewEncoder(w).Encode(map[string]string{"error": "reload token is not configured"})
+		return
+	}
+
+	given := extractBearerToken(r.Header.Get("Authorization"))
+	if given == "" || subtle.ConstantTimeCompare([]byte(given), []byte(requiredToken)) != 1 {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		json.NewEncoder(w).Encode(map[string]string{"error": "unauthorized"})
+		return
 	}
 
 	s.mu.Lock()
