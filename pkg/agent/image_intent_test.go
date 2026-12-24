@@ -72,3 +72,45 @@ func TestToolCallsIncludeImageReply(t *testing.T) {
 		t.Fatal("send_file must not suppress interim text")
 	}
 }
+
+func TestImageGenerationRequested(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		message string
+		want    bool
+	}{
+		{message: "画一张橘猫在窗台的图片", want: true},
+		{message: "帮我生成一张赛博朋克风格的海报", want: true},
+		{message: "绘制一幅雪山日出", want: true},
+		{message: "generate an image of a cat", want: true},
+		{message: "draw a futuristic city", want: true},
+		{message: "不要生成图片", want: false},
+		{message: "不要画图片", want: false},
+		{message: "发个图片", want: false},
+		{message: "找张猫图", want: false},
+		{message: "今天天气怎么样", want: false},
+	}
+	for _, tt := range tests {
+		if got := imageGenerationRequested(tt.message); got != tt.want {
+			t.Errorf("imageGenerationRequested(%q) = %v, want %v", tt.message, got, tt.want)
+		}
+	}
+}
+
+func TestImageGenerateOverlayPrefersGenerateImage(t *testing.T) {
+	t.Parallel()
+
+	agent := &AgentInstance{Tools: agenttools.NewToolRegistry()}
+	agent.Tools.Register(&allowlistTestTool{name: "generate_image"})
+	agent.Tools.Register(&allowlistTestTool{name: "send_image"})
+	overlays := imageReplyOverlays(agent, "画一张橘猫")
+	if len(overlays) != 1 || !strings.Contains(overlays[0].Content, "generate_image") {
+		t.Fatalf("overlays = %#v", overlays)
+	}
+	// Search intent still routes to send_image.
+	overlays = imageReplyOverlays(agent, "找张猫图")
+	if len(overlays) != 1 || !strings.Contains(overlays[0].Content, "send_image") {
+		t.Fatalf("search overlays = %#v", overlays)
+	}
+}

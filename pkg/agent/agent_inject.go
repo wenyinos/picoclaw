@@ -67,6 +67,22 @@ func (al *AgentLoop) SetTranscriber(t asr.Transcriber) {
 	al.transcriber = t
 }
 
+// SetASRFileLinkResolver stores the gateway-provided resolver and propagates
+// it to transcribe_audio tools so local workspace audio can be exposed as a
+// temporary signed URL.
+func (al *AgentLoop) SetASRFileLinkResolver(resolver asr.FileLinkResolver) {
+	al.asrFileLinkResolver = resolver
+	registry := al.GetRegistry()
+	if registry == nil {
+		return
+	}
+	registry.ForEachTool("transcribe_audio", func(t tools.Tool) {
+		if tool, ok := t.(*tools.TranscribeAudioTool); ok {
+			tool.SetFileLinkResolver(resolver)
+		}
+	})
+}
+
 func (al *AgentLoop) SetReloadFunc(fn func() error) {
 	al.reloadFunc = fn
 }

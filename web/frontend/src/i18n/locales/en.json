@@ -867,7 +867,9 @@
           "requires_tts_provider": "Configure and enable a MiMo or Qwen-Audio-TTS provider on the Voice page before using send_tts.",
           "requires_search_provider": "Configure and enable Tavily, SerpAPI, DeepSeek Search, or Zhihu Search before using web_search.",
           "requires_bili_cli": "Install the `bili` command (`uv tool install bilibili-cli`) and ensure it is on PATH before using the bilibili tool.",
-          "requires_xhs_cli": "Install the `xhs` command (`uv tool install xiaohongshu-cli`) and ensure it is on PATH before using the xiaohongshu tool."
+          "requires_xhs_cli": "Install the `xhs` command (`uv tool install xiaohongshu-cli`) and ensure it is on PATH before using the xiaohongshu tool.",
+          "requires_image_provider": "Configure and enable an image generation provider with an API key before using generate_image.",
+          "requires_asr_provider": "Configure and enable a speech recognition provider with an API key before using transcribe_audio."
         },
         "group_history": {
           "tab": "Group History",
@@ -939,6 +941,42 @@
           "save": "Save settings",
           "saving": "Saving...",
           "saved": "Saved."
+        },
+        "media": {
+          "tab": "Media & Speech",
+          "title": "Media & Speech Configuration",
+          "description": "Configure the image generation and speech recognition providers. Credentials are stored in .security.yml and never shown here.",
+          "save": "Save Changes",
+          "save_success": "Settings saved successfully",
+          "save_error": "Failed to save settings",
+          "load_error": "Failed to load media and speech configuration",
+          "unsaved_prompt": "You have unsaved changes.",
+          "open_settings": "Open Settings",
+          "image_section": "Image Generation",
+          "asr_section": "Speech Recognition",
+          "provider": "Provider",
+          "base_url": "Base URL",
+          "submit_path": "Submit path",
+          "query_path": "Query path",
+          "file_path": "File path",
+          "stream_path": "Stream path",
+          "file_base_url": "File base URL",
+          "model": "Model",
+          "task_id": "Task ID",
+          "timeout_seconds": "Timeout (seconds)",
+          "poll_interval_seconds": "Poll interval (seconds)",
+          "download_timeout_seconds": "Download timeout (seconds)",
+          "public_base_url": "Public base URL",
+          "public_base_url_hint": "Public gateway origin used to expose local audio via short-lived signed URLs. Leave empty to disable local-file transcription.",
+          "auto_transcribe_inbound": "Auto-transcribe inbound voice",
+          "auto_transcribe_inbound_hint": "Automatically transcribe inbound audio messages when the tool's chat scope allows it.",
+          "device_uuid": "Device UUID",
+          "app_id": "App ID",
+          "api_key": "API Key",
+          "api_key_configured": "Configured; leave blank to keep",
+          "app_id_configured": "Configured; leave blank to keep",
+          "clear_key": "Clear stored API key",
+          "clear_app_id": "Clear stored App ID"
         }
       }
     },

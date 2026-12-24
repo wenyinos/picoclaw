@@ -39,7 +39,7 @@ PicoClaw 的工具配置位于 `config.json` 的 `tools` 字段中。
 }
 ```
 
-- 默认：除硬件工具（`i2c`、`spi`、`serial`）和可选 CLI 集成（`bilibili`、`xiaohongshu`）默认关闭外，其余工具默认开启。
+- 默认：除硬件工具（`i2c`、`spi`、`serial`）、可选 CLI 集成（`bilibili`、`xiaohongshu`）以及可选的图片生成与语音识别工具（`generate_image`、`transcribe_audio`）默认关闭外，其余工具默认开启。
 - 强制仅私聊（群聊开关锁定不可开）：`exec`、`run_program`、`find_skills`、`install_skill`、`mcp` 及其 discovery 工具、`zhihu_knowledge`、`zhihu_tools`。
 - 文件、媒体、消息、搜索、定时任务等其余工具默认私聊 + 群聊可用；仍需满足渠道能力、密钥和工具自身门禁。
 - `memory` 工具不在工具卡片中，仍按记忆受众规则在群聊/公开渠道只返回共享内容。
@@ -189,6 +189,150 @@ web:
 - 只接受 JPEG、PNG、GIF、WebP、BMP，拒绝 SVG；默认上限为 agent 的 `max_media_size`（20 MB）。
 - 下载文件使用 `send-image-*` 缓存前缀。现有的 `tools.media_cleanup` 定时任务会删除过期注册文件和残留的 `send-image-*` 孤儿文件；默认最大保留 30 分钟，每 5 分钟扫描一次。
 - 当前渠道必须实现媒体发送。LINE 不声明真实出站媒体能力；工具会在下载图片前返回明确错误，而不是发送文本占位。
+
+### `generate_image`
+
+`generate_image` 根据文本提示词通过已配置的图片生成 Provider 生成图片，经媒体存储登记后作为当前会话回复发送。**默认关闭**，默认仅私聊可用（`chat_scope.private=true`、`chat_scope.group=false`）。启用的 Provider 必须配置凭据。
+
+| 配置项 | 类型 | 默认值 | 说明 |
+|--------|------|--------|------|
+| `tools.generate_image.enabled` | bool | `false` | 启用图片生成工具 |
+| `tools.generate_image.chat_scope.private` | bool | `true` | 允许私聊使用 |
+| `tools.generate_image.chat_scope.group` | bool | `false` | 允许群聊/公开渠道使用 |
+| `tools.generate_image.active_provider` | string | `teleai` | 使用的 Provider 配置 |
+
+工具参数（`additionalProperties: false`）：
+
+| 字段 | 类型 | 必填 | 说明 |
+|------|------|------|------|
+| `prompt` | string | 是 | 描述待生成图片的文本提示词 |
+| `aspect_ratio` | string | 否 | `1:1`、`9:16`、`16:9`、`4:3`、`3:4`、`2:3`、`3:2` 之一，默认 `1:1` |
+| `count` | integer | 否 | 生成张数 1–4，默认 `1` |
+| `quality` | string | 否 | `normal`、`highres`、`midres`、`lowres` 之一，默认 `normal` |
+
+Provider 配置字段（`tools.generate_image.providers.<id>`）：
+
+| 字段 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `base_url` | string | `https://api-maas.teleai.com.cn` | Provider API 地址 |
+| `submit_path` | string | `/aipaas/mllm/v1/aiGeneratedImage/multimodal` | 提交接口路径 |
+| `query_path` | string | `/aipaas/lm/v1/asyncResult/query` | 异步结果查询路径 |
+| `file_base_url` | string | `https://api-maas.teleai.com.cn/aipaas-file/lm` | 相对结果路径的前缀地址 |
+| `model` | string | `Xing-Image2.0` | 模型标识 |
+| `task_id` | int | `10001` | Provider 任务编号 |
+| `timeout_seconds` | int | `600` | 从提交开始的总轮询超时（秒，范围 60–1800） |
+| `poll_interval_seconds` | int | `3` | 轮询间隔（秒，范围 1–10） |
+| `download_timeout_seconds` | int | `120` | 单张图片下载超时（秒） |
+
+凭据（`api_key`、可选 `app_id`）不会写入 `config.json`，而是保存到 `.security.yml`（0600）。由于 `tools` 在配置结构中是 YAML inline，安全文件使用顶层工具键而非嵌套的 `tools:`：
+
+```yaml
+generate_image:
+  providers:
+    teleai:
+      api_key: "YOUR_TELEAI_API_KEY"
+      app_id: "YOUR_TELEAI_APP_ID"
+```
+
+```json
+{
+  "tools": {
+    "generate_image": {
+      "enabled": false,
+      "chat_scope": { "private": true, "group": false },
+      "active_provider": "teleai",
+      "providers": {
+        "teleai": {
+          "base_url": "https://api-maas.teleai.com.cn",
+          "submit_path": "/aipaas/mllm/v1/aiGeneratedImage/multimodal",
+          "query_path": "/aipaas/lm/v1/asyncResult/query",
+          "file_base_url": "https://api-maas.teleai.com.cn/aipaas-file/lm",
+          "model": "Xing-Image2.0",
+          "task_id": 10001,
+          "timeout_seconds": 600,
+          "poll_interval_seconds": 3,
+          "download_timeout_seconds": 120
+        }
+      }
+    }
+  }
+}
+```
+
+### `transcribe_audio`
+
+`transcribe_audio` 使用已配置的语音转文字 Provider 转写公网音频 URL 或 workspace 内音频文件，并将文本返回给模型；默认不发送聊天消息。**默认关闭**，默认仅私聊可用（`chat_scope.private=true`、`chat_scope.group=false`）。
+
+| 配置项 | 类型 | 默认值 | 说明 |
+|--------|------|--------|------|
+| `tools.transcribe_audio.enabled` | bool | `false` | 启用语音转文字工具 |
+| `tools.transcribe_audio.chat_scope.private` | bool | `true` | 允许私聊使用 |
+| `tools.transcribe_audio.chat_scope.group` | bool | `false` | 允许群聊/公开渠道使用 |
+| `tools.transcribe_audio.auto_transcribe_inbound` | bool | `true` | 工具启用时自动转写入站音频 |
+| `tools.transcribe_audio.active_provider` | string | `teleai` | 使用的 Provider 配置 |
+
+工具参数（`additionalProperties: false`；`url` 与 `path` 二选一）：
+
+| 字段 | 类型 | 必填 | 说明 |
+|------|------|------|------|
+| `url` | string | 否 | 公网 HTTP(S) 音频地址 |
+| `path` | string | 否 | workspace 内音频文件，经临时媒体桥发布给 Provider |
+| `hotwords` | string[] | 否 | 热词列表（上限 500，超出会拒绝） |
+| `prompt` | string | 否 | 可选场景描述 |
+| `smart_level` | integer | 否 | `0`、`1` 或 `2` |
+| `speaker_diarization` | boolean | 否 | 请求说话人标签 |
+| `dialect_translation` | boolean | 否 | 开启方言翻译 |
+
+Provider 配置字段（`tools.transcribe_audio.providers.<id>`）：
+
+| 字段 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `base_url` | string | `https://api-maas.teleai.com.cn` | Provider API 地址 |
+| `file_path` | string | `/aipaas/voice/v1/xingAsrNostreaming/llm-filetrans` | 非流式文件转写接口路径 |
+| `query_path` | string | `/aipaas/lm/v1/asyncResult/query` | 异步结果查询路径 |
+| `stream_path` | string | `/aipaas/voice/v1/xingAsrStreaming/llm-asr` | 预留流式 ASR 路径；流式暂未接线 |
+| `model` | string | `Xing-Audio4.0-ASR` | 模型标识 |
+| `public_base_url` | string | `""` | 对外可达的网关地址，用于为本地音频生成临时签名 URL |
+| `timeout_seconds` | int | `600` | 从提交开始的总轮询超时（秒，范围 60–1800） |
+| `poll_interval_seconds` | int | `2` | 轮询间隔（秒，范围 1–10） |
+| `device_uuid` | string | `""` | 可选 `Device-UUID` 请求头值 |
+
+- `public_base_url` 是本地 `path` 输入与自动入站转写必需的配置。本地音频通过网关的 `GET /api/asr-media/{token}`（含 `HEAD`）暴露，token 随机生成、30 分钟后过期。留空则禁用本地文件上传，只能传入公网 `url`。
+- **流式 ASR 本阶段未接线**：`stream_path` 仅保存备用，实际转写走非流式文件接口。
+- 凭据保存在 `.security.yml`（0600）的顶层 `transcribe_audio` 下（由于 `tools` 是 YAML inline）：
+
+```yaml
+transcribe_audio:
+  providers:
+    teleai:
+      api_key: "YOUR_TELEAI_API_KEY"
+      app_id: "YOUR_TELEAI_APP_ID"
+```
+
+```json
+{
+  "tools": {
+    "transcribe_audio": {
+      "enabled": false,
+      "chat_scope": { "private": true, "group": false },
+      "auto_transcribe_inbound": true,
+      "active_provider": "teleai",
+      "providers": {
+        "teleai": {
+          "base_url": "https://api-maas.teleai.com.cn",
+          "file_path": "/aipaas/voice/v1/xingAsrNostreaming/llm-filetrans",
+          "query_path": "/aipaas/lm/v1/asyncResult/query",
+          "stream_path": "/aipaas/voice/v1/xingAsrStreaming/llm-asr",
+          "model": "Xing-Audio4.0-ASR",
+          "public_base_url": "",
+          "timeout_seconds": 600,
+          "poll_interval_seconds": 2
+        }
+      }
+    }
+  }
+}
+```
 
 ## 知乎内容、知识库与小工具
 

@@ -867,7 +867,9 @@
           "requires_tts_provider": "请先在“语音”页配置并启用 MiMo 或 Qwen-Audio-TTS，再使用 send_tts。",
           "requires_search_provider": "请先配置并启用 Tavily、SerpAPI、DeepSeek 搜索或知乎全网搜索，再使用 web_search。",
           "requires_bili_cli": "请先安装 `bili` 命令行工具（`uv tool install bilibili-cli`）并确保在 PATH 中，再使用 bilibili 工具。",
-          "requires_xhs_cli": "请先安装 `xhs` 命令行工具（`uv tool install xiaohongshu-cli`）并确保在 PATH 中，再使用 xiaohongshu 工具。"
+          "requires_xhs_cli": "请先安装 `xhs` 命令行工具（`uv tool install xiaohongshu-cli`）并确保在 PATH 中，再使用 xiaohongshu 工具。",
+          "requires_image_provider": "使用 generate_image 前，请先配置并启用带 API Key 的图片生成提供商。",
+          "requires_asr_provider": "使用 transcribe_audio 前，请先配置并启用带 API Key 的语音识别提供商。"
         },
         "group_history": {
           "tab": "群聊记录",
@@ -939,6 +941,42 @@
           "save": "保存设置",
           "saving": "保存中...",
           "saved": "已保存。"
+        },
+        "media": {
+          "tab": "媒体与语音",
+          "title": "媒体与语音配置",
+          "description": "配置图片生成与语音识别提供商。凭据保存在 .security.yml，不会在此显示。",
+          "save": "保存更改",
+          "save_success": "设置已保存",
+          "save_error": "保存设置失败",
+          "load_error": "加载媒体与语音配置失败",
+          "unsaved_prompt": "你有未保存的更改。",
+          "open_settings": "打开设置",
+          "image_section": "图片生成",
+          "asr_section": "语音识别",
+          "provider": "提供商",
+          "base_url": "Base URL",
+          "submit_path": "提交路径",
+          "query_path": "查询路径",
+          "file_path": "文件路径",
+          "stream_path": "流式路径",
+          "file_base_url": "文件前缀地址",
+          "model": "模型",
+          "task_id": "任务 ID",
+          "timeout_seconds": "超时（秒）",
+          "poll_interval_seconds": "轮询间隔（秒）",
+          "download_timeout_seconds": "下载超时（秒）",
+          "public_base_url": "公网 Base URL",
+          "public_base_url_hint": "用于通过短时签名 URL 暴露本地音频的网关公网地址。留空则不启用本地文件转写。",
+          "auto_transcribe_inbound": "自动转写入站语音",
+          "auto_transcribe_inbound_hint": "在工具聊天范围允许时，自动转写入站音频消息。",
+          "device_uuid": "设备 UUID",
+          "app_id": "App ID",
+          "api_key": "API Key",
+          "api_key_configured": "已配置；留空保持不变",
+          "app_id_configured": "已配置；留空保持不变",
+          "clear_key": "清除已保存的 API Key",
+          "clear_app_id": "清除已保存的 App ID"
         }
       }
     },

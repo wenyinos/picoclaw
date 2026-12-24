@@ -192,6 +192,45 @@ If `range` is omitted, PicoClaw performs an unrestricted search.
 }
 ```
 
+
+## Media & Speech Tools
+
+The `generate_image` and `transcribe_audio` tools are disabled by default and default to private-only (`chat_scope.private=true`, `chat_scope.group=false`). Configure both on the dashboard **Tools → Media & Speech** tab; the active Provider is pre-filled with TeleAI and every field remains editable.
+
+### Image generation (`generate_image`)
+
+| Config | Type | Default | Description |
+|--------|------|---------|-------------|
+| `tools.generate_image.enabled` | bool | `false` | Enable the image-generation tool |
+| `tools.generate_image.active_provider` | string | `teleai` | Provider profile used for generation |
+| `tools.generate_image.providers.<id>.base_url` | string | `https://api-maas.teleai.com.cn` | Provider API origin |
+| `tools.generate_image.providers.<id>.submit_path` | string | `/aipaas/mllm/v1/aiGeneratedImage/multimodal` | Submission endpoint path |
+| `tools.generate_image.providers.<id>.query_path` | string | `/aipaas/lm/v1/asyncResult/query` | Async result polling path |
+| `tools.generate_image.providers.<id>.file_base_url` | string | `https://api-maas.teleai.com.cn/aipaas-file/lm` | Prefix for relative result paths |
+| `tools.generate_image.providers.<id>.timeout_seconds` | int | `600` | Overall polling timeout (clamped 60–1800) |
+| `tools.generate_image.providers.<id>.poll_interval_seconds` | int | `3` | Poll interval (clamped 1–10) |
+| `tools.generate_image.providers.<id>.download_timeout_seconds` | int | `120` | Per-image download timeout |
+
+Credentials (`api_key`, optional `app_id`) belong in `.security.yml`, never in `config.json`.
+
+### Speech recognition (`transcribe_audio`)
+
+| Config | Type | Default | Description |
+|--------|------|---------|-------------|
+| `tools.transcribe_audio.enabled` | bool | `false` | Enable the speech-to-text tool |
+| `tools.transcribe_audio.auto_transcribe_inbound` | bool | `true` | Automatically transcribe inbound audio when the tool is enabled |
+| `tools.transcribe_audio.active_provider` | string | `teleai` | Provider profile used for transcription |
+| `tools.transcribe_audio.providers.<id>.file_path` | string | `/aipaas/voice/v1/xingAsrNostreaming/llm-filetrans` | Non-streaming transcription endpoint path |
+| `tools.transcribe_audio.providers.<id>.query_path` | string | `/aipaas/lm/v1/asyncResult/query` | Async result polling path |
+| `tools.transcribe_audio.providers.<id>.public_base_url` | string | `""` | Gateway origin exposed to the provider for local audio |
+| `tools.transcribe_audio.providers.<id>.timeout_seconds` | int | `600` | Overall polling timeout (clamped 60–1800) |
+| `tools.transcribe_audio.providers.<id>.poll_interval_seconds` | int | `2` | Poll interval (clamped 1–10) |
+
+- `public_base_url` is required for local `path` inputs and automatic inbound transcription. Local audio is exposed by the gateway at `GET /api/asr-media/{token}` (and `HEAD`); tokens are random, expire after 30 minutes, and are never logged.
+- Streaming ASR is not wired yet; transcription uses the non-streaming file endpoint.
+- The `transcribe_audio` card reports `blocked` / `requires_asr_provider` until an API key is configured; `generate_image` reports `requires_image_provider`.
+- Legacy `voice.model_name` ASR still works when `transcribe_audio` is disabled.
+
 ## Exec Tool
 
 The exec tool executes shell commands on behalf of the agent.

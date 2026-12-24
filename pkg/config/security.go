@@ -61,6 +61,8 @@ func loadSecurityConfig(cfg *Config, securityPath string) error {
 	for id, profile := range cfg.Voice.TTS.Providers {
 		savedVoice.TTS.Providers[id] = profile
 	}
+	savedGenerateImage := saveGenerateImageSettings(cfg.Tools.GenerateImage)
+	savedTranscribeAudio := saveTranscribeAudioSettings(cfg.Tools.TranscribeAudio)
 	// savedModelList := cfg.ModelList
 
 	// Parse YAML once into a yaml.Node tree and reuse it for channels,
@@ -120,6 +122,39 @@ func loadSecurityConfig(cfg *Config, securityPath string) error {
 		cfg.Voice.TTS.Providers[providerID] = profile
 	}
 
+	// Restore non-sensitive image/ASR settings and merge only credentials from
+	// the security file, mirroring the VoiceConfig handling above.
+	secureGenerateImage := cfg.Tools.GenerateImage
+	cfg.Tools.GenerateImage = savedGenerateImage
+	for providerID, secureProfile := range secureGenerateImage.Providers {
+		profile := cfg.Tools.GenerateImage.Providers[providerID]
+		if secureProfile.AppID.String() != "" {
+			profile.AppID = secureProfile.AppID
+		}
+		if secureProfile.APIKey.String() != "" {
+			profile.APIKey = secureProfile.APIKey
+		}
+		if cfg.Tools.GenerateImage.Providers == nil {
+			cfg.Tools.GenerateImage.Providers = make(map[string]GenerateImageProviderConfig)
+		}
+		cfg.Tools.GenerateImage.Providers[providerID] = profile
+	}
+	secureTranscribeAudio := cfg.Tools.TranscribeAudio
+	cfg.Tools.TranscribeAudio = savedTranscribeAudio
+	for providerID, secureProfile := range secureTranscribeAudio.Providers {
+		profile := cfg.Tools.TranscribeAudio.Providers[providerID]
+		if secureProfile.AppID.String() != "" {
+			profile.AppID = secureProfile.AppID
+		}
+		if secureProfile.APIKey.String() != "" {
+			profile.APIKey = secureProfile.APIKey
+		}
+		if cfg.Tools.TranscribeAudio.Providers == nil {
+			cfg.Tools.TranscribeAudio.Providers = make(map[string]TranscribeAudioProviderConfig)
+		}
+		cfg.Tools.TranscribeAudio.Providers[providerID] = profile
+	}
+
 	// Restore channels from saved, then manually merge from security.yml
 	cfg.Channels = make(ChannelsConfig)
 	for name, savedBC := range savedChannels {
@@ -134,6 +169,28 @@ func loadSecurityConfig(cfg *Config, securityPath string) error {
 	}
 
 	return nil
+}
+
+// saveGenerateImageSettings deep-copies the non-secret image generation
+// settings so loadSecurityConfig can restore them after decoding the partial
+// security projection.
+func saveGenerateImageSettings(cfg GenerateImageConfig) GenerateImageConfig {
+	out := cfg
+	out.Providers = make(map[string]GenerateImageProviderConfig, len(cfg.Providers))
+	for id, profile := range cfg.Providers {
+		out.Providers[id] = profile
+	}
+	return out
+}
+
+// saveTranscribeAudioSettings deep-copies the non-secret ASR settings.
+func saveTranscribeAudioSettings(cfg TranscribeAudioConfig) TranscribeAudioConfig {
+	out := cfg
+	out.Providers = make(map[string]TranscribeAudioProviderConfig, len(cfg.Providers))
+	for id, profile := range cfg.Providers {
+		out.Providers[id] = profile
+	}
+	return out
 }
 
 func applyLegacySkillsSecurityNode(cfg *Config, skillsNode *yaml.Node) error {

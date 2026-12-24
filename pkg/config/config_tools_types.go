@@ -419,49 +419,240 @@ type ToolsConfig struct {
 	// FilterMinLength is the minimum content length required for filtering.
 	// Content shorter than this will be returned unchanged for performance.
 	// Default: 8
-	FilterMinLength int                `json:"filter_min_length" yaml:"-"                env:"PICOCLAW_TOOLS_FILTER_MIN_LENGTH"`
-	Web             WebToolsConfig     `json:"web"               yaml:"web,omitempty"`
-	Cron            CronToolsConfig    `json:"cron"              yaml:"-"`
-	Exec            ExecConfig         `json:"exec"              yaml:"-"`
-	RunProgram      RunProgramConfig   `json:"run_program"       yaml:"-"`
-	Skills          SkillsToolsConfig  `json:"skills"            yaml:"skills,omitempty"`
-	MediaCleanup    MediaCleanupConfig `json:"media_cleanup"     yaml:"-"`
-	MCP             MCPConfig          `json:"mcp"               yaml:"-"`
-	AppendFile      ToolConfig         `json:"append_file"       yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_APPEND_FILE_"`
-	DownloadFile    ToolConfig         `json:"download_file"     yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_DOWNLOAD_FILE_"`
-	EditFile        ToolConfig         `json:"edit_file"         yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_EDIT_FILE_"`
-	FindSkills      ToolConfig         `json:"find_skills"       yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_FIND_SKILLS_"`
-	GroupHistory    GroupHistoryConfig `json:"group_history"     yaml:"-"`
-	GroupFile       ToolConfig         `json:"group_file"        yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_GROUP_FILE_"`
-	Approval        ApprovalConfig     `json:"approval"          yaml:"-"`
-	ImageInput      ImageInputConfig   `json:"image_input"       yaml:"-"`
-	I2C             ToolConfig         `json:"i2c"               yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_I2C_"`
-	InstallSkill    ToolConfig         `json:"install_skill"     yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_INSTALL_SKILL_"`
-	ListDir         ToolConfig         `json:"list_dir"          yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_LIST_DIR_"`
-	LoadImage       ToolConfig         `json:"load_image"        yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_LOAD_IMAGE_"`
-	Message         MessageToolsConfig `json:"message"           yaml:"-"`
-	Question        ToolConfig         `json:"question"          yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_QUESTION_"`
-	ReadFile        ReadFileToolConfig `json:"read_file"         yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_READ_FILE_"`
-	SearchFiles     ToolConfig         `json:"search_files"      yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_SEARCH_FILES_"`
-	Serial          ToolConfig         `json:"serial"            yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_SERIAL_"`
-	SendFile        ToolConfig         `json:"send_file"         yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_SEND_FILE_"`
-	SendImage       ToolConfig         `json:"send_image"        yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_SEND_IMAGE_"`
-	SendTTS         ToolConfig         `json:"send_tts"          yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_SEND_TTS_"`
-	Bilibili        ToolConfig         `json:"bilibili"          yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_BILIBILI_"`
-	Xiaohongshu     ToolConfig         `json:"xiaohongshu"       yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_XIAOHONGSHU_"`
-	ZhihuKnowledge  ToolConfig         `json:"zhihu_knowledge"   yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_ZHIHU_KNOWLEDGE_"`
-	ZhihuTools      ToolConfig         `json:"zhihu_tools"       yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_ZHIHU_TOOLS_"`
-	ZhihuSiteSearch ToolConfig         `json:"zhihu_site_search" yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_ZHIHU_SITE_SEARCH_"`
-	ZhihuHotlist    ToolConfig         `json:"zhihu_hotlist"     yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_ZHIHU_HOTLIST_"`
-	ZhihuZhida      ToolConfig         `json:"zhihu_zhida"       yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_ZHIHU_ZHIDA_"`
-	ZhihuAPI        ZhihuAPIConfig     `json:"zhihu_api"         yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_ZHIHU_API_"`
-	Spawn           ToolConfig         `json:"spawn"             yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_SPAWN_"`
-	SpawnStatus     ToolConfig         `json:"spawn_status"      yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_SPAWN_STATUS_"`
-	SPI             ToolConfig         `json:"spi"               yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_SPI_"`
-	Subagent        ToolConfig         `json:"subagent"          yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_SUBAGENT_"`
-	Todo            ToolConfig         `json:"todo"              yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_TODO_"`
-	WebFetch        ToolConfig         `json:"web_fetch"         yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_WEB_FETCH_"`
-	WriteFile       ToolConfig         `json:"write_file"        yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_WRITE_FILE_"`
+	FilterMinLength int                   `json:"filter_min_length" yaml:"-"                          env:"PICOCLAW_TOOLS_FILTER_MIN_LENGTH"`
+	Web             WebToolsConfig        `json:"web"               yaml:"web,omitempty"`
+	Cron            CronToolsConfig       `json:"cron"              yaml:"-"`
+	Exec            ExecConfig            `json:"exec"              yaml:"-"`
+	RunProgram      RunProgramConfig      `json:"run_program"       yaml:"-"`
+	Skills          SkillsToolsConfig     `json:"skills"            yaml:"skills,omitempty"`
+	MediaCleanup    MediaCleanupConfig    `json:"media_cleanup"     yaml:"-"`
+	MCP             MCPConfig             `json:"mcp"               yaml:"-"`
+	AppendFile      ToolConfig            `json:"append_file"       yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_APPEND_FILE_"`
+	DownloadFile    ToolConfig            `json:"download_file"     yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_DOWNLOAD_FILE_"`
+	EditFile        ToolConfig            `json:"edit_file"         yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_EDIT_FILE_"`
+	FindSkills      ToolConfig            `json:"find_skills"       yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_FIND_SKILLS_"`
+	GroupHistory    GroupHistoryConfig    `json:"group_history"     yaml:"-"`
+	GroupFile       ToolConfig            `json:"group_file"        yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_GROUP_FILE_"`
+	GenerateImage   GenerateImageConfig   `json:"generate_image"    yaml:"generate_image,omitempty"`
+	TranscribeAudio TranscribeAudioConfig `json:"transcribe_audio"  yaml:"transcribe_audio,omitempty"`
+	Approval        ApprovalConfig        `json:"approval"          yaml:"-"`
+	ImageInput      ImageInputConfig      `json:"image_input"       yaml:"-"`
+	I2C             ToolConfig            `json:"i2c"               yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_I2C_"`
+	InstallSkill    ToolConfig            `json:"install_skill"     yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_INSTALL_SKILL_"`
+	ListDir         ToolConfig            `json:"list_dir"          yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_LIST_DIR_"`
+	LoadImage       ToolConfig            `json:"load_image"        yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_LOAD_IMAGE_"`
+	Message         MessageToolsConfig    `json:"message"           yaml:"-"`
+	Question        ToolConfig            `json:"question"          yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_QUESTION_"`
+	ReadFile        ReadFileToolConfig    `json:"read_file"         yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_READ_FILE_"`
+	SearchFiles     ToolConfig            `json:"search_files"      yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_SEARCH_FILES_"`
+	Serial          ToolConfig            `json:"serial"            yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_SERIAL_"`
+	SendFile        ToolConfig            `json:"send_file"         yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_SEND_FILE_"`
+	SendImage       ToolConfig            `json:"send_image"        yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_SEND_IMAGE_"`
+	SendTTS         ToolConfig            `json:"send_tts"          yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_SEND_TTS_"`
+	Bilibili        ToolConfig            `json:"bilibili"          yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_BILIBILI_"`
+	Xiaohongshu     ToolConfig            `json:"xiaohongshu"       yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_XIAOHONGSHU_"`
+	ZhihuKnowledge  ToolConfig            `json:"zhihu_knowledge"   yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_ZHIHU_KNOWLEDGE_"`
+	ZhihuTools      ToolConfig            `json:"zhihu_tools"       yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_ZHIHU_TOOLS_"`
+	ZhihuSiteSearch ToolConfig            `json:"zhihu_site_search" yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_ZHIHU_SITE_SEARCH_"`
+	ZhihuHotlist    ToolConfig            `json:"zhihu_hotlist"     yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_ZHIHU_HOTLIST_"`
+	ZhihuZhida      ToolConfig            `json:"zhihu_zhida"       yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_ZHIHU_ZHIDA_"`
+	ZhihuAPI        ZhihuAPIConfig        `json:"zhihu_api"         yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_ZHIHU_API_"`
+	Spawn           ToolConfig            `json:"spawn"             yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_SPAWN_"`
+	SpawnStatus     ToolConfig            `json:"spawn_status"      yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_SPAWN_STATUS_"`
+	SPI             ToolConfig            `json:"spi"               yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_SPI_"`
+	Subagent        ToolConfig            `json:"subagent"          yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_SUBAGENT_"`
+	Todo            ToolConfig            `json:"todo"              yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_TODO_"`
+	WebFetch        ToolConfig            `json:"web_fetch"         yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_WEB_FETCH_"`
+	WriteFile       ToolConfig            `json:"write_file"        yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_WRITE_FILE_"`
+}
+
+const (
+	ImageProviderTeleAI = "teleai"
+	ASRProviderTeleAI   = "teleai"
+)
+
+// GenerateImageConfig configures the image generation tool. The active
+// provider selects one entry from Providers; every field stays editable in the
+// dashboard so the generation channel is never hard-coded.
+type GenerateImageConfig struct {
+	ToolConfig     `                                       yaml:"-"`
+	ActiveProvider string                                 `yaml:"-"                   json:"active_provider,omitempty"`
+	Providers      map[string]GenerateImageProviderConfig `yaml:"providers,omitempty" json:"providers,omitempty"`
+}
+
+// GenerateImageProviderConfig holds non-secret settings for one image
+// generation provider. AppID and APIKey are SecureString values exported to
+// .security.yml by MarshalYAML.
+type GenerateImageProviderConfig struct {
+	BaseURL                string       `json:"base_url,omitempty"                 yaml:"-"`
+	SubmitPath             string       `json:"submit_path,omitempty"              yaml:"-"`
+	QueryPath              string       `json:"query_path,omitempty"               yaml:"-"`
+	FileBaseURL            string       `json:"file_base_url,omitempty"            yaml:"-"`
+	Model                  string       `json:"model,omitempty"                    yaml:"-"`
+	TaskID                 int          `json:"task_id,omitempty"                  yaml:"-"`
+	TimeoutSeconds         int          `json:"timeout_seconds,omitempty"          yaml:"-"`
+	PollIntervalSeconds    int          `json:"poll_interval_seconds,omitempty"    yaml:"-"`
+	DownloadTimeoutSeconds int          `json:"download_timeout_seconds,omitempty" yaml:"-"`
+	AppID                  SecureString `json:"app_id,omitzero"                    yaml:"app_id,omitempty"`
+	APIKey                 SecureString `json:"api_key,omitzero"                   yaml:"api_key,omitempty"`
+}
+
+// MarshalYAML exports only credentials to .security.yml; non-sensitive fields
+// remain in config.json.
+func (c GenerateImageConfig) MarshalYAML() (any, error) {
+	type secureProvider struct {
+		AppID  SecureString `yaml:"app_id,omitempty"`
+		APIKey SecureString `yaml:"api_key,omitempty"`
+	}
+	providers := make(map[string]secureProvider)
+	for id, profile := range c.Providers {
+		if profile.AppID.String() == "" && profile.APIKey.String() == "" {
+			continue
+		}
+		providers[id] = secureProvider{AppID: profile.AppID, APIKey: profile.APIKey}
+	}
+	if len(providers) == 0 {
+		return nil, nil
+	}
+	return struct {
+		Providers map[string]secureProvider `yaml:"providers,omitempty"`
+	}{Providers: providers}, nil
+}
+
+// EffectiveTimeoutSeconds returns the configured poll window, defaulting to 600s.
+func (c GenerateImageConfig) EffectiveTimeoutSeconds() int {
+	v := c.activeProviderProfile().TimeoutSeconds
+	if v <= 0 {
+		return 600
+	}
+	if v < 60 {
+		return 60
+	}
+	if v > 1800 {
+		return 1800
+	}
+	return v
+}
+
+// EffectivePollIntervalSeconds returns the poll interval, defaulting to 3s.
+func (c GenerateImageConfig) EffectivePollIntervalSeconds() int {
+	v := c.activeProviderProfile().PollIntervalSeconds
+	if v <= 0 {
+		return 3
+	}
+	if v < 1 {
+		return 1
+	}
+	if v > 10 {
+		return 10
+	}
+	return v
+}
+
+// EffectiveDownloadTimeoutSeconds returns the per-image download timeout.
+func (c GenerateImageConfig) EffectiveDownloadTimeoutSeconds() int {
+	v := c.activeProviderProfile().DownloadTimeoutSeconds
+	if v <= 0 {
+		return 120
+	}
+	if v < 10 {
+		return 10
+	}
+	if v > 600 {
+		return 600
+	}
+	return v
+}
+
+func (c GenerateImageConfig) activeProviderProfile() GenerateImageProviderConfig {
+	if c.Providers == nil {
+		return GenerateImageProviderConfig{}
+	}
+	return c.Providers[c.ActiveProvider]
+}
+
+// TranscribeAudioConfig configures the speech-to-text tool and the inbound
+// auto-transcription path. AutoTranscribeInbound is opt-in.
+type TranscribeAudioConfig struct {
+	ToolConfig            `                                         yaml:"-"`
+	AutoTranscribeInbound bool                                     `yaml:"-"                   json:"auto_transcribe_inbound"`
+	ActiveProvider        string                                   `yaml:"-"                   json:"active_provider,omitempty"`
+	Providers             map[string]TranscribeAudioProviderConfig `yaml:"providers,omitempty" json:"providers,omitempty"`
+}
+
+// TranscribeAudioProviderConfig holds non-secret settings for one speech
+// provider. AppID and APIKey are exported to .security.yml by MarshalYAML.
+type TranscribeAudioProviderConfig struct {
+	BaseURL             string       `json:"base_url,omitempty"              yaml:"-"`
+	FilePath            string       `json:"file_path,omitempty"             yaml:"-"`
+	QueryPath           string       `json:"query_path,omitempty"            yaml:"-"`
+	StreamPath          string       `json:"stream_path,omitempty"           yaml:"-"`
+	Model               string       `json:"model,omitempty"                 yaml:"-"`
+	PublicBaseURL       string       `json:"public_base_url,omitempty"       yaml:"-"`
+	TimeoutSeconds      int          `json:"timeout_seconds,omitempty"       yaml:"-"`
+	PollIntervalSeconds int          `json:"poll_interval_seconds,omitempty" yaml:"-"`
+	DeviceUUID          string       `json:"device_uuid,omitempty"           yaml:"-"`
+	AppID               SecureString `json:"app_id,omitzero"                 yaml:"app_id,omitempty"`
+	APIKey              SecureString `json:"api_key,omitzero"                yaml:"api_key,omitempty"`
+}
+
+// MarshalYAML exports only credentials to .security.yml; non-sensitive fields
+// remain in config.json.
+func (c TranscribeAudioConfig) MarshalYAML() (any, error) {
+	type secureProvider struct {
+		AppID  SecureString `yaml:"app_id,omitempty"`
+		APIKey SecureString `yaml:"api_key,omitempty"`
+	}
+	providers := make(map[string]secureProvider)
+	for id, profile := range c.Providers {
+		if profile.AppID.String() == "" && profile.APIKey.String() == "" {
+			continue
+		}
+		providers[id] = secureProvider{AppID: profile.AppID, APIKey: profile.APIKey}
+	}
+	if len(providers) == 0 {
+		return nil, nil
+	}
+	return struct {
+		Providers map[string]secureProvider `yaml:"providers,omitempty"`
+	}{Providers: providers}, nil
+}
+
+// EffectiveTimeoutSeconds returns the configured poll window, defaulting to 600s.
+func (c TranscribeAudioConfig) EffectiveTimeoutSeconds() int {
+	v := c.activeProviderProfile().TimeoutSeconds
+	if v <= 0 {
+		return 600
+	}
+	if v < 60 {
+		return 60
+	}
+	if v > 1800 {
+		return 1800
+	}
+	return v
+}
+
+// EffectivePollIntervalSeconds returns the poll interval, defaulting to 2s.
+func (c TranscribeAudioConfig) EffectivePollIntervalSeconds() int {
+	v := c.activeProviderProfile().PollIntervalSeconds
+	if v <= 0 {
+		return 2
+	}
+	if v < 1 {
+		return 1
+	}
+	if v > 10 {
+		return 10
+	}
+	return v
+}
+
+func (c TranscribeAudioConfig) activeProviderProfile() TranscribeAudioProviderConfig {
+	if c.Providers == nil {
+		return TranscribeAudioProviderConfig{}
+	}
+	return c.Providers[c.ActiveProvider]
 }
 
 // ApprovalConfig routes approval prompts for selected tools to the active IM

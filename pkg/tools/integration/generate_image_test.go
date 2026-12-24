@@ -1,0 +1,202 @@
+package integrationtools
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/sipeed/picoclaw/pkg/imagegen"
+	"github.com/sipeed/picoclaw/pkg/media"
+)
+
+type fakeImageGenProvider struct {
+	refs []string
+	err  error
+	got  imagegen.Request
+}
+
+func (f *fakeImageGenProvider) Name() string { return "fake-image" }
+
+func (f *fakeImageGenProvider) Generate(_ context.Context, req imagegen.Request) ([]string, error) {
+	f.got = req
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.refs, nil
+}
+
+func newGenerateImageTestTool(t *testing.T, provider imagegen.Provider) (*GenerateImageTool, media.MediaStore) {
+	t.Helper()
+	workspace := t.TempDir()
+	store := media.NewFileMediaStore()
+	tool, err := NewGenerateImageTool(workspace, 0, store, "", provider)
+	if err != nil {
+		t.Fatalf("NewGenerateImageTool: %v", err)
+	}
+	tool.SetChannelGate(func(channel string) error { return nil })
+	return tool, store
+}
+
+func TestGenerateImageSendsMultipleDataURIs(t *testing.T) {
+	img := encodeTestImage(t, "png")
+	dataURI := "data:image/png;base64," + base64.StdEncoding.EncodeToString(img)
+	provider := &fakeImageGenProvider{refs: []string{dataURI, dataURI}}
+	tool, store := newGenerateImageTestTool(t, provider)
+
+	ctx := WithToolContext(context.Background(), "pico", "chat-1")
+	result := tool.Execute(ctx, map[string]any{
+		"prompt":       "一只橘猫",
+		"aspect_ratio": "16:9",
+		"count":        float64(2),
+		"quality":      "highres",
+	})
+	if result.IsError {
+		t.Fatalf("Execute error: %s", result.ForLLM)
+	}
+	if len(result.Media) != 2 {
+		t.Fatalf("media refs = %d, want 2", len(result.Media))
+	}
+	if !result.ResponseHandled {
+		t.Fatal("ResponseHandled should be true")
+	}
+	if provider.got.Count != 2 || provider.got.AspectRatio != "16:9" || provider.got.Quality != "highres" {
+		t.Fatalf("provider request mismatch: %+v", provider.got)
+	}
+	for _, ref := range result.Media {
+		path, meta, err := store.ResolveWithMeta(ref)
+		if err != nil {
+			t.Fatalf("ResolveWithMeta(%q): %v", ref, err)
+		}
+		if meta.Source != "tool:generate_image" {
+			t.Fatalf("meta.Source = %q", meta.Source)
+		}
+		if strings.HasPrefix(path, "data:") {
+			t.Fatalf("media path should be a local file, got %q", path)
+		}
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("stored file missing: %v", err)
+		}
+	}
+}
+
+func TestGenerateImageDownloadsHTTPResult(t *testing.T) {
+	img := encodeTestImage(t, "png")
+	imageServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(img)
+	}))
+	defer imageServer.Close()
+
+	// ValidateSafeHTTPURL blocks loopback; use a custom transport that maps the
+	// public-looking host to the local test server.
+	publicURL := "https://images.example.test/out.png"
+	transport := &rewriteTransport{
+		target: imageServer.URL,
+		base:   http.DefaultTransport,
+	}
+	provider := &fakeImageGenProvider{refs: []string{publicURL}}
+	workspace := t.TempDir()
+	store := media.NewFileMediaStore()
+	tool, err := NewGenerateImageTool(workspace, 0, store, "", provider)
+	if err != nil {
+		t.Fatalf("NewGenerateImageTool: %v", err)
+	}
+	tool.client.Transport = transport
+	tool.SetChannelGate(func(string) error { return nil })
+
+	ctx := WithToolContext(context.Background(), "pico", "chat-1")
+	result := tool.Execute(ctx, map[string]any{"prompt": "cat"})
+	if result.IsError {
+		t.Fatalf("Execute error: %s", result.ForLLM)
+	}
+	if len(result.Media) != 1 {
+		t.Fatalf("media refs = %d, want 1", len(result.Media))
+	}
+}
+
+func TestGenerateImageValidationAndGate(t *testing.T) {
+	provider := &fakeImageGenProvider{}
+	tool, _ := newGenerateImageTestTool(t, provider)
+	ctx := WithToolContext(context.Background(), "pico", "chat-1")
+
+	cases := []struct {
+		name string
+		args map[string]any
+		want string
+	}{
+		{"empty prompt", map[string]any{"prompt": "  "}, "prompt is required"},
+		{"bad ratio", map[string]any{"prompt": "x", "aspect_ratio": "5:4"}, "aspect_ratio"},
+		{"bad count", map[string]any{"prompt": "x", "count": float64(5)}, "count"},
+		{"bad quality", map[string]any{"prompt": "x", "quality": "ultra"}, "quality"},
+	}
+	for _, tc := range cases {
+		result := tool.Execute(ctx, tc.args)
+		if !result.IsError || !strings.Contains(result.ForLLM, tc.want) {
+			t.Fatalf("%s: result = isError:%v text:%q, want %q", tc.name, result.IsError, result.ForLLM, tc.want)
+		}
+	}
+
+	tool.SetChannelGate(func(string) error { return fmt.Errorf("images disabled") })
+	result := tool.Execute(ctx, map[string]any{"prompt": "cat"})
+	if !result.IsError || !strings.Contains(result.ForLLM, "images disabled") {
+		t.Fatalf("gate result = %v %q", result.IsError, result.ForLLM)
+	}
+}
+
+func TestGenerateImageProviderError(t *testing.T) {
+	provider := &fakeImageGenProvider{err: fmt.Errorf("provider down")}
+	tool, _ := newGenerateImageTestTool(t, provider)
+	ctx := WithToolContext(context.Background(), "pico", "chat-1")
+	result := tool.Execute(ctx, map[string]any{"prompt": "cat"})
+	if !result.IsError || !strings.Contains(result.ForLLM, "provider down") {
+		t.Fatalf("result = %v %q", result.IsError, result.ForLLM)
+	}
+}
+
+func TestGenerateImageRejectsNonImageURL(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte("<html>not an image</html>"))
+	}))
+	defer server.Close()
+
+	provider := &fakeImageGenProvider{refs: []string{"https://images.example.test/page"}}
+	workspace := t.TempDir()
+	store := media.NewFileMediaStore()
+	tool, err := NewGenerateImageTool(workspace, 0, store, "", provider)
+	if err != nil {
+		t.Fatalf("NewGenerateImageTool: %v", err)
+	}
+	tool.client.Transport = &rewriteTransport{target: server.URL, base: http.DefaultTransport}
+	tool.SetChannelGate(func(string) error { return nil })
+	ctx := WithToolContext(context.Background(), "pico", "chat-1")
+	result := tool.Execute(ctx, map[string]any{"prompt": "cat"})
+	if !result.IsError {
+		t.Fatal("non-image response must fail")
+	}
+}
+
+// rewriteTransport maps requests for a public-looking host to a local test
+// server while preserving the original URL path.
+type rewriteTransport struct {
+	target string
+	base   http.RoundTripper
+}
+
+func (rt *rewriteTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	clone := req.Clone(req.Context())
+	clone.URL.Scheme = "http"
+	clone.URL.Host = strings.TrimPrefix(strings.TrimPrefix(rt.target, "http://"), "https://")
+	if rt.base == nil {
+		rt.base = http.DefaultTransport
+	}
+	return rt.base.RoundTrip(clone)
+}
+
+var _ = filepath.Join

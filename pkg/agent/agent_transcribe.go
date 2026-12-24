@@ -15,6 +15,9 @@ func (al *AgentLoop) transcribeAudioInMessage(ctx context.Context, msg bus.Inbou
 	if al.transcriber == nil || al.mediaStore == nil || len(msg.Media) == 0 {
 		return msg, false
 	}
+	if !al.autoTranscriptionAllowed(msg) {
+		return msg, false
+	}
 
 	// Transcribe each audio media ref in order.
 	var transcriptions []string
@@ -70,6 +73,24 @@ func (al *AgentLoop) transcribeAudioInMessage(ctx context.Context, msg bus.Inbou
 	msg.Content = newContent
 	msg.Media = keptMedia
 	return msg, true
+}
+
+// autoTranscriptionAllowed gates inbound auto-transcription when the explicit
+// transcribe_audio provider is active: the auto_transcribe_inbound switch and
+// the tool card's chat scope must both allow it. Legacy ASR model_list paths
+// keep their previous unconditional behavior.
+func (al *AgentLoop) autoTranscriptionAllowed(msg bus.InboundMessage) bool {
+	cfg := al.GetConfig()
+	if cfg == nil {
+		return true
+	}
+	if !cfg.Tools.TranscribeAudio.Enabled {
+		return true
+	}
+	if !cfg.Tools.TranscribeAudio.AutoTranscribeInbound {
+		return false
+	}
+	return cfg.Tools.ToolAllowsChat("transcribe_audio", msg.Context.ChatType)
 }
 
 func (al *AgentLoop) sendTranscriptionFeedback(

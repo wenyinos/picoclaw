@@ -614,6 +614,27 @@
     "find_skills": {
       "enabled": true
     },
+    "generate_image": {
+      "enabled": false,
+      "chat_scope": {
+        "private": true,
+        "group": false
+      },
+      "active_provider": "teleai",
+      "providers": {
+        "teleai": {
+          "base_url": "https://api-maas.teleai.com.cn",
+          "submit_path": "/aipaas/mllm/v1/aiGeneratedImage/multimodal",
+          "query_path": "/aipaas/lm/v1/asyncResult/query",
+          "file_base_url": "https://api-maas.teleai.com.cn/aipaas-file/lm",
+          "model": "Xing-Image2.0",
+          "task_id": 10001,
+          "timeout_seconds": 600,
+          "poll_interval_seconds": 3,
+          "download_timeout_seconds": 120
+        }
+      }
+    },
     "i2c": {
       "enabled": false
     },
@@ -656,6 +677,27 @@
     },
     "todo": {
       "enabled": true
+    },
+    "transcribe_audio": {
+      "enabled": false,
+      "chat_scope": {
+        "private": true,
+        "group": false
+      },
+      "auto_transcribe_inbound": true,
+      "active_provider": "teleai",
+      "providers": {
+        "teleai": {
+          "base_url": "https://api-maas.teleai.com.cn",
+          "file_path": "/aipaas/voice/v1/xingAsrNostreaming/llm-filetrans",
+          "query_path": "/aipaas/lm/v1/asyncResult/query",
+          "stream_path": "/aipaas/voice/v1/xingAsrStreaming/llm-asr",
+          "model": "Xing-Audio4.0-ASR",
+          "public_base_url": "",
+          "timeout_seconds": 600,
+          "poll_interval_seconds": 2
+        }
+      }
     },
     "web_fetch": {
       "enabled": true

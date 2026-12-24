@@ -324,6 +324,22 @@ func computeConfigSignature(cfg *config.Config) string {
 	if cfg.Tools.SendTTS.Enabled {
 		toolSignatures = append(toolSignatures, "send_tts")
 	}
+	if cfg.Tools.GenerateImage.Enabled || cfg.Tools.TranscribeAudio.Enabled {
+		if imgCfg, err := json.Marshal(
+			canonicalizeSignatureValue(reflect.ValueOf(cfg.Tools.GenerateImage)),
+		); err == nil {
+			toolSignatures = append(toolSignatures, "generate_image:"+string(imgCfg))
+		} else {
+			toolSignatures = append(toolSignatures, "generate_image")
+		}
+		if asrCfg, err := json.Marshal(
+			canonicalizeSignatureValue(reflect.ValueOf(cfg.Tools.TranscribeAudio)),
+		); err == nil {
+			toolSignatures = append(toolSignatures, "transcribe_audio:"+string(asrCfg))
+		} else {
+			toolSignatures = append(toolSignatures, "transcribe_audio")
+		}
+	}
 	if cfg.Tools.GroupHistory.Enabled {
 		sig := "group_history"
 		ghConfig, err := json.Marshal(canonicalizeSignatureValue(reflect.ValueOf(cfg.Tools.GroupHistory)))
@@ -408,7 +424,7 @@ func computeConfigSignature(cfg *config.Config) string {
 		"read_file", "write_file", "list_dir", "edit_file", "append_file",
 		"download_file", "search_files", "exec", "run_program", "web_search",
 		"web_fetch", "message", "reaction", "question", "todo", "send_file",
-		"send_image", "send_tts", "cron", "find_skills", "install_skill",
+		"send_image", "send_tts", "generate_image", "transcribe_audio", "cron", "find_skills", "install_skill",
 		"group_history", "group_file",
 		"spawn", "spawn_status", "subagent", "load_image", "i2c", "spi",
 		"serial", "zhihu_knowledge", "zhihu_tools", "zhihu_site_search",

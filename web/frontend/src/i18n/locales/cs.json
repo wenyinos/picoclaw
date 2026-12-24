@@ -798,7 +798,9 @@
           "requires_search_provider": "Před použitím web_search nakonfigurujte a povolte Tavily, SerpAPI, DeepSeek Search nebo Zhihu Search.",
           "requires_tts_provider": "Před použitím send_tts nakonfigurujte a povolte poskytovatele MiMo nebo Qwen-Audio-TTS na stránce Hlas.",
           "requires_bili_cli": "Před použitím nástroje bilibili nainstalujte příkaz `bili` (`uv tool install bilibili-cli`) a zajistěte, aby byl v PATH.",
-          "requires_xhs_cli": "Před použitím nástroje xiaohongshu nainstalujte příkaz `xhs` (`uv tool install xiaohongshu-cli`) a zajistěte, aby byl v PATH."
+          "requires_xhs_cli": "Před použitím nástroje xiaohongshu nainstalujte příkaz `xhs` (`uv tool install xiaohongshu-cli`) a zajistěte, aby byl v PATH.",
+          "requires_image_provider": "Před použitím generate_image nakonfigurujte a zapněte poskytovatele generování obrázků s API klíčem.",
+          "requires_asr_provider": "Před použitím transcribe_audio nakonfigurujte a zapněte poskytovatele rozpoznávání řeči s API klíčem."
         },
         "group_history": {
           "tab": "Historie skupin",
@@ -870,6 +872,42 @@
           "save": "Uložit nastavení",
           "saving": "Ukládání...",
           "saved": "Uloženo."
+        },
+        "media": {
+          "tab": "Média a řeč",
+          "title": "Konfigurace médií a řeči",
+          "description": "Nakonfigurujte poskytovatele generování obrázků a rozpoznávání řeči. Přihlašovací údaje jsou uloženy v .security.yml a zde se nezobrazují.",
+          "save": "Uložit změny",
+          "save_success": "Nastavení bylo úspěšně uloženo",
+          "save_error": "Uložení nastavení se nezdařilo",
+          "load_error": "Načtení konfigurace médií a řeči se nezdařilo",
+          "unsaved_prompt": "Máte neuložené změny.",
+          "open_settings": "Otevřít nastavení",
+          "image_section": "Generování obrázků",
+          "asr_section": "Rozpoznávání řeči",
+          "provider": "Poskytovatel",
+          "base_url": "Základní URL",
+          "submit_path": "Cesta odeslání",
+          "query_path": "Cesta dotazu",
+          "file_path": "Cesta k souboru",
+          "stream_path": "Cesta streamu",
+          "file_base_url": "Základní URL souborů",
+          "model": "Model",
+          "task_id": "ID úlohy",
+          "timeout_seconds": "Časový limit (sekundy)",
+          "poll_interval_seconds": "Interval dotazování (sekundy)",
+          "download_timeout_seconds": "Časový limit stahování (sekundy)",
+          "public_base_url": "Veřejná základní URL",
+          "public_base_url_hint": "Veřejný původ brány pro vystavení místního zvuku přes krátkodobě podepsané URL. Ponechte prázdné pro vypnutí přepisu místních souborů.",
+          "auto_transcribe_inbound": "Automaticky přepisovat příchozí hlas",
+          "auto_transcribe_inbound_hint": "Automaticky přepisovat příchozí zvukové zprávy, pokud to rozsah chatu nástroje povoluje.",
+          "device_uuid": "UUID zařízení",
+          "app_id": "App ID",
+          "api_key": "API klíč",
+          "api_key_configured": "Nastaveno; ponechte prázdné pro zachování",
+          "app_id_configured": "Nastaveno; ponechte prázdné pro zachování",
+          "clear_key": "Vymazat uložený API klíč",
+          "clear_app_id": "Vymazat uložený App ID"
         }
       }
     },

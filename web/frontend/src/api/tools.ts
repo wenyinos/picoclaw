@@ -93,3 +93,82 @@ export async function updateWebSearchConfig(
     body: JSON.stringify(payload),
   })
 }
+
+export interface MediaProviderConfig {
+  base_url?: string
+  submit_path?: string
+  query_path?: string
+  file_path?: string
+  stream_path?: string
+  file_base_url?: string
+  model?: string
+  task_id?: number
+  timeout_seconds?: number
+  poll_interval_seconds?: number
+  download_timeout_seconds?: number
+  public_base_url?: string
+  device_uuid?: string
+  api_key_set: boolean
+  app_id_set: boolean
+}
+
+export interface MediaImageConfig {
+  active_provider: string
+  providers: Record<string, MediaProviderConfig>
+}
+
+export interface MediaASRConfig {
+  auto_transcribe_inbound: boolean
+  active_provider: string
+  providers: Record<string, MediaProviderConfig>
+}
+
+export interface MediaConfigResponse {
+  generate_image: MediaImageConfig
+  transcribe_audio: MediaASRConfig
+}
+
+export interface MediaProviderUpdate {
+  base_url?: string
+  submit_path?: string
+  query_path?: string
+  file_path?: string
+  stream_path?: string
+  file_base_url?: string
+  model?: string
+  task_id?: number
+  timeout_seconds?: number
+  poll_interval_seconds?: number
+  download_timeout_seconds?: number
+  public_base_url?: string
+  device_uuid?: string
+  api_key?: string
+  app_id?: string
+  clear_api_key?: boolean
+  clear_app_id?: boolean
+}
+
+export interface MediaConfigUpdate {
+  generate_image?: {
+    active_provider: string
+    providers: Record<string, MediaProviderUpdate>
+  }
+  transcribe_audio?: {
+    auto_transcribe_inbound: boolean
+    active_provider: string
+    providers: Record<string, MediaProviderUpdate>
+  }
+}
+
+export async function getMediaConfig(): Promise<MediaConfigResponse> {
+  return requestJson<MediaConfigResponse>("/api/tools/media-config")
+}
+
+export async function updateMediaConfig(
+  payload: MediaConfigUpdate,
+): Promise<MediaConfigResponse> {
+  return requestJson<MediaConfigResponse>("/api/tools/media-config", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  })
+}

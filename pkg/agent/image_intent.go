@@ -14,6 +14,18 @@ var (
 			`(?:图片|照片|表情包)[^，。！？,.!?]{0,6}(?:发|给)我|` +
 			`(?:send|show|find|give)\s+(?:me\s+)?(?:a|an|some)?\s*(?:pictures?|images?|photos?|pics?|stickers?|memes?)`,
 	)
+	imageGeneratePositivePattern = regexp.MustCompile(
+		`(?i)(?:画|绘制|创作|生成|做)(?:我)?(?:一|1|个|张|只|幅|副|两|2|三|3|四|4|点|些)[^，。！？,.!?]{1,20}|` +
+			`(?:画|绘制|创作|生成)(?:我)?[^，。！？,.!?]{0,12}(?:图|画|照片|壁纸|海报|插画|头像|表情包|场景|猫|狗|人|风景)|` +
+			`(?:设计)(?:一|1|个|张|幅|副)?[^，。！？,.!?]{0,12}(?:图|画|照片|壁纸|海报|插画|头像|表情包|场景)|` +
+			`(?:帮我|给我|为我)(?:画|生成|制作|绘制)|` +
+			`(?:generate|create|draw|paint|render)\s+(?:me\s+)?(?:a|an|some|1|one)?\s*[^，。！？,.!?]{0,30}(?:image|picture|photo|illustration|poster|wallpaper|drawing)|` +
+			`(?:generate|create|draw|paint|render)\s+(?:me\s+)?(?:a|an|some)\s+[^，。！？,.!?]{1,30}`,
+	)
+	imageGenerateNegativePattern = regexp.MustCompile(
+		`(?i)(?:不要|不用|不需要|别|无需|不想)(?:再|给我|帮我)?(?:生成|画|绘制|创作|制作)?(?:个|张|一张|点|些)?(?:图片|照片|相片|插画|海报|壁纸|图)|` +
+			`(?:no|don't|do not)\s+(?:generate|draw|create|paint).{0,16}(?:images?|pictures?|photos?|drawings?)`,
+	)
 	imageReplyNegativePattern = regexp.MustCompile(
 		`(?i)(?:不要|不用|不需要|别|无需|不想)(?:再|给我|帮我)?(?:发|来|给|整)?(?:个|张|一张|点|些)?(?:图片|照片|相片|表情包|表情|图|照)|` +
 			`(?:描述|分析|识别).{0,8}(?:图片|照片|相片|图)|` +
@@ -184,6 +196,9 @@ func imageReplyPromptPart() PromptPart {
 }
 
 func imageReplyOverlays(agent *AgentInstance, message string) []PromptPart {
+	if imageGenerationRequested(message) && agentHasTool(agent, "generate_image") {
+		return []PromptPart{imageGeneratePromptPart()}
+	}
 	if !agentHasTool(agent, "send_image") || !imageReplyRequested(message) {
 		return nil
 	}
@@ -192,9 +207,52 @@ func imageReplyOverlays(agent *AgentInstance, message string) []PromptPart {
 
 func toolCallsIncludeImageReply(toolCalls []providers.ToolCall) bool {
 	for _, toolCall := range toolCalls {
-		if strings.EqualFold(strings.TrimSpace(toolCall.Name), "send_image") {
+		name := strings.TrimSpace(toolCall.Name)
+		if strings.EqualFold(name, "send_image") || strings.EqualFold(name, "generate_image") {
 			return true
 		}
 	}
 	return false
+}
+
+// imageGenerationRequested reports whether the user explicitly asks for a new
+// image to be created (draw/paint/generate) rather than an existing image to be
+// searched and sent. Negative instructions win.
+func imageGenerationRequested(message string) bool {
+	text := strings.ToLower(strings.TrimSpace(message))
+	if text == "" {
+		return false
+	}
+	for _, phrase := range imageReplyNegativePhrases {
+		if strings.Contains(text, phrase) {
+			// A "don't send an image" phrase still allows explicit generation
+			// only when generation verbs are present. Conservative: treat as
+			// negative.
+			return false
+		}
+	}
+	if imageReplyNegativePattern.MatchString(text) || imageGenerateNegativePattern.MatchString(text) {
+		return false
+	}
+	return imageGeneratePositivePattern.MatchString(text)
+}
+
+func imageGeneratePromptPart() PromptPart {
+	return PromptPart{
+		ID:    "instruction.image_generate",
+		Layer: PromptLayerInstruction,
+		Slot:  PromptSlotOutput,
+		Source: PromptSource{
+			ID:   PromptSourceImageReply,
+			Name: "image.generate",
+		},
+		Title: "Image generation requested",
+		Content: "The user asked you to create a new image. " +
+			"Call the `generate_image` tool with a concrete `prompt` describing the subject, style and composition. " +
+			"Map requested shapes to `aspect_ratio` (default 1:1) and image count to `count` (1-4). " +
+			"The generated image is the reply: do not call `send_file` and do not send a separate text reply. " +
+			"If `generate_image` fails, explain briefly in text instead.",
+		Stable: false,
+		Cache:  PromptCacheNone,
+	}
 }

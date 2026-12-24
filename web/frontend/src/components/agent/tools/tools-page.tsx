@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/page-header"
 
 import { ApprovalTab } from "./approval-tab"
 import { GroupHistoryTab } from "./group-history-tab"
+import { MediaSettingsTab } from "./media-settings-tab"
 import { ProactiveTab } from "./proactive-tab"
 import { ToolLibraryTab } from "./tool-library-tab"
 import { ToolsTabs } from "./tools-tabs"
@@ -31,6 +32,11 @@ export function ToolsPage() {
     isWebSearchLoading,
     isWebSearchSaving,
     isWebSearchDirty,
+    mediaConfigDraft,
+    hasMediaConfigError,
+    isMediaConfigLoading,
+    isMediaConfigSaving,
+    saveMediaConfig,
     setActiveTab,
     setSearchQuery,
     setStatusFilter,
@@ -67,6 +73,7 @@ export function ToolsPage() {
               onSearchQueryChange={setSearchQuery}
               onStatusFilterChange={setStatusFilter}
               onOpenWebSearchSettings={() => setActiveTab("web-search")}
+              onOpenMediaSettings={() => setActiveTab("media-settings")}
               onToggleTool={toggleTool}
             />
           ) : activeTab === "web-search" ? (
@@ -81,6 +88,14 @@ export function ToolsPage() {
               onSave={saveWebSearchConfig}
               onToggleProviderExpand={toggleExpandedProvider}
               onUpdateDraft={updateWebSearchDraft}
+            />
+          ) : activeTab === "media-settings" ? (
+            <MediaSettingsTab
+              draft={mediaConfigDraft}
+              isLoading={isMediaConfigLoading}
+              hasError={hasMediaConfigError}
+              isSaving={isMediaConfigSaving}
+              onSave={saveMediaConfig}
             />
           ) : activeTab === "group-history" ? (
             <GroupHistoryTab />

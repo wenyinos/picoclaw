@@ -3,6 +3,7 @@ import type { ToolSupportItem, WebSearchConfigResponse } from "@/api/tools"
 export type ToolsPageTab =
   | "library"
   | "web-search"
+  | "media-settings"
   | "group-history"
   | "proactive"
   | "approval"

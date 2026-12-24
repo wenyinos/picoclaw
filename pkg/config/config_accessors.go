@@ -750,6 +750,10 @@ func (t *ToolsConfig) toolConfigFor(name string) (*ToolConfig, bool) {
 		return &t.GroupHistory.ToolConfig, true
 	case "group_file":
 		return &t.GroupFile, true
+	case "generate_image":
+		return &t.GenerateImage.ToolConfig, true
+	case "transcribe_audio":
+		return &t.TranscribeAudio.ToolConfig, true
 	case "message":
 		return &t.Message.ToolConfig, true
 	case "question":
@@ -866,6 +870,10 @@ func (t *ToolsConfig) IsToolEnabled(name string) bool {
 		return t.GroupHistory.Enabled
 	case "group_file":
 		return t.GroupFile.Enabled
+	case "generate_image":
+		return t.GenerateImage.Enabled
+	case "transcribe_audio":
+		return t.TranscribeAudio.Enabled
 	case "zhihu_knowledge":
 		return t.ZhihuKnowledge.Enabled
 	case "zhihu_tools":

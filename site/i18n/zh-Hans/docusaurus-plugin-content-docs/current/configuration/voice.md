@@ -201,6 +201,15 @@ API Key 不进入 `config.json`。后台通过现有安全机制写入权限受�
 - TTS 音频保存在 `<workspace>/media`，不再写入系统临时目录。
 - 语音页提供「清理音频缓存」按钮，手动删除超过 1 分钟的 `tts-*.mp3` 普通文件。手动清理与后台孤儿清理都只匹配 `tts-*.mp3` 普通文件：`.silk` 文件（已不再生成）、目录、符号链接和其他媒体都不会被删除或计入结果。
 
+
+## 语音识别
+
+除旧版 `voice.model_name` ASR 路径外，可启用 `transcribe_audio` 工具卡片（默认关闭、默认仅私聊）使用显式语音 Provider；启用的 Provider 优先于 `voice.model_name`。TeleAI Xing-Audio4.0 配置默认预填且可修改，位于 `tools.transcribe_audio.providers.<id>`。
+
+- `auto_transcribe_inbound`（默认 true）仅在工具启用且工具聊天范围允许当前会话类型时生效。
+- 本地 workspace 音频（含自动下载的入站语音）需要配置 `public_base_url`：网关提供 `GET/HEAD /api/asr-media/{token}`，token 随机、30 分钟过期且不记日志。
+- 凭据保存在 `.security.yml`；流式 ASR 暂未接线。
+
 ## 边界
 
 1.1.2 起已删除 SILK 出站：QQ 直接把 MP3 作为 `file_type=3` 语音发送，微信把 MP3 作为文件附件发送；仍不支持在 PicoClaw 内上传参考音频做音色克隆（Voice Studio 的克隆音色需在平台控制台创建后填音色 ID）、Qwen3-TTS、Qwen 内联音色设计、每条回复自动转语音，也不会自动把超长音频拆成多条语音。Telegram 直接发送 MP3 语音气泡；企业微信原生语音条所需的 MP3 → AMR 转码不在本次范围内。明确的语音请求（例如“讲个笑话”“唱个歌”）会触发 `send_tts`，但这不等同于全量自动语音。

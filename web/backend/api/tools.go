@@ -203,6 +203,18 @@ var toolCatalog = []toolCatalogEntry{
 		ConfigKey:   "send_tts",
 	},
 	{
+		Name:        "generate_image",
+		Description: "Generate 1-4 images from a text prompt through the configured image provider and send them to the active chat.",
+		Category:    "communication",
+		ConfigKey:   "generate_image",
+	},
+	{
+		Name:        "transcribe_audio",
+		Description: "Transcribe an audio URL or a workspace audio file to text through the configured speech provider.",
+		Category:    "communication",
+		ConfigKey:   "transcribe_audio",
+	},
+	{
 		Name:        "bilibili",
 		Description: "Bilibili account and content via the 'bili' command (install with `uv tool install bilibili-cli`). Credentials are managed by the CLI. Reads work in private and group chats; login/logout and writes are private-chat only.",
 		Category:    "web",
@@ -305,6 +317,8 @@ func (h *Handler) registerToolRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/tools/{name}/state", h.handleUpdateToolState)
 	mux.HandleFunc("GET /api/tools/web-search-config", h.handleGetWebSearchConfig)
 	mux.HandleFunc("PUT /api/tools/web-search-config", h.handleUpdateWebSearchConfig)
+	mux.HandleFunc("GET /api/tools/media-config", h.handleGetMediaConfig)
+	mux.HandleFunc("PUT /api/tools/media-config", h.handleUpdateMediaConfig)
 }
 
 func (h *Handler) handleListTools(w http.ResponseWriter, r *http.Request) {
@@ -440,6 +454,24 @@ func buildToolSupport(cfg *config.Config) []toolSupportItem {
 			status, reasonCode = resolveHardwareToolSupport(cfg.Tools.IsToolEnabled(entry.ConfigKey))
 		case "serial":
 			status, reasonCode = resolveSerialToolSupport(cfg.Tools.IsToolEnabled(entry.ConfigKey))
+		case "generate_image":
+			if cfg.Tools.IsToolEnabled(entry.ConfigKey) {
+				if imageProviderConfigured(cfg) {
+					status = "enabled"
+				} else {
+					status = "blocked"
+					reasonCode = "requires_image_provider"
+				}
+			}
+		case "transcribe_audio":
+			if cfg.Tools.IsToolEnabled(entry.ConfigKey) {
+				if asrProviderConfigured(cfg) {
+					status = "enabled"
+				} else {
+					status = "blocked"
+					reasonCode = "requires_asr_provider"
+				}
+			}
 		default:
 			if cfg.Tools.IsToolEnabled(entry.ConfigKey) {
 				status = "enabled"
@@ -558,6 +590,10 @@ func applyToolState(cfg *config.Config, toolName string, enabled bool) error {
 		cfg.Tools.SendImage.Enabled = enabled
 	case "send_tts":
 		cfg.Tools.SendTTS.Enabled = enabled
+	case "generate_image":
+		cfg.Tools.GenerateImage.Enabled = enabled
+	case "transcribe_audio":
+		cfg.Tools.TranscribeAudio.Enabled = enabled
 	case "zhihu_knowledge":
 		cfg.Tools.ZhihuKnowledge.Enabled = enabled
 	case "zhihu_tools":

@@ -203,6 +203,15 @@ The legacy `voice.tts_model_name` and `model_list` path remains supported when n
 - TTS audio is stored under `<workspace>/media`, not the system temporary directory.
 - The Voice page exposes **Clean audio cache**, which removes regular `tts-*.mp3` files older than one minute. Both manual cleanup and background orphan cleanup only match `tts-*.mp3` regular files: `.silk` files (no longer produced), directories, symlinks and unrelated media are never deleted or counted.
 
+
+## Speech recognition
+
+Besides the legacy `voice.model_name` ASR path, enable the `transcribe_audio` tool card (default off, private-only) to use an explicit speech provider; the configured provider takes precedence over `voice.model_name`. The TeleAI Xing-Audio4.0 provider is pre-filled and editable under `tools.transcribe_audio.providers.<id>`.
+
+- `auto_transcribe_inbound` (default true) only applies when the tool is enabled and the tool's chat scope allows the conversation kind.
+- Local workspace audio (including downloaded inbound voice) requires `public_base_url`: the gateway exposes `GET/HEAD /api/asr-media/{token}` with random tokens that expire after 30 minutes and are never logged.
+- Credentials stay in `.security.yml`; streaming ASR is not wired yet.
+
 ## Boundaries
 
 Since 1.1.2, SILK outbound is removed: QQ sends MP3 as a `file_type=3` voice message and Weixin sends MP3 as a file attachment. It does not support cloning a voice from an uploaded reference audio inside PicoClaw (Voice Studio clones must be created in its console and referenced by voice ID), Qwen3-TTS, Qwen inline voice design, automatic voice for every reply, or automatic splitting of long audio into multiple voice messages. Telegram sends MP3 voice notes directly; MP3 → AMR transcoding for native WeCom voice messages is out of scope. Explicit voice requests such as "讲个笑话" or "唱个歌" trigger `send_tts`, but that is not the same as converting every reply to voice.

@@ -37,9 +37,9 @@ Every tool card now has separate **Private** and **Group** switches; `enabled` i
 }
 ```
 
-- Defaults: every tool is enabled except the hardware tools (`i2c`, `spi`, `serial`) and the optional CLI integrations (`bilibili`, `xiaohongshu`), which stay disabled.
+- Defaults: every tool is enabled except the hardware tools (`i2c`, `spi`, `serial`), the optional CLI integrations (`bilibili`, `xiaohongshu`), and the optional image-generation and speech-recognition tools (`generate_image`, `transcribe_audio`), which stay disabled.
 - Hard private-only (Group switch locked off): `exec`, `run_program`, `find_skills`, `install_skill`, `mcp` and its discovery tools, `zhihu_knowledge`, `zhihu_tools`.
-- File, media, message, search, cron and the remaining tools default to private + group; channel capability, credentials and tool-specific gates still apply.
+- File, media, message, search, cron and the remaining tools default to private + group; channel capability, credentials and tool-specific gates still apply. `generate_image` and `transcribe_audio` default to private-only (`chat_scope.private=true`, `chat_scope.group=false`) while disabled.
 - The `memory` tool has no card and keeps its audience filtering in group/public chats.
 
 ## Sensitive Data Filtering
@@ -226,6 +226,150 @@ that provider fails or returns no downloadable image. The tool is enabled by def
   `send-image-*` orphans; defaults are 30 minutes maximum age and a 5-minute
   scan interval.
 - The active channel must implement media delivery. LINE does not declare real outbound media capability; the tool rejects it with an explicit error before downloading an image, rather than sending a text placeholder.
+
+### `generate_image`
+
+`generate_image` creates images from a text prompt through the configured image-generation Provider, stores them through the media store, and sends them to the active chat as the reply. It is **disabled by default** and defaults to private-only (`chat_scope.private=true`, `chat_scope.group=false`). The active Provider must have a credential configured.
+
+| Setting | Type | Default | Meaning |
+|---------|------|---------|---------|
+| `tools.generate_image.enabled` | bool | `false` | Enable the image-generation tool |
+| `tools.generate_image.chat_scope.private` | bool | `true` | Allow in private chats |
+| `tools.generate_image.chat_scope.group` | bool | `false` | Allow in group/public chats |
+| `tools.generate_image.active_provider` | string | `teleai` | Provider profile used for generation |
+
+Tool parameters (`additionalProperties: false`):
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `prompt` | string | yes | Text prompt describing the image to generate |
+| `aspect_ratio` | string | no | One of `1:1`, `9:16`, `16:9`, `4:3`, `3:4`, `2:3`, `3:2`; default `1:1` |
+| `count` | integer | no | Number of images, 1–4; default `1` |
+| `quality` | string | no | One of `normal`, `highres`, `midres`, `lowres`; default `normal` |
+
+Provider profile fields (`tools.generate_image.providers.<id>`):
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `base_url` | string | `https://api-maas.teleai.com.cn` | Provider API origin |
+| `submit_path` | string | `/aipaas/mllm/v1/aiGeneratedImage/multimodal` | Submission endpoint path |
+| `query_path` | string | `/aipaas/lm/v1/asyncResult/query` | Async result polling path |
+| `file_base_url` | string | `https://api-maas.teleai.com.cn/aipaas-file/lm` | Base URL prepended to relative result paths |
+| `model` | string | `Xing-Image2.0` | Model identifier |
+| `task_id` | int | `10001` | Provider task identifier |
+| `timeout_seconds` | int | `600` | Overall polling timeout in seconds (clamped to 60–1800) |
+| `poll_interval_seconds` | int | `3` | Poll interval in seconds (clamped to 1–10) |
+| `download_timeout_seconds` | int | `120` | Per-image download timeout in seconds |
+
+Credentials (`api_key`, optional `app_id`) are never written to `config.json`. They live in `.security.yml` (0600). Because `tools` is YAML-inline in the config structure, the security file uses top-level tool keys rather than a nested `tools:` mapping:
+
+```yaml
+generate_image:
+  providers:
+    teleai:
+      api_key: "YOUR_TELEAI_API_KEY"
+      app_id: "YOUR_TELEAI_APP_ID"
+```
+
+```json
+{
+  "tools": {
+    "generate_image": {
+      "enabled": false,
+      "chat_scope": { "private": true, "group": false },
+      "active_provider": "teleai",
+      "providers": {
+        "teleai": {
+          "base_url": "https://api-maas.teleai.com.cn",
+          "submit_path": "/aipaas/mllm/v1/aiGeneratedImage/multimodal",
+          "query_path": "/aipaas/lm/v1/asyncResult/query",
+          "file_base_url": "https://api-maas.teleai.com.cn/aipaas-file/lm",
+          "model": "Xing-Image2.0",
+          "task_id": 10001,
+          "timeout_seconds": 600,
+          "poll_interval_seconds": 3,
+          "download_timeout_seconds": 120
+        }
+      }
+    }
+  }
+}
+```
+
+### `transcribe_audio`
+
+`transcribe_audio` transcribes a public audio URL or a workspace audio file with the configured speech-to-text Provider and returns the transcript to the model; by default it does not send a chat message. It is **disabled by default** and defaults to private-only (`chat_scope.private=true`, `chat_scope.group=false`).
+
+| Setting | Type | Default | Meaning |
+|---------|------|---------|---------|
+| `tools.transcribe_audio.enabled` | bool | `false` | Enable the speech-to-text tool |
+| `tools.transcribe_audio.chat_scope.private` | bool | `true` | Allow in private chats |
+| `tools.transcribe_audio.chat_scope.group` | bool | `false` | Allow in group/public chats |
+| `tools.transcribe_audio.auto_transcribe_inbound` | bool | `true` | Automatically transcribe inbound audio messages when the tool is enabled |
+| `tools.transcribe_audio.active_provider` | string | `teleai` | Provider profile used for transcription |
+
+Tool parameters (`additionalProperties: false`; provide `url` or `path`):
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `url` | string | no | Public HTTP(S) audio URL |
+| `path` | string | no | Audio file inside the workspace; published through the temporary media bridge |
+| `hotwords` | string[] | no | Hotword list (bounded; values above the limit are rejected) |
+| `prompt` | string | no | Optional context prompt |
+| `smart_level` | integer | no | `0`, `1`, or `2` |
+| `speaker_diarization` | boolean | no | Request speaker labels |
+| `dialect_translation` | boolean | no | Enable dialect translation |
+
+Provider profile fields (`tools.transcribe_audio.providers.<id>`):
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `base_url` | string | `https://api-maas.teleai.com.cn` | Provider API origin |
+| `file_path` | string | `/aipaas/voice/v1/xingAsrNostreaming/llm-filetrans` | Non-streaming file transcription endpoint path |
+| `query_path` | string | `/aipaas/lm/v1/asyncResult/query` | Async result polling path |
+| `stream_path` | string | `/aipaas/voice/v1/xingAsrStreaming/llm-asr` | Reserved streaming ASR path; streaming ASR is not wired yet |
+| `model` | string | `Xing-Audio4.0-ASR` | Model identifier |
+| `public_base_url` | string | `""` | Externally reachable gateway origin used to build temporary signed URLs for local audio files |
+| `timeout_seconds` | int | `600` | Overall polling timeout in seconds (clamped to 60–1800) |
+| `poll_interval_seconds` | int | `2` | Poll interval in seconds (clamped to 1–10) |
+| `device_uuid` | string | `""` | Optional `Device-UUID` header value |
+
+- `public_base_url` is required for local `path` inputs and for automatic inbound transcription. Local audio is exposed by the gateway bridge at `GET /api/asr-media/{token}` (and `HEAD`), where the token is random and expires after 30 minutes. Leave it empty to disable local-file uploads and only pass public `url` values.
+- Streaming ASR is **not wired in this phase**: `stream_path` is stored for future use, and transcription uses the non-streaming file endpoint.
+- Credentials stay in `.security.yml` (0600) under the top-level `transcribe_audio` key (since `tools` is YAML-inline):
+
+```yaml
+transcribe_audio:
+  providers:
+    teleai:
+      api_key: "YOUR_TELEAI_API_KEY"
+      app_id: "YOUR_TELEAI_APP_ID"
+```
+
+```json
+{
+  "tools": {
+    "transcribe_audio": {
+      "enabled": false,
+      "chat_scope": { "private": true, "group": false },
+      "auto_transcribe_inbound": true,
+      "active_provider": "teleai",
+      "providers": {
+        "teleai": {
+          "base_url": "https://api-maas.teleai.com.cn",
+          "file_path": "/aipaas/voice/v1/xingAsrNostreaming/llm-filetrans",
+          "query_path": "/aipaas/lm/v1/asyncResult/query",
+          "stream_path": "/aipaas/voice/v1/xingAsrStreaming/llm-asr",
+          "model": "Xing-Audio4.0-ASR",
+          "public_base_url": "",
+          "timeout_seconds": 600,
+          "poll_interval_seconds": 2
+        }
+      }
+    }
+  }
+}
+```
 
 ## Zhihu content, knowledge base and small tools
 

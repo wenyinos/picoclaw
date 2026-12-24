@@ -3,9 +3,11 @@ package tools
 import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/sipeed/picoclaw/pkg/audio/asr"
 	"github.com/sipeed/picoclaw/pkg/audio/tts"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/grouphistory"
+	"github.com/sipeed/picoclaw/pkg/imagegen"
 	"github.com/sipeed/picoclaw/pkg/media"
 	"github.com/sipeed/picoclaw/pkg/skills"
 	integrationtools "github.com/sipeed/picoclaw/pkg/tools/integration"
@@ -26,6 +28,8 @@ type (
 	ReactionTool            = integrationtools.ReactionTool
 	SendImageTool           = integrationtools.SendImageTool
 	SendTTSTool             = integrationtools.SendTTSTool
+	GenerateImageTool       = integrationtools.GenerateImageTool
+	TranscribeAudioTool     = integrationtools.TranscribeAudioTool
 	TodoTool                = integrationtools.TodoTool
 	APIKeyPool              = integrationtools.APIKeyPool
 	APIKeyIterator          = integrationtools.APIKeyIterator
@@ -92,6 +96,24 @@ func NewSendImageTool(
 	proxy string,
 ) (*SendImageTool, error) {
 	return integrationtools.NewSendImageTool(workspace, maxFileSize, store, proxy)
+}
+
+func NewGenerateImageTool(
+	workspace string,
+	maxFileSize int,
+	store media.MediaStore,
+	proxy string,
+	provider imagegen.Provider,
+) (*GenerateImageTool, error) {
+	return integrationtools.NewGenerateImageTool(workspace, maxFileSize, store, proxy, provider)
+}
+
+func NewTranscribeAudioTool(
+	workspace string,
+	provider *asr.TeleAIProvider,
+	resolver asr.FileLinkResolver,
+) *TranscribeAudioTool {
+	return integrationtools.NewTranscribeAudioTool(workspace, provider, resolver)
 }
 
 func NewZhihuKnowledgeTool(

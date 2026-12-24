@@ -798,7 +798,9 @@
           "requires_search_provider": "web_search ব্যবহারের আগে Tavily, SerpAPI, DeepSeek Search বা Zhihu Search কনফিগার ও সক্রিয় করুন।",
           "requires_tts_provider": "send_tts ব্যবহারের আগে ভয়েস পেজে একটি MiMo বা Qwen-Audio-TTS প্রোভাইডার কনফিগার ও সক্রিয় করুন।",
           "requires_bili_cli": "bilibili টুল ব্যবহারের আগে `bili` কমান্ড ইনস্টল করুন (`uv tool install bilibili-cli`) এবং PATH-এ আছে নিশ্চিত করুন।",
-          "requires_xhs_cli": "xiaohongshu টুল ব্যবহারের আগে `xhs` কমান্ড ইনস্টল করুন (`uv tool install xiaohongshu-cli`) এবং PATH-এ আছে নিশ্চিত করুন।"
+          "requires_xhs_cli": "xiaohongshu টুল ব্যবহারের আগে `xhs` কমান্ড ইনস্টল করুন (`uv tool install xiaohongshu-cli`) এবং PATH-এ আছে নিশ্চিত করুন।",
+          "requires_image_provider": "generate_image ব্যবহারের আগে API কী সহ একটি ইমেজ জেনারেশন প্রোভাইডার কনফিগার ও সক্রিয় করুন।",
+          "requires_asr_provider": "transcribe_audio ব্যবহারের আগে API কী সহ একটি স্পিচ রিকগনিশন প্রোভাইডার কনফিগার ও সক্রিয় করুন।"
         },
         "group_history": {
           "tab": "গ্রুপ ইতিহাস",
@@ -870,6 +872,42 @@
           "save": "সেটিংস সংরক্ষণ",
           "saving": "সংরক্ষণ হচ্ছে...",
           "saved": "সংরক্ষিত।"
+        },
+        "media": {
+          "tab": "মিডিয়া ও স্পিচ",
+          "title": "মিডিয়া ও স্পিচ কনফিগারেশন",
+          "description": "ইমেজ জেনারেশন ও স্পিচ রিকগনিশন প্রোভাইডার কনফিগার করুন। ক্রেডেনশিয়াল .security.yml-এ সংরক্ষিত থাকে এবং এখানে দেখানো হয় না।",
+          "save": "পরিবর্তন সংরক্ষণ করুন",
+          "save_success": "সেটিংস সফলভাবে সংরক্ষিত হয়েছে",
+          "save_error": "সেটিংস সংরক্ষণ ব্যর্থ হয়েছে",
+          "load_error": "মিডিয়া ও স্পিচ কনফিগারেশন লোড ব্যর্থ হয়েছে",
+          "unsaved_prompt": "আপনার অসংরক্ষিত পরিবর্তন আছে।",
+          "open_settings": "সেটিংস খুলুন",
+          "image_section": "ইমেজ জেনারেশন",
+          "asr_section": "স্পিচ রিকগনিশন",
+          "provider": "প্রোভাইডার",
+          "base_url": "বেস URL",
+          "submit_path": "সাবমিট পাথ",
+          "query_path": "কোয়েরি পাথ",
+          "file_path": "ফাইল পাথ",
+          "stream_path": "স্ট্রিম পাথ",
+          "file_base_url": "ফাইল বেস URL",
+          "model": "মডেল",
+          "task_id": "টাস্ক ID",
+          "timeout_seconds": "টাইমআউট (সেকেন্ড)",
+          "poll_interval_seconds": "পোল ইন্টারভাল (সেকেন্ড)",
+          "download_timeout_seconds": "ডাউনলোড টাইমআউট (সেকেন্ড)",
+          "public_base_url": "পাবলিক বেস URL",
+          "public_base_url_hint": "লোকাল অডিও স্বল্পমেয়াদী সাইন করা URL-এর মাধ্যমে প্রকাশের জন্য গেটওয়ে পাবলিক অরিজিন। লোকাল ফাইল ট্রান্সক্রিপশন নিষ্ক্রিয় করতে খালি রাখুন।",
+          "auto_transcribe_inbound": "ইনবাউন্ড ভয়েস স্বয়ংক্রিয়ভাবে ট্রান্সক্রাইব করুন",
+          "auto_transcribe_inbound_hint": "টুলের চ্যাট স্কোপ অনুমতি দিলে ইনবাউন্ড অডিও বার্তা স্বয়ংক্রিয়ভাবে ট্রান্সক্রাইব করুন।",
+          "device_uuid": "ডিভাইস UUID",
+          "app_id": "App ID",
+          "api_key": "API কী",
+          "api_key_configured": "কনফিগার করা আছে; রাখতে খালি রাখুন",
+          "app_id_configured": "কনফিগার করা আছে; রাখতে খালি রাখুন",
+          "clear_key": "সংরক্ষিত API কী মুছুন",
+          "clear_app_id": "সংরক্ষিত App ID মুছুন"
         }
       }
     },

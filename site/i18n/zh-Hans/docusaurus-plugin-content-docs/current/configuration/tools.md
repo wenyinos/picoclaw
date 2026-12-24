@@ -192,6 +192,45 @@ SerpAPI 同时支持网页搜索（Google 引擎）和图片搜索（Google Imag
 }
 ```
 
+
+## 媒体与语音工具
+
+`generate_image` 与 `transcribe_audio` 默认关闭，且默认仅私聊可用（`chat_scope.private=true`、`chat_scope.group=false`）。两者都在后台「工具 → 媒体与语音」标签页配置；活动 Provider 默认预填 TeleAI，所有字段均可修改。
+
+### 图片生成（`generate_image`）
+
+| 配置项 | 类型 | 默认值 | 说明 |
+|--------|------|--------|------|
+| `tools.generate_image.enabled` | bool | `false` | 启用图片生成工具 |
+| `tools.generate_image.active_provider` | string | `teleai` | 使用的 Provider 配置 |
+| `tools.generate_image.providers.<id>.base_url` | string | `https://api-maas.teleai.com.cn` | Provider API 地址 |
+| `tools.generate_image.providers.<id>.submit_path` | string | `/aipaas/mllm/v1/aiGeneratedImage/multimodal` | 提交接口路径 |
+| `tools.generate_image.providers.<id>.query_path` | string | `/aipaas/lm/v1/asyncResult/query` | 异步结果查询路径 |
+| `tools.generate_image.providers.<id>.file_base_url` | string | `https://api-maas.teleai.com.cn/aipaas-file/lm` | 相对结果路径前缀 |
+| `tools.generate_image.providers.<id>.timeout_seconds` | int | `600` | 总轮询超时（秒，60–1800） |
+| `tools.generate_image.providers.<id>.poll_interval_seconds` | int | `3` | 轮询间隔（秒，1–10） |
+| `tools.generate_image.providers.<id>.download_timeout_seconds` | int | `120` | 单张下载超时（秒） |
+
+凭据（`api_key`、可选 `app_id`）应保存在 `.security.yml`，不得写入 `config.json`。
+
+### 语音识别（`transcribe_audio`）
+
+| 配置项 | 类型 | 默认值 | 说明 |
+|--------|------|--------|------|
+| `tools.transcribe_audio.enabled` | bool | `false` | 启用语音转文字工具 |
+| `tools.transcribe_audio.auto_transcribe_inbound` | bool | `true` | 工具启用时自动转写入站音频 |
+| `tools.transcribe_audio.active_provider` | string | `teleai` | 使用的 Provider 配置 |
+| `tools.transcribe_audio.providers.<id>.file_path` | string | `/aipaas/voice/v1/xingAsrNostreaming/llm-filetrans` | 非流式转写接口路径 |
+| `tools.transcribe_audio.providers.<id>.query_path` | string | `/aipaas/lm/v1/asyncResult/query` | 异步结果查询路径 |
+| `tools.transcribe_audio.providers.<id>.public_base_url` | string | `""` | 供 Provider 访问本地音频的网关地址 |
+| `tools.transcribe_audio.providers.<id>.timeout_seconds` | int | `600` | 总轮询超时（秒，60–1800） |
+| `tools.transcribe_audio.providers.<id>.poll_interval_seconds` | int | `2` | 轮询间隔（秒，1–10） |
+
+- 本地 `path` 输入与自动入站转写需要配置 `public_base_url`。本地音频通过网关的 `GET /api/asr-media/{token}`（含 `HEAD`）暴露；token 随机生成、30 分钟过期，且不写入日志。
+- 流式 ASR 暂未接线，转写走非流式文件接口。
+- 未配置 API Key 时，`transcribe_audio` 卡片显示 `blocked` / `requires_asr_provider`，`generate_image` 显示 `requires_image_provider`。
+- `transcribe_audio` 关闭时，旧版 `voice.model_name` ASR 仍可用。
+
 ## Exec 工具（命令执行）
 
 Exec 工具代替 Agent 在系统上执行 Shell 命令。

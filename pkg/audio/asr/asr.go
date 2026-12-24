@@ -127,6 +127,15 @@ func DetectTranscriber(cfg *config.Config) Transcriber {
 		return nil
 	}
 
+	// The explicit transcribe_audio provider takes precedence when enabled.
+	// The gateway injects a file-link resolver; without one the transcriber
+	// reports a clear error instead of silently falling back.
+	if cfg.Tools.TranscribeAudio.Enabled {
+		if tr := NewTeleAITranscriberFromConfig(cfg, nil); tr != nil {
+			return tr
+		}
+	}
+
 	if modelName := strings.TrimSpace(cfg.Voice.ModelName); modelName != "" {
 		modelCfg, err := cfg.GetModelConfig(modelName)
 		if err == nil {

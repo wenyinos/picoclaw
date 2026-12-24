@@ -4,10 +4,14 @@ import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
 import {
+  type MediaConfigResponse,
+  type MediaConfigUpdate,
   type WebSearchConfigResponse,
+  getMediaConfig,
   getTools,
   getWebSearchConfig,
   setToolScope,
+  updateMediaConfig,
   updateWebSearchConfig,
 } from "@/api/tools"
 import { showSaveSuccessOrRestartToast } from "@/lib/restart-required"
@@ -34,6 +38,10 @@ export function useToolsPage() {
   const webSearchQuery = useQuery({
     queryKey: ["tools", "web-search-config"],
     queryFn: getWebSearchConfig,
+  })
+  const mediaConfigQuery = useQuery({
+    queryKey: ["tools", "media-config"],
+    queryFn: getMediaConfig,
   })
 
   const tools = useMemo(
@@ -88,6 +96,31 @@ export function useToolsPage() {
         error instanceof Error
           ? error.message
           : t("pages.agent.tools.toggle_error", "Failed to toggle tool"),
+      )
+    },
+  })
+
+  const saveMediaConfigMutation = useMutation({
+    mutationFn: (payload: MediaConfigUpdate) => updateMediaConfig(payload),
+    onSuccess: async (updatedConfig: MediaConfigResponse) => {
+      queryClient.setQueryData(["tools", "media-config"], updatedConfig)
+      const gateway = await refreshGatewayState({ force: true })
+      showSaveSuccessOrRestartToast(
+        t,
+        t("pages.agent.tools.media.save_success", "Settings saved successfully"),
+        t("pages.agent.tools.media.title", "Media & Speech Configuration"),
+        gateway?.restartRequired === true,
+      )
+      void queryClient.invalidateQueries({
+        queryKey: ["tools", "media-config"],
+      })
+      void queryClient.invalidateQueries({ queryKey: ["tools"] })
+    },
+    onError: (error) => {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t("pages.agent.tools.media.save_error", "Failed to save settings"),
       )
     },
   })
@@ -193,6 +226,10 @@ export function useToolsPage() {
     }
   }
 
+  const saveMediaConfig = (update: MediaConfigUpdate) => {
+    saveMediaConfigMutation.mutate(update)
+  }
+
   const toggleExpandedProvider = (providerId: string) => {
     setExpandedProvider((current) =>
       current === providerId ? null : providerId,
@@ -210,16 +247,21 @@ export function useToolsPage() {
     tools,
     totalFilteredCount: groupedTools.totalFilteredCount,
     webSearchDraft,
+    mediaConfigDraft: mediaConfigQuery.data ?? null,
     hasToolsError: toolsQuery.error != null,
     hasWebSearchError: webSearchQuery.error != null,
+    hasMediaConfigError: mediaConfigQuery.error != null,
     isToolsLoading: toolsQuery.isLoading,
     isWebSearchLoading: webSearchQuery.isLoading,
+    isMediaConfigLoading: mediaConfigQuery.isLoading,
     isWebSearchSaving: saveWebSearchMutation.isPending,
+    isMediaConfigSaving: saveMediaConfigMutation.isPending,
     isWebSearchDirty,
     setActiveTab,
     setSearchQuery,
     setStatusFilter,
     saveWebSearchConfig,
+    saveMediaConfig,
     toggleExpandedProvider,
     toggleTool,
     updateWebSearchDraft,

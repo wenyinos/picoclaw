@@ -31,6 +31,7 @@ interface ToolLibraryTabProps {
   onSearchQueryChange: (value: string) => void
   onStatusFilterChange: (value: ToolStatusFilter) => void
   onOpenWebSearchSettings: () => void
+  onOpenMediaSettings: () => void
   onToggleTool: (
     name: string,
     scope: "private" | "group",
@@ -50,6 +51,7 @@ export function ToolLibraryTab({
   onSearchQueryChange,
   onStatusFilterChange,
   onOpenWebSearchSettings,
+  onOpenMediaSettings,
   onToggleTool,
 }: ToolLibraryTabProps) {
   const { t } = useTranslation()
@@ -139,6 +141,7 @@ export function ToolLibraryTab({
                     tool={tool}
                     isPending={pendingToolName === tool.name}
                     onOpenWebSearchSettings={onOpenWebSearchSettings}
+                    onOpenMediaSettings={onOpenMediaSettings}
                     onToggleTool={onToggleTool}
                   />
                 ))}
@@ -155,11 +158,13 @@ function ToolCard({
   tool,
   isPending,
   onOpenWebSearchSettings,
+  onOpenMediaSettings,
   onToggleTool,
 }: {
   tool: ToolSupportItem
   isPending: boolean
   onOpenWebSearchSettings: () => void
+  onOpenMediaSettings: () => void
   onToggleTool: (
     name: string,
     scope: "private" | "group",
@@ -173,6 +178,8 @@ function ToolCard({
   const isDisabled = tool.status === "disabled"
   const isBlocked = tool.status === "blocked"
   const isWebSearchTool = tool.name === "web_search"
+  const isMediaTool =
+    tool.name === "generate_image" || tool.name === "transcribe_audio"
 
   return (
     <Card
@@ -202,6 +209,21 @@ function ToolCard({
                 className="text-muted-foreground hover:text-foreground hover:bg-muted/60 size-8 rounded-lg"
                 aria-label={t(
                   "pages.agent.tools.web_search.open_settings",
+                  "Open Settings",
+                )}
+              >
+                <IconSettings className="size-4" />
+              </Button>
+            )}
+            {isMediaTool && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onOpenMediaSettings}
+                className="text-muted-foreground hover:text-foreground hover:bg-muted/60 size-8 rounded-lg"
+                aria-label={t(
+                  "pages.agent.tools.media.open_settings",
                   "Open Settings",
                 )}
               >

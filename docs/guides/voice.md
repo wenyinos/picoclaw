@@ -185,6 +185,40 @@ The legacy `voice.tts_model_name` and `model_list` path remains supported when n
 
 For Qwen-Audio-TTS and Voice Studio, the provider-returned audio URL is downloaded through the shared network destination guard. Initial URL, redirects (at most 5) and the actual dialed IP are checked; private, loopback, link-local and metadata destinations are blocked by default. Self-hosted audio endpoints must be allowed explicitly with `voice.tts.providers.<id>.private_host_whitelist` (IP/CIDR entries) or `allow_private_hosts: true`. These are `config.json` fields; they are not shown on the current Voice page.
 
+
+## Speech recognition (ASR)
+
+PicoClaw supports two inbound speech-to-text paths:
+
+1. **Legacy model_list ASR** — set `voice.model_name` to an ASR-capable `model_list` entry (ElevenLabs, Whisper-compatible, or an audio-capable chat model). This is documented in `pkg/audio/asr/README.md` and still works unchanged when `transcribe_audio` is disabled.
+2. **Explicit speech provider** — enable the `transcribe_audio` tool card in **Tools → Media & Speech**. When enabled, the provider configured under `tools.transcribe_audio.providers.<id>` takes precedence over `voice.model_name`.
+
+The TeleAI Xing-Audio4.0 provider is pre-filled and editable:
+
+- `tools.transcribe_audio.active_provider`: `teleai` by default.
+- Provider profile: `base_url`, `file_path` (non-streaming endpoint), `query_path`, `stream_path` (reserved), `model`, `timeout_seconds` (default 600), `poll_interval_seconds` (default 2), optional `device_uuid`, `public_base_url`.
+- Credentials (`api_key`, optional `app_id`) are stored in `.security.yml` (0600), never in `config.json`.
+- The `transcribe_audio` tool is **disabled by default** and private-only by default. The dashboard card reports `blocked` / `requires_asr_provider` until an API key is configured.
+
+### Automatic inbound transcription
+
+When `transcribe_audio` is enabled, inbound audio messages are transcribed automatically only if both `tools.transcribe_audio.auto_transcribe_inbound` is true and the tool's chat scope allows the conversation kind (private by default, group/public off). Transcripts replace the `[voice]` / `[audio]` placeholder with `[voice: text]`. Set `voice.echo_transcription=true` to also send a `Transcript: ...` reply.
+
+### Local audio files and the signed media bridge
+
+TeleAI's non-streaming ASR requires a public `file_link`. To transcribe local workspace audio (including automatically downloaded inbound voice), configure `tools.transcribe_audio.providers.teleai.public_base_url` to a gateway origin reachable by the TeleAI service. The gateway then mounts:
+
+- `GET /api/asr-media/{token}` and `HEAD /api/asr-media/{token}`
+
+where `token` is a random 256-bit value valid for 30 minutes and mapped only to audio files registered by the transcriber. Tokens are never logged, only regular files are served, and the route is disabled when `public_base_url` is empty. Leave `public_base_url` empty to accept only public `url` inputs on the `transcribe_audio` tool.
+
+### Boundaries
+
+- Streaming ASR (`stream_path`) is **not wired yet**; transcription uses the non-streaming file endpoint.
+- The media bridge is an HTTP route on the existing gateway listener; the gateway must be reachable by TeleAI at `public_base_url`.
+- The `transcribe_audio` tool returns text to the model and does not send a chat message by default.
+- Disable the tool card to stop all outbound speech requests; credentials remain stored until cleared in the dashboard.
+
 ## Output and cleanup
 
 - All three providers use non-streaming MP3.

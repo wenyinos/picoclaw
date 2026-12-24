@@ -11,12 +11,14 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/agent/interfaces"
+	"github.com/sipeed/picoclaw/pkg/audio/asr"
 	"github.com/sipeed/picoclaw/pkg/audio/tts"
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/commands"
 	"github.com/sipeed/picoclaw/pkg/config"
 	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
+	"github.com/sipeed/picoclaw/pkg/imagegen"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/skills"
@@ -440,6 +442,57 @@ func registerSharedTools(
 			agent.Tools.Register(sendTTSTool)
 		}
 
+		if cfg.Tools.IsToolEnabled("generate_image") {
+			imageProvider, _, err := imagegen.ResolveProvider(cfg)
+			if err != nil {
+				logger.WarnCF(
+					"agent",
+					"generate_image enabled but image provider configuration is invalid",
+					map[string]any{
+						"error": err.Error(),
+					},
+				)
+			} else if imageProvider != nil {
+				generateImageTool, toolErr := tools.NewGenerateImageTool(
+					agent.Workspace,
+					cfg.Agents.Defaults.GetMaxMediaSize(),
+					nil,
+					cfg.Tools.Web.Proxy,
+					imageProvider,
+				)
+				if toolErr != nil {
+					logger.ErrorCF("agent", "Failed to create generate_image tool", map[string]any{
+						"error": toolErr.Error(),
+					})
+				} else {
+					generateImageTool.SetChannelGate(al.imageGenerationChannelGate)
+					agent.Tools.Register(generateImageTool)
+				}
+			}
+		}
+
+		if cfg.Tools.IsToolEnabled("transcribe_audio") {
+			active := cfg.Tools.TranscribeAudio.ActiveProvider
+			profile, ok := cfg.Tools.TranscribeAudio.Providers[active]
+			if !ok {
+				logger.WarnCF("agent", "transcribe_audio enabled but speech provider is not configured", map[string]any{
+					"provider": active,
+				})
+			} else if speechProvider, err := asr.NewTeleAIProvider(profile); err != nil {
+				logger.WarnCF(
+					"agent",
+					"transcribe_audio enabled but speech provider configuration is invalid",
+					map[string]any{
+						"error": err.Error(),
+					},
+				)
+			} else {
+				transcribeTool := tools.NewTranscribeAudioTool(agent.Workspace, speechProvider, al.asrFileLinkResolver)
+				transcribeTool.SetChannelGate(al.transcribeAudioChannelGate)
+				agent.Tools.Register(transcribeTool)
+			}
+		}
+
 		if cfg.Tools.IsToolEnabled("load_image") {
 			loadImageTool := tools.NewLoadImageTool(
 				agent.Workspace,
@@ -679,6 +732,53 @@ func (al *AgentLoop) imageChannelGate(channelName string) error {
 	}
 	if !channels.SupportsCapability(runtimeChannel, channels.CapabilityImage) {
 		return fmt.Errorf("channel %q does not support image delivery", channelName)
+	}
+	return nil
+}
+
+// imageGenerationChannelGate applies the trusted runtime channel check for
+// generated image output. It mirrors imageChannelGate but keys on the
+// generate_image tool switch instead of send_image.
+func (al *AgentLoop) imageGenerationChannelGate(channelName string) error {
+	cfg := al.GetConfig()
+	if cfg == nil {
+		return fmt.Errorf("image generation is unavailable: config is not loaded")
+	}
+	if !cfg.Tools.IsToolEnabled("generate_image") {
+		return fmt.Errorf("image generation is disabled")
+	}
+	if cfg.Channels.Get(channelName) == nil {
+		return fmt.Errorf("image generation is unavailable for channel %q", channelName)
+	}
+	if al.channelManager == nil {
+		return fmt.Errorf("image generation is unavailable: channel manager is not configured")
+	}
+	runtimeChannel, ok := al.channelManager.GetChannel(channelName)
+	if !ok {
+		return fmt.Errorf("image generation is unavailable: channel %q is not running", channelName)
+	}
+	if _, ok := runtimeChannel.(channels.MediaSender); !ok {
+		return fmt.Errorf("channel %q does not support image delivery", channelName)
+	}
+	if !channels.SupportsCapability(runtimeChannel, channels.CapabilityImage) {
+		return fmt.Errorf("channel %q does not support image delivery", channelName)
+	}
+	return nil
+}
+
+// transcribeAudioChannelGate applies the trusted runtime channel check for
+// speech transcription. Chat-scope enforcement is handled by the tool
+// registry policy from the transcribe_audio card.
+func (al *AgentLoop) transcribeAudioChannelGate(channelName string) error {
+	cfg := al.GetConfig()
+	if cfg == nil {
+		return fmt.Errorf("speech transcription is unavailable: config is not loaded")
+	}
+	if !cfg.Tools.IsToolEnabled("transcribe_audio") {
+		return fmt.Errorf("speech transcription is disabled")
+	}
+	if cfg.Channels.Get(channelName) == nil {
+		return fmt.Errorf("speech transcription is unavailable for channel %q", channelName)
 	}
 	return nil
 }

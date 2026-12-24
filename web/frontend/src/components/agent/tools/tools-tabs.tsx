@@ -25,6 +25,11 @@ const tabs: Array<{
     defaultLabel: "Web Search",
   },
   {
+    key: "media-settings",
+    translationKey: "pages.agent.tools.media.tab",
+    defaultLabel: "Media & Speech",
+  },
+  {
     key: "group-history",
     translationKey: "pages.agent.tools.group_history.tab",
     defaultLabel: "Group History",

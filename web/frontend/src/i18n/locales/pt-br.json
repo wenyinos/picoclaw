@@ -798,7 +798,9 @@
           "requires_search_provider": "Configure e ative Tavily, SerpAPI, DeepSeek Search ou Zhihu Search antes de usar web_search.",
           "requires_tts_provider": "Configure e ative um provedor MiMo ou Qwen-Audio-TTS na página de Voz antes de usar send_tts.",
           "requires_bili_cli": "Instale o comando `bili` (`uv tool install bilibili-cli`) e garanta que esteja no PATH antes de usar a ferramenta bilibili.",
-          "requires_xhs_cli": "Instale o comando `xhs` (`uv tool install xiaohongshu-cli`) e garanta que esteja no PATH antes de usar a ferramenta xiaohongshu."
+          "requires_xhs_cli": "Instale o comando `xhs` (`uv tool install xiaohongshu-cli`) e garanta que esteja no PATH antes de usar a ferramenta xiaohongshu.",
+          "requires_image_provider": "Configure e habilite um provedor de geração de imagem com chave de API antes de usar generate_image.",
+          "requires_asr_provider": "Configure e habilite um provedor de reconhecimento de fala com chave de API antes de usar transcribe_audio."
         },
         "group_history": {
           "tab": "Histórico de grupo",
@@ -870,6 +872,42 @@
           "save": "Salvar configurações",
           "saving": "Salvando...",
           "saved": "Salvo."
+        },
+        "media": {
+          "tab": "Mídia e Fala",
+          "title": "Configuração de Mídia e Fala",
+          "description": "Configure os provedores de geração de imagem e reconhecimento de fala. As credenciais ficam em .security.yml e nunca são exibidas aqui.",
+          "save": "Salvar alterações",
+          "save_success": "Configurações salvas com sucesso",
+          "save_error": "Falha ao salvar configurações",
+          "load_error": "Falha ao carregar configuração de mídia e fala",
+          "unsaved_prompt": "Você tem alterações não salvas.",
+          "open_settings": "Abrir configurações",
+          "image_section": "Geração de Imagem",
+          "asr_section": "Reconhecimento de Fala",
+          "provider": "Provedor",
+          "base_url": "URL base",
+          "submit_path": "Caminho de envio",
+          "query_path": "Caminho de consulta",
+          "file_path": "Caminho do arquivo",
+          "stream_path": "Caminho de streaming",
+          "file_base_url": "URL base de arquivos",
+          "model": "Modelo",
+          "task_id": "ID da tarefa",
+          "timeout_seconds": "Tempo limite (segundos)",
+          "poll_interval_seconds": "Intervalo de consulta (segundos)",
+          "download_timeout_seconds": "Tempo limite de download (segundos)",
+          "public_base_url": "URL base pública",
+          "public_base_url_hint": "Origem pública do gateway usada para expor áudio local via URLs assinadas temporárias. Deixe vazio para desativar a transcrição de arquivos locais.",
+          "auto_transcribe_inbound": "Transcrever voz recebida automaticamente",
+          "auto_transcribe_inbound_hint": "Transcreve automaticamente mensagens de áudio recebidas quando o escopo de chat da ferramenta permitir.",
+          "device_uuid": "UUID do dispositivo",
+          "app_id": "App ID",
+          "api_key": "Chave de API",
+          "api_key_configured": "Configurada; deixe em branco para manter",
+          "app_id_configured": "Configurado; deixe em branco para manter",
+          "clear_key": "Limpar chave de API salva",
+          "clear_app_id": "Limpar App ID salvo"
         }
       }
     },
