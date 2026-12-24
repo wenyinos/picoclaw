@@ -100,14 +100,15 @@ func runMemoryAutoBackupOnceWithContext(ctx context.Context, configPath string) 
 		}
 	}
 
-	storeCfg := memstore.DefaultConfig(workspace)
-	storeCfg.DBPath = dbPath
-	storeCfg.BackupRetention = cfg.Memory.EffectiveBackupRetention()
-	store, err := memstore.OpenForWorkspace(workspace, storeCfg)
+	// Use a private connection: OpenForWorkspace returns the process-wide
+	// store used by the running agent, and closing it here would make memory
+	// unavailable until the gateway restarts.
+	store, err := memstore.Open(memstore.ResolveDBPath(workspace, dbPath))
 	if err != nil {
 		logger.WarnCF("memory", "automatic memory backup failed to open store", map[string]any{"error": err.Error()})
 		return
 	}
+	store.SetBackupRetention(cfg.Memory.EffectiveBackupRetention())
 	defer func() {
 		_ = store.Close()
 	}()

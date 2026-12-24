@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -30,7 +31,18 @@ func TestRunMemoryAutoBackupOnce(t *testing.T) {
 		memstore.CloseCachedStore(memstore.ResolveDBPath(workspace, cfg.Memory.DBPath))
 	})
 
+	cached, err := memstore.OpenForWorkspace(workspace, memstore.DefaultConfig(workspace))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cached.Overview(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
 	runMemoryAutoBackupOnce(configPath)
+	if _, err := cached.Overview(context.Background()); err != nil {
+		t.Fatalf("auto backup closed the cached store: %v", err)
+	}
 	backups, err := memstore.ListBackupsFor(workspace, cfg.Memory.DBPath)
 	if err != nil {
 		t.Fatal(err)
