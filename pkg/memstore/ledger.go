@@ -145,6 +145,8 @@ func openForgetLedger(path string, allowCreate bool) (*ForgetLedger, error) {
 			if err == nil || !strings.Contains(err.Error(), "database is locked") {
 				break
 			}
+			// Ledger open has no caller context; cap the retry sleep so callers
+			// are never blocked for long when the ledger is busy.
 			time.Sleep(time.Duration(attempt+1) * 10 * time.Millisecond)
 		}
 		if err != nil {

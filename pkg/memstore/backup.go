@@ -218,7 +218,11 @@ func (s *Store) CreateBackup(ctx context.Context) (BackupInfo, error) {
 		if !walBusy {
 			break
 		}
-		time.Sleep(100 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			return BackupInfo{}, fmt.Errorf("memstore: checkpoint memory wal: %w", ctx.Err())
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
 
 	pruneMemoryTempDirs(backupDir)

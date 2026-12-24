@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
 // LedgerObligationProof is the immutable identity plus current state of one
@@ -362,7 +364,9 @@ func SnapshotMemoryPair(ctx context.Context, dbPath, memoryDst, ledgerDst string
 		return MemoryPairProof{}, fmt.Errorf("memstore: lock memory database for snapshot: %w", err)
 	}
 	defer func() {
-		_, _ = memConn.ExecContext(context.Background(), `ROLLBACK`)
+		if _, rollbackErr := memConn.ExecContext(context.Background(), `ROLLBACK`); rollbackErr != nil {
+			logger.WarnCF("memstore", "snapshot memory rollback failed", map[string]any{"error": rollbackErr.Error()})
+		}
 		_ = memConn.Close()
 		_ = memDB.Close()
 	}()
@@ -371,7 +375,9 @@ func SnapshotMemoryPair(ctx context.Context, dbPath, memoryDst, ledgerDst string
 		return MemoryPairProof{}, fmt.Errorf("memstore: lock forget ledger for snapshot: %w", err)
 	}
 	defer func() {
-		_, _ = ledConn.ExecContext(context.Background(), `ROLLBACK`)
+		if _, rollbackErr := ledConn.ExecContext(context.Background(), `ROLLBACK`); rollbackErr != nil {
+			logger.WarnCF("memstore", "snapshot ledger rollback failed", map[string]any{"error": rollbackErr.Error()})
+		}
 		_ = ledConn.Close()
 		_ = ledDB.Close()
 	}()
