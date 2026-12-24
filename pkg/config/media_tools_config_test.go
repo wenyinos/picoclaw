@@ -54,6 +54,16 @@ func TestMediaToolDefaults(t *testing.T) {
 	if img.EffectiveDownloadTimeoutSeconds() != 120 {
 		t.Fatalf("image download timeout = %d, want 120", img.EffectiveDownloadTimeoutSeconds())
 	}
+	agnesProfile, ok := img.Providers[ImageProviderAgnes]
+	if !ok {
+		t.Fatal("default Agnes image provider missing")
+	}
+	if agnesProfile.BaseURL != "https://apihub.agnes-ai.cn" ||
+		agnesProfile.SubmitPath != "/v1/images/generations" ||
+		agnesProfile.Model != "agnes-image-2.5-flash" ||
+		agnesProfile.Size != "2K" {
+		t.Fatalf("default Agnes image profile mismatch: %+v", agnesProfile)
+	}
 
 	asr := cfg.Tools.TranscribeAudio
 	if asr.ActiveProvider != ASRProviderTeleAI {

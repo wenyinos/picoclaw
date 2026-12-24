@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/media"
 )
 
 // mediaProviderConfig is the redacted provider shape returned to the
@@ -23,6 +25,7 @@ type mediaProviderConfig struct {
 	Model                  string `json:"model,omitempty"`
 	Language               string `json:"language,omitempty"`
 	TaskID                 int    `json:"task_id,omitempty"`
+	Size                   string `json:"size,omitempty"`
 	TimeoutSeconds         int    `json:"timeout_seconds,omitempty"`
 	PollIntervalSeconds    int    `json:"poll_interval_seconds,omitempty"`
 	DownloadTimeoutSeconds int    `json:"download_timeout_seconds,omitempty"`
@@ -46,6 +49,7 @@ type mediaProviderUpdate struct {
 	Model                  string  `json:"model"`
 	Language               string  `json:"language"`
 	TaskID                 int     `json:"task_id"`
+	Size                   string  `json:"size"`
 	TimeoutSeconds         int     `json:"timeout_seconds"`
 	PollIntervalSeconds    int     `json:"poll_interval_seconds"`
 	DownloadTimeoutSeconds int     `json:"download_timeout_seconds"`
@@ -152,6 +156,7 @@ func buildMediaConfigResponse(cfg *config.Config) mediaConfigResponse {
 			FileBaseURL:            profile.FileBaseURL,
 			Model:                  profile.Model,
 			TaskID:                 profile.TaskID,
+			Size:                   profile.Size,
 			TimeoutSeconds:         profile.TimeoutSeconds,
 			PollIntervalSeconds:    profile.PollIntervalSeconds,
 			DownloadTimeoutSeconds: profile.DownloadTimeoutSeconds,
@@ -234,6 +239,9 @@ func applyGenerateImageConfig(cfg *config.Config, update *mediaImageUpdate) erro
 		}
 		if patch.TaskID > 0 {
 			current.TaskID = patch.TaskID
+		}
+		if size := strings.TrimSpace(patch.Size); size != "" {
+			current.Size = size
 		}
 		if patch.TimeoutSeconds > 0 {
 			current.TimeoutSeconds = patch.TimeoutSeconds
@@ -329,6 +337,13 @@ func validateImageProviderUpdate(patch mediaProviderUpdate) error {
 	if patch.TaskID < 0 {
 		return fmt.Errorf("generate_image task_id must be positive")
 	}
+	if patch.Size != "" {
+		switch strings.ToUpper(strings.TrimSpace(patch.Size)) {
+		case "1K", "2K", "3K", "4K":
+		default:
+			return fmt.Errorf("generate_image size must be one of 1K, 2K, 3K, 4K")
+		}
+	}
 	return validateTimeout(patch.TimeoutSeconds, patch.PollIntervalSeconds, patch.DownloadTimeoutSeconds)
 }
 
@@ -422,4 +437,27 @@ func asrProviderConfigured(cfg *config.Config) bool {
 		return false
 	}
 	return strings.TrimSpace(profile.BaseURL) != "" && profile.APIKey.String() != ""
+}
+
+func (h *Handler) handleCleanImageCache(w http.ResponseWriter, _ *http.Request) {
+	cfg, err := config.LoadConfig(h.configPath)
+	if err != nil {
+		http.Error(w, "Failed to load config", http.StatusInternalServerError)
+		return
+	}
+	result, err := media.CleanupGeneratedImageCache(
+		media.WorkspaceMediaDir(cfg.WorkspacePath()),
+		time.Minute,
+	)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Failed to clean image cache: %v", err), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(map[string]any{
+		"removed_files": result.RemovedFiles,
+		"freed_bytes":   result.FreedBytes,
+	}); err != nil {
+		http.Error(w, "Failed to encode response", http.StatusInternalServerError)
+	}
 }

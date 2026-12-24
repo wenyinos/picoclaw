@@ -49,6 +49,8 @@ func NewProviderFromConfig(providerID string, profile config.GenerateImageProvid
 	switch providerID {
 	case config.ImageProviderTeleAI:
 		return NewTeleAIProvider(profile)
+	case config.ImageProviderAgnes:
+		return NewAgnesProvider(profile)
 	default:
 		return nil, fmt.Errorf("unsupported image generation provider %q", providerID)
 	}

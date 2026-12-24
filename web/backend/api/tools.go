@@ -319,6 +319,7 @@ func (h *Handler) registerToolRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/tools/web-search-config", h.handleUpdateWebSearchConfig)
 	mux.HandleFunc("GET /api/tools/media-config", h.handleGetMediaConfig)
 	mux.HandleFunc("PUT /api/tools/media-config", h.handleUpdateMediaConfig)
+	mux.HandleFunc("POST /api/tools/image-cache/clean", h.handleCleanImageCache)
 }
 
 func (h *Handler) handleListTools(w http.ResponseWriter, r *http.Request) {

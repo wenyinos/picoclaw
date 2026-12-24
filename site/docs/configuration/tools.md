@@ -195,23 +195,24 @@ If `range` is omitted, PicoClaw performs an unrestricted search.
 
 ## Media & Speech Tools
 
-The `generate_image` and `transcribe_audio` tools are disabled by default and default to private-only (`chat_scope.private=true`, `chat_scope.group=false`). Configure both on the dashboard **Tools → Media & Speech** tab; the active Provider is pre-filled with TeleAI and every field remains editable.
+The `generate_image` and `transcribe_audio` tools are disabled by default and default to private-only (`chat_scope.private=true`, `chat_scope.group=false`). Configure image generation on the dashboard **Tools → Image Generation** tab and speech recognition on the **Voice** page; the active Provider is pre-filled with TeleAI, with Agnes Image 2.5 Flash also pre-configured, and every field remains editable.
 
 ### Image generation (`generate_image`)
 
 | Config | Type | Default | Description |
 |--------|------|---------|-------------|
 | `tools.generate_image.enabled` | bool | `false` | Enable the image-generation tool |
-| `tools.generate_image.active_provider` | string | `teleai` | Provider profile used for generation |
+| `tools.generate_image.active_provider` | string | `teleai` | Provider profile used for generation (`teleai` or `agnes`) |
 | `tools.generate_image.providers.<id>.base_url` | string | `https://api-maas.teleai.com.cn` | Provider API origin |
 | `tools.generate_image.providers.<id>.submit_path` | string | `/aipaas/mllm/v1/aiGeneratedImage/multimodal` | Submission endpoint path |
 | `tools.generate_image.providers.<id>.query_path` | string | `/aipaas/lm/v1/asyncResult/query` | Async result polling path |
 | `tools.generate_image.providers.<id>.file_base_url` | string | `https://api-maas.teleai.com.cn/aipaas-file/lm` | Prefix for relative result paths |
 | `tools.generate_image.providers.<id>.timeout_seconds` | int | `600` | Overall polling timeout (clamped 60–1800) |
 | `tools.generate_image.providers.<id>.poll_interval_seconds` | int | `3` | Poll interval (clamped 1–10) |
+| `tools.generate_image.providers.<id>.size` | string | `2K` | Agnes output size tier (`1K`, `2K`, `3K`, `4K`) |
 | `tools.generate_image.providers.<id>.download_timeout_seconds` | int | `120` | Per-image download timeout |
 
-Credentials (`api_key`, optional `app_id`) belong in `.security.yml`, never in `config.json`.
+Credentials (`api_key`, optional `app_id`) belong in `.security.yml`, never in `config.json`. Two profiles are pre-configured: `teleai` (asynchronous Xing-Image2.0) and `agnes` (`agnes-image-2.5-flash`, synchronous `POST https://apihub.agnes-ai.cn/v1/images/generations`). Generated images use the `generate-image-*` cache prefix; **Tools → Image Generation → Image cache → Clean image cache** (`POST /api/tools/image-cache/clean`) removes regular `generate-image-*` image files older than one minute without touching `send-image-*` or `tts-*.mp3`.
 
 ### Speech recognition (`transcribe_audio`)
 

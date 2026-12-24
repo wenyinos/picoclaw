@@ -335,7 +335,7 @@ func (t *GenerateImageTool) writeImageFile(body []byte, contentType, dir string)
 	if err := media.ValidateImageDimensions(dims, media.MaxImagePixels); err != nil {
 		return "", "", fmt.Errorf("rejected image: %w", err)
 	}
-	path := filepath.Join(dir, media.ImageCachePrefix+uuid.NewString()+imageExtension(contentType))
+	path := filepath.Join(dir, media.GeneratedImageCachePrefix+uuid.NewString()+imageExtension(contentType))
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", "", fmt.Errorf("create image cache file: %w", err)

@@ -1011,7 +1011,17 @@
           "api_key_configured": "Configured; leave blank to keep",
           "app_id_configured": "Configured; leave blank to keep",
           "clear_key": "Clear stored API key",
-          "clear_app_id": "Clear stored App ID"
+          "clear_app_id": "Clear stored App ID",
+          "provider_teleai": "TeleAI (Xing-Image2.0)",
+          "provider_agnes": "Agnes (Image 2.5 Flash)",
+          "size": "Image size",
+          "cache_section": "Image cache",
+          "cache_description": "Removes generated image cache files older than one minute from the workspace media directory.",
+          "clean_cache": "Clean image cache",
+          "cleaning_cache": "Cleaning...",
+          "cache_clean_success": "Cleaned {{count}} cached images.",
+          "cache_clean_error": "Failed to clean image cache",
+          "clean_cache_hint": "Only generate-image-* image files older than one minute are removed."
         }
       }
     },

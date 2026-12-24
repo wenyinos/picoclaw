@@ -105,6 +105,7 @@ export interface MediaProviderConfig {
   file_base_url?: string
   model?: string
   task_id?: number
+  size?: string
   timeout_seconds?: number
   poll_interval_seconds?: number
   download_timeout_seconds?: number
@@ -141,6 +142,7 @@ export interface MediaProviderUpdate {
   file_base_url?: string
   model?: string
   task_id?: number
+  size?: string
   timeout_seconds?: number
   poll_interval_seconds?: number
   download_timeout_seconds?: number
@@ -175,4 +177,18 @@ export async function updateMediaConfig(
     method: "PUT",
     body: JSON.stringify(payload),
   })
+}
+
+export interface ImageCacheCleanupResponse {
+  removed_files: number
+  freed_bytes: number
+}
+
+export async function cleanImageCache(): Promise<ImageCacheCleanupResponse> {
+  return requestJson<ImageCacheCleanupResponse>(
+    "/api/tools/image-cache/clean",
+    {
+      method: "POST",
+    },
+  )
 }

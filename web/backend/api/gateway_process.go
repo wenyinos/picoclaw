@@ -56,7 +56,11 @@ func getGatewayHealthByURL(url string, timeout time.Duration) (*health.StatusRes
 	return getGatewayHealthByURLWithToken(url, timeout, "")
 }
 
-func getGatewayHealthByURLWithToken(url string, timeout time.Duration, token string) (*health.StatusResponse, int, error) {
+func getGatewayHealthByURLWithToken(
+	url string,
+	timeout time.Duration,
+	token string,
+) (*health.StatusResponse, int, error) {
 	var (
 		resp *http.Response
 		err  error

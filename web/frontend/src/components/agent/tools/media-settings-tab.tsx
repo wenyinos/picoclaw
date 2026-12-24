@@ -1,15 +1,25 @@
+import { IconTrash } from "@tabler/icons-react"
 import { useEffect, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
+import { toast } from "sonner"
 
-import type {
-  MediaConfigResponse,
-  MediaConfigUpdate,
-  MediaProviderConfig,
-  MediaProviderUpdate,
+import {
+  type MediaConfigResponse,
+  type MediaConfigUpdate,
+  type MediaProviderConfig,
+  type MediaProviderUpdate,
+  cleanImageCache,
 } from "@/api/tools"
 import { ConfigChangeNotice } from "@/components/config-change-notice"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 
 interface MediaSettingsTabProps {
@@ -27,6 +37,7 @@ interface ProviderDraft {
   file_base_url: string
   model: string
   task_id: number
+  size: string
   timeout_seconds: number
   poll_interval_seconds: number
   download_timeout_seconds: number
@@ -51,6 +62,7 @@ function toProviderDraft(profile: MediaProviderConfig): ProviderDraft {
     file_base_url: profile.file_base_url ?? "",
     model: profile.model ?? "",
     task_id: profile.task_id ?? 10001,
+    size: profile.size ?? "",
     timeout_seconds: profile.timeout_seconds ?? 600,
     poll_interval_seconds: profile.poll_interval_seconds ?? 3,
     download_timeout_seconds: profile.download_timeout_seconds ?? 120,
@@ -82,6 +94,7 @@ function providerUpdate(provider: ProviderDraft): MediaProviderUpdate {
     file_base_url: provider.file_base_url.trim(),
     model: provider.model.trim(),
     task_id: provider.task_id,
+    ...(provider.size.trim() ? { size: provider.size.trim() } : {}),
     timeout_seconds: provider.timeout_seconds,
     poll_interval_seconds: provider.poll_interval_seconds,
     download_timeout_seconds: provider.download_timeout_seconds,
@@ -132,12 +145,37 @@ export function MediaSettingsTab({
 }: MediaSettingsTabProps) {
   const { t } = useTranslation()
   const [localDraft, setLocalDraft] = useState<ImageDraft | null>(null)
+  const [cleaningCache, setCleaningCache] = useState(false)
 
   useEffect(() => {
     if (draft) {
       setLocalDraft(buildDraft(draft))
     }
   }, [draft])
+
+  const handleCleanImageCache = async () => {
+    setCleaningCache(true)
+    try {
+      const result = await cleanImageCache()
+      toast.success(
+        t("pages.agent.tools.media.cache_clean_success", {
+          defaultValue: "Cleaned {{count}} cached images.",
+          count: result.removed_files,
+        }),
+      )
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : t(
+              "pages.agent.tools.media.cache_clean_error",
+              "Failed to clean image cache",
+            ),
+      )
+    } finally {
+      setCleaningCache(false)
+    }
+  }
 
   const isDirty = useMemo(() => {
     if (!draft || !localDraft) {
@@ -235,7 +273,35 @@ export function MediaSettingsTab({
         <div className="bg-card border-border/40 space-y-5 rounded-2xl border p-5 shadow-sm">
           <div className="grid gap-5 sm:grid-cols-2">
             <Field label={t("pages.agent.tools.media.provider", "Provider")}>
-              <Input value={providerId} readOnly disabled />
+              <Select
+                value={providerId}
+                onValueChange={(value) =>
+                  setLocalDraft((current) =>
+                    current ? { ...current, active_provider: value } : current,
+                  )
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {Object.keys(localDraft.providers).map((id) => (
+                    <SelectItem key={id} value={id}>
+                      {id === "teleai"
+                        ? t(
+                            "pages.agent.tools.media.provider_teleai",
+                            "TeleAI (Xing-Image2.0)",
+                          )
+                        : id === "agnes"
+                          ? t(
+                              "pages.agent.tools.media.provider_agnes",
+                              "Agnes (Image 2.5 Flash)",
+                            )
+                          : id}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </Field>
             <Field label={t("pages.agent.tools.media.model", "Model")}>
               <Input
@@ -301,6 +367,27 @@ export function MediaSettingsTab({
                 }
               />
             </Field>
+            {providerId === "agnes" ? (
+              <Field label={t("pages.agent.tools.media.size", "Image size")}>
+                <Select
+                  value={provider.size || "2K"}
+                  onValueChange={(value) =>
+                    patchProvider((c) => ({ ...c, size: value }))
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {["1K", "2K", "3K", "4K"].map((value) => (
+                      <SelectItem key={value} value={value}>
+                        {value}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            ) : null}
             <Field
               label={t(
                 "pages.agent.tools.media.timeout_seconds",
@@ -418,6 +505,39 @@ export function MediaSettingsTab({
             >
               {t("pages.agent.tools.media.clear_app_id", "Clear stored App ID")}
             </Button>
+          </div>
+        </div>
+      </div>
+
+      <div className="space-y-4">
+        <h3 className="text-foreground/80 text-[13px] font-bold tracking-widest uppercase">
+          {t("pages.agent.tools.media.cache_section", "Image cache")}
+        </h3>
+        <div className="bg-card border-border/40 space-y-4 rounded-2xl border p-5 shadow-sm">
+          <p className="text-muted-foreground text-sm leading-relaxed">
+            {t(
+              "pages.agent.tools.media.cache_description",
+              "Removes generated image cache files older than one minute from the workspace media directory.",
+            )}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void handleCleanImageCache()}
+              disabled={cleaningCache}
+            >
+              <IconTrash className="size-4" />
+              {cleaningCache
+                ? t("pages.agent.tools.media.cleaning_cache", "Cleaning...")
+                : t("pages.agent.tools.media.clean_cache", "Clean image cache")}
+            </Button>
+            <p className="text-muted-foreground text-xs">
+              {t(
+                "pages.agent.tools.media.clean_cache_hint",
+                "Only generate-image-* image files older than one minute are removed.",
+              )}
+            </p>
           </div>
         </div>
       </div>

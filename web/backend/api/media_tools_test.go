@@ -4,10 +4,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/media"
 )
 
 func mediaToolItem(t *testing.T, cfg *config.Config, name string) toolSupportItem {
@@ -314,5 +318,55 @@ func TestMediaToolStateToggleAndSignature(t *testing.T) {
 	}
 	if computeConfigSignature(cfg) == after {
 		t.Fatal("changing transcribe_audio chat scope must change config signature")
+	}
+}
+
+func TestHandleCleanImageCacheRemovesOldGeneratedFiles(t *testing.T) {
+	configPath, cleanup := setupOAuthTestEnv(t)
+	defer cleanup()
+
+	cfg, err := config.LoadConfig(configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	mediaDir := media.WorkspaceMediaDir(cfg.WorkspacePath())
+	if err := os.MkdirAll(mediaDir, 0o700); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	oldTime := time.Now().Add(-2 * time.Minute)
+	oldPath := filepath.Join(mediaDir, "generate-image-old.png")
+	sendPath := filepath.Join(mediaDir, "send-image-old.png")
+	for _, path := range []string{oldPath, sendPath} {
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatalf("WriteFile: %v", err)
+		}
+		if err := os.Chtimes(path, oldTime, oldTime); err != nil {
+			t.Fatalf("Chtimes: %v", err)
+		}
+	}
+
+	h := NewHandler(configPath)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/tools/image-cache/clean", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		RemovedFiles int   `json:"removed_files"`
+		FreedBytes   int64 `json:"freed_bytes"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if resp.RemovedFiles != 1 {
+		t.Fatalf("removed_files = %d, want 1", resp.RemovedFiles)
+	}
+	if _, err := os.Stat(oldPath); !os.IsNotExist(err) {
+		t.Fatalf("old generated image should be removed: %v", err)
+	}
+	if _, err := os.Stat(sendPath); err != nil {
+		t.Fatalf("send_image cache must remain: %v", err)
 	}
 }

@@ -396,6 +396,14 @@ func DefaultConfig() *Config {
 						PollIntervalSeconds:    3,
 						DownloadTimeoutSeconds: 120,
 					},
+					ImageProviderAgnes: {
+						BaseURL:                "https://apihub.agnes-ai.cn",
+						SubmitPath:             "/v1/images/generations",
+						Model:                  "agnes-image-2.5-flash",
+						Size:                   "2K",
+						TimeoutSeconds:         360,
+						DownloadTimeoutSeconds: 120,
+					},
 				},
 			},
 			TranscribeAudio: TranscribeAudioConfig{

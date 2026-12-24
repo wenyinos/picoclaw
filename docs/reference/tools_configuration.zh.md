@@ -187,6 +187,7 @@ web:
 - `kind="sticker"` 会给查询追加表情包提示；GIF/WebP 候选排在前面，但最终以最先成功下载的图片为准。表情包仍然是普通图片文件；当前没有原生表情消息 API 或内置表情包库。
 - 最多同时下载 5 张候选图片；单张超时 10 秒，整体调用上限仍为 60 秒。
 - 只接受 JPEG、PNG、GIF、WebP、BMP，拒绝 SVG；默认上限为 agent 的 `max_media_size`（20 MB）。
+- 生成图片使用 `generate-image-*` 缓存前缀，可在「工具 → 图片生成 → 图片缓存 → 清理图片缓存」手动清理（`POST /api/tools/image-cache/clean`），仅删除超过一分钟的普通 `generate-image-*` 图片文件，不影响 `send-image-*` 与 `tts-*.mp3` 缓存。
 - 下载文件使用 `send-image-*` 缓存前缀。现有的 `tools.media_cleanup` 定时任务会删除过期注册文件和残留的 `send-image-*` 孤儿文件；默认最大保留 30 分钟，每 5 分钟扫描一次。
 - 当前渠道必须实现媒体发送。LINE 不声明真实出站媒体能力；工具会在下载图片前返回明确错误，而不是发送文本占位。
 
@@ -199,7 +200,7 @@ web:
 | `tools.generate_image.enabled` | bool | `false` | 启用图片生成工具 |
 | `tools.generate_image.chat_scope.private` | bool | `true` | 允许私聊使用 |
 | `tools.generate_image.chat_scope.group` | bool | `false` | 允许群聊/公开渠道使用 |
-| `tools.generate_image.active_provider` | string | `teleai` | 使用的 Provider 配置 |
+| `tools.generate_image.active_provider` | string | `teleai` | 使用的 Provider 配置（`teleai` 或 `agnes`） |
 
 工具参数（`additionalProperties: false`）：
 
@@ -219,10 +220,13 @@ Provider 配置字段（`tools.generate_image.providers.<id>`）：
 | `query_path` | string | `/aipaas/lm/v1/asyncResult/query` | 异步结果查询路径 |
 | `file_base_url` | string | `https://api-maas.teleai.com.cn/aipaas-file/lm` | 相对结果路径的前缀地址 |
 | `model` | string | `Xing-Image2.0` | 模型标识 |
-| `task_id` | int | `10001` | Provider 任务编号 |
+| `task_id` | int | `10001` | TeleAI Provider 任务编号 |
+| `size` | string | `2K` | Agnes 输出尺寸档位（`1K`、`2K`、`3K`、`4K`） |
 | `timeout_seconds` | int | `600` | 从提交开始的总轮询超时（秒，范围 60–1800） |
 | `poll_interval_seconds` | int | `3` | 轮询间隔（秒，范围 1–10） |
 | `download_timeout_seconds` | int | `120` | 单张图片下载超时（秒） |
+
+默认预置两个 Provider：`teleai`（异步 Xing-Image2.0，提交 + 轮询 + 文件前缀）与 `agnes`（`agnes-image-2.5-flash`，同步 `POST https://apihub.agnes-ai.cn/v1/images/generations`，使用 `size` + `ratio` 与 `extra_body.response_format`），通过 `active_provider` 切换。
 
 凭据（`api_key`、可选 `app_id`）不会写入 `config.json`，而是保存到 `.security.yml`（0600）。由于 `tools` 在配置结构中是 YAML inline，安全文件使用顶层工具键而非嵌套的 `tools:`：
 
@@ -232,6 +236,8 @@ generate_image:
     teleai:
       api_key: "YOUR_TELEAI_API_KEY"
       app_id: "YOUR_TELEAI_APP_ID"
+    agnes:
+      api_key: "YOUR_AGNES_API_KEY"
 ```
 
 ```json
@@ -251,6 +257,14 @@ generate_image:
           "task_id": 10001,
           "timeout_seconds": 600,
           "poll_interval_seconds": 3,
+          "download_timeout_seconds": 120
+        },
+        "agnes": {
+          "base_url": "https://apihub.agnes-ai.cn",
+          "submit_path": "/v1/images/generations",
+          "model": "agnes-image-2.5-flash",
+          "size": "2K",
+          "timeout_seconds": 360,
           "download_timeout_seconds": 120
         }
       }

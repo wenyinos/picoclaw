@@ -980,7 +980,7 @@
         "media": {
           "tab": "图片生成",
           "title": "图片生成配置",
-          "description": "配置图片生成 Provider。凭据保存在 .security.yml，不在此显示。语音识别请在语音页面配置。",
+          "description": "配置图片生成 Provider。凭据保存在 .security.yml，不在此显示。语音识别在语音页面配置。",
           "save": "保存更改",
           "save_success": "设置已保存",
           "save_error": "保存设置失败",
@@ -1011,7 +1011,17 @@
           "api_key_configured": "已配置；留空保持不变",
           "app_id_configured": "已配置；留空保持不变",
           "clear_key": "清除已保存的 API Key",
-          "clear_app_id": "清除已保存的 App ID"
+          "clear_app_id": "清除已保存的 App ID",
+          "provider_teleai": "TeleAI（Xing-Image2.0）",
+          "provider_agnes": "Agnes（Image 2.5 Flash）",
+          "size": "图片尺寸档位",
+          "cache_section": "图片缓存",
+          "cache_description": "从 workspace 媒体目录删除超过一分钟的生成图片缓存文件。",
+          "clean_cache": "清理图片缓存",
+          "cleaning_cache": "清理中...",
+          "cache_clean_success": "已清理 {{count}} 张缓存图片。",
+          "cache_clean_error": "清理图片缓存失败",
+          "clean_cache_hint": "仅删除超过一分钟的 generate-image-* 图片文件。"
         }
       }
     },

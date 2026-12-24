@@ -468,6 +468,7 @@ type ToolsConfig struct {
 
 const (
 	ImageProviderTeleAI = "teleai"
+	ImageProviderAgnes  = "agnes"
 	ASRProviderTeleAI   = "teleai"
 	ASRProviderMimo     = "mimo"
 )
@@ -491,6 +492,7 @@ type GenerateImageProviderConfig struct {
 	FileBaseURL            string       `json:"file_base_url,omitempty"            yaml:"-"`
 	Model                  string       `json:"model,omitempty"                    yaml:"-"`
 	TaskID                 int          `json:"task_id,omitempty"                  yaml:"-"`
+	Size                   string       `json:"size,omitempty"                     yaml:"-"`
 	TimeoutSeconds         int          `json:"timeout_seconds,omitempty"          yaml:"-"`
 	PollIntervalSeconds    int          `json:"poll_interval_seconds,omitempty"    yaml:"-"`
 	DownloadTimeoutSeconds int          `json:"download_timeout_seconds,omitempty" yaml:"-"`

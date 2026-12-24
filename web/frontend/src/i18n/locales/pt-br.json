@@ -883,7 +883,7 @@
         "media": {
           "tab": "Geração de Imagem",
           "title": "Configuração de Geração de Imagem",
-          "description": "Configure o provedor de geração de imagem. As credenciais ficam em .security.yml e nunca são exibidas aqui. O reconhecimento de fala é configurado na página Voz.",
+          "description": "Configure o provedor de geração de imagem. As credenciais ficam em .security.yml e nunca são exibidas aqui. O reconhecimento de voz é configurado na página Voz.",
           "save": "Salvar alterações",
           "save_success": "Configurações salvas com sucesso",
           "save_error": "Falha ao salvar configurações",
@@ -914,7 +914,17 @@
           "api_key_configured": "Configurada; deixe em branco para manter",
           "app_id_configured": "Configurado; deixe em branco para manter",
           "clear_key": "Limpar chave de API salva",
-          "clear_app_id": "Limpar App ID salvo"
+          "clear_app_id": "Limpar App ID salvo",
+          "provider_teleai": "TeleAI (Xing-Image2.0)",
+          "provider_agnes": "Agnes (Image 2.5 Flash)",
+          "size": "Tamanho da imagem",
+          "cache_section": "Cache de imagens",
+          "cache_description": "Remove arquivos de cache de imagens geradas com mais de um minuto do diretório de mídia do workspace.",
+          "clean_cache": "Limpar cache de imagens",
+          "cleaning_cache": "Limpando...",
+          "cache_clean_success": "{{count}} imagens em cache limpas.",
+          "cache_clean_error": "Falha ao limpar cache de imagens",
+          "clean_cache_hint": "Apenas arquivos generate-image-* com mais de um minuto são removidos."
         }
       }
     },

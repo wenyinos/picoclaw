@@ -634,6 +634,14 @@
           "timeout_seconds": 600,
           "poll_interval_seconds": 3,
           "download_timeout_seconds": 120
+        },
+        "agnes": {
+          "base_url": "https://apihub.agnes-ai.cn",
+          "submit_path": "/v1/images/generations",
+          "model": "agnes-image-2.5-flash",
+          "size": "2K",
+          "timeout_seconds": 360,
+          "download_timeout_seconds": 120
         }
       }
     },

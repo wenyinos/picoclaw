@@ -221,6 +221,7 @@ that provider fails or returns no downloadable image. The tool is enabled by def
   timeout; the whole call remains capped at 60 seconds.
 - Only JPEG, PNG, GIF, WebP, and BMP are accepted. SVG is rejected. The default
   maximum is the agent `max_media_size` (20 MB).
+- Generated images use the `generate-image-*` cache prefix and can be removed from **Tools → Image Generation → Image cache → Clean image cache** (`POST /api/tools/image-cache/clean`), which only removes regular `generate-image-*` image files older than one minute; `send-image-*` and `tts-*.mp3` caches are left untouched.
 - Downloaded files use the `send-image-*` cache prefix. The existing
   `tools.media_cleanup` schedule removes expired registered files and stale
   `send-image-*` orphans; defaults are 30 minutes maximum age and a 5-minute
@@ -236,7 +237,7 @@ that provider fails or returns no downloadable image. The tool is enabled by def
 | `tools.generate_image.enabled` | bool | `false` | Enable the image-generation tool |
 | `tools.generate_image.chat_scope.private` | bool | `true` | Allow in private chats |
 | `tools.generate_image.chat_scope.group` | bool | `false` | Allow in group/public chats |
-| `tools.generate_image.active_provider` | string | `teleai` | Provider profile used for generation |
+| `tools.generate_image.active_provider` | string | `teleai` | Provider profile used for generation (`teleai` or `agnes`) |
 
 Tool parameters (`additionalProperties: false`):
 
@@ -256,10 +257,13 @@ Provider profile fields (`tools.generate_image.providers.<id>`):
 | `query_path` | string | `/aipaas/lm/v1/asyncResult/query` | Async result polling path |
 | `file_base_url` | string | `https://api-maas.teleai.com.cn/aipaas-file/lm` | Base URL prepended to relative result paths |
 | `model` | string | `Xing-Image2.0` | Model identifier |
-| `task_id` | int | `10001` | Provider task identifier |
+| `task_id` | int | `10001` | TeleAI provider task identifier |
+| `size` | string | `2K` | Agnes output size tier (`1K`, `2K`, `3K`, `4K`) |
 | `timeout_seconds` | int | `600` | Overall polling timeout in seconds (clamped to 60–1800) |
 | `poll_interval_seconds` | int | `3` | Poll interval in seconds (clamped to 1–10) |
 | `download_timeout_seconds` | int | `120` | Per-image download timeout in seconds |
+
+Two profiles are pre-configured: `teleai` (asynchronous Xing-Image2.0, submit + poll + file base URL) and `agnes` (`agnes-image-2.5-flash`, synchronous `POST https://apihub.agnes-ai.cn/v1/images/generations` using `size` + `ratio` and `extra_body.response_format`). Select one with `active_provider`.
 
 Credentials (`api_key`, optional `app_id`) are never written to `config.json`. They live in `.security.yml` (0600). Because `tools` is YAML-inline in the config structure, the security file uses top-level tool keys rather than a nested `tools:` mapping:
 
@@ -269,6 +273,8 @@ generate_image:
     teleai:
       api_key: "YOUR_TELEAI_API_KEY"
       app_id: "YOUR_TELEAI_APP_ID"
+    agnes:
+      api_key: "YOUR_AGNES_API_KEY"
 ```
 
 ```json
@@ -288,6 +294,14 @@ generate_image:
           "task_id": 10001,
           "timeout_seconds": 600,
           "poll_interval_seconds": 3,
+          "download_timeout_seconds": 120
+        },
+        "agnes": {
+          "base_url": "https://apihub.agnes-ai.cn",
+          "submit_path": "/v1/images/generations",
+          "model": "agnes-image-2.5-flash",
+          "size": "2K",
+          "timeout_seconds": 360,
           "download_timeout_seconds": 120
         }
       }

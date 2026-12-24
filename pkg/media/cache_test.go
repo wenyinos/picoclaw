@@ -81,3 +81,53 @@ func TestCleanupTTSCacheMissingDirectoryIsNoop(t *testing.T) {
 		t.Fatalf("result = %+v", result)
 	}
 }
+
+func TestCleanupGeneratedImageCacheRemovesOnlyOldGeneratedImages(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	oldTime := time.Now().Add(-2 * time.Minute)
+	write := func(name string, aged bool) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(name), 0o600); err != nil {
+			t.Fatalf("WriteFile(%s): %v", name, err)
+		}
+		if aged {
+			if err := os.Chtimes(path, oldTime, oldTime); err != nil {
+				t.Fatalf("Chtimes(%s): %v", name, err)
+			}
+		}
+		return path
+	}
+	oldGenerated := write(GeneratedImageCachePrefix+"old.png", true)
+	freshGenerated := write(GeneratedImageCachePrefix+"fresh.png", false)
+	oldSend := write(ImageCachePrefix+"old.png", true)
+	oldTTS := write("tts-old.mp3", true)
+	other := write("user-image.png", true)
+	subdir := filepath.Join(dir, GeneratedImageCachePrefix+"dir.png")
+	if err := os.Mkdir(subdir, 0o700); err != nil {
+		t.Fatalf("Mkdir: %v", err)
+	}
+	if err := os.Chtimes(subdir, oldTime, oldTime); err != nil {
+		t.Fatalf("Chtimes(dir): %v", err)
+	}
+
+	result, err := CleanupGeneratedImageCache(dir, time.Minute)
+	if err != nil {
+		t.Fatalf("CleanupGeneratedImageCache: %v", err)
+	}
+	if result.RemovedFiles != 1 || result.FreedBytes != int64(len(GeneratedImageCachePrefix+"old.png")) {
+		t.Fatalf("result = %+v", result)
+	}
+	if _, err := os.Stat(oldGenerated); !os.IsNotExist(err) {
+		t.Fatalf("old generated image still exists: %v", err)
+	}
+	for _, path := range []string{freshGenerated, oldSend, oldTTS, other} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("file %s should remain: %v", path, err)
+		}
+	}
+	if info, err := os.Stat(subdir); err != nil || !info.IsDir() {
+		t.Fatalf("generated-image-named directory removed: %v", err)
+	}
+}

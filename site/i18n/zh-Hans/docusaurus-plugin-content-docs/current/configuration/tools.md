@@ -195,23 +195,24 @@ SerpAPI 同时支持网页搜索（Google 引擎）和图片搜索（Google Imag
 
 ## 媒体与语音工具
 
-`generate_image` 与 `transcribe_audio` 默认关闭，且默认仅私聊可用（`chat_scope.private=true`、`chat_scope.group=false`）。两者都在后台「工具 → 媒体与语音」标签页配置；活动 Provider 默认预填 TeleAI，所有字段均可修改。
+`generate_image` 与 `transcribe_audio` 默认关闭，且默认仅私聊可用（`chat_scope.private=true`、`chat_scope.group=false`）。图片生成在后台「工具 → 图片生成」标签页配置，语音识别在「语音」页配置；活动 Provider 默认预填 TeleAI，同时预置 Agnes Image 2.5 Flash，所有字段均可修改。
 
 ### 图片生成（`generate_image`）
 
 | 配置项 | 类型 | 默认值 | 说明 |
 |--------|------|--------|------|
 | `tools.generate_image.enabled` | bool | `false` | 启用图片生成工具 |
-| `tools.generate_image.active_provider` | string | `teleai` | 使用的 Provider 配置 |
+| `tools.generate_image.active_provider` | string | `teleai` | 使用的 Provider 配置（`teleai` 或 `agnes`） |
 | `tools.generate_image.providers.<id>.base_url` | string | `https://api-maas.teleai.com.cn` | Provider API 地址 |
 | `tools.generate_image.providers.<id>.submit_path` | string | `/aipaas/mllm/v1/aiGeneratedImage/multimodal` | 提交接口路径 |
 | `tools.generate_image.providers.<id>.query_path` | string | `/aipaas/lm/v1/asyncResult/query` | 异步结果查询路径 |
 | `tools.generate_image.providers.<id>.file_base_url` | string | `https://api-maas.teleai.com.cn/aipaas-file/lm` | 相对结果路径前缀 |
 | `tools.generate_image.providers.<id>.timeout_seconds` | int | `600` | 总轮询超时（秒，60–1800） |
 | `tools.generate_image.providers.<id>.poll_interval_seconds` | int | `3` | 轮询间隔（秒，1–10） |
+| `tools.generate_image.providers.<id>.size` | string | `2K` | Agnes 输出尺寸档位（`1K`、`2K`、`3K`、`4K`） |
 | `tools.generate_image.providers.<id>.download_timeout_seconds` | int | `120` | 单张下载超时（秒） |
 
-凭据（`api_key`、可选 `app_id`）应保存在 `.security.yml`，不得写入 `config.json`。
+凭据（`api_key`、可选 `app_id`）应保存在 `.security.yml`，不得写入 `config.json`。默认预置 `teleai`（异步 Xing-Image2.0）与 `agnes`（`agnes-image-2.5-flash`，同步 `POST https://apihub.agnes-ai.cn/v1/images/generations`）两个 Profile。生成图片使用 `generate-image-*` 缓存前缀；「工具 → 图片生成 → 图片缓存 → 清理图片缓存」（`POST /api/tools/image-cache/clean`）仅删除超过一分钟的普通 `generate-image-*` 图片文件，不影响 `send-image-*` 与 `tts-*.mp3`。
 
 ### 语音识别（`transcribe_audio`）
 

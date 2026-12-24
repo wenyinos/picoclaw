@@ -883,7 +883,7 @@
         "media": {
           "tab": "Generování obrázků",
           "title": "Konfigurace generování obrázků",
-          "description": "Nakonfigurujte poskytovatele generování obrázků. Přihlašovací údaje jsou v .security.yml a zde se nezobrazují. Rozpoznávání řeči se nastavuje na stránce Hlas.",
+          "description": "Nakonfigurujte poskytovatele generování obrázků. Přihlašovací údaje se ukládají do .security.yml a nikdy se zde nezobrazují. Rozpoznávání řeči se konfiguruje na stránce Hlas.",
           "save": "Uložit změny",
           "save_success": "Nastavení bylo úspěšně uloženo",
           "save_error": "Uložení nastavení se nezdařilo",
@@ -914,7 +914,17 @@
           "api_key_configured": "Nastaveno; ponechte prázdné pro zachování",
           "app_id_configured": "Nastaveno; ponechte prázdné pro zachování",
           "clear_key": "Vymazat uložený API klíč",
-          "clear_app_id": "Vymazat uložený App ID"
+          "clear_app_id": "Vymazat uložený App ID",
+          "provider_teleai": "TeleAI (Xing-Image2.0)",
+          "provider_agnes": "Agnes (Image 2.5 Flash)",
+          "size": "Velikost obrázku",
+          "cache_section": "Cache obrázků",
+          "cache_description": "Odstraňuje soubory cache generovaných obrázků starší než jednu minutu z mediálního adresáře workspace.",
+          "clean_cache": "Vyčistit cache obrázků",
+          "cleaning_cache": "Čištění...",
+          "cache_clean_success": "Vyčištěno {{count}} obrázků v cache.",
+          "cache_clean_error": "Nepodařilo se vyčistit cache obrázků",
+          "clean_cache_hint": "Odstraňují se pouze soubory generate-image-* starší než jedna minuta."
         }
       }
     },
