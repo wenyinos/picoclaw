@@ -1,6 +1,7 @@
 package wecomapp
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/xml"
 	"errors"
@@ -308,7 +309,13 @@ func (c *WeComAppChannel) handleInbound(msg wecomAppXMLMessage) {
 		messageID = fmt.Sprintf("%s-%d", senderID, msg.CreateTime)
 	}
 	sender := c.newSenderInfo(senderID)
-	if !c.IsAllowedSender(sender) {
+	if !c.AuthorizeDM(c.ctx, sender, func(replyCtx context.Context, text string) error {
+		return c.api.sendMessage(replyCtx, wecomSendMessageRequest{
+			ToUser:  chatID,
+			MsgType: "text",
+			Text:    &wecomContent{Content: text},
+		})
+	}) {
 		logger.WarnCF("wecom_app", "Ignoring callback from unauthorized sender", map[string]any{
 			"chat_id": chatID,
 		})

@@ -57,6 +57,10 @@ type channelConfigResponse struct {
 func (h *Handler) registerChannelRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/channels/catalog", h.handleListChannelCatalog)
 	mux.HandleFunc("GET /api/channels/{name}/config", h.handleGetChannelConfig)
+	mux.HandleFunc("GET /api/channels/{name}/pairing", h.handleGetChannelPairing)
+	mux.HandleFunc("POST /api/channels/{name}/pairing/approve", h.handleApproveChannelPairing)
+	mux.HandleFunc("POST /api/channels/{name}/pairing/reject", h.handleRejectChannelPairing)
+	mux.HandleFunc("DELETE /api/channels/{name}/pairing/{id}", h.handleRevokeChannelPairing)
 	mux.HandleFunc("POST /api/channels/{name}/test", h.handleTestChannel)
 	mux.HandleFunc("POST /api/channels/instances", h.handleCreateChannelInstance)
 	mux.HandleFunc("DELETE /api/channels/instances/{name}", h.handleDeleteChannelInstance)
@@ -469,6 +473,9 @@ func addChannelCommonConfig(settings map[string]any, bc *config.Channel) {
 	}
 	if len(bc.AllowFrom) > 0 {
 		settings["allow_from"] = []string(bc.AllowFrom)
+	}
+	if !config.IsDMPairingExemptChannelType(bc.Type) {
+		settings["dm_policy"] = bc.EffectiveDMPolicy()
 	}
 	if bc.ReasoningChannelID != "" {
 		settings["reasoning_channel_id"] = bc.ReasoningChannelID

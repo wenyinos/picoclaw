@@ -122,15 +122,24 @@ func NewTelegramChannel(
 		return nil, fmt.Errorf("failed to create telegram bot: %w", err)
 	}
 
+	baseOpts := []channels.BaseChannelOption{
+		channels.WithMaxMessageLength(4000),
+		channels.WithGroupTrigger(bc.GroupTrigger),
+		channels.WithReasoningChannelID(bc.ReasoningChannelID),
+		channels.WithBotLanguage(bc.BotLanguage),
+	}
+	if telegramCfg != nil && len(telegramCfg.DMAllowFrom) > 0 {
+		baseOpts = append(
+			baseOpts,
+			channels.WithDMAllowList(telegramEffectiveAllowFrom(telegramCfg.DMAllowFrom, bc.AllowFrom)),
+		)
+	}
 	base := channels.NewBaseChannel(
 		channelName,
 		telegramCfg,
 		bus,
 		telegramBaseAllowFrom(bc, telegramCfg),
-		channels.WithMaxMessageLength(4000),
-		channels.WithGroupTrigger(bc.GroupTrigger),
-		channels.WithReasoningChannelID(bc.ReasoningChannelID),
-		channels.WithBotLanguage(bc.BotLanguage),
+		baseOpts...,
 	)
 
 	ch := &TelegramChannel{
@@ -1189,21 +1198,34 @@ func (c *TelegramChannel) handleMessages(ctx context.Context, messages []*telego
 
 	// check allowlist to avoid downloading attachments for rejected users
 	isPrivateChat := message.Chat.Type == "private"
+	replyPairing := func(replyCtx context.Context, text string) error {
+		_, err := c.bot.SendMessage(replyCtx, tu.Message(tu.ID(message.Chat.ID), text))
+		return err
+	}
 	var allowed bool
 	switch {
 	case c.bc == nil:
 		// Tests and embedded uses may omit channel config; keep the base gate.
-		allowed = c.IsAllowedSender(sender)
+		if isPrivateChat {
+			allowed = c.AuthorizeDM(ctx, sender, replyPairing)
+		} else {
+			allowed = c.IsAllowedSender(sender)
+		}
 	case c.tgCfg != nil:
 		var scopedAllowFrom config.FlexibleStringSlice
 		if isPrivateChat {
 			scopedAllowFrom = telegramEffectiveAllowFrom(c.tgCfg.DMAllowFrom, c.bc.AllowFrom)
+			allowed = c.AuthorizeDMWithList(ctx, sender, scopedAllowFrom, replyPairing)
 		} else {
 			scopedAllowFrom = telegramEffectiveAllowFrom(c.tgCfg.GroupAllowFrom, c.bc.AllowFrom)
+			allowed = telegramSenderAllowed(sender, scopedAllowFrom)
 		}
-		allowed = telegramSenderAllowed(sender, scopedAllowFrom)
 	default:
-		allowed = telegramSenderAllowed(sender, c.bc.AllowFrom)
+		if isPrivateChat {
+			allowed = c.AuthorizeDMWithList(ctx, sender, c.bc.AllowFrom, replyPairing)
+		} else {
+			allowed = telegramSenderAllowed(sender, c.bc.AllowFrom)
+		}
 	}
 	if !allowed {
 		logger.DebugCF("telegram", "Message rejected by allowlist", map[string]any{

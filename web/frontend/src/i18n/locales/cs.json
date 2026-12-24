@@ -539,6 +539,26 @@
       "voiceSettings": "Otevřít nastavení hlasu",
       "voiceUnsupported": "Tento kanál nemůže odesílat zvuk."
     },
+    "pairing": {
+      "policyLabel": "Zásady přístupu k soukromým zprávám",
+      "policyHint": "Určuje, jak se nakládá s neautorizovanými soukromými chaty. Režim párování odpoví jednorázovým kódem, dokud jej zde neschválíte.",
+      "policyPairing": "Párovací kód (výchozí)",
+      "policyAllowlist": "Pouze povolený seznam",
+      "policyOpen": "Otevřeno pro všechny DM",
+      "pendingTitle": "Čekající žádosti o párování",
+      "pendingHint": "Schválením kódu bude odesílatel okamžitě autorizován bez restartu brány.",
+      "pendingEmpty": "Žádné čekající žádosti o párování.",
+      "approvedTitle": "Spárovaní uživatelé",
+      "approvedEmpty": "Zatím nejsou schváleni žádní uživatelé přes párování.",
+      "refresh": "Obnovit",
+      "approve": "Schválit",
+      "reject": "Odmítnout",
+      "revoke": "Odebrat",
+      "expiresAt": "Vyprší",
+      "approvedAt": "Schváleno",
+      "loadFailed": "Nepodařilo se načíst seznam párování.",
+      "actionFailed": "Akce párování selhala."
+    },
     "form": {
       "desc": {
         "token": "Přístupový token bota pro připojení k API platformy.",

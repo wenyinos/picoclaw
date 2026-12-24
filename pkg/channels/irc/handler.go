@@ -1,6 +1,7 @@
 package irc
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -66,7 +67,23 @@ func (c *IRCChannel) onPrivmsg(conn *ircevent.Connection, e ircmsg.Message) {
 		DisplayName: nick,
 	}
 
-	if !c.IsAllowedSender(sender) {
+	if isDM {
+		if !c.AuthorizeDM(context.Background(), sender, func(_ context.Context, text string) error {
+			for _, rawLine := range strings.Split(strings.ReplaceAll(text, "\r", ""), "\n") {
+				line := strings.TrimSpace(rawLine)
+				if line == "" {
+					continue
+				}
+				if runes := []rune(line); len(runes) > 400 {
+					line = string(runes[:400])
+				}
+				conn.Privmsg(nick, line)
+			}
+			return nil
+		}) {
+			return
+		}
+	} else if !c.IsAllowedSender(sender) {
 		return
 	}
 

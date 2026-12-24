@@ -636,6 +636,26 @@
       "instanceNamePrompt": "Name for the new bot instance (letters, numbers, - and _):",
       "deleteInstanceConfirm": "Delete this bot instance from the configuration?"
     },
+    "pairing": {
+      "policyLabel": "Direct message access policy",
+      "policyHint": "Controls how unauthorized direct chats are handled. Pairing replies with a one-time code until approved here.",
+      "policyPairing": "Pairing code (default)",
+      "policyAllowlist": "Allowlist only",
+      "policyOpen": "Open to all DMs",
+      "pendingTitle": "Pending pairing requests",
+      "pendingHint": "Approving a code authorizes this sender immediately without restarting the gateway.",
+      "pendingEmpty": "No pending pairing requests.",
+      "approvedTitle": "Paired users",
+      "approvedEmpty": "No users approved via pairing yet.",
+      "refresh": "Refresh",
+      "approve": "Approve",
+      "reject": "Reject",
+      "revoke": "Revoke",
+      "expiresAt": "Expires",
+      "approvedAt": "Approved",
+      "loadFailed": "Failed to load pairing list.",
+      "actionFailed": "Pairing action failed."
+    },
     "form": {
       "desc": {
         "token": "Bot access token used to connect to the platform API.",

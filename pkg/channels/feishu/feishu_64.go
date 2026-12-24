@@ -616,12 +616,20 @@ func (c *FeishuChannel) handleMessageReceive(ctx context.Context, event *larkim.
 
 	// Check allowlist early to avoid downloading media for rejected senders.
 	// BaseChannel.HandleMessage will check again, but this avoids wasted network I/O.
+	chatType := stringValue(message.ChatType)
 	senderInfo := bus.SenderInfo{
 		Platform:    "feishu",
 		PlatformID:  senderID,
 		CanonicalID: identity.BuildCanonicalID("feishu", senderID),
 	}
-	if !c.IsAllowedSender(senderInfo) {
+	if chatType == "p2p" {
+		if !c.AuthorizeDM(ctx, senderInfo, func(replyCtx context.Context, text string) error {
+			_, err := c.sendText(replyCtx, chatID, text)
+			return err
+		}) {
+			return nil
+		}
+	} else if !c.IsAllowedSender(senderInfo) {
 		return nil
 	}
 
@@ -649,7 +657,6 @@ func (c *FeishuChannel) handleMessageReceive(ctx context.Context, event *larkim.
 	if content == "" {
 		content = "[empty message]"
 	}
-	chatType := stringValue(message.ChatType)
 	metadata := buildInboundMetadata(message, sender)
 
 	var (

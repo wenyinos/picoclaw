@@ -134,19 +134,33 @@ func (c *VKChannel) handleMessage(msg object.MessagesMessage) {
 	userID := strconv.Itoa(fromID)
 
 	platformID := userID
+	isGroupChat := peerID != fromID
 	sender := bus.SenderInfo{
 		Platform:    "vk",
 		PlatformID:  platformID,
 		CanonicalID: identity.BuildCanonicalID("vk", platformID),
-		DisplayName: c.getUserName(fromID),
 	}
-
-	if !c.IsAllowedSender(sender) {
+	if !isGroupChat {
+		if !c.AuthorizeDM(c.ctx, sender, func(_ context.Context, text string) error {
+			b := params.NewMessagesSendBuilder()
+			b.Message(text)
+			b.RandomID(0)
+			b.PeerID(peerID)
+			_, err := c.vk.MessagesSend(b.Params)
+			return err
+		}) {
+			logger.DebugCF("vk", "Message from unauthorized user", map[string]any{
+				"peer_id": peerID,
+			})
+			return
+		}
+	} else if !c.IsAllowedSender(sender) {
 		logger.DebugCF("vk", "Message from unauthorized user", map[string]any{
 			"peer_id": peerID,
 		})
 		return
 	}
+	sender.DisplayName = c.getUserName(fromID)
 
 	text := msg.Text
 	if text == "" && len(msg.Attachments) > 0 {
@@ -158,7 +172,6 @@ func (c *VKChannel) handleMessage(msg object.MessagesMessage) {
 	}
 
 	groupTrigger := c.bc.GroupTrigger
-	isGroupChat := peerID != fromID
 
 	if isGroupChat {
 		isMentioned := c.isMentioned(msg)

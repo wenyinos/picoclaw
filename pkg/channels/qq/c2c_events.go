@@ -125,7 +125,15 @@ func (c *QQChannel) handleC2CMessageData(data *qqC2CMessageData) error {
 		sender.Username = data.Author.Username
 		sender.DisplayName = firstNonEmpty(data.Author.Username, data.Author.MemberNickname)
 	}
-	if !c.IsAllowedSender(sender) {
+	if !c.AuthorizeDM(c.ctx, sender, func(replyCtx context.Context, text string) error {
+		_, err := c.api.PostC2CMessage(replyCtx, senderID, &dto.MessageToCreate{
+			Content: text,
+			MsgType: dto.TextMsg,
+			MsgID:   data.ID,
+			MsgSeq:  1,
+		})
+		return err
+	}) {
 		return nil
 	}
 

@@ -413,6 +413,9 @@ func validateConfig(cfg *config.Config) []string {
 		if alias := bc.DisplayName; len([]rune(alias)) > 64 {
 			errs = append(errs, fmt.Sprintf("channel %q alias must be 64 characters or fewer", name))
 		}
+		if err := config.ValidateDMPolicy(bc.DMPolicy); err != nil {
+			errs = append(errs, fmt.Sprintf("channel %q: %v", name, err))
+		}
 	}
 
 	switch cfg.Session.DmScope {

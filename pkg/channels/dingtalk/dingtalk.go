@@ -283,25 +283,6 @@ func (c *DingTalkChannel) onChatBotMessageReceived(
 		return nil, nil
 	}
 
-	// Store the session webhook for this chat so we can reply later
-	if _, exists := c.sessionWebhooks.Load(chatID); !exists {
-		const maxSessionWebhooks = 1024
-		count := 0
-		c.sessionWebhooks.Range(func(_, _ any) bool {
-			count++
-			return count < maxSessionWebhooks
-		})
-		if count >= maxSessionWebhooks {
-			evict := maxSessionWebhooks / 4
-			c.sessionWebhooks.Range(func(k, _ any) bool {
-				c.sessionWebhooks.Delete(k)
-				evict--
-				return evict > 0
-			})
-		}
-	}
-	c.sessionWebhooks.Store(chatID, data.SessionWebhook)
-
 	metadata := map[string]string{
 		"sender_name":       senderNick,
 		"conversation_id":   data.ConversationId,
@@ -352,9 +333,34 @@ func (c *DingTalkChannel) onChatBotMessageReceived(
 		DisplayName: senderNick,
 	}
 
-	if !c.IsAllowedSender(sender) {
+	if chatType == "direct" {
+		if !c.AuthorizeDM(ctx, sender, func(replyCtx context.Context, text string) error {
+			return c.sendWebhookText(replyCtx, data.SessionWebhook, text)
+		}) {
+			return nil, nil
+		}
+	} else if !c.IsAllowedSender(sender) {
 		return nil, nil
 	}
+
+	// Store the session webhook only after authorization succeeds.
+	if _, exists := c.sessionWebhooks.Load(chatID); !exists {
+		const maxSessionWebhooks = 1024
+		count := 0
+		c.sessionWebhooks.Range(func(_, _ any) bool {
+			count++
+			return count < maxSessionWebhooks
+		})
+		if count >= maxSessionWebhooks {
+			evict := maxSessionWebhooks / 4
+			c.sessionWebhooks.Range(func(k, _ any) bool {
+				c.sessionWebhooks.Delete(k)
+				evict--
+				return evict > 0
+			})
+		}
+	}
+	c.sessionWebhooks.Store(chatID, data.SessionWebhook)
 
 	// card_menu renders /menu as an AI Card before the command reaches the
 	// agent. Card failures fall through so /menu still replies as text.

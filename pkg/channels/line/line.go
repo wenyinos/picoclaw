@@ -189,8 +189,34 @@ func (c *LINEChannel) processEvent(event webhook.EventInterface) {
 
 	senderID, chatID, sourceType := c.resolveSource(msgEvent.Source)
 	isGroup := sourceType == "group" || sourceType == "room"
+	sender := bus.SenderInfo{
+		Platform:    "line",
+		PlatformID:  senderID,
+		CanonicalID: identity.BuildCanonicalID("line", senderID),
+	}
+	if !isGroup {
+		if !c.AuthorizeDM(c.ctx, sender, func(replyCtx context.Context, text string) error {
+			if msgEvent.ReplyToken == "" {
+				return nil
+			}
+			resp, _, err := c.client.WithContext(replyCtx).ReplyMessageWithHttpInfo(
+				&messaging_api.ReplyMessageRequest{
+					ReplyToken: msgEvent.ReplyToken,
+					Messages:   []messaging_api.MessageInterface{&messaging_api.TextMessage{Text: text}},
+				},
+			)
+			if resp != nil && resp.Body != nil {
+				_ = resp.Body.Close()
+			}
+			return err
+		}) {
+			return
+		}
+	} else if !c.IsAllowedSender(sender) {
+		return
+	}
 
-	// Store reply token for later use
+	// Store reply token only after sender authorization succeeds.
 	if msgEvent.ReplyToken != "" {
 		c.replyTokens.Store(chatID, replyTokenEntry{
 			token:     msgEvent.ReplyToken,
@@ -312,16 +338,6 @@ func (c *LINEChannel) processEvent(event webhook.EventInterface) {
 		"is_group":     isGroup,
 		"preview":      utils.Truncate(content, 50),
 	})
-
-	sender := bus.SenderInfo{
-		Platform:    "line",
-		PlatformID:  senderID,
-		CanonicalID: identity.BuildCanonicalID("line", senderID),
-	}
-
-	if !c.IsAllowedSender(sender) {
-		return
-	}
 
 	inboundCtx := bus.InboundContext{
 		Channel:   c.Name(),

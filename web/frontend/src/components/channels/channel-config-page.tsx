@@ -36,6 +36,7 @@ import { SlackForm } from "@/components/channels/channel-forms/slack-form"
 import { TelegramForm } from "@/components/channels/channel-forms/telegram-form"
 import { WecomForm } from "@/components/channels/channel-forms/wecom-form"
 import { WeixinForm } from "@/components/channels/channel-forms/weixin-form"
+import { ChannelPairingPanel } from "@/components/channels/channel-pairing-panel"
 import { ConfigChangeNotice } from "@/components/config-change-notice"
 import { PageHeader } from "@/components/page-header"
 import { Button } from "@/components/ui/button"
@@ -114,6 +115,7 @@ const CHANNEL_COMMON_CONFIG_KEYS = new Set([
   "agent_id",
   "alias",
   "allow_from",
+  "dm_policy",
   "group_trigger",
   "placeholder",
   "reasoning_channel_id",
@@ -121,6 +123,15 @@ const CHANNEL_COMMON_CONFIG_KEYS = new Set([
   "voice_enabled",
   "message_mode",
   "context_enhancement",
+])
+
+const DM_PAIRING_EXEMPT_TYPES = new Set([
+  "pico",
+  "pico_client",
+  "maixcam",
+  "mqtt",
+  "slack_webhook",
+  "teams_webhook",
 ])
 
 function normalizeConfig(
@@ -531,6 +542,12 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
   const channelAlias = asString(editConfig.alias)
   const channelAgentID = asString(editConfig.agent_id)
   const messageMode = asString(editConfig.message_mode) || "steer"
+  const dmPolicy = asString(editConfig.dm_policy) || "pairing"
+  const supportsDMPairing =
+    channel != null &&
+    !DM_PAIRING_EXEMPT_TYPES.has((channel.config_key || "").toLowerCase()) &&
+    !DM_PAIRING_EXEMPT_TYPES.has((channel.name || "").toLowerCase()) &&
+    !DM_PAIRING_EXEMPT_TYPES.has((channel.type || "").toLowerCase())
   const contextEnhancement = asRecord(editConfig.context_enhancement)
   const groupScene = asRecord(contextEnhancement.group)
   const privateScene = asRecord(contextEnhancement.private)
@@ -1177,6 +1194,14 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
                 })}
               </div>
             </div>
+
+            {supportsDMPairing && channel && (
+              <ChannelPairingPanel
+                channelName={channel.config_key || channel.name}
+                dmPolicy={dmPolicy}
+                onPolicyChange={(value) => handleChange("dm_policy", value)}
+              />
+            )}
 
             {renderForm()}
 

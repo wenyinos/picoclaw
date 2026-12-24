@@ -47,6 +47,16 @@ func (m *Manager) buildChannelInstanceWithConfig(
 	if setter, ok := ch.(interface{ SetOwner(ch Channel) }); ok {
 		setter.SetOwner(ch)
 	}
+	if cfg != nil {
+		if setter, ok := ch.(botLanguageSetter); ok {
+			setter.SetBotLanguage(cfg.Agents.Defaults.BotLanguage)
+		}
+		if bc := cfg.Channels.Get(channelName); bc != nil {
+			if setter, ok := ch.(pairingConfigSetter); ok {
+				setter.SetPairingConfig(channelName, bc.EffectiveDMPolicy(), m.pairingStore)
+			}
+		}
+	}
 	return ch, nil
 }
 

@@ -550,7 +550,13 @@ func (c *WeComChannel) dispatchIncoming(reqID string, msg wecomIncomingMessage) 
 		CanonicalID: identity.BuildCanonicalID("wecom", senderID),
 		DisplayName: senderID,
 	}
-	if !c.IsAllowedSender(sender) {
+	if peerKind == "direct" {
+		if !c.AuthorizeDM(c.ctx, sender, func(_ context.Context, text string) error {
+			return c.respondImmediate(reqID, text)
+		}) {
+			return nil
+		}
+	} else if !c.IsAllowedSender(sender) {
 		return nil
 	}
 

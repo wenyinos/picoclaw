@@ -142,4 +142,80 @@ export async function pollWecomFlow(
   )
 }
 
+export interface PairingPending {
+  code: string
+  channel: string
+  canonical_id: string
+  platform?: string
+  platform_id?: string
+  username?: string
+  display_name?: string
+  created_at: string
+  expires_at: string
+  last_reply_at: string
+}
+
+export interface PairingApproved {
+  canonical_id: string
+  platform?: string
+  platform_id?: string
+  username?: string
+  display_name?: string
+  approved_at: string
+}
+
+export interface ChannelPairingResponse {
+  channel: string
+  dm_policy: "pairing" | "allowlist" | "open"
+  exempt: boolean
+  pending: PairingPending[]
+  approved: PairingApproved[]
+}
+
+export async function getChannelPairing(
+  name: string,
+): Promise<ChannelPairingResponse> {
+  return requestJson<ChannelPairingResponse>(
+    `/api/channels/${encodeURIComponent(name)}/pairing`,
+  )
+}
+
+export async function approveChannelPairing(
+  name: string,
+  code: string,
+): Promise<ChannelPairingResponse> {
+  return requestJson<ChannelPairingResponse>(
+    `/api/channels/${encodeURIComponent(name)}/pairing/approve`,
+    {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    },
+  )
+}
+
+export async function rejectChannelPairing(
+  name: string,
+  code: string,
+): Promise<ChannelPairingResponse> {
+  return requestJson<ChannelPairingResponse>(
+    `/api/channels/${encodeURIComponent(name)}/pairing/reject`,
+    {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    },
+  )
+}
+
+export async function revokeChannelPairing(
+  name: string,
+  canonicalId: string,
+): Promise<ChannelPairingResponse> {
+  return requestJson<ChannelPairingResponse>(
+    `/api/channels/${encodeURIComponent(name)}/pairing/${encodeURIComponent(canonicalId)}`,
+    {
+      method: "DELETE",
+    },
+  )
+}
+
 export type { ChannelsCatalogResponse, ConfigActionResponse }

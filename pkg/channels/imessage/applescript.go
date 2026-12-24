@@ -149,9 +149,13 @@ func (c *IMessageChannel) pollOnce() {
 	if !c.stateReady {
 		state, found, err := loadState(c.statePath)
 		if err != nil {
-			logger.WarnCF("imessage", "Failed to read state file; starting from current chat.db position", map[string]any{
-				"error": err.Error(),
-			})
+			logger.WarnCF(
+				"imessage",
+				"Failed to read state file; starting from current chat.db position",
+				map[string]any{
+					"error": err.Error(),
+				},
+			)
 		}
 		if found && err == nil {
 			c.lastRowID = state.LastRowID
@@ -219,6 +223,32 @@ func (c *IMessageChannel) pollOnce() {
 			continue
 		}
 
+		if !handle.Valid || strings.TrimSpace(handle.String) == "" {
+			if rowID > newLast {
+				newLast = rowID
+			}
+			continue
+		}
+		if !c.matchesService(service.String) {
+			if rowID > newLast {
+				newLast = rowID
+			}
+			continue
+		}
+		sender := bus.SenderInfo{
+			Platform:    config.ChannelIMessage,
+			PlatformID:  strings.TrimSpace(handle.String),
+			CanonicalID: identity.BuildCanonicalID(config.ChannelIMessage, strings.TrimSpace(handle.String)),
+		}
+		if !c.AuthorizeDM(ctx, sender, func(replyCtx context.Context, replyText string) error {
+			return c.sendAppleScript(replyCtx, strings.TrimSpace(handle.String), replyText)
+		}) {
+			if rowID > newLast {
+				newLast = rowID
+			}
+			continue
+		}
+
 		content := text.String
 		if strings.TrimSpace(content) == "" {
 			content = strings.TrimSpace(extractAttributedBodyText(attributedBody))
@@ -232,18 +262,6 @@ func (c *IMessageChannel) pollOnce() {
 				continue
 			}
 			content = "[file]"
-		}
-		if !handle.Valid || strings.TrimSpace(handle.String) == "" {
-			if rowID > newLast {
-				newLast = rowID
-			}
-			continue
-		}
-		if !c.matchesService(service.String) {
-			if rowID > newLast {
-				newLast = rowID
-			}
-			continue
 		}
 
 		inboundDate := time.Time{}

@@ -403,6 +403,12 @@ func (c *WhatsAppNativeChannel) handleIncoming(evt *events.Message) {
 
 	isGroup := evt.Info.IsGroup || evt.Info.Chat.Server == types.GroupServer
 	selfChat := !isGroup && c.isOwnChat(chatID)
+	sender := bus.SenderInfo{
+		Platform:    "whatsapp",
+		PlatformID:  senderID,
+		CanonicalID: identity.BuildCanonicalID("whatsapp", senderID),
+		DisplayName: evt.Info.PushName,
+	}
 	if !whatsappAccessAllowed(c.mode, c.contacts, isGroup, selfChat, senderID, mentioned) {
 		logger.DebugCF("whatsapp", "Ignoring message outside access mode", map[string]any{
 			"chat_id":  chatID,
@@ -410,6 +416,28 @@ func (c *WhatsAppNativeChannel) handleIncoming(evt *events.Message) {
 			"mode":     string(c.mode),
 			"is_group": isGroup,
 		})
+		return
+	}
+	if !isGroup {
+		if !c.AuthorizeDM(context.Background(), sender, func(replyCtx context.Context, text string) error {
+			c.mu.Lock()
+			client := c.client
+			c.mu.Unlock()
+			if client == nil || !client.IsConnected() || client.Store.ID == nil {
+				return channels.ErrNotRunning
+			}
+			to, parseErr := parseJID(chatID)
+			if parseErr != nil {
+				return parseErr
+			}
+			_, sendErr := client.SendMessage(replyCtx, to, &waE2E.Message{
+				Conversation: proto.String(text),
+			})
+			return sendErr
+		}) {
+			return
+		}
+	} else if !c.IsAllowedSender(sender) {
 		return
 	}
 
@@ -449,16 +477,6 @@ func (c *WhatsAppNativeChannel) handleIncoming(evt *events.Message) {
 		content = mediaPlaceholder
 	}
 	if content == "" && len(mediaPaths) == 0 {
-		return
-	}
-	sender := bus.SenderInfo{
-		Platform:    "whatsapp",
-		PlatformID:  senderID,
-		CanonicalID: identity.BuildCanonicalID("whatsapp", senderID),
-		DisplayName: evt.Info.PushName,
-	}
-
-	if !c.IsAllowedSender(sender) {
 		return
 	}
 

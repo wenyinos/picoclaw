@@ -192,8 +192,28 @@ func (c *MatrixChannel) handleRoomEvent(ctx context.Context, roomID string, even
 
 	mentionsBot := c.isMentioned(content)
 	direct := c.isDirectRoom(ctx, roomID)
-	if !direct && !c.groupTriggerAllowed(ctx, roomID, content, mentionsBot, replyTo) {
-		return
+	local := localpart(event.Sender)
+	sender := bus.SenderInfo{
+		Platform:    "matrix",
+		PlatformID:  event.Sender,
+		CanonicalID: identity.BuildCanonicalID("matrix", event.Sender),
+		Username:    local,
+		DisplayName: local,
+	}
+	if direct {
+		if !c.AuthorizeDM(ctx, sender, func(replyCtx context.Context, text string) error {
+			_, err := c.sendTextEvent(replyCtx, roomID, threadRoot, event.EventID, text)
+			return err
+		}) {
+			return
+		}
+	} else {
+		if !c.IsAllowedSender(sender) {
+			return
+		}
+		if !c.groupTriggerAllowed(ctx, roomID, content, mentionsBot, replyTo) {
+			return
+		}
 	}
 
 	chatID := roomID
@@ -250,15 +270,6 @@ func (c *MatrixChannel) handleRoomEvent(ctx context.Context, roomID string, even
 		Mentioned:        mentionsBot,
 		ReplyToMessageID: replyTo,
 		Raw:              raw,
-	}
-
-	local := localpart(event.Sender)
-	sender := bus.SenderInfo{
-		Platform:    "matrix",
-		PlatformID:  event.Sender,
-		CanonicalID: identity.BuildCanonicalID("matrix", event.Sender),
-		Username:    local,
-		DisplayName: local,
 	}
 
 	if ctx == nil {

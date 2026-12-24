@@ -296,6 +296,29 @@ func (c *WeixinChannel) handleInboundMessage(ctx context.Context, msg WeixinMess
 		messageID = uuid.New().String()
 	}
 
+	sender := bus.SenderInfo{
+		Platform:    "weixin",
+		PlatformID:  fromUserID,
+		CanonicalID: identity.BuildCanonicalID("weixin", fromUserID),
+		Username:    fromUserID,
+		DisplayName: fromUserID,
+	}
+
+	if !c.AuthorizeDM(ctx, sender, func(replyCtx context.Context, text string) error {
+		if msg.ContextToken == "" {
+			return nil
+		}
+		if err := c.ensureSessionActive(); err != nil {
+			return err
+		}
+		return c.sendTextMessage(replyCtx, fromUserID, msg.ContextToken, text)
+	}) {
+		logger.DebugCF("weixin", "Message rejected by allowlist", map[string]any{
+			"from_user_id": fromUserID,
+		})
+		return
+	}
+
 	// Build text content from item_list
 	var parts []string
 	for _, item := range msg.ItemList {
@@ -341,21 +364,6 @@ func (c *WeixinChannel) handleInboundMessage(ctx context.Context, msg WeixinMess
 
 	content := strings.Join(parts, "\n")
 	if content == "" && len(mediaRefs) == 0 {
-		return
-	}
-
-	sender := bus.SenderInfo{
-		Platform:    "weixin",
-		PlatformID:  fromUserID,
-		CanonicalID: identity.BuildCanonicalID("weixin", fromUserID),
-		Username:    fromUserID,
-		DisplayName: fromUserID,
-	}
-
-	if !c.IsAllowedSender(sender) {
-		logger.DebugCF("weixin", "Message rejected by allowlist", map[string]any{
-			"from_user_id": fromUserID,
-		})
 		return
 	}
 

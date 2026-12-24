@@ -352,11 +352,30 @@ func (c *SlackChannel) handleMessageEvent(ev *slackevents.MessageEvent) {
 		PlatformID:  senderID,
 		CanonicalID: identity.BuildCanonicalID("slack", senderID),
 	}
-	if !isBotMessage && !c.IsAllowedSender(sender) {
-		logger.DebugCF("slack", "Message rejected by allowlist", map[string]any{
-			"user_id": ev.User,
-		})
-		return
+	if !isBotMessage {
+		if strings.HasPrefix(ev.Channel, "D") {
+			if !c.AuthorizeDM(c.ctx, sender, func(replyCtx context.Context, text string) error {
+				if c.postTextFn != nil {
+					return c.postTextFn(replyCtx, ev.Channel, ev.ThreadTimeStamp, text)
+				}
+				opts := []slack.MsgOption{slack.MsgOptionText(text, false)}
+				if ev.ThreadTimeStamp != "" {
+					opts = append(opts, slack.MsgOptionTS(ev.ThreadTimeStamp))
+				}
+				_, _, err := c.api.PostMessageContext(replyCtx, ev.Channel, opts...)
+				return err
+			}) {
+				logger.DebugCF("slack", "Message rejected by allowlist", map[string]any{
+					"user_id": ev.User,
+				})
+				return
+			}
+		} else if !c.IsAllowedSender(sender) {
+			logger.DebugCF("slack", "Message rejected by allowlist", map[string]any{
+				"user_id": ev.User,
+			})
+			return
+		}
 	}
 
 	channelID := ev.Channel

@@ -1,6 +1,7 @@
 package deltachat
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -157,6 +158,30 @@ func (c *DeltaChatChannel) handleMessage(messageID int64) {
 	chatID := strconv.FormatInt(msg.ChatID, 10)
 	messageIDStr := strconv.FormatInt(msg.ID, 10)
 
+	sender := bus.SenderInfo{
+		Platform:    config.ChannelDeltaChat,
+		PlatformID:  senderAddr,
+		CanonicalID: identity.BuildCanonicalID(config.ChannelDeltaChat, senderAddr),
+		Username:    senderAddr,
+		DisplayName: senderName,
+	}
+	if !isGroup {
+		if !c.AuthorizeDM(c.ctx, sender, func(replyCtx context.Context, text string) error {
+			_, err := c.rpc.call(replyCtx, "misc_send_msg", c.accountID, msg.ChatID, text, nil, nil, nil, nil)
+			return err
+		}) {
+			logger.DebugCF("deltachat", "Drop: sender not authorized for DM", map[string]any{
+				"from": senderAddr,
+			})
+			return
+		}
+	} else if !c.IsAllowedSender(sender) {
+		logger.DebugCF("deltachat", "Drop: sender not in allow_from", map[string]any{
+			"from": senderAddr,
+		})
+		return
+	}
+
 	content := strings.TrimSpace(msg.Text)
 
 	// Register any attachment with the media store so the agent pipeline can
@@ -189,21 +214,6 @@ func (c *DeltaChatChannel) handleMessage(messageID int64) {
 		} else {
 			content = "[media]"
 		}
-	}
-
-	sender := bus.SenderInfo{
-		Platform:    config.ChannelDeltaChat,
-		PlatformID:  senderAddr,
-		CanonicalID: identity.BuildCanonicalID(config.ChannelDeltaChat, senderAddr),
-		Username:    senderAddr,
-		DisplayName: senderName,
-	}
-
-	if !c.IsAllowedSender(sender) {
-		logger.DebugCF("deltachat", "Drop: sender not in allow_from", map[string]any{
-			"from": senderAddr,
-		})
-		return
 	}
 
 	isMentioned := false

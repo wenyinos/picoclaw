@@ -539,6 +539,26 @@
       "voiceSettings": "Abrir configurações de voz",
       "voiceUnsupported": "Este canal não pode enviar áudio."
     },
+    "pairing": {
+      "policyLabel": "Política de acesso a mensagens privadas",
+      "policyHint": "Controla como chats privados não autorizados são tratados. No modo de pareamento, um código único é enviado até ser aprovado aqui.",
+      "policyPairing": "Código de pareamento (padrão)",
+      "policyAllowlist": "Somente lista permitida",
+      "policyOpen": "Aberto a todos os DMs",
+      "pendingTitle": "Solicitações de pareamento pendentes",
+      "pendingHint": "Aprovar um código autoriza este remetente imediatamente sem reiniciar o gateway.",
+      "pendingEmpty": "Nenhuma solicitação de pareamento pendente.",
+      "approvedTitle": "Usuários pareados",
+      "approvedEmpty": "Nenhum usuário aprovado via pareamento ainda.",
+      "refresh": "Atualizar",
+      "approve": "Aprovar",
+      "reject": "Rejeitar",
+      "revoke": "Revogar",
+      "expiresAt": "Expira em",
+      "approvedAt": "Aprovado em",
+      "loadFailed": "Falha ao carregar a lista de pareamento.",
+      "actionFailed": "Falha na ação de pareamento."
+    },
     "form": {
       "desc": {
         "token": "Token de acesso do bot usado para conectar à API da plataforma.",

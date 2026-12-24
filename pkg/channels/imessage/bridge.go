@@ -11,7 +11,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
+	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/identity"
 	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
@@ -184,6 +187,16 @@ func (c *IMessageChannel) handleBridgeMessage(parsed bridgeLine) {
 	ctx := c.ctx
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	sender := bus.SenderInfo{
+		Platform:    config.ChannelIMessage,
+		PlatformID:  from,
+		CanonicalID: identity.BuildCanonicalID(config.ChannelIMessage, from),
+	}
+	if !c.AuthorizeDM(ctx, sender, func(replyCtx context.Context, text string) error {
+		return c.sendBridge(replyCtx, from, text)
+	}) {
+		return
 	}
 	if err := c.publishInbound(ctx, from, messageID, parsed.Text, date, parsed.Service); err != nil {
 		logger.WarnCF("imessage", "Failed to publish bridge inbound message", map[string]any{

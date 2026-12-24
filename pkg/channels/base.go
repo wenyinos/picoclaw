@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg/bottext"
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/grouphistory"
@@ -81,6 +82,21 @@ func WithBotLanguage(language string) BaseChannelOption {
 	return func(c *BaseChannel) { c.botLanguage = language }
 }
 
+// WithDMAllowList sets an explicit direct-message allowlist (e.g. Telegram dm_allow_from)
+// used by DM authorization and HandleMessageWithContext instead of the channel-wide allowList.
+func WithDMAllowList(allowList []string) BaseChannelOption {
+	cleaned := make([]string, 0, len(allowList))
+	for _, s := range allowList {
+		if s != "" {
+			cleaned = append(cleaned, s)
+		}
+	}
+	return func(c *BaseChannel) {
+		c.dmAllowList = cleaned
+		c.hasDMAllowList = true
+	}
+}
+
 // MessageLengthProvider is an opt-in interface that channels implement
 // to advertise their maximum message length. The Manager uses this via
 // type assertion to decide whether to split outbound messages.
@@ -101,6 +117,11 @@ type BaseChannel struct {
 	owner               Channel // the concrete channel that embeds this BaseChannel
 	reasoningChannelID  string
 	botLanguage         string
+	dmAllowList         []string
+	hasDMAllowList      bool
+	pairingStore        *PairingStore
+	pairingChannelKey   string
+	dmPolicy            string
 }
 
 func NewBaseChannel(
@@ -247,6 +268,132 @@ func (c *BaseChannel) IsAllowed(senderID string) bool {
 	return false
 }
 
+// SetBotLanguage updates the locale used for command, menu and pairing messages.
+func (c *BaseChannel) SetBotLanguage(language string) {
+	c.botLanguage = language
+}
+
+// SetPairingConfig injects the per-channel DM pairing store, instance key and policy.
+func (c *BaseChannel) SetPairingConfig(channelKey, dmPolicy string, store *PairingStore) {
+	c.pairingChannelKey = strings.TrimSpace(channelKey)
+	c.dmPolicy = strings.ToLower(strings.TrimSpace(dmPolicy))
+	c.pairingStore = store
+}
+
+func (c *BaseChannel) effectivePairingChannelKey() string {
+	if c.pairingChannelKey != "" {
+		return c.pairingChannelKey
+	}
+	return c.name
+}
+
+func senderMatchesAllowList(sender bus.SenderInfo, allowList []string) bool {
+	for _, allowed := range allowList {
+		if allowed == "*" || identity.MatchAllowed(sender, allowed) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsApprovedByPairing reports whether sender has been approved via DM pairing
+// for this channel instance.
+func (c *BaseChannel) IsApprovedByPairing(sender bus.SenderInfo) bool {
+	if c.pairingStore == nil {
+		return false
+	}
+	return c.pairingStore.IsApproved(c.effectivePairingChannelKey(), sender)
+}
+
+func (c *BaseChannel) effectiveDMAllowList() []string {
+	if c.hasDMAllowList {
+		return c.dmAllowList
+	}
+	return c.allowList
+}
+
+// IsDMAllowed reports whether sender is permitted to send direct messages on this channel.
+func (c *BaseChannel) IsDMAllowed(sender bus.SenderInfo) bool {
+	return c.IsDMAllowedWithList(sender, c.effectiveDMAllowList())
+}
+
+// IsDMAllowedWithList evaluates DM authorization against an explicit allowlist
+// (for example Telegram's scoped dm_allow_from) plus pairing approvals.
+func (c *BaseChannel) IsDMAllowedWithList(sender bus.SenderInfo, allowList []string) bool {
+	switch c.dmPolicy {
+	case config.DMPolicyOpen:
+		return true
+	case config.DMPolicyPairing, config.DMPolicyAllowlist:
+		if senderMatchesAllowList(sender, allowList) {
+			return true
+		}
+		return c.IsApprovedByPairing(sender)
+	default:
+		// Unconfigured (e.g. unit tests constructing BaseChannel directly) keeps
+		// legacy behavior so existing callers remain compatible.
+		if len(allowList) == 0 {
+			return true
+		}
+		if senderMatchesAllowList(sender, allowList) {
+			return true
+		}
+		return c.IsApprovedByPairing(sender)
+	}
+}
+
+// AuthorizeDM checks direct-message access using the channel allowlist and
+// pairing policy. In pairing mode it issues a one-time code via reply (rate-limited).
+func (c *BaseChannel) AuthorizeDM(
+	ctx context.Context,
+	sender bus.SenderInfo,
+	reply func(ctx context.Context, text string) error,
+) bool {
+	return c.AuthorizeDMWithList(ctx, sender, c.effectiveDMAllowList(), reply)
+}
+
+// AuthorizeDMWithList checks direct-message access using an explicit allowlist
+// and issues a localized pairing instruction when dm_policy is "pairing".
+func (c *BaseChannel) AuthorizeDMWithList(
+	ctx context.Context,
+	sender bus.SenderInfo,
+	allowList []string,
+	reply func(ctx context.Context, text string) error,
+) bool {
+	if c.IsDMAllowedWithList(sender, allowList) {
+		return true
+	}
+	if c.dmPolicy != config.DMPolicyPairing || c.pairingStore == nil {
+		return false
+	}
+
+	channelKey := c.effectivePairingChannelKey()
+	code, shouldReply, err := c.pairingStore.RequestPairing(channelKey, sender)
+	if err != nil {
+		logger.WarnCF("channels", "Failed to issue DM pairing code", map[string]any{
+			"channel": channelKey,
+			"error":   err.Error(),
+		})
+		return false
+	}
+	if !shouldReply || reply == nil {
+		return false
+	}
+
+	notice := bottext.T(c.BotLanguage(), "pairing.dm_prompt", code, channelKey)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	replyCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := reply(replyCtx, notice); err != nil {
+		logger.WarnCF("channels", "Failed to deliver DM pairing notice", map[string]any{
+			"channel": channelKey,
+			"error":   err.Error(),
+		})
+	}
+	return false
+}
+
 // IsAllowedSender checks whether a structured SenderInfo is permitted by the allow-list.
 // It delegates to identity.MatchAllowed for each entry, providing unified matching
 // across all legacy formats and the new canonical "platform:id" format.
@@ -255,13 +402,11 @@ func (c *BaseChannel) IsAllowedSender(sender bus.SenderInfo) bool {
 		return true
 	}
 
-	for _, allowed := range c.allowList {
-		if allowed == "*" || identity.MatchAllowed(sender, allowed) {
-			return true
-		}
+	if senderMatchesAllowList(sender, c.allowList) {
+		return true
 	}
 
-	return false
+	return c.IsApprovedByPairing(sender)
 }
 
 func (c *BaseChannel) HandleMessageWithContext(
@@ -277,7 +422,19 @@ func (c *BaseChannel) HandleMessageWithContext(
 		sender = senderOpts[0]
 	}
 	senderID := strings.TrimSpace(inboundCtx.SenderID)
-	if sender.CanonicalID != "" || sender.PlatformID != "" {
+	isDM := bus.IsPrivateChatType(inboundCtx.ChatType)
+	if isDM && (c.dmPolicy == config.DMPolicyPairing || c.dmPolicy == config.DMPolicyAllowlist) {
+		if sender.CanonicalID != "" || sender.PlatformID != "" {
+			if !c.IsDMAllowed(sender) {
+				return nil
+			}
+		} else {
+			dmAllow := c.effectiveDMAllowList()
+			if len(dmAllow) == 0 || !senderMatchesAllowList(bus.SenderInfo{PlatformID: senderID}, dmAllow) {
+				return nil
+			}
+		}
+	} else if sender.CanonicalID != "" || sender.PlatformID != "" {
 		if !c.IsAllowedSender(sender) {
 			return nil
 		}

@@ -872,7 +872,22 @@ func (c *OneBotChannel) handleRawEvent(raw *oneBotRawEvent) {
 				PlatformID:  strconv.FormatInt(userID, 10),
 				CanonicalID: identity.BuildCanonicalID("onebot", strconv.FormatInt(userID, 10)),
 			}
-			if !c.IsAllowedSender(sender) {
+			if raw.MessageType == "private" {
+				if !c.AuthorizeDM(c.ctx, sender, func(_ context.Context, text string) error {
+					_, sendErr := c.sendAPIRequest("send_private_msg", map[string]any{
+						"user_id": userID,
+						"message": []map[string]any{
+							{"type": "text", "data": map[string]any{"text": text}},
+						},
+					}, 10*time.Second)
+					return sendErr
+				}) {
+					logger.DebugCF("onebot", "Message rejected by allowlist", map[string]any{
+						"user_id": userID,
+					})
+					return
+				}
+			} else if !c.IsAllowedSender(sender) {
 				logger.DebugCF("onebot", "Message rejected by allowlist", map[string]any{
 					"user_id": userID,
 				})

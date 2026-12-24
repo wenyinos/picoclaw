@@ -636,6 +636,26 @@
       "instanceNamePrompt": "新机器人实例名称（字母、数字、- 和 _）：",
       "deleteInstanceConfirm": "确定从配置中删除这个机器人实例吗？"
     },
+    "pairing": {
+      "policyLabel": "私聊访问策略",
+      "policyHint": "控制未授权私聊消息的处理方式。配对模式下会回复一次性配对码，在下方批准后才能开始对话。",
+      "policyPairing": "配对码授权（默认）",
+      "policyAllowlist": "仅白名单",
+      "policyOpen": "开放所有私聊",
+      "pendingTitle": "待配对请求",
+      "pendingHint": "批准后立即对该渠道生效，无需重启网关。",
+      "pendingEmpty": "暂无待配对请求。",
+      "approvedTitle": "已配对用户",
+      "approvedEmpty": "暂无通过配对授权的用户。",
+      "refresh": "刷新",
+      "approve": "批准",
+      "reject": "拒绝",
+      "revoke": "撤销",
+      "expiresAt": "过期时间",
+      "approvedAt": "批准时间",
+      "loadFailed": "加载配对列表失败。",
+      "actionFailed": "配对操作失败。"
+    },
     "form": {
       "desc": {
         "token": "机器人访问令牌，用于连接平台 API",

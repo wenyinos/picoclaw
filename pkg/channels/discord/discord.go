@@ -551,7 +551,17 @@ func (c *DiscordChannel) handleMessage(s *discordgo.Session, m *discordgo.Messag
 	}
 	sender.DisplayName = displayName
 
-	if !c.IsAllowedSender(sender) {
+	if m.GuildID == "" {
+		if !c.AuthorizeDM(c.ctx, sender, func(replyCtx context.Context, text string) error {
+			_, err := c.session.ChannelMessageSend(m.ChannelID, text, discordgo.WithContext(replyCtx))
+			return err
+		}) {
+			logger.DebugCF("discord", "Message rejected by allowlist", map[string]any{
+				"user_id": m.Author.ID,
+			})
+			return
+		}
+	} else if !c.IsAllowedSender(sender) {
 		logger.DebugCF("discord", "Message rejected by allowlist", map[string]any{
 			"user_id": m.Author.ID,
 		})

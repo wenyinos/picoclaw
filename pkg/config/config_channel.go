@@ -234,6 +234,7 @@ type Channel struct {
 	Enabled            bool                `json:"enabled"                 yaml:"-"`
 	Type               string              `json:"type"                    yaml:"-"`
 	AllowFrom          FlexibleStringSlice `json:"allow_from,omitempty"    yaml:"-"`
+	DMPolicy           string              `json:"dm_policy,omitempty"     yaml:"-"`
 	ReasoningChannelID string              `json:"reasoning_channel_id"    yaml:"-"`
 	GroupTrigger       GroupTriggerConfig  `json:"group_trigger,omitempty" yaml:"-"`
 	Typing             TypingConfig        `json:"typing,omitempty"        yaml:"-"`
@@ -272,6 +273,53 @@ func (b *Channel) EffectiveMessageMode() string {
 		return MessageModeQueue
 	}
 	return MessageModeSteer
+}
+
+// DM access policy values for per-channel direct-message authorization.
+const (
+	DMPolicyPairing   = "pairing"
+	DMPolicyAllowlist = "allowlist"
+	DMPolicyOpen      = "open"
+)
+
+// IsDMPairingExemptChannelType reports whether a channel type is exempt from
+// DM pairing (local/authenticated consoles, hardware/IoT links, output-only webhooks).
+func IsDMPairingExemptChannelType(channelType string) bool {
+	switch strings.ToLower(strings.TrimSpace(channelType)) {
+	case "pico", "pico_client", "maixcam", "mqtt", "slack_webhook", "teams_webhook":
+		return true
+	default:
+		return false
+	}
+}
+
+// ValidateDMPolicy validates an optional channel dm_policy value.
+func ValidateDMPolicy(policy string) error {
+	switch strings.ToLower(strings.TrimSpace(policy)) {
+	case "", DMPolicyPairing, DMPolicyAllowlist, DMPolicyOpen:
+		return nil
+	default:
+		return fmt.Errorf("invalid dm_policy %q (want pairing, allowlist or open)", policy)
+	}
+}
+
+// EffectiveDMPolicy returns the active DM access policy for this channel.
+// Exempt channel types always resolve to open; other channels default to pairing.
+func (b *Channel) EffectiveDMPolicy() string {
+	if b == nil {
+		return DMPolicyPairing
+	}
+	if IsDMPairingExemptChannelType(b.Type) {
+		return DMPolicyOpen
+	}
+	switch strings.ToLower(strings.TrimSpace(b.DMPolicy)) {
+	case DMPolicyAllowlist:
+		return DMPolicyAllowlist
+	case DMPolicyOpen:
+		return DMPolicyOpen
+	default:
+		return DMPolicyPairing
+	}
 }
 
 // ContextEnhancementConfig configures the optional IM source block. Group and
@@ -617,6 +665,7 @@ var BaseFieldNames = map[string]struct{}{
 	"enabled":              {},
 	"type":                 {},
 	"allow_from":           {},
+	"dm_policy":            {},
 	"reasoning_channel_id": {},
 	"group_trigger":        {},
 	"typing":               {},
@@ -818,6 +867,9 @@ func InitChannelList(channels ChannelsConfig) error {
 		}
 		if !isValidChannelType(bc.Type) {
 			return fmt.Errorf("channel %q has unknown type %q", name, bc.Type)
+		}
+		if err := ValidateDMPolicy(bc.DMPolicy); err != nil {
+			return fmt.Errorf("channel %q: %w", name, err)
 		}
 		// Decode into the correct typed settings
 		if target := newChannelSettings(bc.Type); target != nil {

@@ -2,6 +2,7 @@ package channels
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
@@ -317,5 +318,108 @@ func TestHandleInboundContext_PublishesNormalizedContext(t *testing.T) {
 				t.Fatalf("ChatType = %q, want %q", msg.Context.ChatType, tt.inbound.ChatType)
 			}
 		})
+	}
+}
+
+func TestBaseChannelAuthorizeDM(t *testing.T) {
+	home := t.TempDir()
+	store := NewPairingStore(home)
+	sender := bus.SenderInfo{
+		Platform:    "telegram",
+		PlatformID:  "999",
+		CanonicalID: "telegram:999",
+	}
+
+	t.Run("pairing denies empty allowlist and sends localized prompt", func(t *testing.T) {
+		ch := NewBaseChannel("tg_main", nil, nil, nil, WithBotLanguage("zh"))
+		ch.SetPairingConfig("tg_main", config.DMPolicyPairing, store)
+
+		var replied string
+		allowed := ch.AuthorizeDM(context.Background(), sender, func(_ context.Context, text string) error {
+			replied = text
+			return nil
+		})
+		if allowed {
+			t.Fatal("expected unpaired DM to be denied")
+		}
+		if !strings.Contains(replied, "配对码：") || !strings.Contains(replied, "tg_main") {
+			t.Fatalf("unexpected pairing prompt: %q", replied)
+		}
+	})
+
+	t.Run("allowlist denies silently", func(t *testing.T) {
+		ch := NewBaseChannel("tg_strict", nil, nil, nil)
+		ch.SetPairingConfig("tg_strict", config.DMPolicyAllowlist, store)
+
+		called := false
+		allowed := ch.AuthorizeDM(context.Background(), sender, func(_ context.Context, _ string) error {
+			called = true
+			return nil
+		})
+		if allowed || called {
+			t.Fatalf("expected silent deny, got allowed=%v called=%v", allowed, called)
+		}
+	})
+
+	t.Run("open allows empty allowlist", func(t *testing.T) {
+		ch := NewBaseChannel("tg_open", nil, nil, nil)
+		ch.SetPairingConfig("tg_open", config.DMPolicyOpen, store)
+
+		if !ch.AuthorizeDM(context.Background(), sender, nil) {
+			t.Fatal("expected open policy to allow DM")
+		}
+	})
+}
+
+func TestBaseChannel_HandleMessageWithContext_DMAllowList(t *testing.T) {
+	home := t.TempDir()
+	store := NewPairingStore(home)
+	msgBus := bus.NewMessageBus()
+	ch := NewBaseChannel("telegram", nil, msgBus, nil, WithDMAllowList([]string{"200"}))
+	ch.SetPairingConfig("telegram", config.DMPolicyPairing, store)
+
+	allowedSender := bus.SenderInfo{
+		Platform:    "telegram",
+		PlatformID:  "200",
+		CanonicalID: "telegram:200",
+	}
+	if err := ch.HandleMessageWithContext(
+		context.Background(),
+		"200",
+		"hello",
+		nil,
+		bus.InboundContext{ChatID: "200", ChatType: "direct", SenderID: "200"},
+		allowedSender,
+	); err != nil {
+		t.Fatalf("HandleMessageWithContext(allowed) error = %v", err)
+	}
+	select {
+	case msg := <-msgBus.InboundChan():
+		if msg.SenderID != "telegram:200" {
+			t.Fatalf("SenderID = %q, want %q", msg.SenderID, "telegram:200")
+		}
+	default:
+		t.Fatal("expected DM from dm_allow_from sender to be published")
+	}
+
+	deniedSender := bus.SenderInfo{
+		Platform:    "telegram",
+		PlatformID:  "999",
+		CanonicalID: "telegram:999",
+	}
+	if err := ch.HandleMessageWithContext(
+		context.Background(),
+		"999",
+		"blocked",
+		nil,
+		bus.InboundContext{ChatID: "999", ChatType: "direct", SenderID: "999"},
+		deniedSender,
+	); err != nil {
+		t.Fatalf("HandleMessageWithContext(denied) error = %v", err)
+	}
+	select {
+	case msg := <-msgBus.InboundChan():
+		t.Fatalf("unexpected DM published for unauthorized sender: %+v", msg)
+	default:
 	}
 }

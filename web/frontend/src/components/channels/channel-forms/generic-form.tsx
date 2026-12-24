@@ -37,6 +37,7 @@ interface GenericFormProps {
 // Fields to skip in the generic form (handled by enabled toggle or internal).
 const SKIP_FIELDS = new Set([
   "enabled",
+  "dm_policy",
   "reasoning_channel_id",
   "message_mode",
   "context_enhancement",

@@ -82,6 +82,7 @@ type services struct {
 	CronService          *cron.CronService
 	HeartbeatService     *heartbeat.HeartbeatService
 	MediaStore           media.MediaStore
+	PairingStore         *channels.PairingStore
 	GroupHistory         *grouphistory.Store
 	Proactive            *proactive.Service
 	ProactiveHTTP        *proactive.HTTPHandler
@@ -289,7 +290,15 @@ func Run(debug bool, homePath, configPath string, allowEmptyStartup bool) (runEr
 
 	logger.InfoCF("agent", "Agent initialized", startupStatus.logFields)
 
-	runningServices, err := setupAndStartServices(cfg, agentLoop, msgBus, pidData.Token, listenResult, groupHistory)
+	runningServices, err := setupAndStartServices(
+		homePath,
+		cfg,
+		agentLoop,
+		msgBus,
+		pidData.Token,
+		listenResult,
+		groupHistory,
+	)
 	if err != nil {
 		return err
 	}
@@ -552,6 +561,7 @@ func openGroupHistory(cfg *config.Config) (*grouphistory.Store, error) {
 }
 
 func setupAndStartServices(
+	homePath string,
 	cfg *config.Config,
 	agentLoop *agent.AgentLoop,
 	msgBus *bus.MessageBus,
@@ -559,7 +569,10 @@ func setupAndStartServices(
 	listenResult netbind.OpenResult,
 	groupHistory *grouphistory.Store,
 ) (*services, error) {
-	runningServices := &services{GroupHistory: groupHistory}
+	runningServices := &services{
+		GroupHistory: groupHistory,
+		PairingStore: channels.NewPairingStore(homePath),
+	}
 
 	var err error
 	runningServices.CronService, err = setupCronTool(agentLoop, msgBus, cfg)
@@ -586,6 +599,7 @@ func setupAndStartServices(
 		msgBus,
 		runningServices.MediaStore,
 		channels.WithRuntimeEvents(agentLoop.RuntimeEventBus()),
+		channels.WithPairingStore(runningServices.PairingStore),
 	)
 	if err != nil {
 		if fms, ok := runningServices.MediaStore.(*media.FileMediaStore); ok {

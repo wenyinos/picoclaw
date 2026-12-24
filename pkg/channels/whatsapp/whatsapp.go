@@ -303,7 +303,15 @@ func (c *WhatsAppChannel) handleIncomingMessage(msg map[string]any) {
 		sender.DisplayName = display
 	}
 
-	if !c.IsAllowedSender(sender) {
+	isDM := chatID == senderID
+	if isDM {
+		if !c.AuthorizeDM(c.ctx, sender, func(replyCtx context.Context, text string) error {
+			_, err := c.Send(replyCtx, bus.OutboundMessage{ChatID: chatID, Content: text})
+			return err
+		}) {
+			return
+		}
+	} else if !c.IsAllowedSender(sender) {
 		return
 	}
 

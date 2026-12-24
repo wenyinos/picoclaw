@@ -218,7 +218,12 @@ func (c *EmailChannel) handleInbound(ctx context.Context, raw []byte) error {
 	if from == "" {
 		return fmt.Errorf("email: inbound message has no valid sender")
 	}
-	if err := verifyEmailAuthentication(parsed.AuthResults, from, c.settings.AuthservID, c.settings.AllowedAuthResults); err != nil {
+	if err := verifyEmailAuthentication(
+		parsed.AuthResults,
+		from,
+		c.settings.AuthservID,
+		c.settings.AllowedAuthResults,
+	); err != nil {
 		logger.WarnCF("email", "Ignoring inbound email that failed sender authentication", map[string]any{
 			"message_id": parsed.MessageID,
 			"error":      err.Error(),
@@ -233,7 +238,9 @@ func (c *EmailChannel) handleInbound(ctx context.Context, raw []byte) error {
 		Username:    from,
 		DisplayName: strings.TrimSpace(parsed.FromName),
 	}
-	if !c.IsAllowedSender(sender) {
+	if !c.AuthorizeDM(ctx, sender, func(replyCtx context.Context, text string) error {
+		return c.sendMail(replyCtx, from, text, nil, parsed.MessageID)
+	}) {
 		logger.WarnCF("email", "Ignoring inbound email from unauthorized sender", map[string]any{
 			"message_id": parsed.MessageID,
 		})

@@ -161,6 +161,7 @@ type Manager struct {
 	runtimeEvents                runtimeevents.Bus
 	config                       *config.Config
 	mediaStore                   media.MediaStore
+	pairingStore                 *PairingStore
 	dispatchTask                 *asyncTask
 	dispatchers                  sync.WaitGroup
 	mux                          *dynamicServeMux
@@ -182,6 +183,14 @@ type mediaStoreSetter interface {
 	SetMediaStore(s media.MediaStore)
 }
 
+type pairingConfigSetter interface {
+	SetPairingConfig(channelKey, dmPolicy string, store *PairingStore)
+}
+
+type botLanguageSetter interface {
+	SetBotLanguage(language string)
+}
+
 // ManagerOption configures a channel Manager.
 type ManagerOption func(*Manager)
 
@@ -189,6 +198,13 @@ type ManagerOption func(*Manager)
 func WithRuntimeEvents(eventBus runtimeevents.Bus) ManagerOption {
 	return func(m *Manager) {
 		m.runtimeEvents = eventBus
+	}
+}
+
+// WithPairingStore injects the shared per-channel DM pairing store.
+func WithPairingStore(store *PairingStore) ManagerOption {
+	return func(m *Manager) {
+		m.pairingStore = store
 	}
 }
 
@@ -281,6 +297,27 @@ func (m *Manager) SetMediaStore(store media.MediaStore) {
 		if setter, ok := ch.(mediaStoreSetter); ok {
 			setter.SetMediaStore(store)
 		}
+	}
+}
+
+// SetPairingStore updates the DM pairing store across existing channels.
+func (m *Manager) SetPairingStore(store *PairingStore) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.pairingStore = store
+	for name, ch := range m.channels {
+		setter, ok := ch.(pairingConfigSetter)
+		if !ok {
+			continue
+		}
+		dmPolicy := config.DMPolicyPairing
+		if m.config != nil {
+			if bc := m.config.Channels.Get(name); bc != nil {
+				dmPolicy = bc.EffectiveDMPolicy()
+			}
+		}
+		setter.SetPairingConfig(name, dmPolicy, store)
 	}
 }
 

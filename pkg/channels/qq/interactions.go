@@ -184,7 +184,19 @@ func (c *QQChannel) handleInteractionData(data *dto.WSInteractionData) error {
 			PlatformID:  senderID,
 			CanonicalID: identity.BuildCanonicalID("qq", senderID),
 		}
-		if !c.IsAllowedSender(sender) {
+		if chatType == "direct" {
+			if !c.AuthorizeDM(c.ctx, sender, func(replyCtx context.Context, text string) error {
+				_, err := c.api.PostC2CMessage(replyCtx, senderID, &dto.MessageToCreate{
+					Content: text,
+					MsgType: dto.TextMsg,
+					EventID: data.ID,
+					MsgSeq:  1,
+				})
+				return err
+			}) {
+				return nil
+			}
+		} else if !c.IsAllowedSender(sender) {
 			return nil
 		}
 
