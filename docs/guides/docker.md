@@ -11,15 +11,19 @@ You can also run PicoClaw using Docker Compose without installing anything local
 git clone https://github.com/wenyinos/picoclaw.git
 cd picoclaw
 
-# 2. First run — auto-generates docker/data/config.json then exits
+# 2. Create the data dir owned by the non-root runtime UID (default 1000:1000)
+mkdir -p docker/data
+sudo chown -R 1000:1000 docker/data
+
+# 3. First run — auto-generates docker/data/config.json then exits
 #    (only triggers when both config.json and workspace/ are missing)
 docker compose -f docker/docker-compose.yml --profile gateway up --build
 # The container prints "First-run setup complete." and stops.
 
-# 3. Set your API keys
+# 4. Set your API keys
 vim docker/data/config.json   # Set provider API keys, bot tokens, etc.
 
-# 4. Start
+# 5. Start
 docker compose -f docker/docker-compose.yml --profile gateway up -d
 ```
 
@@ -68,6 +72,30 @@ docker compose -f docker/docker-compose.yml run --rm picoclaw-agent
 docker compose -f docker/docker-compose.yml build
 docker compose -f docker/docker-compose.yml --profile gateway up -d
 ```
+
+### Non-root runtime
+
+Compose runs every service as a non-root UID/GID via
+`user: "${PICOCLAW_UID:-1000}:${PICOCLAW_GID:-1000}"` (default `1000:1000`).
+Images are still built and `onboard`ed as root, but the runtime `HOME` is
+`/home/picoclaw` and `PICOCLAW_HOME` is `/home/picoclaw/.picoclaw`; the
+`./data` bind mount is mounted at `/home/picoclaw/.picoclaw`.
+
+When upgrading from the old `/root/.picoclaw` mount, or on a fresh checkout
+before the first run (Docker creates missing bind directories as root), make
+the data directory writable by the runtime UID (or export your own
+`PICOCLAW_UID`/`PICOCLAW_GID`):
+
+```bash
+mkdir -p docker/data
+sudo chown -R 1000:1000 docker/data
+```
+
+For `docker-compose.full.yml`, `../config/config.json` is mounted read-only at
+`/home/picoclaw/.picoclaw/config.json` and must be readable by that UID; the
+`picoclaw-workspace` and `picoclaw-npm-cache` named volumes must also be owned
+by it (`NPM_CONFIG_CACHE=/home/picoclaw/.npm` is set in Compose). Recreate or
+`chown` those volumes after upgrading from root-based containers.
 
 ### 🚀 Quick Start
 

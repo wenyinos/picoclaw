@@ -19,14 +19,18 @@ Compose 使用本仓库源码构建本地镜像
 git clone https://github.com/wenyinos/picoclaw.git
 cd picoclaw
 
-# 2. 首次运行 — 自动生成 docker/data/config.json 后退出
+# 2. 创建非 root 运行时 UID（默认 1000:1000）可写的数据目录
+mkdir -p docker/data
+sudo chown -R 1000:1000 docker/data
+
+# 3. 首次运行 — 自动生成 docker/data/config.json 后退出
 docker compose -f docker/docker-compose.yml --profile gateway up --build
 # 容器输出 "First-run setup complete." 后停止。
 
-# 3. 设置 API Key
+# 4. 设置 API Key
 vim docker/data/config.json   # 填入模型 API Key、机器人 Token 等
 
-# 4. 启动
+# 5. 启动
 docker compose -f docker/docker-compose.yml --profile gateway up -d
 ```
 
@@ -100,6 +104,27 @@ docker compose -f docker/docker-compose.yml run --rm --entrypoint picoclaw picoc
 docker compose -f docker/docker-compose.yml build
 docker compose -f docker/docker-compose.yml --profile gateway up -d
 ```
+
+## 非 root 运行
+
+Compose 通过 `user: "${PICOCLAW_UID:-1000}:${PICOCLAW_GID:-1000}"`（默认
+`1000:1000`）以非 root UID/GID 运行所有服务。镜像仍在构建期以 root 执行并完成
+`onboard`，但运行时 `HOME=/home/picoclaw`、`PICOCLAW_HOME=/home/picoclaw/.picoclaw`，
+`./data` 绑定挂载到 `/home/picoclaw/.picoclaw`。
+
+从旧的 `/root/.picoclaw` 挂载升级时，或全新检出且在首次运行前（Docker 会把缺失的
+绑定目录创建为 root 所有），需让数据目录对运行时 UID 可写（或自行导出
+`PICOCLAW_UID`/`PICOCLAW_GID`）：
+
+```bash
+mkdir -p docker/data
+sudo chown -R 1000:1000 docker/data
+```
+
+`docker-compose.full.yml` 中 `../config/config.json` 以只读方式挂载到
+`/home/picoclaw/.picoclaw/config.json`，须对该 UID 可读；`picoclaw-workspace` 与
+`picoclaw-npm-cache` 命名卷也须归属该 UID（Compose 已设置
+`NPM_CONFIG_CACHE=/home/picoclaw/.npm`）。从 root 容器升级后请重建或 `chown` 这些卷。
 
 ## 快速开始
 
