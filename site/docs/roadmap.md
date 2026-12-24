@@ -5,11 +5,18 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 1.2.5 from what is explicitly not wired. A
+This page separates what is shipped in 1.2.6 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
 capability added since 0.9.15 is opt-in and off by default. `dsh-im` is the IM channel
 plugin for DeepSeek Harness (DSH), an external project; its 5.13.0 channel surface is
 the parity target, not a runtime dependency.
+
+## Shipped in 1.2.6
+
+- **Optional media tools**: `generate_image` (TeleAI Xing-Image2.0, 1–4 images, 7 aspect ratios, 4 quality tiers) and `transcribe_audio` (TeleAI Xing-Audio4.0, public URL or workspace file), disabled by default and private-only with `requires_image_provider` / `requires_asr_provider` blocked states.
+- **Editable provider config**: dashboard **Tools → Media & Speech** page, `.security.yml` credentials, redacted GET (`api_key_set`/`app_id_set`), default 600s total timeout and 3s/2s poll intervals.
+- **Local audio bridge**: random 30-minute `/api/asr-media/{token}` route when `public_base_url` is configured; streaming ASR (`stream_path`) is not wired yet.
+- Schema v4 and config schema v3 unchanged; no new Go/frontend dependencies and no database migration.
 
 ## Shipped in 1.2.5
 

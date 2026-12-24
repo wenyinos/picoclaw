@@ -5,7 +5,18 @@ title: Changelog
 
 # Changelog
 
-## 1.2.5 — current stable
+## 1.2.6 — current stable
+
+1.2.6 adds two opt-in media tools backed by TeleAI: `generate_image` (Xing-Image2.0) and `transcribe_audio` (Xing-Audio4.0). Memory schema stays **v4**, config schema stays **v3**, existing `config.json` files load directly, and no Go/frontend dependencies were added.
+
+- Both tools are disabled by default and default to private-only. The dashboard **Tools → Media & Speech** page exposes editable provider settings (base URL, submission/query/file paths, model, task ID, timeouts, API key/App ID); the active provider is pre-filled with TeleAI.
+- Credentials are written only to `.security.yml` (0600); GET responses report only `api_key_set` / `app_id_set` and support explicit clears. Cards show `requires_image_provider` / `requires_asr_provider` until a key is configured.
+- Default total timeout is 600s (60–1800) counted from submission; poll intervals default to 3s (images) and 2s (ASR). Verified smoke: 1 image normal ≈25s, 4 images 16:9 highres ≈89s.
+- `transcribe_audio` accepts a public URL or a workspace file; local audio is exposed through a random, 30-minute `/api/asr-media/{token}` route when `public_base_url` is set. Streaming ASR is not wired yet.
+- 5-locale UI strings, tool configuration docs, voice guides and site pages are synced. `reflect.Ptr` aliases in `pkg/config/security.go` were updated to `reflect.Pointer`.
+
+## 1.2.5 — previous stable
+
 
 1.2.5 adds two opt-in tools that wrap locally installed command-line programs: `bilibili` (`uv tool install bilibili-cli`, command `bili`) and `xiaohongshu` (`uv tool install xiaohongshu-cli`, command `xhs`). Memory schema stays **v4**, config schema stays **v3**, existing `config.json` files load directly, and no Go/frontend dependencies were added.
 

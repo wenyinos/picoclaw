@@ -5,7 +5,18 @@ title: 更新日志
 
 # 更新日志
 
-## 1.2.5（当前稳定版）
+## 1.2.6（当前稳定版）
+
+1.2.6 新增两个可选的媒体工具，默认接入 TeleAI：`generate_image`（Xing-Image2.0）与 `transcribe_audio`（Xing-Audio4.0）。主库 Schema 保持 **v4**、配置 Schema 保持 **v3**，旧 `config.json` 可直接加载，未新增 Go/前端依赖。
+
+- 两个工具默认禁用且默认仅私聊。后台「工具 → 媒体与语音」页可编辑 Provider 配置（base URL、提交/查询/文件路径、模型、Task ID、超时、API Key/App ID）；活动 Provider 默认预填 TeleAI。
+- 凭据只写入 `.security.yml`（0600）；GET 只返回 `api_key_set` / `app_id_set` 并支持显式清除。未配置凭据时卡片显示 `requires_image_provider` / `requires_asr_provider`。
+- 默认总超时 600 秒（60–1800），从提交时刻起算；轮询间隔默认 3 秒（图片）与 2 秒（ASR）。实测：1 张 normal 约 25 秒，4 张 16:9 highres 约 89 秒。
+- `transcribe_audio` 支持公网 URL 或 workspace 音频文件；配置 `public_base_url` 后，本地音频通过随机、30 分钟有效的 `/api/asr-media/{token}` 路由暴露；流式 ASR 暂未接线。
+- 5 语言文案、工具配置文档、语音指南与站点页面同步更新；`pkg/config/security.go` 的 `reflect.Ptr` 旧别名改为 `reflect.Pointer`。
+
+## 1.2.5（上一稳定版）
+
 
 1.2.5 新增两个可选的本机命令行集成工具：`bilibili`（`uv tool install bilibili-cli`，命令 `bili`）与 `xiaohongshu`（`uv tool install xiaohongshu-cli`，命令 `xhs`）。主库 Schema 保持 **v4**、配置 Schema 保持 **v3**，旧 `config.json` 可直接加载，未新增 Go/前端依赖。
 

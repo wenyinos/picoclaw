@@ -1,6 +1,6 @@
 {
   "homepage.badge": {
-    "message": "v1.2.5 · 当前稳定版"
+    "message": "v1.2.6 · 当前稳定版"
   },
   "homepage.title": {
     "message": "PicoClaw"
@@ -30,10 +30,10 @@
     "message": "版本重点"
   },
   "release.title": {
-    "message": "1.2.5 新特性"
+    "message": "1.2.6 新特性"
   },
   "release.subtitle": {
-    "message": "1.2.5 新增可选的 bilibili（bili）与 xiaohongshu（xhs）本机 CLI 工具：默认禁用，命令不在 PATH 时显示 requires_bili_cli / requires_xhs_cli；群聊只读、私聊登录与写入，删除需 confirm；二维码 PNG 发到聊天并后台轮询，或写入 Cookie 到 CLI 凭证文件并用 status 校验。主库 Schema v4、配置 Schema v3 保持不变，无需数据库迁移，旧 config.json 可直接加载。"
+    "message": "1.2.6 新增可选的 generate_image（TeleAI Xing-Image2.0）与 transcribe_audio（TeleAI Xing-Audio4.0）工具，默认禁用且仅私聊；后台「媒体与语音」可编辑 Provider 配置，凭据保存在 .security.yml，本地音频经 30 分钟签名路由转写。主库 Schema v4、配置 Schema v3 保持不变，无需数据库迁移，旧 config.json 可直接加载。"
   },
   "release.matrix-media.title": {
     "message": "Matrix 加密媒体"
@@ -279,7 +279,7 @@
     "message": "项目链接"
   },
   "community.body": {
-    "message": "本站文档对应 wenyinos/picoclaw fork 的 1.2.5 版本。上游项目为 sipeed/picoclaw。"
+    "message": "本站文档对应 wenyinos/picoclaw fork 的 1.2.6 版本。上游项目为 sipeed/picoclaw。"
   },
   "community.issues": {
     "message": "问题反馈"
@@ -674,28 +674,28 @@
     "message": "新增可选的 `run_program` 工具，用 argv 数组执行 allowlist 程序，不经过 shell；`exec` 仍是私聊 shell 维护脚本入口。"
   },
   "release.backup-verified.title": {
-    "message": "可选 CLI 工具"
+    "message": "图片生成"
   },
   "release.backup-verified.body": {
-    "message": "新增默认关闭的 bilibili（bili）与 xiaohongshu（xhs）工具；命令不在 PATH 时卡片显示 requires_bili_cli / requires_xhs_cli，安装并加入 PATH 后可开启。"
+    "message": "generate_image 通过 TeleAI Xing-Image2.0 一次生成 1-4 张图片，支持 7 种宽高比与 4 档质量；默认关闭且仅私聊。Provider 地址、路径、模型、Task ID 与超时均可在后台「媒体与语音」修改。"
   },
   "release.full-migration.title": {
-    "message": "聊天边界与路径"
+    "message": "语音识别"
   },
   "release.full-migration.body": {
-    "message": "只读动作在私聊和群聊均可用；登录/退出及所有写入仅限私聊，删除类需 confirm=true；本地文件参数限制在 workspace 内，bilibili audio 输出到 media/bilibili-audio-*。"
+    "message": "transcribe_audio 通过 TeleAI Xing-Audio4.0 转写公网音频 URL 或 workspace 内音频文件，支持热词、智能润色、说话人分离与方言翻译；启用后入站自动转写优先使用该显式 Provider，同时保留旧 voice.model_name 路径。"
   },
   "release.restore-safety.title": {
-    "message": "二维码与 Cookie 登录"
+    "message": "凭据与本地媒体桥"
   },
   "release.restore-safety.body": {
-    "message": "login 的 method=qrcode 把二维码 PNG 发到聊天并后台轮询（不唤醒模型、全局仅一个登录进程）；method=cookies 把粘贴内容写入 CLI 自有凭证文件并用 status 校验。"
+    "message": "API Key 与 App ID 保存在 .security.yml，GET 仅返回 api_key_set/app_id_set。配置 public_base_url 后本地音频通过随机 30 分钟有效的 /api/asr-media/{token} 暴露；默认总超时 600 秒（60-1800）。"
   },
   "release.backup-policy.title": {
-    "message": "部署组件与保障"
+    "message": "边界保持不变"
   },
   "release.backup-policy.body": {
-    "message": "服务端需安装 bili 与 xhs（uv tool install bilibili-cli / xiaohongshu-cli）；bilibili audio 默认切分另需 uv tool install bilibili-cli[audio]（PyAV）。不需要浏览器、Camoufox、Xvfb 或 ffmpeg。"
+    "message": "两个工具默认关闭且仅私聊，未配置凭据时卡片显示 requires_image_provider / requires_asr_provider；流式 ASR 暂未接线。主库 Schema v4、配置 Schema v3 不变，未新增 Go/前端依赖。"
   },
   "release.silk.title": {
     "message": "SILK 语音条"

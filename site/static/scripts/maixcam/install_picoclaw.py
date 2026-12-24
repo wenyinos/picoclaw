@@ -15,7 +15,7 @@ from pathlib import Path
 DEFAULT_ACTION = "install"
 START_PICOCLAW = True
 REPO_SLUG = "wenyinos/picoclaw"
-DEFAULT_VERSION = "v1.2.5"
+DEFAULT_VERSION = "v1.2.6"
 INSTALL_DIR = Path("/opt/picoclaw")
 LINK_DIR = Path("/usr/bin")
 VERSION_RE = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$")

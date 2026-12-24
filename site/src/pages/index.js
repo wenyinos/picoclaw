@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '1.2.5',
+    value: '1.2.6',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -35,30 +35,30 @@ const releaseHighlights = [
   {
     number: '01',
     titleId: 'release.backup-verified.title',
-    title: 'Optional CLI tools',
+    title: 'Image generation',
     bodyId: 'release.backup-verified.body',
-    body: 'New bilibili (bili) and xiaohongshu (xhs) tools default off, show requires_bili_cli / requires_xhs_cli until the CLI is on PATH, and run fixed argv directly with no shell or exec-tool path.',
+    body: 'generate_image creates 1-4 images via TeleAI Xing-Image2.0 with 7 aspect ratios and 4 quality tiers, disabled by default and private-only. Provider base URL, paths, model, task ID and timeouts are editable on the dashboard Media & Speech page.',
   },
   {
     number: '02',
     titleId: 'release.full-migration.title',
-    title: 'Chat boundaries & paths',
+    title: 'Speech transcription',
     bodyId: 'release.full-migration.body',
-    body: 'Read actions work in private and group chats; login/logout and all writes are private-chat only; deletes require confirm=true. Local file arguments stay inside the workspace and bilibili audio writes under media/bilibili-audio-*.',
+    body: 'transcribe_audio converts public audio URLs or workspace files to text via TeleAI Xing-Audio4.0, with hotwords, smart polish, speaker separation and dialect translation. It prefers the explicit provider for inbound auto-transcription while keeping legacy voice.model_name ASR.',
   },
   {
     number: '03',
     titleId: 'release.restore-safety.title',
-    title: 'QR and cookie login',
+    title: 'Credentials & local bridge',
     bodyId: 'release.restore-safety.body',
-    body: 'login method=qrcode sends a QR PNG to chat and polls in the background with a fixed notice (no model wake-up, one global process); method=cookies writes pasted cookies to CLI-owned credential files and verifies with status.',
+    body: 'API keys and App IDs stay in .security.yml; GET returns only api_key_set/app_id_set. Local audio is exposed through a random 30-minute /api/asr-media/{token} route when public_base_url is configured. Default total timeout is 600s (60-1800).',
   },
   {
     number: '04',
     titleId: 'release.backup-policy.title',
-    title: 'Deployment components & safeguards',
+    title: 'Boundaries unchanged',
     bodyId: 'release.backup-policy.body',
-    body: 'Install bili and xhs with uv tool install; optional bilibili-cli[audio] adds PyAV only for audio splitting. No browser, Camoufox, Xvfb or ffmpeg is required. Schema v4/config v3 stay unchanged with no new Go or frontend dependencies.',
+    body: 'Both tools are disabled by default and private-only, with blocked states requires_image_provider / requires_asr_provider until a key is configured. Streaming ASR is not wired yet. Schema v4/config v3 stay unchanged with no new Go or frontend dependencies.',
   },
 ];
 
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 1.2.5: optional bilibili and xiaohongshu CLI integrations with group read-only limits, private login/write gates, QR PNG login and cookie login, plus the 1.2.0 security/concurrency, performance and modular refactor baseline. Schema v4 and config schema v3 unchanged."
+      description="PicoClaw 1.2.6: optional generate_image (TeleAI Xing-Image2.0) and transcribe_audio (TeleAI Xing-Audio4.0) tools, disabled by default and private-only, with editable provider settings in the dashboard, .security.yml credentials, 600s default timeout and a signed local-audio bridge; plus the 1.2.5 CLI tools and 1.2.0 security/performance baseline. Schema v4 and config schema v3 unchanged."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v1.2.5 · Current stable</Translate>
+            <Translate id="homepage.badge">v1.2.6 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,18 +251,18 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 1.2.5</Translate>
+                <Translate id="release.title">New in 1.2.6</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  1.2.5 adds optional bilibili and xiaohongshu tools that wrap
-                  locally installed bili and xhs CLI programs (disabled by
-                  default, with CLI availability status and tool cards), group
-                  read-only / private login and write gates, QR PNG login with
-                  background polling and cookie login to CLI-owned credentials.
-                  Memory schema v4 and config schema v3 are unchanged; no
-                  migration is required and existing config.json files load
-                  directly.
+                  1.2.6 adds optional generate_image and transcribe_audio
+                  tools backed by TeleAI Xing-Image2.0 and Xing-Audio4.0. Both
+                  are disabled by default and private-only; provider settings
+                  stay editable in the dashboard, credentials live in
+                  .security.yml, and local audio transcription uses a
+                  short-lived signed bridge. Memory schema v4 and config schema
+                  v3 are unchanged; no migration is required and existing
+                  config.json files load directly.
                 </Translate>
               </p>
             </div>
@@ -369,7 +369,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 1.2.5 release. The upstream project is sipeed/picoclaw.
+                the 1.2.6 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

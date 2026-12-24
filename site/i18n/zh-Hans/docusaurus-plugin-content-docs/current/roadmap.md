@@ -5,7 +5,14 @@ title: 路线图与边界
 
 # 路线图与边界
 
-本页区分 1.2.5 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 起的记忆能力全部为 opt-in、默认关闭。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；其 5.13.0 渠道能力面是对齐目标，不是运行时依赖。
+本页区分 1.2.6 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 起的记忆能力全部为 opt-in、默认关闭。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；其 5.13.0 渠道能力面是对齐目标，不是运行时依赖。
+
+## 1.2.6 已交付
+
+- **可选媒体工具**：`generate_image`（TeleAI Xing-Image2.0，1–4 张、7 种宽高比、4 档质量）与 `transcribe_audio`（TeleAI Xing-Audio4.0，公网 URL 或 workspace 文件），默认关闭且仅私聊，未配置凭据时显示 `requires_image_provider` / `requires_asr_provider`。
+- **可编辑 Provider 配置**：后台「工具 → 媒体与语音」页；凭据保存在 `.security.yml`，GET 脱敏（`api_key_set`/`app_id_set`）；默认总超时 600 秒、轮询间隔 3 秒/2 秒。
+- **本地音频桥**：配置 `public_base_url` 后通过随机、30 分钟有效的 `/api/asr-media/{token}` 暴露；流式 ASR（`stream_path`）暂未接线。
+- 主库 Schema v4、配置 Schema v3 不变；未新增 Go/前端依赖，无需数据库迁移。
 
 ## 1.2.5 已交付
 

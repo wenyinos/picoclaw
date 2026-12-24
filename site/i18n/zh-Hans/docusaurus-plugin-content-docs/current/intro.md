@@ -9,8 +9,8 @@ slug: /
 
 PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记本、家庭服务器或小板上，接入你常用的聊天应用，执行工具，并维护一个属于你的 workspace。
 
-本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.2.5** 版本。上游项目为
-[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。本 fork 的 0.7–1.2.5
+本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.2.6** 版本。上游项目为
+[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。本 fork 的 0.7–1.2.6
 版本号属于独立发布线，与上游 tag 不对应；上游最新 release 为 v0.3.1。
 
 `dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目。1.0.0 以其
@@ -18,7 +18,7 @@ PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记
 
 ## 这个分支的重点
 
-0.7–1.2.5 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统，并补齐 dsh-im 的
+0.7–1.2.6 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统，并补齐 dsh-im 的
 IM 能力面：
 
 | 领域 | 能力 |
@@ -32,14 +32,18 @@ IM 能力面：
 | 📦 **可迁移 workspace** | 相对路径、成对迁移 `memory.db` + `forget-ledger.db`，不写入机器相关绝对路径。 |
 | 💾 **备份与迁移** | 经过校验的记忆/整机归档，排队还原、回滚副本与恢复后健康检查。 |
 
+## 1.2.6 新特性
+
+1.2.6 新增可选的图片生成与语音识别工具，并保留 1.2.5 的 CLI 工具和 1.2.0 的安全、并发、性能与工程质量基线（主库 Schema v4、配置 Schema v3，无需迁移，旧 `config.json` 可直接加载）。
+
+- **图片生成**：`generate_image` 通过 TeleAI Xing-Image2.0 根据提示词生成 1–4 张图片，支持 7 种宽高比（`1:1`、`9:16`、`16:9`、`4:3`、`3:4`、`2:3`、`3:2`）与 4 档质量（`normal`、`highres`、`midres`、`lowres`）；结果经 SSRF 与真实图片校验后写入 `<workspace>/media/send-image-*`，通过 MediaStore 发送。
+- **语音识别**：`transcribe_audio` 通过 TeleAI Xing-Audio4.0 转写公网音频 URL 或 workspace 内音频文件，支持热词（≤500）、场景提示、智能润色级别 0–2、说话人分离与方言翻译；默认只把文本返回给模型，不发聊天消息。
+- **默认值与配置**：两个工具默认禁用且仅私聊（`chat_scope.private=true`、`chat_scope.group=false`）。后台「工具 → 媒体与语音」可编辑 base URL、路径、模型、Task ID、超时与凭据；活动 Provider 默认预填 TeleAI 且可修改。凭据保存在 `.security.yml`，GET 仅返回 `api_key_set` / `app_id_set`；未配置凭据时卡片显示 `requires_image_provider` / `requires_asr_provider`。
+- **超时与本地音频**：默认总超时 600 秒（60–1800），从提交时刻起算；轮询间隔默认 3 秒（图片）/ 2 秒（ASR）。本地音频转写在配置 `public_base_url` 后通过网关短时签名路由 `/api/asr-media/{token}`（随机、30 分钟过期、不记日志）；流式 ASR 暂未接线。
+
 ## 1.2.5 新特性
 
-1.2.5 新增两个可选的 CLI 工具，并保留 1.2.0 的安全、并发、性能与工程质量基线（主库 Schema v4、配置 Schema v3，无需迁移）。
-
-- **可选 CLI 集成**：`bilibili`（`bili`，`uv tool install bilibili-cli`）与 `xiaohongshu`（`xhs`，`uv tool install xiaohongshu-cli`）默认禁用；命令不在 gateway 的 `PATH` 时工具卡片显示 `requires_bili_cli` / `requires_xhs_cli` 并提示安装。
-- **权限与路径**：群聊只读，登录/退出及所有写入仅限私聊，删除类需 `confirm=true`；本地文件参数限制在 workspace 内，`bilibili audio` 输出到 `<workspace>/media/bilibili-audio-*`（默认切分选装 `bilibili-cli[audio]` 的 PyAV）。
-- **登录**：二维码 PNG 发到聊天并后台轮询，结束后发固定通知且不唤醒模型（全局仅一个登录进程）；或把用户粘贴的 Cookie 写入 CLI 自有凭证文件并用 `status` 校验。凭证与日志不回显 Cookie。
-- **运行组件**：服务端安装 `bili` 与 `xhs` 即可，不需要浏览器、Camoufox、Xvfb 或 ffmpeg；保留 1.2.0 的既有能力与测试门禁。
+1.2.5 新增两个可选的本机 CLI 工具（默认禁用）：`bilibili`（`bili`，`uv tool install bilibili-cli`）与 `xiaohongshu`（`xhs`，`uv tool install xiaohongshu-cli`），卡片显示 `requires_bili_cli` / `requires_xhs_cli` 阻塞原因；群聊只读、私聊登录与写入、删除需 `confirm=true`、workspace 路径限制、二维码 PNG 登录后台轮询与 Cookie 登录写入 CLI 凭证文件。
 
 ## 1.1.7 新特性
 

@@ -1,5 +1,42 @@
 # 变更日志
 
+## v1.2.6
+
+1.2.6 新增可选的图片生成与语音识别工具，默认接入 TeleAI（天翼 AI）Xing-Image2.0 与 Xing-Audio4.0；后台新增「媒体与语音」配置页，渠道、模型、超时等均可修改。主库 Schema 保持 v4、配置 Schema 保持 v3，无需数据库迁移；旧 `config.json` 可直接加载，未删除或重命名任何已发布 JSON 配置字段，未新增 Go/前端依赖或 SILK 出站。完整说明见 [1.2.6 发布说明](docs/releases/v1.2.6.md)。
+
+### 新增工具
+
+- **`generate_image`**：文本生成图片，支持 1–4 张、7 种宽高比与 4 档质量；结果经 SSRF、大小、真实图片类型与尺寸校验后写入 `<workspace>/media/send-image-*` 并通过 MediaStore 发送。默认关闭、默认仅私聊。
+- **`transcribe_audio`**：转写公网音频 URL 或 workspace 内音频文件，支持热词、场景提示、智能润色级别、说话人分离与方言翻译；返回文本给模型，默认不发送聊天消息。默认关闭、默认仅私聊。
+- 两个工具默认 Provider 预填 TeleAI 参数（`base_url`、接口路径、`model`、`task_id`、超时等），可通过后台修改，不写死。
+
+### 渠道与配置
+
+- 新增 `tools.generate_image` 与 `tools.transcribe_audio`；密钥与 App ID 仅写入 `.security.yml`，后台 API 只返回 `api_key_set` / `app_id_set` 并支持清除。
+- 图片生成与语音转写默认总超时 600 秒（60–1800），从提交时刻起算；轮询间隔分别默认 3 秒 / 2 秒（1–10）。
+- 语音 ASR 实测使用 `output.task_id` 查询、兼容平台实际返回与文档版结构；启用 `transcribe_audio` 后入站自动转写优先使用该显式 Provider，旧 `voice.model_name` 路径在未启用时保持不变。
+- 本地音频通过网关签名路由 `GET/HEAD /api/asr-media/{token}`（随机 token、30 分钟过期、不记日志）暴露，需配置 `public_base_url`；未配置时仅支持公网 `url`。
+
+### 后台与前端
+
+- 新增「工具 → 媒体与语音」设置页与 `GET/PUT /api/tools/media-config`；工具页新增两张卡片、阻塞原因 `requires_image_provider` / `requires_asr_provider` 与设置齿轮入口；配置签名纳入工具开关、Provider 配置与聊天范围。
+- 5 语言（en/zh/pt-BR/bn-IN/cs）补齐文案；`tools_configuration`、`voice` 指南与站点中英文文档、`config/config.example.json` 同步更新。
+- 修复 `pkg/config/security.go` 两处 `reflect.Ptr` 旧别名告警并完成前端 Prettier 格式化。
+
+### 升级
+
+- 主库 Schema 仍为 v4，配置 Schema 仍为 v3；无需数据库迁移；既有 `config.json` 直接加载。
+- 在后台「工具 → 媒体与语音」填写 TeleAI API Key（可选 App ID），再启用对应工具卡片；本地音频转写需额外配置 `public_base_url`。
+- 流式 ASR（`stream_path`）暂未接线；`tools.transcribe_audio.providers.<id>.public_base_url` 需为 TeleAI 可访问的网关地址。
+
+### 验证
+
+- `go build -tags 'stdjson,goolm' ./...`、`go vet -tags 'stdjson,goolm' ./...` 通过。
+- `go test -tags 'stdjson,goolm' ./pkg/imagegen ./pkg/audio/asr ./pkg/tools/integration ./pkg/config ./pkg/gateway ./web/backend/api ./pkg/agent -count=1` 通过。
+- 前端 `pnpm run lint`、`pnpm run test`（34 用例）、`pnpm run build`、`pnpm run format` 通过；`make lint-docs`、`cd site && npm run build` 通过。
+- `golangci-lint run --build-tags=stdjson,goolm --new-from-rev=v1.2.5` 与严格规则集合均为 0 issues。
+- 真实接口冒烟：TeleAI 图片生成 1 张 normal / 4 张 highres / 1 张 lowres 与 16:9 映射通过；非流式 ASR 示例 WAV 返回文本。
+
 ## v1.2.5
 
 1.2.5 新增可选的 `bilibili` 与 `xiaohongshu` 本机命令行集成工具，并明确服务端需安装的外部组件。主库 Schema 保持 v4、配置 Schema 保持 v3，无需数据库迁移；旧 `config.json` 可直接加载，未删除或重命名任何已发布 JSON 配置字段，未新增 Go/前端依赖或 SILK 出站。完整说明见 [1.2.5 发布说明](docs/releases/v1.2.5.md)。

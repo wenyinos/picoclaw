@@ -11,9 +11,9 @@ PicoClaw is a self-hosted personal AI assistant written in Go. It runs on a lapt
 home server or a small board, connects to the chat apps you already use, executes
 tools, and keeps a workspace you own.
 
-This documentation follows the **`wenyinos/picoclaw` fork** at release **1.2.5**. The
+This documentation follows the **`wenyinos/picoclaw` fork** at release **1.2.6**. The
 upstream project is [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw). The fork's
-0.7–1.2.5 version numbers are an independent release line and do not correspond to
+0.7–1.2.6 version numbers are an independent release line and do not correspond to
 upstream tags; upstream's latest release is v0.3.1.
 
 `dsh-im` refers to the IM channel plugin for DeepSeek Harness (DSH), an external
@@ -22,7 +22,7 @@ target; dsh-im is not a PicoClaw runtime dependency.
 
 ## Why this fork
 
-The 0.7–1.2.5 lines turn the memory V4 foundation into a governed, fail-closed memory
+The 0.7–1.2.6 lines turn the memory V4 foundation into a governed, fail-closed memory
 system and add the dsh-im IM capability surface:
 
 | Area | What you get |
@@ -36,27 +36,39 @@ system and add the dsh-im IM capability surface:
 | 📦 **Portable workspace** | Relative paths, `memory.db` + `forget-ledger.db` as a pair, no machine-specific absolute paths. |
 | 💾 **Backup and migration** | Verified memory archives and full-installation archives with queued restores, rollback copies and post-restore health. |
 
+## What's new in 1.2.6
+
+1.2.6 adds optional image-generation and speech-recognition tools while keeping the 1.2.5 CLI tools and 1.2.0 security, concurrency, performance and engineering-quality baseline (memory schema **v4**, config schema **v3**, no migration, existing `config.json` loads directly).
+
+- **Image generation** — `generate_image` creates 1–4 images from a prompt via
+  TeleAI Xing-Image2.0 with 7 aspect ratios (`1:1`, `9:16`, `16:9`, `4:3`, `3:4`,
+  `2:3`, `3:2`) and 4 quality tiers (`normal`, `highres`, `midres`, `lowres`).
+  Results are SSRF- and image-validated, stored under `<workspace>/media/send-image-*`
+  and sent through the media store.
+- **Speech transcription** — `transcribe_audio` converts a public audio URL or a
+  workspace audio file with TeleAI Xing-Audio4.0, supporting hotwords (≤500), a
+  context prompt, smart polish level 0–2, speaker separation and dialect translation.
+  It returns text to the model without sending a chat message by default.
+- **Defaults and configuration** — both tools are disabled by default and
+  private-only (`chat_scope.private=true`, `chat_scope.group=false`). The dashboard
+  **Tools → Media & Speech** page edits base URL, paths, model, task ID, timeouts
+  and credentials; the active provider is pre-filled with TeleAI and editable.
+  Credentials stay in `.security.yml`; GET responses expose only `api_key_set` /
+  `app_id_set`. Cards show `requires_image_provider` / `requires_asr_provider`
+  until a key is configured.
+- **Timeouts and local audio** — default total timeout is 600s (60–1800) from
+  submission; poll intervals default to 3s (images) and 2s (ASR). Local audio
+  transcription uses the gateway's short-lived signed `/api/asr-media/{token}` route
+  when `public_base_url` is configured; streaming ASR is not wired yet.
+
 ## What's new in 1.2.5
 
-1.2.5 adds two optional local CLI tools while keeping the 1.2.0 security,
-concurrency, performance and engineering-quality baseline (memory schema **v4**,
-config schema **v3**, no migration, existing `config.json` loads directly).
-
-- **Optional CLI integrations** — `bilibili` (`bili`, `uv tool install bilibili-cli`)
-  and `xiaohongshu` (`xhs`, `uv tool install xiaohongshu-cli`) are disabled by
-  default; when the command is not on the gateway `PATH` the tool card shows
-  `requires_bili_cli` / `requires_xhs_cli` and the install hint.
-- **Scope and paths** — reads work in private and group chats; login/logout and all
-  writes are private-chat only; deletes require `confirm=true`; local file arguments
-  stay inside the workspace and `bilibili audio` writes under
-  `<workspace>/media/bilibili-audio-*` (default splitting needs the optional
-  `bilibili-cli[audio]` PyAV extra).
-- **Login** — QR PNG sent to chat with background polling and a fixed completion
-  notice (no model wake-up; one global login process), or pasted cookies written to
-  CLI-owned credential files and verified with `status`; credentials are never echoed.
-- **Runtime components** — install `bili` and `xhs` on the gateway host; no browser,
-  Camoufox, Xvfb or ffmpeg is needed. The 1.2.0 baseline capabilities and CI gates are
-  retained.
+1.2.5 adds two optional local CLI tools (disabled by default): `bilibili`
+(`bili`, `uv tool install bilibili-cli`) and `xiaohongshu` (`xhs`,
+`uv tool install xiaohongshu-cli`) with `requires_bili_cli` / `requires_xhs_cli`
+blocked states, group read-only / private login and write gates, `confirm=true`
+deletes, workspace-only paths, QR PNG login with background polling and cookie
+login to CLI-owned credential files.
 
 ## What's new in 1.1.7
 
