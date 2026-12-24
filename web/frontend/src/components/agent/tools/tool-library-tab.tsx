@@ -178,8 +178,7 @@ function ToolCard({
   const isDisabled = tool.status === "disabled"
   const isBlocked = tool.status === "blocked"
   const isWebSearchTool = tool.name === "web_search"
-  const isMediaTool =
-    tool.name === "generate_image" || tool.name === "transcribe_audio"
+  const isMediaTool = tool.name === "generate_image"
 
   return (
     <Card

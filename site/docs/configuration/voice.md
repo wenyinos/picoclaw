@@ -206,11 +206,11 @@ The legacy `voice.tts_model_name` and `model_list` path remains supported when n
 
 ## Speech recognition
 
-Besides the legacy `voice.model_name` ASR path, enable the `transcribe_audio` tool card (default off, private-only) to use an explicit speech provider; the configured provider takes precedence over `voice.model_name`. The TeleAI Xing-Audio4.0 provider is pre-filled and editable under `tools.transcribe_audio.providers.<id>`.
+Besides the legacy `voice.model_name` ASR path, enable the `transcribe_audio` tool card (default off, private-only) and configure TeleAI short speech recognition (2202011) on the **Voice → Speech recognition** card. The configured provider takes precedence over `voice.model_name`.
 
 - `auto_transcribe_inbound` (default true) only applies when the tool is enabled and the tool's chat scope allows the conversation kind.
-- Local workspace audio (including downloaded inbound voice) requires `public_base_url`: the gateway exposes `GET/HEAD /api/asr-media/{token}` with random tokens that expire after 30 minutes and are never logged.
-- Credentials stay in `.security.yml`; streaming ASR is not wired yet.
+- No public file URL is required: PicoClaw decodes local audio with `ffmpeg` to 16 kHz/16-bit/mono PCM and submits it in 60-second chunks, merging the text. `ffmpeg` must be installed on the gateway host.
+- Credentials stay in `.security.yml`; streaming ASR is not wired.
 
 ## Boundaries
 

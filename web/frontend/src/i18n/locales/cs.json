@@ -874,9 +874,9 @@
           "saved": "Uloženo."
         },
         "media": {
-          "tab": "Média a řeč",
-          "title": "Konfigurace médií a řeči",
-          "description": "Nakonfigurujte poskytovatele generování obrázků a rozpoznávání řeči. Přihlašovací údaje jsou uloženy v .security.yml a zde se nezobrazují.",
+          "tab": "Generování obrázků",
+          "title": "Konfigurace generování obrázků",
+          "description": "Nakonfigurujte poskytovatele generování obrázků. Přihlašovací údaje jsou v .security.yml a zde se nezobrazují. Rozpoznávání řeči se nastavuje na stránce Hlas.",
           "save": "Uložit změny",
           "save_success": "Nastavení bylo úspěšně uloženo",
           "save_error": "Uložení nastavení se nezdařilo",
@@ -1620,7 +1620,29 @@
     "cleaningCache": "Čištění...",
     "cacheCleanSuccess": "Vyčištěno {{count}} souborů audia v mezipaměti.",
     "cacheCleanError": "Nepodařilo se vyčistit mezipaměť audia",
-    "cleanCacheHint": "Odstraní cachované zvukové soubory TTS (MP3) starší než jednu minutu."
+    "cleanCacheHint": "Odstraní cachované zvukové soubory TTS (MP3) starší než jednu minutu.",
+    "asr": {
+      "title": "Rozpoznávání řeči",
+      "description": "Nakonfigurujte krátké rozpoznávání řeči TeleAI pro příchozí hlasové zprávy a nástroj transcribe_audio. Místní zvuk se dekóduje pomocí ffmpeg a odesílá v 60sekundových blocích.",
+      "save": "Uložit nastavení řeči",
+      "save_success": "Nastavení řeči bylo úspěšně uloženo",
+      "save_error": "Uložení nastavení řeči se nezdařilo",
+      "load_error": "Načtení nastavení řeči se nezdařilo",
+      "provider": "Poskytovatel",
+      "base_url": "Základní URL",
+      "short_path": "Cesta krátkého ASR",
+      "model": "Model",
+      "timeout": "Časový limit (sekundy)",
+      "device_uuid": "UUID zařízení",
+      "app_id": "App ID",
+      "api_key": "API klíč",
+      "app_id_configured": "Nastaveno; ponechte prázdné pro zachování",
+      "api_key_configured": "Nastaveno; ponechte prázdné pro zachování",
+      "auto_inbound": "Automaticky přepisovat příchozí hlas",
+      "auto_inbound_hint": "Automaticky přepisovat příchozí zvukové zprávy, pokud to rozsah chatu nástroje transcribe_audio povoluje.",
+      "clear_key": "Vymazat uložený API klíč",
+      "clear_app_id": "Vymazat uložený App ID"
+    }
   },
   "cron": {
     "title": "Naplánované úlohy",

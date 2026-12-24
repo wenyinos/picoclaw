@@ -487,7 +487,7 @@ func registerSharedTools(
 					},
 				)
 			} else {
-				transcribeTool := tools.NewTranscribeAudioTool(agent.Workspace, speechProvider, al.asrFileLinkResolver)
+				transcribeTool := tools.NewTranscribeAudioTool(agent.Workspace, speechProvider)
 				transcribeTool.SetChannelGate(al.transcribeAudioChannelGate)
 				agent.Tools.Register(transcribeTool)
 			}

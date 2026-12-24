@@ -9,9 +9,9 @@ title: 路线图与边界
 
 ## 1.2.6 已交付
 
-- **可选媒体工具**：`generate_image`（TeleAI Xing-Image2.0，1–4 张、7 种宽高比、4 档质量）与 `transcribe_audio`（TeleAI Xing-Audio4.0，公网 URL 或 workspace 文件），默认关闭且仅私聊，未配置凭据时显示 `requires_image_provider` / `requires_asr_provider`。
-- **可编辑 Provider 配置**：后台「工具 → 媒体与语音」页；凭据保存在 `.security.yml`，GET 脱敏（`api_key_set`/`app_id_set`）；默认总超时 600 秒、轮询间隔 3 秒/2 秒。
-- **本地音频桥**：配置 `public_base_url` 后通过随机、30 分钟有效的 `/api/asr-media/{token}` 暴露；流式 ASR（`stream_path`）暂未接线。
+- **可选媒体工具**：`generate_image`（TeleAI Xing-Image2.0，1–4 张、7 种宽高比、4 档质量）与 `transcribe_audio`（TeleAI 短语音识别 2202011，公网 URL 或 workspace 文件），默认关闭且仅私聊，未配置凭据时显示 `requires_image_provider` / `requires_asr_provider`。
+- **可编辑 Provider 配置**：图片生成在「工具 → 图片生成」，语音识别在「语音 → 语音识别」；凭据保存在 `.security.yml`，GET 脱敏（`api_key_set`/`app_id_set`）；默认总超时 600 秒。
+- **本地音频解码**：`ffmpeg` 将本地音频转为 16 kHz/16 bit/单声道 PCM，按 60 秒切片以 Base64 提交，不需要公网 URL；流式 ASR 暂未接线。
 - 主库 Schema v4、配置 Schema v3 不变；未新增 Go/前端依赖，无需数据库迁移。
 
 ## 1.2.5 已交付

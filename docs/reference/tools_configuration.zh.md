@@ -261,7 +261,9 @@ generate_image:
 
 ### `transcribe_audio`
 
-`transcribe_audio` 使用已配置的语音转文字 Provider 转写公网音频 URL 或 workspace 内音频文件，并将文本返回给模型；默认不发送聊天消息。**默认关闭**，默认仅私聊可用（`chat_scope.private=true`、`chat_scope.group=false`）。
+`transcribe_audio` 使用 TeleAI 短语音识别（2202011）转写公网音频 URL 或 workspace 内音频文件，并将文本返回给模型；默认不发送聊天消息。工具**默认关闭**且默认仅私聊可用（`chat_scope.private=true`、`chat_scope.group=false`）。
+
+短语音接口直接接受 Base64 PCM，因此**不需要公网文件 URL 或媒体桥**。PicoClaw 用 `ffmpeg` 将本地音频解码为 16 kHz/16 bit/单声道 PCM，按 60 秒切片提交并合并文本。本地文件与入站自动转写要求网关主机安装 `ffmpeg`。
 
 | 配置项 | 类型 | 默认值 | 说明 |
 |--------|------|--------|------|
@@ -275,30 +277,25 @@ generate_image:
 
 | 字段 | 类型 | 必填 | 说明 |
 |------|------|------|------|
-| `url` | string | 否 | 公网 HTTP(S) 音频地址 |
-| `path` | string | 否 | workspace 内音频文件，经临时媒体桥发布给 Provider |
-| `hotwords` | string[] | 否 | 热词列表（上限 500，超出会拒绝） |
-| `prompt` | string | 否 | 可选场景描述 |
-| `smart_level` | integer | 否 | `0`、`1` 或 `2` |
-| `speaker_diarization` | boolean | 否 | 请求说话人标签 |
-| `dialect_translation` | boolean | 否 | 开启方言翻译 |
+| `url` | string | 否 | 公网 HTTP(S) 音频地址；下载到本地后再解码 |
+| `path` | string | 否 | workspace 内音频文件 |
+| `hotwords` | string[] | 否 | 热词列表（最多 500） |
+| `enable_punctuation` | boolean | 否 | 标点开关；Provider 默认开启 |
+| `enable_itn` | boolean | 否 | 逆文本归一化开关；Provider 默认开启 |
+| `enable_s2t` | boolean | 否 | 繁体中文输出开关 |
 
 Provider 配置字段（`tools.transcribe_audio.providers.<id>`）：
 
 | 字段 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
 | `base_url` | string | `https://api-maas.teleai.com.cn` | Provider API 地址 |
-| `file_path` | string | `/aipaas/voice/v1/xingAsrNostreaming/llm-filetrans` | 非流式文件转写接口路径 |
-| `query_path` | string | `/aipaas/lm/v1/asyncResult/query` | 异步结果查询路径 |
-| `stream_path` | string | `/aipaas/voice/v1/xingAsrStreaming/llm-asr` | 预留流式 ASR 路径；流式暂未接线 |
-| `model` | string | `Xing-Audio4.0-ASR` | 模型标识 |
-| `public_base_url` | string | `""` | 对外可达的网关地址，用于为本地音频生成临时签名 URL |
-| `timeout_seconds` | int | `600` | 从提交开始的总轮询超时（秒，范围 60–1800） |
-| `poll_interval_seconds` | int | `2` | 轮询间隔（秒，范围 1–10） |
+| `short_path` | string | `/aipaas/voice/v1/asr/short` | 短语音识别接口路径 |
+| `model` | string | `短语音识别(2202011)` | 展示用模型名称 |
+| `timeout_seconds` | int | `600` | 总操作超时（秒，60–1800） |
 | `device_uuid` | string | `""` | 可选 `Device-UUID` 请求头值 |
 
-- `public_base_url` 是本地 `path` 输入与自动入站转写必需的配置。本地音频通过网关的 `GET /api/asr-media/{token}`（含 `HEAD`）暴露，token 随机生成、30 分钟后过期。留空则禁用本地文件上传，只能传入公网 `url`。
-- **流式 ASR 本阶段未接线**：`stream_path` 仅保存备用，实际转写走非流式文件接口。
+- 短语音接口仅支持单轨 PCM，单次请求音频不超过 1 分钟、Base64 后不超过 4 MiB；PicoClaw 将解码后的 PCM 按 60 秒切片并拼接结果。
+- `file_path`、`query_path`、`stream_path`、`public_base_url`、`poll_interval_seconds` 仅为兼容 1.2.6 旧配置保留，短语音 Provider 会忽略它们。
 - 凭据保存在 `.security.yml`（0600）的顶层 `transcribe_audio` 下（由于 `tools` 是 YAML inline）：
 
 ```yaml
@@ -320,13 +317,10 @@ transcribe_audio:
       "providers": {
         "teleai": {
           "base_url": "https://api-maas.teleai.com.cn",
-          "file_path": "/aipaas/voice/v1/xingAsrNostreaming/llm-filetrans",
-          "query_path": "/aipaas/lm/v1/asyncResult/query",
-          "stream_path": "/aipaas/voice/v1/xingAsrStreaming/llm-asr",
-          "model": "Xing-Audio4.0-ASR",
-          "public_base_url": "",
+          "short_path": "/aipaas/voice/v1/asr/short",
+          "model": "短语音识别(2202011)",
           "timeout_seconds": 600,
-          "poll_interval_seconds": 2
+          "device_uuid": ""
         }
       }
     }

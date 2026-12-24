@@ -85,7 +85,29 @@
     "cleaningCache": "Cleaning...",
     "cacheCleanSuccess": "Cleaned {{count}} cached audio files.",
     "cacheCleanError": "Failed to clean audio cache",
-    "cleanCacheHint": "Removes cached TTS MP3 files older than one minute."
+    "cleanCacheHint": "Removes cached TTS MP3 files older than one minute.",
+    "asr": {
+      "title": "Speech recognition",
+      "description": "Configure TeleAI short speech recognition for inbound voice messages and the transcribe_audio tool. Local audio is decoded with ffmpeg and sent in 60-second chunks.",
+      "save": "Save speech settings",
+      "save_success": "Speech settings saved successfully",
+      "save_error": "Failed to save speech settings",
+      "load_error": "Failed to load speech settings",
+      "provider": "Provider",
+      "base_url": "Base URL",
+      "short_path": "Short ASR path",
+      "model": "Model",
+      "timeout": "Timeout (seconds)",
+      "device_uuid": "Device UUID",
+      "app_id": "App ID",
+      "api_key": "API Key",
+      "app_id_configured": "Configured; leave blank to keep",
+      "api_key_configured": "Configured; leave blank to keep",
+      "auto_inbound": "Auto-transcribe inbound voice",
+      "auto_inbound_hint": "Transcribe inbound audio messages when the transcribe_audio tool's chat scope allows the conversation.",
+      "clear_key": "Clear stored API key",
+      "clear_app_id": "Clear stored App ID"
+    }
   },
   "launcherLogin": {
     "title": "Sign in",
@@ -943,9 +965,9 @@
           "saved": "Saved."
         },
         "media": {
-          "tab": "Media & Speech",
-          "title": "Media & Speech Configuration",
-          "description": "Configure the image generation and speech recognition providers. Credentials are stored in .security.yml and never shown here.",
+          "tab": "Image Generation",
+          "title": "Image Generation Configuration",
+          "description": "Configure the image generation provider. Credentials are stored in .security.yml and never shown here. Speech recognition is configured on the Voice page.",
           "save": "Save Changes",
           "save_success": "Settings saved successfully",
           "save_error": "Failed to save settings",

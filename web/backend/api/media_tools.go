@@ -16,6 +16,7 @@ type mediaProviderConfig struct {
 	BaseURL                string `json:"base_url,omitempty"`
 	SubmitPath             string `json:"submit_path,omitempty"`
 	QueryPath              string `json:"query_path,omitempty"`
+	ShortPath              string `json:"short_path,omitempty"`
 	FilePath               string `json:"file_path,omitempty"`
 	StreamPath             string `json:"stream_path,omitempty"`
 	FileBaseURL            string `json:"file_base_url,omitempty"`
@@ -37,6 +38,7 @@ type mediaProviderUpdate struct {
 	BaseURL                string  `json:"base_url"`
 	SubmitPath             string  `json:"submit_path"`
 	QueryPath              string  `json:"query_path"`
+	ShortPath              string  `json:"short_path"`
 	FilePath               string  `json:"file_path"`
 	StreamPath             string  `json:"stream_path"`
 	FileBaseURL            string  `json:"file_base_url"`
@@ -159,6 +161,7 @@ func buildMediaConfigResponse(cfg *config.Config) mediaConfigResponse {
 	for id, profile := range cfg.Tools.TranscribeAudio.Providers {
 		asrProviders[id] = mediaProviderConfig{
 			BaseURL:             profile.BaseURL,
+			ShortPath:           profile.ShortPath,
 			FilePath:            profile.FilePath,
 			QueryPath:           profile.QueryPath,
 			StreamPath:          profile.StreamPath,
@@ -272,6 +275,9 @@ func applyTranscribeAudioConfig(cfg *config.Config, update *mediaASRUpdate) erro
 		if strings.TrimSpace(patch.BaseURL) != "" {
 			current.BaseURL = strings.TrimSpace(patch.BaseURL)
 		}
+		if patch.ShortPath != "" {
+			current.ShortPath = strings.TrimSpace(patch.ShortPath)
+		}
 		if patch.FilePath != "" {
 			current.FilePath = strings.TrimSpace(patch.FilePath)
 		}
@@ -330,6 +336,7 @@ func validateASRProviderUpdate(patch mediaProviderUpdate) error {
 		}
 	}
 	for name, path := range map[string]string{
+		"short_path":  patch.ShortPath,
 		"file_path":   patch.FilePath,
 		"query_path":  patch.QueryPath,
 		"stream_path": patch.StreamPath,

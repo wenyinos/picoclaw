@@ -220,14 +220,13 @@ SerpAPI 同时支持网页搜索（Google 引擎）和图片搜索（Google Imag
 | `tools.transcribe_audio.enabled` | bool | `false` | 启用语音转文字工具 |
 | `tools.transcribe_audio.auto_transcribe_inbound` | bool | `true` | 工具启用时自动转写入站音频 |
 | `tools.transcribe_audio.active_provider` | string | `teleai` | 使用的 Provider 配置 |
-| `tools.transcribe_audio.providers.<id>.file_path` | string | `/aipaas/voice/v1/xingAsrNostreaming/llm-filetrans` | 非流式转写接口路径 |
-| `tools.transcribe_audio.providers.<id>.query_path` | string | `/aipaas/lm/v1/asyncResult/query` | 异步结果查询路径 |
-| `tools.transcribe_audio.providers.<id>.public_base_url` | string | `""` | 供 Provider 访问本地音频的网关地址 |
-| `tools.transcribe_audio.providers.<id>.timeout_seconds` | int | `600` | 总轮询超时（秒，60–1800） |
-| `tools.transcribe_audio.providers.<id>.poll_interval_seconds` | int | `2` | 轮询间隔（秒，1–10） |
+| `tools.transcribe_audio.providers.<id>.short_path` | string | `/aipaas/voice/v1/asr/short` | 短语音识别接口路径 |
+| `tools.transcribe_audio.providers.<id>.model` | string | `短语音识别(2202011)` | 展示用模型名称 |
+| `tools.transcribe_audio.providers.<id>.timeout_seconds` | int | `600` | 总操作超时（秒，60–1800） |
+| `tools.transcribe_audio.providers.<id>.device_uuid` | string | `""` | 可选 `Device-UUID` 请求头 |
 
-- 本地 `path` 输入与自动入站转写需要配置 `public_base_url`。本地音频通过网关的 `GET /api/asr-media/{token}`（含 `HEAD`）暴露；token 随机生成、30 分钟过期，且不写入日志。
-- 流式 ASR 暂未接线，转写走非流式文件接口。
+- 短语音接口直接接受 Base64 PCM，不需要公网文件 URL。PicoClaw 用 `ffmpeg` 将本地音频解码为 16 kHz/16 bit/单声道 PCM，按 60 秒切片提交并合并文本；网关主机需安装 `ffmpeg`。
+- `file_path`、`query_path`、`stream_path`、`public_base_url`、`poll_interval_seconds` 仅为兼容 1.2.6 旧配置保留，短语音 Provider 会忽略。
 - 未配置 API Key 时，`transcribe_audio` 卡片显示 `blocked` / `requires_asr_provider`，`generate_image` 显示 `requires_image_provider`。
 - `transcribe_audio` 关闭时，旧版 `voice.model_name` ASR 仍可用。
 

@@ -404,13 +404,10 @@ func DefaultConfig() *Config {
 				ActiveProvider:        ASRProviderTeleAI,
 				Providers: map[string]TranscribeAudioProviderConfig{
 					ASRProviderTeleAI: {
-						BaseURL:             "https://api-maas.teleai.com.cn",
-						FilePath:            "/aipaas/voice/v1/xingAsrNostreaming/llm-filetrans",
-						QueryPath:           "/aipaas/lm/v1/asyncResult/query",
-						StreamPath:          "/aipaas/voice/v1/xingAsrStreaming/llm-asr",
-						Model:               "Xing-Audio4.0-ASR",
-						TimeoutSeconds:      600,
-						PollIntervalSeconds: 2,
+						BaseURL:        "https://api-maas.teleai.com.cn",
+						ShortPath:      "/aipaas/voice/v1/asr/short",
+						Model:          "短语音识别(2202011)",
+						TimeoutSeconds: 600,
 					},
 				},
 			},

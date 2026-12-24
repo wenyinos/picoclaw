@@ -66,9 +66,8 @@ func TestMediaToolDefaults(t *testing.T) {
 	if !ok {
 		t.Fatal("default TeleAI ASR provider missing")
 	}
-	if asrProfile.FilePath != "/aipaas/voice/v1/xingAsrNostreaming/llm-filetrans" ||
-		asrProfile.QueryPath != "/aipaas/lm/v1/asyncResult/query" ||
-		asrProfile.Model != "Xing-Audio4.0-ASR" {
+	if asrProfile.ShortPath != "/aipaas/voice/v1/asr/short" ||
+		asrProfile.Model != "短语音识别(2202011)" {
 		t.Fatalf("default TeleAI ASR profile mismatch: %+v", asrProfile)
 	}
 	if asr.EffectiveTimeoutSeconds() != 600 {
@@ -148,13 +147,11 @@ func TestMediaToolCredentialsGoToSecurityFile(t *testing.T) {
 		AppID:                  *NewSecureString(appID),
 	}
 	cfg.Tools.TranscribeAudio.Providers[ASRProviderTeleAI] = TranscribeAudioProviderConfig{
-		BaseURL:             "https://api.example.test",
-		FilePath:            "/asr",
-		QueryPath:           "/query",
-		Model:               "Xing-Audio4.0-ASR",
-		TimeoutSeconds:      600,
-		PollIntervalSeconds: 2,
-		APIKey:              *NewSecureString(asrKey),
+		BaseURL:        "https://api.example.test",
+		ShortPath:      "/short",
+		Model:          "短语音识别(2202011)",
+		TimeoutSeconds: 600,
+		APIKey:         *NewSecureString(asrKey),
 	}
 	if err := SaveConfig(path, cfg); err != nil {
 		t.Fatalf("SaveConfig(): %v", err)
@@ -211,8 +208,24 @@ func TestMediaToolCredentialsGoToSecurityFile(t *testing.T) {
 		t.Fatalf("loaded ASR API key mismatch: got %q", asrProfile.APIKey.String())
 	}
 	if asrProfile.BaseURL != "https://api.example.test" ||
-		asrProfile.FilePath != "/asr" ||
-		asrProfile.QueryPath != "/query" {
+		asrProfile.ShortPath != "/short" {
 		t.Fatalf("non-sensitive ASR settings were lost: %+v", asrProfile)
+	}
+}
+
+func TestTranscribeAudioLegacyFileLinkConfigLoads(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	legacy := `{"version":3,"tools":{"transcribe_audio":{"enabled":true,"active_provider":"teleai","providers":{"teleai":{"base_url":"https://api.example.test","file_path":"/aipaas/voice/v1/xingAsrNostreaming/llm-filetrans","query_path":"/aipaas/lm/v1/asyncResult/query","stream_path":"/aipaas/voice/v1/xingAsrStreaming/llm-asr","public_base_url":"https://bot.example.test","timeout_seconds":600,"poll_interval_seconds":2}}}}}`
+	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfig(path)
+	if err != nil {
+		t.Fatalf("LoadConfig(): %v", err)
+	}
+	profile := cfg.Tools.TranscribeAudio.Providers[ASRProviderTeleAI]
+	if profile.FilePath == "" || profile.QueryPath == "" || profile.PublicBaseURL == "" {
+		t.Fatalf("legacy 1.2.6 fields must remain loadable: %+v", profile)
 	}
 }

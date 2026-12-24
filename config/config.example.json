@@ -31,7 +31,9 @@
     "private_channel_exclusions": [],
     "inject_fictional": false,
     "review_required": true,
-    "boundary_proposal_channels": ["pico"],
+    "boundary_proposal_channels": [
+      "pico"
+    ],
     "episodic_retention_days": 365,
     "backup_retention": 2,
     "backup_auto_enabled": false,
@@ -689,13 +691,10 @@
       "providers": {
         "teleai": {
           "base_url": "https://api-maas.teleai.com.cn",
-          "file_path": "/aipaas/voice/v1/xingAsrNostreaming/llm-filetrans",
-          "query_path": "/aipaas/lm/v1/asyncResult/query",
-          "stream_path": "/aipaas/voice/v1/xingAsrStreaming/llm-asr",
-          "model": "Xing-Audio4.0-ASR",
-          "public_base_url": "",
+          "short_path": "/aipaas/voice/v1/asr/short",
+          "model": "短语音识别(2202011)",
           "timeout_seconds": 600,
-          "poll_interval_seconds": 2
+          "device_uuid": ""
         }
       }
     },

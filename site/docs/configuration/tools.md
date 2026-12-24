@@ -220,14 +220,13 @@ Credentials (`api_key`, optional `app_id`) belong in `.security.yml`, never in `
 | `tools.transcribe_audio.enabled` | bool | `false` | Enable the speech-to-text tool |
 | `tools.transcribe_audio.auto_transcribe_inbound` | bool | `true` | Automatically transcribe inbound audio when the tool is enabled |
 | `tools.transcribe_audio.active_provider` | string | `teleai` | Provider profile used for transcription |
-| `tools.transcribe_audio.providers.<id>.file_path` | string | `/aipaas/voice/v1/xingAsrNostreaming/llm-filetrans` | Non-streaming transcription endpoint path |
-| `tools.transcribe_audio.providers.<id>.query_path` | string | `/aipaas/lm/v1/asyncResult/query` | Async result polling path |
-| `tools.transcribe_audio.providers.<id>.public_base_url` | string | `""` | Gateway origin exposed to the provider for local audio |
-| `tools.transcribe_audio.providers.<id>.timeout_seconds` | int | `600` | Overall polling timeout (clamped 60–1800) |
-| `tools.transcribe_audio.providers.<id>.poll_interval_seconds` | int | `2` | Poll interval (clamped 1–10) |
+| `tools.transcribe_audio.providers.<id>.short_path` | string | `/aipaas/voice/v1/asr/short` | Short speech recognition endpoint path |
+| `tools.transcribe_audio.providers.<id>.model` | string | `短语音识别(2202011)` | Display model name |
+| `tools.transcribe_audio.providers.<id>.timeout_seconds` | int | `600` | Overall operation timeout (clamped 60–1800) |
+| `tools.transcribe_audio.providers.<id>.device_uuid` | string | `""` | Optional `Device-UUID` header |
 
-- `public_base_url` is required for local `path` inputs and automatic inbound transcription. Local audio is exposed by the gateway at `GET /api/asr-media/{token}` (and `HEAD`); tokens are random, expire after 30 minutes, and are never logged.
-- Streaming ASR is not wired yet; transcription uses the non-streaming file endpoint.
+- The short speech API accepts Base64 PCM directly; no public file URL is required. PicoClaw decodes local audio with `ffmpeg` to 16 kHz/16-bit/mono PCM and submits 60-second chunks, merging the text. `ffmpeg` must be installed on the gateway host.
+- `file_path`, `query_path`, `stream_path`, `public_base_url` and `poll_interval_seconds` remain only for 1.2.6 config compatibility and are ignored.
 - The `transcribe_audio` card reports `blocked` / `requires_asr_provider` until an API key is configured; `generate_image` reports `requires_image_provider`.
 - Legacy `voice.model_name` ASR still works when `transcribe_audio` is disabled.
 

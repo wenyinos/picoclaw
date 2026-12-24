@@ -46,20 +46,19 @@ system and add the dsh-im IM capability surface:
   Results are SSRF- and image-validated, stored under `<workspace>/media/send-image-*`
   and sent through the media store.
 - **Speech transcription** — `transcribe_audio` converts a public audio URL or a
-  workspace audio file with TeleAI Xing-Audio4.0, supporting hotwords (≤500), a
-  context prompt, smart polish level 0–2, speaker separation and dialect translation.
-  It returns text to the model without sending a chat message by default.
+  workspace audio file with TeleAI short speech recognition (2202011), supporting
+  hotwords (≤500) and punctuation/ITN switches. Local audio is decoded by `ffmpeg`
+  to 16 kHz/16-bit/mono PCM and submitted in 60-second chunks; no public file URL
+  is required.
 - **Defaults and configuration** — both tools are disabled by default and
-  private-only (`chat_scope.private=true`, `chat_scope.group=false`). The dashboard
-  **Tools → Media & Speech** page edits base URL, paths, model, task ID, timeouts
-  and credentials; the active provider is pre-filled with TeleAI and editable.
-  Credentials stay in `.security.yml`; GET responses expose only `api_key_set` /
-  `app_id_set`. Cards show `requires_image_provider` / `requires_asr_provider`
-  until a key is configured.
-- **Timeouts and local audio** — default total timeout is 600s (60–1800) from
-  submission; poll intervals default to 3s (images) and 2s (ASR). Local audio
-  transcription uses the gateway's short-lived signed `/api/asr-media/{token}` route
-  when `public_base_url` is configured; streaming ASR is not wired yet.
+  private-only (`chat_scope.private=true`, `chat_scope.group=false`). Image
+  generation is configured under **Tools → Image Generation**; speech recognition
+  is configured on the **Voice → Speech recognition** card. The active provider is
+  pre-filled with TeleAI and editable. Credentials stay in `.security.yml`; GET
+  responses expose only `api_key_set` / `app_id_set`. Cards show
+  `requires_image_provider` / `requires_asr_provider` until a key is configured.
+- **Timeouts** — default total timeout is 600s (60–1800); image polling defaults
+  to 3s. Streaming ASR is not wired yet.
 
 ## What's new in 1.2.5
 

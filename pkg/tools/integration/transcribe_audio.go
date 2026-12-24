@@ -3,47 +3,65 @@ package integrationtools
 import (
 	"context"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/audio/asr"
+	"github.com/sipeed/picoclaw/pkg/media"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
 const (
 	transcribeMaxHotwords = 500
+	transcribeMaxBytes    = 50 << 20 // 50 MiB for an explicit audio URL
 )
 
-// TranscribeAudioTool transcribes a public audio URL or a workspace audio file
-// through the configured speech provider.
-type TranscribeAudioTool struct {
-	workspace   string
-	provider    *asr.TeleAIProvider
-	resolver    asr.FileLinkResolver
-	channelGate func(channel string) error
+// audioFileTranscriber is the subset of asr.TeleAIProvider used by the tool.
+type audioFileTranscriber interface {
+	TranscribeFile(
+		ctx context.Context,
+		audioFilePath string,
+		opts asr.TranscribeOptions,
+	) (*asr.TranscriptionResponse, error)
 }
 
-// NewTranscribeAudioTool creates the speech-to-text tool. resolver maps local
-// workspace audio paths to public URLs; nil disables local-path transcription.
-func NewTranscribeAudioTool(
-	workspace string,
-	provider *asr.TeleAIProvider,
-	resolver asr.FileLinkResolver,
-) *TranscribeAudioTool {
+// TranscribeAudioTool transcribes a public audio URL or a workspace audio file
+// through the configured short speech provider.
+type TranscribeAudioTool struct {
+	workspace   string
+	provider    audioFileTranscriber
+	channelGate func(channel string) error
+	client      *http.Client
+	maxBytes    int64
+}
+
+// NewTranscribeAudioTool creates the speech-to-text tool.
+func NewTranscribeAudioTool(workspace string, provider audioFileTranscriber) *TranscribeAudioTool {
+	client, err := utils.CreateSafeHTTPClient(utils.SafeHTTPClientOptions{
+		Timeout:      120 * time.Second,
+		MaxRedirects: 5,
+	})
+	if err != nil {
+		client = &http.Client{Timeout: 120 * time.Second}
+	}
 	return &TranscribeAudioTool{
 		workspace: workspace,
 		provider:  provider,
-		resolver:  resolver,
+		client:    client,
+		maxBytes:  transcribeMaxBytes,
 	}
 }
 
 func (t *TranscribeAudioTool) Name() string { return "transcribe_audio" }
 
 func (t *TranscribeAudioTool) Description() string {
-	return "Transcribe speech from an audio URL or a workspace audio file into text. " +
+	return "Transcribe speech from an audio URL or a workspace audio file into text using TeleAI short speech recognition. " +
 		"Provide either url (public http/https audio) or path (audio file inside the workspace). " +
-		"Optional hotwords, prompt, smart_level, speaker_diarization and dialect_translation tune recognition."
+		"Audio is decoded locally to PCM and submitted in 60-second chunks; optional hotwords and punctuation/ITN switches tune recognition."
 }
 
 func (t *TranscribeAudioTool) Parameters() map[string]any {
@@ -63,23 +81,17 @@ func (t *TranscribeAudioTool) Parameters() map[string]any {
 				"items":       map[string]any{"type": "string"},
 				"description": "Optional domain hotwords (max 500).",
 			},
-			"prompt": map[string]any{
-				"type":        "string",
-				"description": "Optional short scene description to help domain vocabulary.",
-			},
-			"smart_level": map[string]any{
-				"type":        "integer",
-				"minimum":     0,
-				"maximum":     2,
-				"description": "Optional smart polish level: 0 conservative, 1 light, 2 structured.",
-			},
-			"speaker_diarization": map[string]any{
+			"enable_punctuation": map[string]any{
 				"type":        "boolean",
-				"description": "Optional speaker separation (single-channel audio only).",
+				"description": "Optional punctuation switch; provider default is enabled.",
 			},
-			"dialect_translation": map[string]any{
+			"enable_itn": map[string]any{
 				"type":        "boolean",
-				"description": "Optional dialect-to-Mandarin translation.",
+				"description": "Optional inverse text normalization switch; provider default is enabled.",
+			},
+			"enable_s2t": map[string]any{
+				"type":        "boolean",
+				"description": "Optional traditional Chinese output switch.",
 			},
 		},
 		"additionalProperties": false,
@@ -89,13 +101,6 @@ func (t *TranscribeAudioTool) Parameters() map[string]any {
 // SetChannelGate installs the trusted per-channel authorization check.
 func (t *TranscribeAudioTool) SetChannelGate(gate func(channel string) error) {
 	t.channelGate = gate
-}
-
-// SetFileLinkResolver installs the resolver that maps local audio paths to
-// public URLs. The gateway injects its signed media bridge before the tool is
-// reachable.
-func (t *TranscribeAudioTool) SetFileLinkResolver(resolver asr.FileLinkResolver) {
-	t.resolver = resolver
 }
 
 func (t *TranscribeAudioTool) Execute(ctx context.Context, args map[string]any) *ToolResult {
@@ -128,16 +133,29 @@ func (t *TranscribeAudioTool) Execute(ctx context.Context, args map[string]any) 
 		return ErrorResult(err.Error())
 	}
 
-	fileURL := rawURL
-	if fileURL == "" {
-		resolved, err := t.resolveLocalAudio(ctx, rawPath)
+	var (
+		audioPath string
+		cleanup   func()
+	)
+	if rawURL != "" {
+		path, tempCleanup, err := t.downloadAudio(ctx, rawURL)
 		if err != nil {
 			return ErrorResult(err.Error()).WithError(err)
 		}
-		fileURL = resolved
+		audioPath = path
+		cleanup = tempCleanup
+	} else {
+		path, err := t.resolveWorkspaceAudio(rawPath)
+		if err != nil {
+			return ErrorResult(err.Error()).WithError(err)
+		}
+		audioPath = path
+	}
+	if cleanup != nil {
+		defer cleanup()
 	}
 
-	result, err := t.provider.TranscribeURL(ctx, fileURL, opts)
+	result, err := t.provider.TranscribeFile(ctx, audioPath, opts)
 	if err != nil {
 		return ErrorResult(err.Error()).WithError(err)
 	}
@@ -148,10 +166,7 @@ func (t *TranscribeAudioTool) Execute(ctx context.Context, args map[string]any) 
 	return &ToolResult{ForLLM: text}
 }
 
-func (t *TranscribeAudioTool) resolveLocalAudio(ctx context.Context, rawPath string) (string, error) {
-	if t.resolver == nil {
-		return "", fmt.Errorf("local audio transcription requires a configured public_base_url bridge")
-	}
+func (t *TranscribeAudioTool) resolveWorkspaceAudio(rawPath string) (string, error) {
 	workspace := strings.TrimSpace(t.workspace)
 	if workspace == "" {
 		return "", fmt.Errorf("workspace is not configured")
@@ -182,13 +197,65 @@ func (t *TranscribeAudioTool) resolveLocalAudio(ctx context.Context, rawPath str
 	if !utils.IsAudioFile(filepath.Base(absPath), "") {
 		return "", fmt.Errorf("path is not a supported audio file")
 	}
-	return t.resolver(ctx, absPath)
+	return absPath, nil
+}
+
+func (t *TranscribeAudioTool) downloadAudio(ctx context.Context, rawURL string) (string, func(), error) {
+	if err := utils.ValidateSafeHTTPURL(rawURL, nil, nil); err != nil {
+		return "", nil, fmt.Errorf("rejected audio URL: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return "", nil, fmt.Errorf("create audio request: %w", err)
+	}
+	req.Header.Set("User-Agent", userAgent)
+	utils.AllowConfiguredProxyFirstHop(req, t.client.Transport)
+	resp, err := t.client.Do(req)
+	if err != nil {
+		return "", nil, fmt.Errorf("download audio: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", nil, fmt.Errorf("audio download returned status %d", resp.StatusCode)
+	}
+	limit := t.maxBytes
+	if limit <= 0 {
+		limit = transcribeMaxBytes
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return "", nil, fmt.Errorf("read audio: %w", err)
+	}
+	if int64(len(body)) > limit {
+		return "", nil, fmt.Errorf("audio exceeds %d bytes", limit)
+	}
+	if len(body) == 0 {
+		return "", nil, fmt.Errorf("downloaded audio is empty")
+	}
+	ext := strings.ToLower(filepath.Ext(req.URL.Path))
+	if ext == "" {
+		ext = ".audio"
+	}
+	file, err := os.CreateTemp(media.TempDir(), "asr-input-*"+ext)
+	if err != nil {
+		return "", nil, fmt.Errorf("create temporary audio file: %w", err)
+	}
+	path := file.Name()
+	cleanup := func() { _ = os.Remove(path) }
+	if _, err := file.Write(body); err != nil {
+		_ = file.Close()
+		cleanup()
+		return "", nil, fmt.Errorf("write temporary audio file: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		cleanup()
+		return "", nil, fmt.Errorf("close temporary audio file: %w", err)
+	}
+	return path, cleanup, nil
 }
 
 func transcribeOptionsFromArgs(args map[string]any) (asr.TranscribeOptions, error) {
-	opts := asr.TranscribeOptions{
-		Prompt: strings.TrimSpace(stringArg(args, "prompt")),
-	}
+	opts := asr.TranscribeOptions{}
 	if raw, exists := args["hotwords"]; exists {
 		items, ok := raw.([]any)
 		if !ok {
@@ -209,30 +276,18 @@ func transcribeOptionsFromArgs(args map[string]any) (asr.TranscribeOptions, erro
 		}
 		opts.Hotwords = hotwords
 	}
-	if _, exists := args["smart_level"]; exists {
-		value, err := getInt64Arg(args, "smart_level", 1)
-		if err != nil {
-			return opts, fmt.Errorf("smart_level must be an integer")
+	for key, target := range map[string]**bool{
+		"enable_punctuation": &opts.EnablePunctuation,
+		"enable_itn":         &opts.EnableITN,
+		"enable_s2t":         &opts.EnableS2T,
+	} {
+		if raw, exists := args[key]; exists {
+			value, ok := raw.(bool)
+			if !ok {
+				return opts, fmt.Errorf("%s must be a boolean", key)
+			}
+			*target = &value
 		}
-		if value < 0 || value > 2 {
-			return opts, fmt.Errorf("smart_level must be 0, 1, or 2")
-		}
-		level := int(value)
-		opts.SmartLevel = &level
-	}
-	if raw, exists := args["speaker_diarization"]; exists {
-		value, ok := raw.(bool)
-		if !ok {
-			return opts, fmt.Errorf("speaker_diarization must be a boolean")
-		}
-		opts.SpeakerDiarization = &value
-	}
-	if raw, exists := args["dialect_translation"]; exists {
-		value, ok := raw.(bool)
-		if !ok {
-			return opts, fmt.Errorf("dialect_translation must be a boolean")
-		}
-		opts.DialectTranslation = &value
 	}
 	return opts, nil
 }

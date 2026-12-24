@@ -204,10 +204,10 @@ API Key 不进入 `config.json`。后台通过现有安全机制写入权限受�
 
 ## 语音识别
 
-除旧版 `voice.model_name` ASR 路径外，可启用 `transcribe_audio` 工具卡片（默认关闭、默认仅私聊）使用显式语音 Provider；启用的 Provider 优先于 `voice.model_name`。TeleAI Xing-Audio4.0 配置默认预填且可修改，位于 `tools.transcribe_audio.providers.<id>`。
+除旧版 `voice.model_name` ASR 路径外，可启用 `transcribe_audio` 工具卡片（默认关闭、默认仅私聊），并在「语音 → 语音识别」卡片配置 TeleAI 短语音识别（2202011）。启用的 Provider 优先于 `voice.model_name`。
 
 - `auto_transcribe_inbound`（默认 true）仅在工具启用且工具聊天范围允许当前会话类型时生效。
-- 本地 workspace 音频（含自动下载的入站语音）需要配置 `public_base_url`：网关提供 `GET/HEAD /api/asr-media/{token}`，token 随机、30 分钟过期且不记日志。
+- 不需要公网文件 URL：PicoClaw 用 `ffmpeg` 将本地音频解码为 16 kHz/16 bit/单声道 PCM，按 60 秒切片提交并合并文本；网关主机需安装 `ffmpeg`。
 - 凭据保存在 `.security.yml`；流式 ASR 暂未接线。
 
 ## 边界

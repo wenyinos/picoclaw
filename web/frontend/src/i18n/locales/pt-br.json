@@ -874,9 +874,9 @@
           "saved": "Salvo."
         },
         "media": {
-          "tab": "Mídia e Fala",
-          "title": "Configuração de Mídia e Fala",
-          "description": "Configure os provedores de geração de imagem e reconhecimento de fala. As credenciais ficam em .security.yml e nunca são exibidas aqui.",
+          "tab": "Geração de Imagem",
+          "title": "Configuração de Geração de Imagem",
+          "description": "Configure o provedor de geração de imagem. As credenciais ficam em .security.yml e nunca são exibidas aqui. O reconhecimento de fala é configurado na página Voz.",
           "save": "Salvar alterações",
           "save_success": "Configurações salvas com sucesso",
           "save_error": "Falha ao salvar configurações",
@@ -1620,7 +1620,29 @@
     "cleaningCache": "Limpando...",
     "cacheCleanSuccess": "{{count}} arquivos de áudio em cache removidos.",
     "cacheCleanError": "Falha ao limpar o cache de áudio",
-    "cleanCacheHint": "Remove arquivos de áudio TTS em cache (MP3) com mais de um minuto."
+    "cleanCacheHint": "Remove arquivos de áudio TTS em cache (MP3) com mais de um minuto.",
+    "asr": {
+      "title": "Reconhecimento de fala",
+      "description": "Configure o reconhecimento de fala curto da TeleAI para mensagens de voz recebidas e para a ferramenta transcribe_audio. O áudio local é decodificado com ffmpeg e enviado em blocos de 60 segundos.",
+      "save": "Salvar configurações de fala",
+      "save_success": "Configurações de fala salvas com sucesso",
+      "save_error": "Falha ao salvar configurações de fala",
+      "load_error": "Falha ao carregar configurações de fala",
+      "provider": "Provedor",
+      "base_url": "URL base",
+      "short_path": "Caminho do ASR curto",
+      "model": "Modelo",
+      "timeout": "Tempo limite (segundos)",
+      "device_uuid": "UUID do dispositivo",
+      "app_id": "App ID",
+      "api_key": "Chave de API",
+      "app_id_configured": "Configurado; deixe em branco para manter",
+      "api_key_configured": "Configurada; deixe em branco para manter",
+      "auto_inbound": "Transcrever voz recebida automaticamente",
+      "auto_inbound_hint": "Transcreve mensagens de áudio recebidas quando o escopo de chat da ferramenta transcribe_audio permitir.",
+      "clear_key": "Limpar chave de API salva",
+      "clear_app_id": "Limpar App ID salvo"
+    }
   },
   "cron": {
     "title": "Tarefas agendadas",

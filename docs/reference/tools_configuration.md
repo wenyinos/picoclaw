@@ -298,7 +298,9 @@ generate_image:
 
 ### `transcribe_audio`
 
-`transcribe_audio` transcribes a public audio URL or a workspace audio file with the configured speech-to-text Provider and returns the transcript to the model; by default it does not send a chat message. It is **disabled by default** and defaults to private-only (`chat_scope.private=true`, `chat_scope.group=false`).
+`transcribe_audio` transcribes a public audio URL or a workspace audio file with TeleAI short speech recognition (2202011) and returns the transcript to the model; by default it does not send a chat message. It is **disabled by default** and defaults to private-only (`chat_scope.private=true`, `chat_scope.group=false`).
+
+The short speech API accepts Base64 PCM directly, so no public file URL or media bridge is required. PicoClaw decodes local audio to 16 kHz/16-bit/mono PCM with `ffmpeg` and submits it in 60-second chunks, merging the text. `ffmpeg` must be available on the gateway host for any local-file or inbound transcription.
 
 | Setting | Type | Default | Meaning |
 |---------|------|---------|---------|
@@ -312,30 +314,25 @@ Tool parameters (`additionalProperties: false`; provide `url` or `path`):
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `url` | string | no | Public HTTP(S) audio URL |
-| `path` | string | no | Audio file inside the workspace; published through the temporary media bridge |
-| `hotwords` | string[] | no | Hotword list (bounded; values above the limit are rejected) |
-| `prompt` | string | no | Optional context prompt |
-| `smart_level` | integer | no | `0`, `1`, or `2` |
-| `speaker_diarization` | boolean | no | Request speaker labels |
-| `dialect_translation` | boolean | no | Enable dialect translation |
+| `url` | string | no | Public HTTP(S) audio URL; downloaded locally before decoding |
+| `path` | string | no | Audio file inside the workspace |
+| `hotwords` | string[] | no | Hotword list (max 500) |
+| `enable_punctuation` | boolean | no | Punctuation switch; provider default enabled |
+| `enable_itn` | boolean | no | Inverse text normalization switch; provider default enabled |
+| `enable_s2t` | boolean | no | Traditional Chinese output switch |
 
 Provider profile fields (`tools.transcribe_audio.providers.<id>`):
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `base_url` | string | `https://api-maas.teleai.com.cn` | Provider API origin |
-| `file_path` | string | `/aipaas/voice/v1/xingAsrNostreaming/llm-filetrans` | Non-streaming file transcription endpoint path |
-| `query_path` | string | `/aipaas/lm/v1/asyncResult/query` | Async result polling path |
-| `stream_path` | string | `/aipaas/voice/v1/xingAsrStreaming/llm-asr` | Reserved streaming ASR path; streaming ASR is not wired yet |
-| `model` | string | `Xing-Audio4.0-ASR` | Model identifier |
-| `public_base_url` | string | `""` | Externally reachable gateway origin used to build temporary signed URLs for local audio files |
-| `timeout_seconds` | int | `600` | Overall polling timeout in seconds (clamped to 60–1800) |
-| `poll_interval_seconds` | int | `2` | Poll interval in seconds (clamped to 1–10) |
+| `short_path` | string | `/aipaas/voice/v1/asr/short` | Short speech recognition endpoint path |
+| `model` | string | `短语音识别(2202011)` | Display model name |
+| `timeout_seconds` | int | `600` | Overall operation timeout in seconds (clamped to 60–1800) |
 | `device_uuid` | string | `""` | Optional `Device-UUID` header value |
 
-- `public_base_url` is required for local `path` inputs and for automatic inbound transcription. Local audio is exposed by the gateway bridge at `GET /api/asr-media/{token}` (and `HEAD`), where the token is random and expires after 30 minutes. Leave it empty to disable local-file uploads and only pass public `url` values.
-- Streaming ASR is **not wired in this phase**: `stream_path` is stored for future use, and transcription uses the non-streaming file endpoint.
+- The short speech API supports mono PCM only, up to 1 minute and 4 MiB of Base64 payload per request. PicoClaw splits decoded PCM into 60-second chunks and concatenates the results.
+- `file_path`, `query_path`, `stream_path`, `public_base_url` and `poll_interval_seconds` are retained only so 1.2.6 configs continue to load; the short speech provider ignores them.
 - Credentials stay in `.security.yml` (0600) under the top-level `transcribe_audio` key (since `tools` is YAML-inline):
 
 ```yaml
@@ -357,13 +354,10 @@ transcribe_audio:
       "providers": {
         "teleai": {
           "base_url": "https://api-maas.teleai.com.cn",
-          "file_path": "/aipaas/voice/v1/xingAsrNostreaming/llm-filetrans",
-          "query_path": "/aipaas/lm/v1/asyncResult/query",
-          "stream_path": "/aipaas/voice/v1/xingAsrStreaming/llm-asr",
-          "model": "Xing-Audio4.0-ASR",
-          "public_base_url": "",
+          "short_path": "/aipaas/voice/v1/asr/short",
+          "model": "短语音识别(2202011)",
           "timeout_seconds": 600,
-          "poll_interval_seconds": 2
+          "device_uuid": ""
         }
       }
     }

@@ -111,9 +111,8 @@ func NewGenerateImageTool(
 func NewTranscribeAudioTool(
 	workspace string,
 	provider *asr.TeleAIProvider,
-	resolver asr.FileLinkResolver,
 ) *TranscribeAudioTool {
-	return integrationtools.NewTranscribeAudioTool(workspace, provider, resolver)
+	return integrationtools.NewTranscribeAudioTool(workspace, provider)
 }
 
 func NewZhihuKnowledgeTool(

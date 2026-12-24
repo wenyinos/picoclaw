@@ -85,7 +85,29 @@
     "cleaningCache": "正在清理…",
     "cacheCleanSuccess": "已清理 {{count}} 个缓存音频文件。",
     "cacheCleanError": "清理音频缓存失败",
-    "cleanCacheHint": "删除超过一分钟的 TTS MP3 缓存文件。"
+    "cleanCacheHint": "删除超过一分钟的 TTS MP3 缓存文件。",
+    "asr": {
+      "title": "语音识别",
+      "description": "配置 TeleAI 短语音识别，用于入站语音消息与 transcribe_audio 工具。本地音频先用 ffmpeg 解码为 PCM，再按 60 秒切片提交。",
+      "save": "保存语音识别设置",
+      "save_success": "语音识别设置已保存",
+      "save_error": "保存语音识别设置失败",
+      "load_error": "加载语音识别设置失败",
+      "provider": "提供商",
+      "base_url": "Base URL",
+      "short_path": "短语音接口路径",
+      "model": "模型",
+      "timeout": "超时（秒）",
+      "device_uuid": "设备 UUID",
+      "app_id": "App ID",
+      "api_key": "API Key",
+      "app_id_configured": "已配置；留空保持不变",
+      "api_key_configured": "已配置；留空保持不变",
+      "auto_inbound": "自动转写入站语音",
+      "auto_inbound_hint": "当 transcribe_audio 工具的聊天范围允许当前会话时，自动转写入站音频消息。",
+      "clear_key": "清除已保存的 API Key",
+      "clear_app_id": "清除已保存的 App ID"
+    }
   },
   "launcherLogin": {
     "title": "登录",
@@ -943,9 +965,9 @@
           "saved": "已保存。"
         },
         "media": {
-          "tab": "媒体与语音",
-          "title": "媒体与语音配置",
-          "description": "配置图片生成与语音识别提供商。凭据保存在 .security.yml，不会在此显示。",
+          "tab": "图片生成",
+          "title": "图片生成配置",
+          "description": "配置图片生成 Provider。凭据保存在 .security.yml，不在此显示。语音识别请在语音页面配置。",
           "save": "保存更改",
           "save_success": "设置已保存",
           "save_error": "保存设置失败",

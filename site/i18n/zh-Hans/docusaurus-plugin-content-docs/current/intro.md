@@ -37,9 +37,9 @@ IM 能力面：
 1.2.6 新增可选的图片生成与语音识别工具，并保留 1.2.5 的 CLI 工具和 1.2.0 的安全、并发、性能与工程质量基线（主库 Schema v4、配置 Schema v3，无需迁移，旧 `config.json` 可直接加载）。
 
 - **图片生成**：`generate_image` 通过 TeleAI Xing-Image2.0 根据提示词生成 1–4 张图片，支持 7 种宽高比（`1:1`、`9:16`、`16:9`、`4:3`、`3:4`、`2:3`、`3:2`）与 4 档质量（`normal`、`highres`、`midres`、`lowres`）；结果经 SSRF 与真实图片校验后写入 `<workspace>/media/send-image-*`，通过 MediaStore 发送。
-- **语音识别**：`transcribe_audio` 通过 TeleAI Xing-Audio4.0 转写公网音频 URL 或 workspace 内音频文件，支持热词（≤500）、场景提示、智能润色级别 0–2、说话人分离与方言翻译；默认只把文本返回给模型，不发聊天消息。
-- **默认值与配置**：两个工具默认禁用且仅私聊（`chat_scope.private=true`、`chat_scope.group=false`）。后台「工具 → 媒体与语音」可编辑 base URL、路径、模型、Task ID、超时与凭据；活动 Provider 默认预填 TeleAI 且可修改。凭据保存在 `.security.yml`，GET 仅返回 `api_key_set` / `app_id_set`；未配置凭据时卡片显示 `requires_image_provider` / `requires_asr_provider`。
-- **超时与本地音频**：默认总超时 600 秒（60–1800），从提交时刻起算；轮询间隔默认 3 秒（图片）/ 2 秒（ASR）。本地音频转写在配置 `public_base_url` 后通过网关短时签名路由 `/api/asr-media/{token}`（随机、30 分钟过期、不记日志）；流式 ASR 暂未接线。
+- **语音识别**：`transcribe_audio` 通过 TeleAI 短语音识别（2202011）转写公网音频 URL 或 workspace 内音频文件，支持热词（≤500）与标点/ITN 开关；本地音频由 `ffmpeg` 解码为 16 kHz/16 bit/单声道 PCM 后按 60 秒切片提交，不需要公网文件 URL。
+- **默认值与配置**：两个工具默认禁用且仅私聊（`chat_scope.private=true`、`chat_scope.group=false`）。图片生成在「工具 → 图片生成」配置，语音识别在「语音 → 语音识别」卡片配置；活动 Provider 默认预填 TeleAI 且可修改。凭据保存在 `.security.yml`，GET 仅返回 `api_key_set` / `app_id_set`；未配置凭据时卡片显示 `requires_image_provider` / `requires_asr_provider`。
+- **超时**：默认总超时 600 秒（60–1800）；图片轮询默认 3 秒。流式 ASR 暂未接线。
 
 ## 1.2.5 新特性
 

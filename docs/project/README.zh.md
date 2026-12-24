@@ -32,7 +32,7 @@
 
 PicoClaw 是一个可以运行在笔记本、家庭服务器或十美元开发板上的自托管 AI 助手。它接入你现有的聊天应用和模型服务，能执行工具，并把数据保存在你自己的 workspace 里。
 
-**1.2.6 是当前稳定版本。** 本版本新增两个可选模型工具：`generate_image`（默认接入 TeleAI Xing-Image2.0，一次生成 1–4 张图片，支持 7 种宽高比与 4 档质量）与 `transcribe_audio`（默认接入 TeleAI Xing-Audio4.0，可转写公网音频 URL 或 workspace 内音频文件，支持热词、智能润色级别、说话人分离与方言翻译）。两者默认禁用且默认仅私聊可用；后台新增「工具 → 媒体与语音」设置页，渠道地址、接口路径、模型、Task ID、超时、API Key/App ID 均可修改，默认预填 TeleAI，不写死。凭据只保存到 `.security.yml`（0600），后台 API 只返回 `api_key_set` / `app_id_set` 并支持显式清除。本地音频转写通过网关短时签名路由 `GET/HEAD /api/asr-media/{token}`（随机 token、30 分钟过期、不记日志）暴露，需配置 `public_base_url`；启用 `transcribe_audio` 后入站自动转写优先使用该显式 Provider，旧 `voice.model_name` 路径在未启用时保持不变。流式 ASR（`stream_path`）暂未接线。完整保留 1.2.5 及更早版本能力：全仓代码审查整改、owner 审批 Web boundary 提案、跨进程配置/Cron 修复、安全整改、经过校验的记忆/整机备份、MP3 语音投递、五语言文案、受治理记忆、证据门槛检索、伴侣状态、知乎工具、工具私聊/群聊双开关、Voice Studio、可选 `bilibili` / `xiaohongshu` CLI 工具。主库 Schema 仍为 v4，配置 Schema 仍为 v3；旧 `config.json` 可直接加载，未删除/重命名任何已发布 JSON 配置字段。配置示例与升级说明见 [1.2.6 发布说明](../releases/v1.2.6.md)、[1.2.5 发布说明](../releases/v1.2.5.md)、[1.2.0 发布说明](../releases/v1.2.0.md) 及更早版本发布说明。
+**1.2.6 是当前稳定版本。** 本版本新增两个可选模型工具：`generate_image`（默认接入 TeleAI Xing-Image2.0，一次生成 1–4 张图片，支持 7 种宽高比与 4 档质量）与 `transcribe_audio`（默认接入 TeleAI Xing-Audio4.0，可转写公网音频 URL 或 workspace 内音频文件，支持热词、智能润色级别、说话人分离与方言翻译）。两者默认禁用且默认仅私聊可用；后台新增「工具 → 媒体与语音」设置页，渠道地址、接口路径、模型、Task ID、超时、API Key/App ID 均可修改，默认预填 TeleAI，不写死。凭据只保存到 `.security.yml`（0600），后台 API 只返回 `api_key_set` / `app_id_set` 并支持显式清除。本地音频由 `ffmpeg` 解码为 16 kHz/16 bit/单声道 PCM，并以 Base64 提交给 TeleAI 短语音识别，不需要公网 URL；启用 `transcribe_audio` 后入站自动转写优先使用该显式 Provider，旧 `voice.model_name` 路径在未启用时保持不变。流式 ASR（`stream_path`）暂未接线。完整保留 1.2.5 及更早版本能力：全仓代码审查整改、owner 审批 Web boundary 提案、跨进程配置/Cron 修复、安全整改、经过校验的记忆/整机备份、MP3 语音投递、五语言文案、受治理记忆、证据门槛检索、伴侣状态、知乎工具、工具私聊/群聊双开关、Voice Studio、可选 `bilibili` / `xiaohongshu` CLI 工具。主库 Schema 仍为 v4，配置 Schema 仍为 v3；旧 `config.json` 可直接加载，未删除/重命名任何已发布 JSON 配置字段。配置示例与升级说明见 [1.2.6 发布说明](../releases/v1.2.6.md)、[1.2.5 发布说明](../releases/v1.2.5.md)、[1.2.0 发布说明](../releases/v1.2.0.md) 及更早版本发布说明。
 
 ### 版本进度
 
@@ -41,7 +41,7 @@ PicoClaw 是一个可以运行在笔记本、家庭服务器或十美元开发�
 
 | 版本 | 状态 | 主要内容 |
 |---|---|---|
-| 1.2.6 | 当前稳定版 | 可选 `generate_image`（TeleAI Xing-Image2.0）与 `transcribe_audio`（TeleAI Xing-Audio4.0）工具，默认禁用且仅私聊：后台「媒体与语音」可编辑 Provider 配置、`.security.yml` 存凭据且 GET 脱敏、默认总超时 600 秒、本地音频 30 分钟签名 `/api/asr-media/{token}` 桥、五语言文案与文档/站点同步 |
+| 1.2.6 | 当前稳定版 | 可选 `generate_image`（TeleAI Xing-Image2.0）与 `transcribe_audio`（TeleAI Xing-Audio4.0）工具，默认禁用且仅私聊：后台「媒体与语音」可编辑 Provider 配置、`.security.yml` 存凭据且 GET 脱敏、默认总超时 600 秒、本地音频 ffmpeg 解码与 60 秒切片、五语言文案与文档/站点同步 |
 | 1.2.5 | 上一稳定版 | 可选 `bilibili` / `xiaohongshu` CLI 工具（默认禁用，需 `uv tool install bilibili-cli` / `xiaohongshu-cli`，`audio` 默认切分可选装 `bilibili-cli[audio]` 的 `av`）：群聊只读、私聊登录/写入、删除需 `confirm`、workspace 路径限制、二维码 PNG + 后台轮询固定通知、Cookie 登录写入 CLI 凭证文件、后台卡片/状态/签名与五语言文案 |
 | 1.2.0 | 上一稳定版 | 全仓代码审查全面整改（17 笔提交，Phase 1–5）：安全/CSRF/XSS/SSRF/Egress 加固、死锁/竞态/生命周期修复、`resourcelock` 兜底 fail-closed、1.1.6 合规闭环、性能优化与前端主包瘦身 41%、19→61 Go 模块拆分、`go vet`/linter 清理、CI 门禁升级、Node 原生前端单测（34 用例） |
 | 1.1.7 | 上一稳定版 | Web 渠道 boundary 提案审批：Pico 类型白名单、pending `memory_change_plans`、Dashboard 批准/拒绝、封闭 `supersedes_id` 旁路；Cron Start/Stop 竞态修复；全量 Prettier 与 hooks 告警清理 |
@@ -279,7 +279,7 @@ picoclaw memory render
 
 ## 迁移到 1.2.6
 
-1.2.6 与 1.2.5、1.2.0、1.1.7、1.1.6、1.1.5、1.1.3 保持相同的主库 Schema（v4）和配置 Schema（v3）：当前 v4 数据库和旧 `config.json` 都可以直接加载，无需数据库迁移。升级后在后台「工具 → 媒体与语音」填写 TeleAI API Key（可选 App ID），再启用 `generate_image` / `transcribe_audio` 卡片；本地音频转写需额外配置 `public_base_url` 为 TeleAI 可访问的网关地址。1.2.5 的 `bilibili` / `xiaohongshu` CLI 工具仍为可选，需 `uv tool install bilibili-cli` / `xiaohongshu-cli`。从 1.1.3 或更早版本升级时，渠道与首次 setup token 的配置变化请查看 [1.1.5 发布说明](../releases/v1.1.5.md)、[1.1.7 发布说明](../releases/v1.1.7.md) 的 boundary 提案控制，以及 [1.2.0 发布说明](../releases/v1.2.0.md) 的整改详情。下面的步骤是 **0.7 系列引入的一次性 v3 → v4 记忆迁移**，只适用于尚未升级到 v4 的 workspace，或缺少 required `personas.domain_id` 列的旧 v4 库。若 `picoclaw memory stats` 已显示 schema v4 且该列存在，可直接跳到第 5 步。
+1.2.6 与 1.2.5、1.2.0、1.1.7、1.1.6、1.1.5、1.1.3 保持相同的主库 Schema（v4）和配置 Schema（v3）：当前 v4 数据库和旧 `config.json` 都可以直接加载，无需数据库迁移。升级后在后台「工具 → 媒体与语音」填写 TeleAI API Key（可选 App ID），再启用 `generate_image` / `transcribe_audio` 卡片；本地音频与入站转写需在网关主机安装 `ffmpeg`。1.2.5 的 `bilibili` / `xiaohongshu` CLI 工具仍为可选，需 `uv tool install bilibili-cli` / `xiaohongshu-cli`。从 1.1.3 或更早版本升级时，渠道与首次 setup token 的配置变化请查看 [1.1.5 发布说明](../releases/v1.1.5.md)、[1.1.7 发布说明](../releases/v1.1.7.md) 的 boundary 提案控制，以及 [1.2.0 发布说明](../releases/v1.2.0.md) 的整改详情。下面的步骤是 **0.7 系列引入的一次性 v3 → v4 记忆迁移**，只适用于尚未升级到 v4 的 workspace，或缺少 required `personas.domain_id` 列的旧 v4 库。若 `picoclaw memory stats` 已显示 schema v4 且该列存在，可直接跳到第 5 步。
 v3 → v4 记忆迁移**，只适用于尚未升级到 v4 的 workspace，或缺少 required
 `personas.domain_id` 列的旧 v4 库。若 `picoclaw memory stats` 已显示 schema v4
 且该列存在，可直接跳到第 5 步。

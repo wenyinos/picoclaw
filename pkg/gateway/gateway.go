@@ -650,19 +650,6 @@ func setupAndStartServices(
 		runningServices.HealthServer,
 	)
 
-	if asrBridge := registerASRMediaBridge(cfg, runningServices.ChannelManager.RegisterHTTPHandler); asrBridge != nil {
-		agentLoop.SetASRFileLinkResolver(asrBridge.FileLinkResolver())
-		if replaced := buildGatewayTranscriber(cfg, asrBridge); replaced != nil {
-			transcriber = replaced
-			agentLoop.SetTranscriber(transcriber)
-			logger.InfoCF(
-				"voice",
-				"Transcription enabled (agent-level)",
-				map[string]any{"provider": transcriber.Name()},
-			)
-		}
-	}
-
 	if runningServices.Proactive != nil {
 		allowHTTP := cfg.ProactiveDelivery.Enabled && cfg.ProactiveDelivery.AllowHTTP
 		authorize := proactiveAuthorize(authToken)
@@ -818,13 +805,9 @@ func prepareReloadCandidate(
 		cfg.Agents.Defaults.ModelName = newModelID
 	}
 	logger.Infof(" New model is '%s'", newModel)
-	reloadBridge := registerASRMediaBridge(cfg, runningServices.ChannelManager.RegisterHTTPHandler)
-	if reloadBridge != nil {
-		al.SetASRFileLinkResolver(reloadBridge.FileLinkResolver())
-	}
 	cand := &reloadCandidate{
 		provider:    newProvider,
-		transcriber: buildGatewayTranscriber(cfg, reloadBridge),
+		transcriber: asr.DetectTranscriber(cfg),
 	}
 	cleanup := func() {
 		cand.cleanup()

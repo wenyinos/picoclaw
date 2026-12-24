@@ -189,12 +189,12 @@ Qwen-Audio-TTS 与 Voice Studio 返回的音频 URL 通过共享网络目的地�
 PicoClaw 支持两条入站语音转文字路径：
 
 1. **旧版 `model_list` ASR**：把 `voice.model_name` 指向一个支持 ASR 的 `model_list` 条目（ElevenLabs、Whisper 兼容或音频对话模型）。该方式见 `pkg/audio/asr/README.md`，在 `transcribe_audio` 未启用时保持不变。
-2. **显式语音 Provider**：在后台「工具 → 媒体与语音」启用 `transcribe_audio` 工具卡片。启用后，`tools.transcribe_audio.providers.<id>` 配置的 Provider 优先于 `voice.model_name`。
+2. **显式短语音 Provider**：在后台「工具」启用 `transcribe_audio` 工具卡片，再到「语音 → 语音识别」卡片配置 Provider。启用后，`tools.transcribe_audio.providers.<id>` 优先于 `voice.model_name`。
 
-TeleAI Xing-Audio4.0 Provider 默认预填且可修改：
+TeleAI 短语音识别（2202011）Provider 默认预填且可修改：
 
 - `tools.transcribe_audio.active_provider` 默认 `teleai`。
-- Provider 配置：`base_url`、`file_path`（非流式接口）、`query_path`、`stream_path`（预留）、`model`、`timeout_seconds`（默认 600）、`poll_interval_seconds`（默认 2），可选 `device_uuid`、`public_base_url`。
+- Provider 配置：`base_url`、`short_path`（默认 `/aipaas/voice/v1/asr/short`）、`model`、`timeout_seconds`（默认 600），可选 `device_uuid`。
 - 凭据（`api_key`、可选 `app_id`）保存在 `.security.yml`（0600），不写入 `config.json`。
 - `transcribe_audio` 工具**默认关闭**且默认仅私聊可用。未配置 API Key 时，后台卡片显示 `blocked` / `requires_asr_provider`。
 
@@ -202,19 +202,15 @@ TeleAI Xing-Audio4.0 Provider 默认预填且可修改：
 
 启用 `transcribe_audio` 后，只有 `tools.transcribe_audio.auto_transcribe_inbound` 为 true 且工具聊天范围允许当前会话类型（默认私聊，群聊/公开关闭）时，入站音频才会自动转写。转写结果会把 `[voice]` / `[audio]` 占位替换为 `[voice: 文本]`。设置 `voice.echo_transcription=true` 可额外发送一条 `Transcript: ...` 回执。
 
-### 本地音频与签名媒体桥
+### 本地音频解码
 
-TeleAI 非流式 ASR 需要公网 `file_link`。要转写本地 workspace 音频（包括自动下载的入站语音），请把 `tools.transcribe_audio.providers.teleai.public_base_url` 配置为 TeleAI 服务可访问的网关地址。网关随后挂载：
-
-- `GET /api/asr-media/{token}` 与 `HEAD /api/asr-media/{token}`
-
-`token` 为随机 256 位值，30 分钟有效，仅映射到转写器登记的音频文件。日志不记录 token，仅提供普通文件，且 `public_base_url` 为空时路由禁用。若留空，`transcribe_audio` 工具只能接受公网 `url` 输入。
+短语音接口直接接受 Base64 PCM，不需要公网文件 URL。PicoClaw 用 `ffmpeg` 将本地音频解码为 16 kHz/16 bit/单声道 PCM，按 60 秒切片提交并合并文本。本地文件与入站转写要求网关主机安装 `ffmpeg`。短语音接口单次请求限制 1 分钟、Base64 后 4 MiB；更长音频会自动切片。
 
 ### 边界
 
-- 流式 ASR（`stream_path`）**暂未接线**；转写走非流式文件接口。
-- 媒体桥是现有网关监听器上的 HTTP 路由，需保证 TeleAI 能通过 `public_base_url` 访问该网关。
+- 流式 ASR **暂未接线**；短语音接口按 60 秒切片同步识别。
 - `transcribe_audio` 工具默认只把文本返回给模型，不发送聊天消息。
+- `file_path`、`query_path`、`stream_path`、`public_base_url`、`poll_interval_seconds` 仅为兼容 1.2.6 旧配置保留，短语音 Provider 会忽略。
 - 关闭工具卡片即可停止全部语音外发请求；凭据会保留直到在后台清除。
 
 ## 输出与缓存

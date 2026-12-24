@@ -40,6 +40,7 @@ import {
 } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
+import { ASRSettingsCard } from "@/components/voice/asr-settings-card"
 import { VoiceCombobox } from "@/components/voice/voice-combobox"
 import { useGateway } from "@/hooks/use-gateway"
 import { showSaveSuccessOrRestartToast } from "@/lib/restart-required"
@@ -916,6 +917,8 @@ export function VoicePage() {
                   )}
                 </CardContent>
               </Card>
+
+              <ASRSettingsCard />
 
               <Card>
                 <CardHeader>

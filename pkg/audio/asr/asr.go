@@ -131,7 +131,7 @@ func DetectTranscriber(cfg *config.Config) Transcriber {
 	// The gateway injects a file-link resolver; without one the transcriber
 	// reports a clear error instead of silently falling back.
 	if cfg.Tools.TranscribeAudio.Enabled {
-		if tr := NewTeleAITranscriberFromConfig(cfg, nil); tr != nil {
+		if tr := NewTeleAITranscriberFromConfig(cfg); tr != nil {
 			return tr
 		}
 	}

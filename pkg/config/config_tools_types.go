@@ -583,17 +583,23 @@ type TranscribeAudioConfig struct {
 // TranscribeAudioProviderConfig holds non-secret settings for one speech
 // provider. AppID and APIKey are exported to .security.yml by MarshalYAML.
 type TranscribeAudioProviderConfig struct {
-	BaseURL             string       `json:"base_url,omitempty"              yaml:"-"`
-	FilePath            string       `json:"file_path,omitempty"             yaml:"-"`
-	QueryPath           string       `json:"query_path,omitempty"            yaml:"-"`
-	StreamPath          string       `json:"stream_path,omitempty"           yaml:"-"`
-	Model               string       `json:"model,omitempty"                 yaml:"-"`
-	PublicBaseURL       string       `json:"public_base_url,omitempty"       yaml:"-"`
-	TimeoutSeconds      int          `json:"timeout_seconds,omitempty"       yaml:"-"`
-	PollIntervalSeconds int          `json:"poll_interval_seconds,omitempty" yaml:"-"`
-	DeviceUUID          string       `json:"device_uuid,omitempty"           yaml:"-"`
-	AppID               SecureString `json:"app_id,omitzero"                 yaml:"app_id,omitempty"`
-	APIKey              SecureString `json:"api_key,omitzero"                yaml:"api_key,omitempty"`
+	BaseURL        string `json:"base_url,omitempty"        yaml:"-"`
+	ShortPath      string `json:"short_path,omitempty"      yaml:"-"`
+	Model          string `json:"model,omitempty"           yaml:"-"`
+	TimeoutSeconds int    `json:"timeout_seconds,omitempty" yaml:"-"`
+	DeviceUUID     string `json:"device_uuid,omitempty"     yaml:"-"`
+
+	// Deprecated: fields from the 1.2.6 non-streaming file-link ASR provider.
+	// They remain defined so configs written by 1.2.6 still load, but the short
+	// speech recognition provider ignores them.
+	FilePath            string `json:"file_path,omitempty"             yaml:"-"`
+	QueryPath           string `json:"query_path,omitempty"            yaml:"-"`
+	StreamPath          string `json:"stream_path,omitempty"           yaml:"-"`
+	PublicBaseURL       string `json:"public_base_url,omitempty"       yaml:"-"`
+	PollIntervalSeconds int    `json:"poll_interval_seconds,omitempty" yaml:"-"`
+
+	AppID  SecureString `json:"app_id,omitzero"  yaml:"app_id,omitempty"`
+	APIKey SecureString `json:"api_key,omitzero" yaml:"api_key,omitempty"`
 }
 
 // MarshalYAML exports only credentials to .security.yml; non-sensitive fields
