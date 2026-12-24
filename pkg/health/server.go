@@ -178,10 +178,30 @@ func (s *Server) healthHandler(w http.ResponseWriter, r *http.Request) {
 	resp := StatusResponse{
 		Status: "ok",
 		Uptime: uptime.String(),
-		PID:    os.Getpid(),
+	}
+	// Expose the process PID only to callers presenting the gateway bearer
+	// token; unauthenticated health probes see status/uptime only.
+	if s.authenticated(r) {
+		resp.PID = os.Getpid()
 	}
 
 	_ = json.NewEncoder(w).Encode(resp)
+}
+
+// authenticated reports whether the request carries the configured bearer
+// token. An unset token never authenticates.
+func (s *Server) authenticated(r *http.Request) bool {
+	s.mu.RLock()
+	requiredToken := s.authToken
+	s.mu.RUnlock()
+	if requiredToken == "" {
+		return false
+	}
+	given := extractBearerToken(r.Header.Get("Authorization"))
+	if given == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(given), []byte(requiredToken)) == 1
 }
 
 func (s *Server) readyHandler(w http.ResponseWriter, r *http.Request) {

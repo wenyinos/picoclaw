@@ -108,6 +108,16 @@ var gatewayHealthGet = func(url string, timeout time.Duration) (*http.Response, 
 	return client.Get(url)
 }
 
+var gatewayHealthGetAuth = func(url string, timeout time.Duration, token string) (*http.Response, error) {
+	client := http.Client{Timeout: timeout}
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	return client.Do(req)
+}
+
 var gatewayProcessMatcher = isLikelyGatewayProcess
 
 // registerGatewayRoutes binds gateway lifecycle endpoints to the ServeMux.

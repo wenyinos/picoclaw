@@ -53,7 +53,19 @@ func (h *Handler) getGatewayHealth(cfg *config.Config, timeout time.Duration) (*
 }
 
 func getGatewayHealthByURL(url string, timeout time.Duration) (*health.StatusResponse, int, error) {
-	resp, err := gatewayHealthGet(url, timeout)
+	return getGatewayHealthByURLWithToken(url, timeout, "")
+}
+
+func getGatewayHealthByURLWithToken(url string, timeout time.Duration, token string) (*health.StatusResponse, int, error) {
+	var (
+		resp *http.Response
+		err  error
+	)
+	if token != "" {
+		resp, err = gatewayHealthGetAuth(url, timeout, token)
+	} else {
+		resp, err = gatewayHealthGet(url, timeout)
+	}
 	if err != nil {
 		return nil, 0, err
 	}
@@ -163,7 +175,7 @@ func (h *Handler) getGatewayHealthForPidData(
 	}
 
 	url := "http://" + net.JoinHostPort(host, strconv.Itoa(port)) + "/health"
-	return getGatewayHealthByURL(url, timeout)
+	return getGatewayHealthByURLWithToken(url, timeout, pidData.Token)
 }
 
 func (h *Handler) validateGatewayPidData(

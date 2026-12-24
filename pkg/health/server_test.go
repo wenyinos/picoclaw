@@ -430,3 +430,55 @@ func TestStatusString(t *testing.T) {
 		}
 	}
 }
+
+func TestHealthHandler_OmitsPIDWithoutToken(t *testing.T) {
+	s := newTestServer()
+	req := httptest.NewRequest(http.MethodGet, "/health", nil)
+	w := httptest.NewRecorder()
+
+	s.healthHandler(w, req)
+
+	var resp StatusResponse
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if resp.PID != 0 {
+		t.Fatalf("unauthenticated /health must not expose pid, got %d", resp.PID)
+	}
+	body := w.Body.String()
+	_ = body
+}
+
+func TestHealthHandler_ExposesPIDWithToken(t *testing.T) {
+	s := newTestServer()
+	req := httptest.NewRequest(http.MethodGet, "/health", nil)
+	req.Header.Set("Authorization", "Bearer test")
+	w := httptest.NewRecorder()
+
+	s.healthHandler(w, req)
+
+	var resp StatusResponse
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if resp.PID <= 0 {
+		t.Fatalf("authenticated /health should expose pid, got %d", resp.PID)
+	}
+}
+
+func TestHealthHandler_WrongTokenOmitsPID(t *testing.T) {
+	s := newTestServer()
+	req := httptest.NewRequest(http.MethodGet, "/health", nil)
+	req.Header.Set("Authorization", "Bearer wrong")
+	w := httptest.NewRecorder()
+
+	s.healthHandler(w, req)
+
+	var resp StatusResponse
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if resp.PID != 0 {
+		t.Fatalf("wrong token must not expose pid, got %d", resp.PID)
+	}
+}
