@@ -120,7 +120,11 @@ export function AppHeader() {
         </SidebarTrigger>
         <div className="hidden w-36 shrink-0 items-center sm:flex">
           <Link to="/">
-            <img className="w-full" src="/logo_with_text.png" alt="Logo" />
+            <img
+              className="w-full"
+              src="/logo_with_text.png"
+              alt={t("header.logoAlt")}
+            />
           </Link>
         </div>
       </div>

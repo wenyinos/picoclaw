@@ -124,7 +124,10 @@
     "disableCodeWrap": "Vypnout zalamování",
     "enableCodeWrap": "Zalamovat řádky",
     "stopGeneration": "Zastavit generování",
-    "stopGenerationFailed": "Nepodařilo se zastavit generování"
+    "stopGenerationFailed": "Nepodařilo se zastavit generování",
+    "blockedImageAttachment": "Zablokovaná příloha obrázku",
+    "downloadFile": "Stáhnout soubor",
+    "fileLabel": "SOUBOR"
   },
   "header": {
     "logout": {
@@ -157,7 +160,8 @@
     "theme": {
       "light": "Přepnout na světlý režim",
       "dark": "Přepnout na tmavý režim"
-    }
+    },
+    "logoAlt": "Logo PicoClaw"
   },
   "common": {
     "cancel": "Zrušit",
@@ -421,7 +425,8 @@
       "expired": "QR kód vypršel",
       "retry": "Zkusit znovu",
       "refresh": "Obnovit QR",
-      "errorGeneric": "Nastala chyba. Zkuste to znovu."
+      "errorGeneric": "Nastala chyba. Zkuste to znovu.",
+      "qrAlt": "QR kód WeChat"
     },
     "wecom": {
       "bindTitle": "Propojení WeCom",
@@ -436,7 +441,8 @@
       "expired": "QR kód vypršel",
       "retry": "Zkusit znovu",
       "refresh": "Obnovit QR",
-      "errorGeneric": "Nastala chyba. Zkuste to znovu."
+      "errorGeneric": "Nastala chyba. Zkuste to znovu.",
+      "qrAlt": "QR kód WeCom"
     },
     "field": {
       "token": "Bot Token",
@@ -489,7 +495,8 @@
       "receiveAllGroupMessages": "Přijímat všechny zprávy skupin",
       "sendMarkdown": "Odesílat Markdown",
       "transport": "Přeprava",
-      "webhookPath": "Cesta webhooku"
+      "webhookPath": "Cesta webhooku",
+      "appIdPlaceholder": "Zadejte App ID"
     },
     "page": {
       "notFound": "Kanál \"{{name}}\" není podporován.",
@@ -1378,7 +1385,8 @@
       "allRealms": "Všechny realmy",
       "allLayers": "Všechny typy",
       "allStatuses": "Všechny stavy",
-      "noMatches": "Žádné odpovídající paměti"
+      "noMatches": "Žádné odpovídající paměti",
+      "uncategorized": "Nezařazeno"
     },
     "migration": {
       "title": "Migrace databáze jedním kliknutím (v3 → v4)",
@@ -1706,5 +1714,10 @@
   "auth": {
     "serviceUnavailable": "Ověřovací služba není dostupná. Obnovte úložiště hesla nástěnky a restartujte aplikaci.",
     "serviceError": "Chyba ověřovací služby: {{message}}"
+  },
+  "sidebar": {
+    "title": "Postranní panel",
+    "description": "Zobrazuje mobilní postranní panel.",
+    "toggle": "Přepnout postranní panel"
   }
 }

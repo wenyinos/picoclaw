@@ -7,6 +7,7 @@ import { type MemoryEntry, memoryApi } from "@/lib/memory-api"
 
 import {
   PAGE_SIZE,
+  UNCATEGORIZED_PREDICATE,
   badge,
   fmtDate,
   isAbortError,
@@ -219,8 +220,12 @@ export function EntriesTab({
                     <div className="flex min-w-0 flex-wrap gap-1">
                       {badge(e.realm)}
                       {badge(e.layer)}
-                      {e.predicate && e.predicate !== "待分类"
-                        ? badge(e.predicate)
+                      {e.predicate
+                        ? badge(
+                            e.predicate === UNCATEGORIZED_PREDICATE
+                              ? mt("entries.uncategorized")
+                              : e.predicate,
+                          )
                         : null}
                       {e.facet ? badge(e.facet) : null}
                     </div>

@@ -22,6 +22,10 @@ export function useMemoryT(): MemoryTranslate {
 
 export const PAGE_SIZE = 100
 
+// Must match the backend catch-all value in pkg/memstore/predicate.go; only
+// the comparison uses the literal, while the UI shows a localized label.
+export const UNCATEGORIZED_PREDICATE = "待分类"
+
 export function isAbortError(error: unknown): boolean {
   return (
     (error instanceof DOMException || error instanceof Error) &&

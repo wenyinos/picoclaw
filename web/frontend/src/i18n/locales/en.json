@@ -221,7 +221,10 @@
     "modelGroup": {
       "apikey": "API Key",
       "local": "Local"
-    }
+    },
+    "blockedImageAttachment": "Blocked image attachment",
+    "downloadFile": "Download file",
+    "fileLabel": "FILE"
   },
   "header": {
     "logout": {
@@ -254,7 +257,8 @@
     "theme": {
       "light": "Switch to light mode",
       "dark": "Switch to dark mode"
-    }
+    },
+    "logoAlt": "PicoClaw logo"
   },
   "common": {
     "cancel": "Cancel",
@@ -518,7 +522,8 @@
       "expired": "QR code expired",
       "retry": "Try Again",
       "refresh": "Refresh QR",
-      "errorGeneric": "An error occurred. Please try again."
+      "errorGeneric": "An error occurred. Please try again.",
+      "qrAlt": "WeChat QR code"
     },
     "wecom": {
       "bindTitle": "WeCom Binding",
@@ -533,7 +538,8 @@
       "expired": "QR code expired",
       "retry": "Try Again",
       "refresh": "Refresh QR",
-      "errorGeneric": "An error occurred. Please try again."
+      "errorGeneric": "An error occurred. Please try again.",
+      "qrAlt": "WeCom QR code"
     },
     "field": {
       "token": "Bot Token",
@@ -586,7 +592,8 @@
       "replyInThread": "Reply in thread",
       "autoTopicOnMention": "Open topic on mention",
       "nativeCommandPanel": "Native command panel",
-      "assistantCenterCard": "Assistant center card"
+      "assistantCenterCard": "Assistant center card",
+      "appIdPlaceholder": "Enter App ID"
     },
     "page": {
       "notFound": "Channel \"{{name}}\" is not supported.",
@@ -1475,7 +1482,8 @@
       "allRealms": "All realms",
       "allLayers": "All types",
       "allStatuses": "All statuses",
-      "noMatches": "No matching memories"
+      "noMatches": "No matching memories",
+      "uncategorized": "Uncategorized"
     },
     "migration": {
       "title": "One-click database migration (v3 → v4)",
@@ -1706,5 +1714,10 @@
   "auth": {
     "serviceUnavailable": "Auth service unavailable. Reset dashboard password storage and restart the application.",
     "serviceError": "Auth service error: {{message}}"
+  },
+  "sidebar": {
+    "title": "Sidebar",
+    "description": "Displays the mobile sidebar.",
+    "toggle": "Toggle Sidebar"
   }
 }

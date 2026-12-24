@@ -124,7 +124,10 @@
       "local": "Local"
     },
     "stopGeneration": "Parar geração",
-    "stopGenerationFailed": "Falha ao parar a geração"
+    "stopGenerationFailed": "Falha ao parar a geração",
+    "blockedImageAttachment": "Anexo de imagem bloqueado",
+    "downloadFile": "Baixar arquivo",
+    "fileLabel": "ARQUIVO"
   },
   "header": {
     "logout": {
@@ -157,7 +160,8 @@
     "theme": {
       "light": "Mudar para modo claro",
       "dark": "Mudar para modo escuro"
-    }
+    },
+    "logoAlt": "Logotipo do PicoClaw"
   },
   "common": {
     "cancel": "Cancelar",
@@ -421,7 +425,8 @@
       "expired": "QR code expirado",
       "retry": "Tentar Novamente",
       "refresh": "Atualizar QR",
-      "errorGeneric": "Ocorreu um erro. Tente novamente."
+      "errorGeneric": "Ocorreu um erro. Tente novamente.",
+      "qrAlt": "QR code do WeChat"
     },
     "wecom": {
       "bindTitle": "Vincular WeCom",
@@ -436,7 +441,8 @@
       "expired": "QR code expirado",
       "retry": "Tentar Novamente",
       "refresh": "Atualizar QR",
-      "errorGeneric": "Ocorreu um erro. Tente novamente."
+      "errorGeneric": "Ocorreu um erro. Tente novamente.",
+      "qrAlt": "QR code do WeCom"
     },
     "field": {
       "token": "Token do Bot",
@@ -489,7 +495,8 @@
       "receiveAllGroupMessages": "Receber todas as mensagens do grupo",
       "sendMarkdown": "Enviar Markdown",
       "transport": "Transporte",
-      "webhookPath": "Caminho do webhook"
+      "webhookPath": "Caminho do webhook",
+      "appIdPlaceholder": "Digite o App ID"
     },
     "page": {
       "notFound": "Canal \"{{name}}\" não é suportado.",
@@ -1378,7 +1385,8 @@
       "allRealms": "Todos os realms",
       "allLayers": "Todos os tipos",
       "allStatuses": "Todos os status",
-      "noMatches": "Nenhuma memória correspondente"
+      "noMatches": "Nenhuma memória correspondente",
+      "uncategorized": "Sem categoria"
     },
     "migration": {
       "title": "Migração do banco em um clique (v3 → v4)",
@@ -1706,5 +1714,10 @@
   "auth": {
     "serviceUnavailable": "Serviço de autenticação indisponível. Redefina o armazenamento de senha do painel e reinicie o aplicativo.",
     "serviceError": "Erro no serviço de autenticação: {{message}}"
+  },
+  "sidebar": {
+    "title": "Barra lateral",
+    "description": "Exibe a barra lateral móvel.",
+    "toggle": "Alternar barra lateral"
   }
 }

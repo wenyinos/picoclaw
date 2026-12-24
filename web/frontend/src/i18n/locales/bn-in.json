@@ -124,7 +124,10 @@
     },
     "dropImagesActive": "ছবি যোগ করতে ছেড়ে দিন",
     "stopGeneration": "জেনারেশন থামান",
-    "stopGenerationFailed": "জেনারেশন থামাতে ব্যর্থ হয়েছে"
+    "stopGenerationFailed": "জেনারেশন থামাতে ব্যর্থ হয়েছে",
+    "blockedImageAttachment": "ব্লক করা ছবির সংযুক্তি",
+    "downloadFile": "ফাইল ডাউনলোড করুন",
+    "fileLabel": "ফাইল"
   },
   "header": {
     "logout": {
@@ -157,7 +160,8 @@
     "theme": {
       "light": "হালকা মোডে যান",
       "dark": "গাঢ় মোডে যান"
-    }
+    },
+    "logoAlt": "PicoClaw লোগো"
   },
   "common": {
     "cancel": "বাতিল",
@@ -421,7 +425,8 @@
       "expired": "QR কোডের মেয়াদ শেষ",
       "retry": "আবার চেষ্টা করুন",
       "refresh": "QR রিফ্রেশ করুন",
-      "errorGeneric": "একটি ত্রুটি ঘটেছে। অনুগ্রহ করে আবার চেষ্টা করুন।"
+      "errorGeneric": "একটি ত্রুটি ঘটেছে। অনুগ্রহ করে আবার চেষ্টা করুন।",
+      "qrAlt": "WeChat QR কোড"
     },
     "wecom": {
       "bindTitle": "WeCom বাইন্ডিং",
@@ -436,7 +441,8 @@
       "expired": "QR কোডের মেয়াদ শেষ",
       "retry": "আবার চেষ্টা করুন",
       "refresh": "QR রিফ্রেশ করুন",
-      "errorGeneric": "একটি ত্রুটি ঘটেছে। অনুগ্রহ করে আবার চেষ্টা করুন।"
+      "errorGeneric": "একটি ত্রুটি ঘটেছে। অনুগ্রহ করে আবার চেষ্টা করুন।",
+      "qrAlt": "WeCom QR কোড"
     },
     "field": {
       "token": "Bot Token",
@@ -489,7 +495,8 @@
       "receiveAllGroupMessages": "সব গ্রুপ বার্তা গ্রহণ করুন",
       "sendMarkdown": "Markdown পাঠান",
       "transport": "ট্রান্সপোর্ট",
-      "webhookPath": "ওয়েবহুক পাথ"
+      "webhookPath": "ওয়েবহুক পাথ",
+      "appIdPlaceholder": "App ID লিখুন"
     },
     "page": {
       "notFound": "চ্যানেল \"{{name}}\" সমর্থিত নয়।",
@@ -1378,7 +1385,8 @@
       "allRealms": "সব realm",
       "allLayers": "সব ধরন",
       "allStatuses": "সব অবস্থা",
-      "noMatches": "মিলে যাওয়া স্মৃতি নেই"
+      "noMatches": "মিলে যাওয়া স্মৃতি নেই",
+      "uncategorized": "অশ্রেণিবদ্ধ"
     },
     "migration": {
       "title": "এক ক্লিকে ডাটাবেস মাইগ্রেশন (v3 → v4)",
@@ -1706,5 +1714,10 @@
   "auth": {
     "serviceUnavailable": "প্রমাণীকরণ পরিষেবা অনুপলব্ধ। ড্যাশবোর্ড পাসওয়ার্ড স্টোরেজ রিসেট করে অ্যাপ্লিকেশন পুনরায় চালু করুন।",
     "serviceError": "প্রমাণীকরণ পরিষেবা ত্রুটি: {{message}}"
+  },
+  "sidebar": {
+    "title": "সাইডবার",
+    "description": "মোবাইল সাইডবার দেখায়।",
+    "toggle": "সাইডবার টগল করুন"
   }
 }

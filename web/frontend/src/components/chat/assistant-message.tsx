@@ -260,7 +260,7 @@ export const AssistantMessage = memo(function AssistantMessage({
                   key={`${attachment.url}-${index}`}
                   className="border-border/50 bg-muted/30 text-muted-foreground rounded-xl border px-3 py-2 text-xs"
                 >
-                  {attachment.filename || "Blocked image attachment"}
+                  {attachment.filename || t("chat.blockedImageAttachment")}
                 </div>
               )
             }
@@ -274,7 +274,7 @@ export const AssistantMessage = memo(function AssistantMessage({
               >
                 <img
                   src={safeUrl}
-                  alt={attachment.filename || "Attached image"}
+                  alt={attachment.filename || t("chat.uploadedImage")}
                   className="max-h-80 max-w-[280px] object-contain transition-transform duration-300 group-hover/img:scale-[1.02]"
                 />
                 <div className="absolute inset-0 bg-black/0 transition-colors group-hover/img:bg-black/10 dark:group-hover/img:bg-black/20" />
@@ -295,11 +295,11 @@ export const AssistantMessage = memo(function AssistantMessage({
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col pr-1">
                   <span className="text-foreground/90 group-hover/file:text-primary truncate text-[14px] leading-tight font-medium transition-colors">
-                    {attachment.filename || "Download file"}
+                    {attachment.filename || t("chat.downloadFile")}
                   </span>
                   <span className="text-muted-foreground/70 mt-1 text-[12px] font-medium">
                     {attachment.filename?.split(".").pop()?.toUpperCase() ||
-                      "FILE"}
+                      t("chat.fileLabel")}
                   </span>
                 </div>
                 <div className="bg-muted/60 text-muted-foreground/50 dark:bg-muted/20 group-hover/file:bg-primary group-hover/file:text-primary-foreground dark:group-hover/file:bg-primary flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-all duration-300 group-hover/file:shadow-sm">

@@ -80,7 +80,7 @@ export function QqForm({
             <Input
               value={asString(config.app_id)}
               onChange={(e) => onChange("app_id", e.target.value)}
-              placeholder="YOUR_QQ_APP_ID"
+              placeholder={t("channels.field.appIdPlaceholder")}
             />
           </Field>
 

@@ -221,7 +221,10 @@
     "modelGroup": {
       "apikey": "API Key",
       "local": "本地模型"
-    }
+    },
+    "blockedImageAttachment": "已拦截的图片附件",
+    "downloadFile": "下载文件",
+    "fileLabel": "文件"
   },
   "header": {
     "logout": {
@@ -254,7 +257,8 @@
     "theme": {
       "light": "切换到浅色模式",
       "dark": "切换到深色模式"
-    }
+    },
+    "logoAlt": "PicoClaw 标志"
   },
   "common": {
     "cancel": "取消",
@@ -518,7 +522,8 @@
       "expired": "二维码已过期",
       "retry": "重试",
       "refresh": "刷新二维码",
-      "errorGeneric": "发生错误，请重试。"
+      "errorGeneric": "发生错误，请重试。",
+      "qrAlt": "微信二维码"
     },
     "wecom": {
       "bindTitle": "企业微信绑定",
@@ -533,7 +538,8 @@
       "expired": "二维码已过期",
       "retry": "重试",
       "refresh": "刷新二维码",
-      "errorGeneric": "发生错误，请重试。"
+      "errorGeneric": "发生错误，请重试。",
+      "qrAlt": "企业微信二维码"
     },
     "field": {
       "token": "Bot Token",
@@ -586,7 +592,8 @@
       "replyInThread": "线程内回复",
       "autoTopicOnMention": "提及时开启话题",
       "nativeCommandPanel": "原生命令面板",
-      "assistantCenterCard": "助手中心卡片"
+      "assistantCenterCard": "助手中心卡片",
+      "appIdPlaceholder": "输入 App ID"
     },
     "page": {
       "notFound": "不支持频道“{{name}}”。",
@@ -1475,7 +1482,8 @@
       "allRealms": "全部领域",
       "allLayers": "全部类型",
       "allStatuses": "全部状态",
-      "noMatches": "没有匹配的记忆"
+      "noMatches": "没有匹配的记忆",
+      "uncategorized": "待分类"
     },
     "migration": {
       "title": "数据库一键迁移（v3 → v4）",
@@ -1706,5 +1714,10 @@
   "auth": {
     "serviceUnavailable": "认证服务不可用。请重置控制台密码存储后重启应用。",
     "serviceError": "认证服务错误：{{message}}"
+  },
+  "sidebar": {
+    "title": "侧边栏",
+    "description": "显示移动端侧边栏。",
+    "toggle": "切换侧边栏"
   }
 }
