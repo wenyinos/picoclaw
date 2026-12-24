@@ -204,7 +204,10 @@ func (s *Store) Add(ctx context.Context, in AddInput) (*AddResult, error) {
 			if err := tx.Commit(); err != nil {
 				return nil, err
 			}
-			e, _ := s.Get(ctx, existingID)
+			e, err := s.Get(ctx, existingID)
+			if err != nil {
+				return nil, fmt.Errorf("memstore: load duplicate entry %q: %w", existingID, err)
+			}
 			return &AddResult{Action: "duplicate", Entry: e, ExistingID: existingID}, nil
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
@@ -229,7 +232,10 @@ func (s *Store) Add(ctx context.Context, in AddInput) (*AddResult, error) {
 				if err := tx.Commit(); err != nil {
 					return nil, err
 				}
-				e, _ := s.Get(ctx, existingID)
+				e, err := s.Get(ctx, existingID)
+				if err != nil {
+					return nil, fmt.Errorf("memstore: load merged entry %q: %w", existingID, err)
+				}
 				return &AddResult{Action: "merged", Entry: e, ExistingID: existingID}, nil
 			}
 			if !errors.Is(err, sql.ErrNoRows) {
@@ -266,7 +272,10 @@ func (s *Store) Add(ctx context.Context, in AddInput) (*AddResult, error) {
 				if err := tx.Commit(); err != nil {
 					return nil, err
 				}
-				e, _ := s.Get(ctx, id)
+				e, err := s.Get(ctx, id)
+				if err != nil {
+					return nil, fmt.Errorf("memstore: load merged entry %q: %w", id, err)
+				}
 				return &AddResult{Action: "merged", Entry: e, ExistingID: id}, nil
 			}
 		}
@@ -587,8 +596,7 @@ func (s *Store) Update(ctx context.Context, id string, in AddInput) (*Entry, err
 	if err != nil {
 		return nil, err
 	}
-	textChanged := strings.TrimSpace(in.Text) != "" && strings.TrimSpace(in.Text) != old.Text
-	if textChanged {
+	if strings.TrimSpace(in.Text) != "" && strings.TrimSpace(in.Text) != old.Text {
 		return nil, fmt.Errorf("memstore: Update cannot change text; use Correct")
 	}
 	if in.ForceStatus != "" && in.ForceStatus != old.Status {
@@ -599,8 +607,6 @@ func (s *Store) Update(ctx context.Context, id string, in AddInput) (*Entry, err
 	}
 	if old.PinnedCore && !in.Force {
 		switch {
-		case textChanged:
-			return nil, fmt.Errorf("memstore: entry %q is pinned_core; content changes need correct with force", id)
 		case in.Audience != "" && in.Audience != old.Audience:
 			return nil, fmt.Errorf("memstore: entry %q is pinned_core; audience changes need explicit approval", id)
 		case in.Scope != "" && in.Scope != old.Scope:
@@ -621,22 +627,6 @@ func (s *Store) Update(ctx context.Context, id string, in AddInput) (*Entry, err
 	defer func() { _ = tx.Rollback() }()
 	sets := []string{"updated_at=?", "row_revision=row_revision+1"}
 	args := []any{now}
-	if textChanged {
-		norm := Normalize(in.Text)
-		hash := ContentHash(norm)
-		var clash string
-		err := tx.QueryRowContext(ctx,
-			`SELECT id FROM entries WHERE domain_id=? AND content_hash=? AND id<>? AND status='active' LIMIT 1`,
-			old.DomainID, hash, id).Scan(&clash)
-		if err == nil {
-			return nil, fmt.Errorf("memstore: content already exists in this domain as %q", clash)
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
-		}
-		sets = append(sets, "text=?", "normalized=?", "content_hash=?", "simhash=?")
-		args = append(args, strings.TrimSpace(in.Text), norm, hash, SimHash(norm))
-	}
 	if in.Realm != "" {
 		sets = append(sets, "realm=?")
 		args = append(args, normalizeRealm(in.Realm))
@@ -720,7 +710,7 @@ func (s *Store) Update(ctx context.Context, id string, in AddInput) (*Entry, err
 	if _, err := tx.ExecContext(ctx, `UPDATE entries SET `+strings.Join(sets, ",")+` WHERE id=?`, args...); err != nil {
 		return nil, err
 	}
-	if textChanged || in.Audience != "" || in.Scope != "" || in.ForceStatus != "" ||
+	if in.Audience != "" || in.Scope != "" || in.ForceStatus != "" ||
 		in.Realm != "" || in.Layer != "" {
 		if err := s.invalidateSummariesForEntryTx(ctx, tx, id, "update"); err != nil {
 			return nil, err

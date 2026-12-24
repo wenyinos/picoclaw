@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
 // EstimateTokens is a cheap mixed Chinese/English token estimate.
@@ -164,7 +166,12 @@ func (s *Store) retrieveCandidates(ctx context.Context, opts SearchOptions, admi
 		ftsHits := 0
 		if match != "" && s.ftsTableExists(ctx) {
 			hits, err := s.searchFTS(ctx, opts.Query, 100, base, args)
-			if err == nil {
+			if err != nil {
+				logger.DebugCF("memstore", "retrieval channel failed", map[string]any{
+					"channel": "fts",
+					"error":   err.Error(),
+				})
+			} else {
 				ftsHits = len(hits)
 				missingIDs := make([]string, 0, len(hits))
 				for _, hit := range hits {
@@ -173,7 +180,13 @@ func (s *Store) retrieveCandidates(ctx context.Context, opts SearchOptions, admi
 						missingIDs = append(missingIDs, hit.EntryID)
 					}
 				}
-				if loaded, err := s.loadEntriesByIDs(ctx, missingIDs, base, args); err == nil {
+				loaded, err := s.loadEntriesByIDs(ctx, missingIDs, base, args)
+				if err != nil {
+					logger.DebugCF("memstore", "retrieval channel failed", map[string]any{
+						"channel": "fts_load",
+						"error":   err.Error(),
+					})
+				} else {
 					for _, e := range loaded {
 						addEntry(e)
 					}
@@ -196,7 +209,13 @@ func (s *Store) retrieveCandidates(ctx context.Context, opts SearchOptions, admi
 					}
 				}
 			}
-			if loaded, err := s.loadEntriesByIDs(ctx, missingIDs, base, args); err == nil {
+			loaded, err := s.loadEntriesByIDs(ctx, missingIDs, base, args)
+			if err != nil {
+				logger.DebugCF("memstore", "retrieval channel failed", map[string]any{
+					"channel": "like_load",
+					"error":   err.Error(),
+				})
+			} else {
 				for _, e := range loaded {
 					addEntry(e)
 				}
@@ -213,7 +232,12 @@ func (s *Store) retrieveCandidates(ctx context.Context, opts SearchOptions, admi
 					OR (e.valid_from IS NOT NULL AND e.valid_from < ? AND COALESCE(e.valid_to, ?) > ?))`
 				targs := append(append([]any{}, args...), from, to, to, to, from, to, to, from)
 				trows, err := s.db.QueryContext(ctx, tq, targs...)
-				if err == nil {
+				if err != nil {
+					logger.DebugCF("memstore", "retrieval channel failed", map[string]any{
+						"channel": "temporal",
+						"error":   err.Error(),
+					})
+				} else {
 					for trows.Next() {
 						e, err := scanEntry(trows)
 						if err != nil {
@@ -263,7 +287,12 @@ func (s *Store) retrieveCandidates(ctx context.Context, opts SearchOptions, admi
 		if len(opts.QueryVector) > 0 && strings.TrimSpace(opts.EmbeddingModel) != "" {
 			hits, err := s.searchSemantic(
 				ctx, opts.QueryVector, opts.EmbeddingModel, 20, semanticMin, base, args)
-			if err == nil {
+			if err != nil {
+				logger.DebugCF("memstore", "retrieval channel failed", map[string]any{
+					"channel": "semantic",
+					"error":   err.Error(),
+				})
+			} else {
 				missingIDs := make([]string, 0, len(hits))
 				for id, hit := range hits {
 					if _, ok := byID[id]; !ok {
@@ -271,7 +300,13 @@ func (s *Store) retrieveCandidates(ctx context.Context, opts SearchOptions, admi
 					}
 					semanticHits[id] = hit
 				}
-				if loaded, err := s.loadEntriesByIDs(ctx, missingIDs, base, args); err == nil {
+				loaded, err := s.loadEntriesByIDs(ctx, missingIDs, base, args)
+				if err != nil {
+					logger.DebugCF("memstore", "retrieval channel failed", map[string]any{
+						"channel": "semantic_load",
+						"error":   err.Error(),
+					})
+				} else {
 					for _, e := range loaded {
 						addEntry(e)
 					}

@@ -2,7 +2,9 @@ package seahorse
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/sipeed/picoclaw/pkg/logger"
 )
@@ -120,43 +122,16 @@ func runSchema(db *sql.DB) error {
 		`CREATE INDEX IF NOT EXISTS idx_summary_parents_parent ON summary_parents(parent_summary_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_summary_messages_message ON summary_messages(message_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_context_items_conv ON context_items(conversation_id, ordinal)`,
-
-		// Drop old triggers before creating new ones so existing DBs get updated bodies.
-		// (CREATE TRIGGER IF NOT EXISTS does NOT replace an existing trigger body.)
-		`DROP TRIGGER IF EXISTS summaries_ai`,
-		`DROP TRIGGER IF EXISTS summaries_ad`,
-		`DROP TRIGGER IF EXISTS summaries_au`,
-		`DROP TRIGGER IF EXISTS messages_ai`,
-		`DROP TRIGGER IF EXISTS messages_ad`,
-		`DROP TRIGGER IF EXISTS messages_au`,
-
-		// FTS5 triggers to keep summaries_fts in sync with summaries table
-		`CREATE TRIGGER summaries_ai AFTER INSERT ON summaries BEGIN
-			INSERT INTO summaries_fts (summary_id, content) VALUES (new.summary_id, new.content);
-		END`,
-		`CREATE TRIGGER summaries_ad AFTER DELETE ON summaries BEGIN
-			DELETE FROM summaries_fts WHERE summary_id = old.summary_id;
-		END`,
-		`CREATE TRIGGER summaries_au AFTER UPDATE OF content ON summaries BEGIN
-			DELETE FROM summaries_fts WHERE summary_id = old.summary_id;
-			INSERT INTO summaries_fts (summary_id, content) VALUES (new.summary_id, new.content);
-		END`,
-
-		// FTS5 triggers to keep messages_fts in sync with messages table
-		`CREATE TRIGGER messages_ai AFTER INSERT ON messages BEGIN
-			INSERT INTO messages_fts (message_id, content) VALUES (new.message_id, new.content);
-		END`,
-		`CREATE TRIGGER messages_ad AFTER DELETE ON messages BEGIN
-			DELETE FROM messages_fts WHERE message_id = old.message_id;
-		END`,
-		`CREATE TRIGGER messages_au AFTER UPDATE OF content ON messages BEGIN
-			DELETE FROM messages_fts WHERE message_id = old.message_id;
-			INSERT INTO messages_fts (message_id, content) VALUES (new.message_id, new.content);
-		END`,
 	}
 
 	for _, s := range stmts {
 		if _, err := db.Exec(s); err != nil {
+			return err
+		}
+	}
+
+	for _, trg := range fts5Triggers() {
+		if err := ensureTrigger(db, trg.name, trg.sql); err != nil {
 			return err
 		}
 	}
@@ -168,6 +143,86 @@ func runSchema(db *sql.DB) error {
 		return err
 	}
 	return nil
+}
+
+type fts5Trigger struct {
+	name string
+	sql  string
+}
+
+// fts5Triggers keeps summaries_fts and messages_fts in sync with their source
+// tables.
+func fts5Triggers() []fts5Trigger {
+	return []fts5Trigger{
+		{
+			name: "summaries_ai",
+			sql: `CREATE TRIGGER IF NOT EXISTS summaries_ai AFTER INSERT ON summaries BEGIN
+				INSERT INTO summaries_fts (summary_id, content) VALUES (new.summary_id, new.content);
+			END`,
+		},
+		{
+			name: "summaries_ad",
+			sql: `CREATE TRIGGER IF NOT EXISTS summaries_ad AFTER DELETE ON summaries BEGIN
+				DELETE FROM summaries_fts WHERE summary_id = old.summary_id;
+			END`,
+		},
+		{
+			name: "summaries_au",
+			sql: `CREATE TRIGGER IF NOT EXISTS summaries_au AFTER UPDATE OF content ON summaries BEGIN
+				DELETE FROM summaries_fts WHERE summary_id = old.summary_id;
+				INSERT INTO summaries_fts (summary_id, content) VALUES (new.summary_id, new.content);
+			END`,
+		},
+		{
+			name: "messages_ai",
+			sql: `CREATE TRIGGER IF NOT EXISTS messages_ai AFTER INSERT ON messages BEGIN
+				INSERT INTO messages_fts (message_id, content) VALUES (new.message_id, new.content);
+			END`,
+		},
+		{
+			name: "messages_ad",
+			sql: `CREATE TRIGGER IF NOT EXISTS messages_ad AFTER DELETE ON messages BEGIN
+				DELETE FROM messages_fts WHERE message_id = old.message_id;
+			END`,
+		},
+		{
+			name: "messages_au",
+			sql: `CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE OF content ON messages BEGIN
+				DELETE FROM messages_fts WHERE message_id = old.message_id;
+				INSERT INTO messages_fts (message_id, content) VALUES (new.message_id, new.content);
+			END`,
+		},
+	}
+}
+
+// ensureTrigger creates an FTS trigger only when it is missing or its stored
+// body differs from the expected definition. Normal Open does not drop
+// triggers, so concurrent readers never observe a window without them.
+func ensureTrigger(db *sql.DB, name, createSQL string) error {
+	var existing string
+	err := db.QueryRow(
+		`SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?`, name,
+	).Scan(&existing)
+	if err == nil && normalizeTriggerSQL(existing) == normalizeTriggerSQL(createSQL) {
+		return nil
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("check trigger %s: %w", name, err)
+	}
+	if err == nil {
+		if _, err := db.Exec(`DROP TRIGGER IF EXISTS ` + name); err != nil {
+			return fmt.Errorf("drop outdated trigger %s: %w", name, err)
+		}
+	}
+	if _, err := db.Exec(createSQL); err != nil {
+		return fmt.Errorf("create trigger %s: %w", name, err)
+	}
+	return nil
+}
+
+func normalizeTriggerSQL(sqlText string) string {
+	normalized := strings.Join(strings.Fields(sqlText), " ")
+	return strings.Replace(normalized, "CREATE TRIGGER IF NOT EXISTS ", "CREATE TRIGGER ", 1)
 }
 
 func ensureMessagesReasoningContentColumn(db *sql.DB) error {

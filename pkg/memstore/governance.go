@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
 // Inspect returns the evidence chain for one memory: sources, relations,
@@ -433,6 +435,10 @@ func (s *Store) forgetAtRevision(
 	if err := s.ledger.MarkApplied(ctx, intent.Seq, s.revision.Load()); err != nil {
 		// The obligation is journaled and the main DB is clean; a retry of
 		// MarkApplied during recovery will finish the bookkeeping.
+		logger.WarnCF("memstore", "forget ledger mark applied failed", map[string]any{
+			"seq":   intent.Seq,
+			"error": err.Error(),
+		})
 		return preview, nil
 	}
 	return preview, nil
