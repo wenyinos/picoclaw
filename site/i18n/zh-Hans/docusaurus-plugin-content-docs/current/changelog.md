@@ -5,7 +5,18 @@ title: 更新日志
 
 # 更新日志
 
-## 1.2.6（当前稳定版）
+## 1.2.7（当前稳定版）
+
+1.2.7 新增 Agnes Image 2.5 Flash 图片渠道、生成前 LLM 提示词润色、独立图片缓存与手动清理、TeleAI 短语音 ASR + MiMo ASR、代码审计整改与聊天列表虚拟化。主库 Schema 保持 **v4**、配置 Schema 保持 **v3**，旧 `config.json` 可直接加载；唯一新增依赖是前端 `@tanstack/react-virtual@^3.15.4`。
+
+- `generate_image` 支持两个可切换 Provider：`teleai`（Xing-Image2.0，异步轮询）与 `agnes`（`agnes-image-2.5-flash`，同步 `POST https://apihub.agnes-ai.cn/v1/images/generations`，尺寸档位 `1K`–`4K` 默认 `2K`，`extra_body.response_format` 支持 URL 或 Base64）。后台「工具 → 图片生成」增加 Provider 下拉与尺寸档位。
+- 调用图片 Provider 前，`generate_image` 先用当前 Agent 文本模型执行一次无工具快速润色，识别并展开简短需求中的对象/人物/概念为具体视觉特征（20 秒超时、600 tokens、归一化并截断到 2000 字符）；失败自动回退原始提示词。
+- 生成图片使用独立 `generate-image-*` 缓存前缀；「工具 → 图片生成 → 图片缓存 → 清理图片缓存」（`POST /api/tools/image-cache/clean`）只删除超过 1 分钟的普通 `generate-image-*` 图片，不触碰 `send-image-*`、`tts-*.mp3`、目录和符号链接。
+- `transcribe_audio` 改为 TeleAI 短语音识别 2202011（`ffmpeg` 解码 16 kHz/16 bit/单声道 PCM，按 60 秒切片，不需要公网媒体桥），并新增可切换的 MiMo ASR（`mimo-v2.5-asr`，OpenAI 兼容 `input_audio` data URL，wav/mp3 直传，`language` 支持 `auto`/`zh`/`en`）。语音设置在「语音 → 语音识别」卡片；工具页媒体设置只保留图片生成。
+- 代码审计整改：`pinned_core` 的 realm/layer 守卫与 boundary supersede fail-closed、`/reload` 未配置 token 返回 503、`/health` 仅认证请求返回 PID、配置更新与 `.security.yml` 严格未知字段校验、`sanitizeSessionKey` 拒绝 `.`/`..`、日志目录/文件权限收紧、解压权限归一、Docker compose 非 root、CI 审计与权限修复、Cron 保存失败恢复调度、PID 临时文件唯一化、HTTP 重试请求安全重放，以及此前被吞错误改为记录日志。
+- 前端：聊天消息列表接入 `@tanstack/react-virtual`（先过滤可见消息、动态测高、加载更早消息按索引锚定），并补齐剩余五语言硬编码文案。
+
+## 1.2.6（上一稳定版）
 
 1.2.6 新增两个可选的媒体工具，默认接入 TeleAI：`generate_image`（Xing-Image2.0）与 `transcribe_audio`（Xing-Audio4.0）。主库 Schema 保持 **v4**、配置 Schema 保持 **v3**，旧 `config.json` 可直接加载，未新增 Go/前端依赖。
 

@@ -1,6 +1,6 @@
 {
   "homepage.badge": {
-    "message": "v1.2.6 · 当前稳定版"
+    "message": "v1.2.7 · 当前稳定版"
   },
   "homepage.title": {
     "message": "PicoClaw"
@@ -30,10 +30,10 @@
     "message": "版本重点"
   },
   "release.title": {
-    "message": "1.2.6 新特性"
+    "message": "1.2.7 新特性"
   },
   "release.subtitle": {
-    "message": "1.2.6 新增可选的 generate_image（TeleAI Xing-Image2.0）与 transcribe_audio（TeleAI Xing-Audio4.0）工具，默认禁用且仅私聊；后台「媒体与语音」可编辑 Provider 配置，凭据保存在 .security.yml，本地音频经 30 分钟签名路由转写。主库 Schema v4、配置 Schema v3 保持不变，无需数据库迁移，旧 config.json 可直接加载。"
+    "message": "1.2.7 新增 Agnes Image 2.5 Flash 图片渠道、生成前 LLM 提示词润色、独立图片缓存清理、TeleAI 短语音 ASR 与 MiMo ASR、代码审计整改与聊天列表虚拟化。主库 Schema v4、配置 Schema v3 保持不变，无需数据库迁移，旧 config.json 可直接加载。"
   },
   "release.matrix-media.title": {
     "message": "Matrix 加密媒体"
@@ -279,7 +279,7 @@
     "message": "项目链接"
   },
   "community.body": {
-    "message": "本站文档对应 wenyinos/picoclaw fork 的 1.2.6 版本。上游项目为 sipeed/picoclaw。"
+    "message": "本站文档对应 wenyinos/picoclaw fork 的 1.2.7 版本。上游项目为 sipeed/picoclaw。"
   },
   "community.issues": {
     "message": "问题反馈"
@@ -674,28 +674,28 @@
     "message": "新增可选的 `run_program` 工具，用 argv 数组执行 allowlist 程序，不经过 shell；`exec` 仍是私聊 shell 维护脚本入口。"
   },
   "release.backup-verified.title": {
-    "message": "图片生成"
+    "message": "Agnes 图片渠道"
   },
   "release.backup-verified.body": {
-    "message": "generate_image 通过 TeleAI Xing-Image2.0 一次生成 1-4 张图片，支持 7 种宽高比与 4 档质量；默认关闭且仅私聊。Provider 地址、路径、模型、Task ID 与超时均可在后台「媒体与语音」修改。"
+    "message": "generate_image 可在 TeleAI Xing-Image2.0 与 Agnes Image 2.5 Flash（POST apihub.agnes-ai.cn/v1/images/generations，尺寸 1K-4K 默认 2K）之间切换；Provider、尺寸、路径、模型与超时均可在后台图片生成页修改。"
   },
   "release.full-migration.title": {
-    "message": "语音识别"
+    "message": "提示词润色"
   },
   "release.full-migration.body": {
-    "message": "transcribe_audio 通过 TeleAI Xing-Audio4.0 转写公网音频 URL 或 workspace 内音频文件，支持热词、智能润色、说话人分离与方言翻译；启用后入站自动转写优先使用该显式 Provider，同时保留旧 voice.model_name 路径。"
+    "message": "生成前 generate_image 调用当前 Agent 文本模型执行一次无工具快速改写，把鹈鹕、秦始皇等实体展开为具体外形、场景、光线与风格；失败自动回退原始提示词。"
   },
   "release.restore-safety.title": {
-    "message": "凭据与本地媒体桥"
+    "message": "图片缓存与语音"
   },
   "release.restore-safety.body": {
-    "message": "API Key 与 App ID 保存在 .security.yml，GET 仅返回 api_key_set/app_id_set。配置 public_base_url 后本地音频通过随机 30 分钟有效的 /api/asr-media/{token} 暴露；默认总超时 600 秒（60-1800）。"
+    "message": "生成图片使用独立 generate-image-* 缓存，可在「工具 → 图片生成」清理超过 1 分钟的普通文件，不影响 send-image-* 与 TTS；transcribe_audio 使用 TeleAI 短语音 2202011 或可切换的 MiMo ASR（mimo-v2.5-asr），在语音页配置。"
   },
   "release.backup-policy.title": {
-    "message": "边界保持不变"
+    "message": "审计整改与聊天界面"
   },
   "release.backup-policy.body": {
-    "message": "两个工具默认关闭且仅私聊，未配置凭据时卡片显示 requires_image_provider / requires_asr_provider；流式 ASR 暂未接线。主库 Schema v4、配置 Schema v3 不变，未新增 Go/前端依赖。"
+    "message": "安全与可靠性修复包括 pinned_core realm/layer 守卫、reload 与 boundary supersede fail-closed、/health PID 仅认证返回、严格配置校验、非 root Docker 与 CI 门禁；聊天列表使用 @tanstack/react-virtual 虚拟化。"
   },
   "release.silk.title": {
     "message": "SILK 语音条"

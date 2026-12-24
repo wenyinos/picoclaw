@@ -11,9 +11,9 @@ PicoClaw is a self-hosted personal AI assistant written in Go. It runs on a lapt
 home server or a small board, connects to the chat apps you already use, executes
 tools, and keeps a workspace you own.
 
-This documentation follows the **`wenyinos/picoclaw` fork** at release **1.2.6**. The
+This documentation follows the **`wenyinos/picoclaw` fork** at release **1.2.7**. The
 upstream project is [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw). The fork's
-0.7–1.2.6 version numbers are an independent release line and do not correspond to
+0.7–1.2.7 version numbers are an independent release line and do not correspond to
 upstream tags; upstream's latest release is v0.3.1.
 
 `dsh-im` refers to the IM channel plugin for DeepSeek Harness (DSH), an external
@@ -22,7 +22,7 @@ target; dsh-im is not a PicoClaw runtime dependency.
 
 ## Why this fork
 
-The 0.7–1.2.6 lines turn the memory V4 foundation into a governed, fail-closed memory
+The 0.7–1.2.7 lines turn the memory V4 foundation into a governed, fail-closed memory
 system and add the dsh-im IM capability surface:
 
 | Area | What you get |
@@ -35,6 +35,14 @@ system and add the dsh-im IM capability surface:
 | 🖥️ **Companion dashboard** | `/memory` provides overview, search, review, relationship/persona editing, settings, Database maintenance and the 0.7.26 upgrade wizard. |
 | 📦 **Portable workspace** | Relative paths, `memory.db` + `forget-ledger.db` as a pair, no machine-specific absolute paths. |
 | 💾 **Backup and migration** | Verified memory archives and full-installation archives with queued restores, rollback copies and post-restore health. |
+
+## What's new in 1.2.7
+
+1.2.7 adds the Agnes Image 2.5 Flash image provider, LLM prompt refinement before generation, separate generated-image cache cleanup, TeleAI short ASR plus MiMo ASR, code-audit remediation and a virtualized chat message list, while keeping the 1.2.6 media tools and 1.2.5 CLI tools (memory schema **v4**, config schema **v3**, no migration, existing `config.json` loads directly).
+
+- **Image generation** — `generate_image` supports selectable `teleai` (Xing-Image2.0) and `agnes` (`agnes-image-2.5-flash`, synchronous `POST https://apihub.agnes-ai.cn/v1/images/generations`, size tiers `1K`–`4K`). Before generation the agent text model refines the prompt (resolving entities and expanding a brief request into a detailed visual prompt); failures fall back to the original prompt. Outputs use `generate-image-*` and can be cleaned from **Tools → Image Generation → Image cache**.
+- **Speech recognition** — `transcribe_audio` uses TeleAI short ASR (2202011) with ffmpeg-decoded 60-second PCM chunks and no public media bridge, or selectable MiMo ASR (`mimo-v2.5-asr`). Both are configured on the **Voice → Speech recognition** card.
+- **Code audit remediation & frontend** — pinned_core realm/layer guard, boundary supersede fail-closed, `/reload` fail-closed, `/health` PID only for authenticated requests, strict config/security validation, non-root Docker, CI gates, virtualized chat list (`@tanstack/react-virtual`) and complete five-language strings.
 
 ## What's new in 1.2.6
 

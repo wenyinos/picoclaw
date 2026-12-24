@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '1.2.6',
+    value: '1.2.7',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -35,30 +35,30 @@ const releaseHighlights = [
   {
     number: '01',
     titleId: 'release.backup-verified.title',
-    title: 'Image generation',
+    title: 'Agnes image provider',
     bodyId: 'release.backup-verified.body',
-    body: 'generate_image creates 1-4 images via TeleAI Xing-Image2.0 with 7 aspect ratios and 4 quality tiers, disabled by default and private-only. Provider base URL, paths, model, task ID and timeouts are editable on the dashboard Media & Speech page.',
+    body: 'generate_image can switch between TeleAI Xing-Image2.0 and Agnes Image 2.5 Flash (POST apihub.agnes-ai.cn/v1/images/generations, size tiers 1K-4K, default 2K). Provider, size, paths, model and timeouts stay editable on the dashboard Image Generation page.',
   },
   {
     number: '02',
     titleId: 'release.full-migration.title',
-    title: 'Speech transcription',
+    title: 'Prompt refinement',
     bodyId: 'release.full-migration.body',
-    body: 'transcribe_audio converts public audio URLs or workspace files to text via TeleAI Xing-Audio4.0, with hotwords, smart polish, speaker separation and dialect translation. It prefers the explicit provider for inbound auto-transcription while keeping legacy voice.model_name ASR.',
+    body: 'Before generation, generate_image asks the current agent text model for a fast tool-free rewrite that resolves entities such as a pelican or Qin Shi Huang into concrete visual detail, scene, lighting and style. Failures fall back to the original prompt.',
   },
   {
     number: '03',
     titleId: 'release.restore-safety.title',
-    title: 'Credentials & local bridge',
+    title: 'Image cache & speech',
     bodyId: 'release.restore-safety.body',
-    body: 'API keys and App IDs stay in .security.yml; GET returns only api_key_set/app_id_set. Local audio is exposed through a random 30-minute /api/asr-media/{token} route when public_base_url is configured. Default total timeout is 600s (60-1800).',
+    body: 'Generated images use a separate generate-image-* cache removable from Tools > Image Generation (files older than one minute, leaving send-image-* and TTS untouched). transcribe_audio uses TeleAI short ASR 2202011 or selectable MiMo ASR (mimo-v2.5-asr) on the Voice page.',
   },
   {
     number: '04',
     titleId: 'release.backup-policy.title',
-    title: 'Boundaries unchanged',
+    title: 'Audit remediation & chat UI',
     bodyId: 'release.backup-policy.body',
-    body: 'Both tools are disabled by default and private-only, with blocked states requires_image_provider / requires_asr_provider until a key is configured. Streaming ASR is not wired yet. Schema v4/config v3 stay unchanged with no new Go or frontend dependencies.',
+    body: 'Security and reliability fixes include pinned_core realm/layer guards, fail-closed reload and boundary supersede, authenticated-only health PID, strict config validation, non-root Docker and CI gates. The chat list is virtualized with @tanstack/react-virtual.',
   },
 ];
 
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 1.2.6: optional generate_image (TeleAI Xing-Image2.0) and transcribe_audio (TeleAI Xing-Audio4.0) tools, disabled by default and private-only, with editable provider settings in the dashboard, .security.yml credentials, 600s default timeout and a signed local-audio bridge; plus the 1.2.5 CLI tools and 1.2.0 security/performance baseline. Schema v4 and config schema v3 unchanged."
+      description="PicoClaw 1.2.7: Agnes Image 2.5 Flash and TeleAI image providers, LLM prompt refinement before generation, separate generate-image cache cleanup, TeleAI short ASR and MiMo ASR, code-audit remediation and a virtualized chat list. Schema v4 and config schema v3 unchanged."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v1.2.6 · Current stable</Translate>
+            <Translate id="homepage.badge">v1.2.7 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,18 +251,15 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 1.2.6</Translate>
+                <Translate id="release.title">New in 1.2.7</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  1.2.6 adds optional generate_image and transcribe_audio
-                  tools backed by TeleAI Xing-Image2.0 and Xing-Audio4.0. Both
-                  are disabled by default and private-only; provider settings
-                  stay editable in the dashboard, credentials live in
-                  .security.yml, and local audio transcription uses a
-                  short-lived signed bridge. Memory schema v4 and config schema
-                  v3 are unchanged; no migration is required and existing
-                  config.json files load directly.
+                  1.2.7 adds the Agnes Image 2.5 Flash image provider, LLM prompt
+                  refinement before generation, separate image cache cleanup,
+                  TeleAI short ASR and MiMo ASR, code-audit remediation and a
+                  virtualized chat list. Memory schema v4 and config schema v3
+                  are unchanged; no migration is required.
                 </Translate>
               </p>
             </div>
@@ -369,7 +366,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 1.2.6 release. The upstream project is sipeed/picoclaw.
+                the 1.2.7 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

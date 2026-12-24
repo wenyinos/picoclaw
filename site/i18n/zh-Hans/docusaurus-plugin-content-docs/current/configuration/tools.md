@@ -214,6 +214,8 @@ SerpAPI 同时支持网页搜索（Google 引擎）和图片搜索（Google Imag
 
 凭据（`api_key`、可选 `app_id`）应保存在 `.security.yml`，不得写入 `config.json`。默认预置 `teleai`（异步 Xing-Image2.0）与 `agnes`（`agnes-image-2.5-flash`，同步 `POST https://apihub.agnes-ai.cn/v1/images/generations`）两个 Profile。生成图片使用 `generate-image-*` 缓存前缀；「工具 → 图片生成 → 图片缓存 → 清理图片缓存」（`POST /api/tools/image-cache/clean`）仅删除超过一分钟的普通 `generate-image-*` 图片文件，不影响 `send-image-*` 与 `tts-*.mp3`。
 
+`generate_image` 在调用图片 Provider 前会请求当前 Agent 文本模型做一次无工具快速润色：识别并展开简短需求中的实体为具体视觉特征（20 秒超时、600 tokens 上限、归一化并截断至 2000 字符），失败自动回退原始提示词；无需额外配置。
+
 ### 语音识别（`transcribe_audio`）
 
 | 配置项 | 类型 | 默认值 | 说明 |

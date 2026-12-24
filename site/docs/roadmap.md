@@ -5,11 +5,19 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 1.2.6 from what is explicitly not wired. A
+This page separates what is shipped in 1.2.7 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
 capability added since 0.9.15 is opt-in and off by default. `dsh-im` is the IM channel
 plugin for DeepSeek Harness (DSH), an external project; its 5.13.0 channel surface is
 the parity target, not a runtime dependency.
+
+## Shipped in 1.2.7
+
+- **Agnes image provider & prompt refinement**: `generate_image` selects between `teleai` (Xing-Image2.0) and `agnes` (`agnes-image-2.5-flash`, synchronous `POST https://apihub.agnes-ai.cn/v1/images/generations`, size `1K`–`4K`), and asks the agent text model to resolve entities and expand the prompt before generating (fallback to the original prompt on failure).
+- **Image cache cleanup**: generated images use `generate-image-*`; **Tools → Image Generation → Image cache** (`POST /api/tools/image-cache/clean`) removes regular files older than one minute without touching `send-image-*` or `tts-*.mp3`.
+- **Speech recognition**: TeleAI short ASR (2202011, ffmpeg-decoded 60s PCM chunks, no public media bridge) plus selectable MiMo ASR (`mimo-v2.5-asr`), configured on **Voice → Speech recognition**.
+- **Code-audit remediation & frontend**: pinned_core realm/layer guard, boundary supersede fail-closed, `/reload` fail-closed, `/health` PID only for authenticated requests, strict config/security validation, non-root Docker, CI fixes, virtualized chat list (`@tanstack/react-virtual`) and five-locale strings.
+- Schema v4 and config schema v3 unchanged; no migration.
 
 ## Shipped in 1.2.6
 

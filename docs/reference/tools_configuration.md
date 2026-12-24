@@ -265,6 +265,8 @@ Provider profile fields (`tools.generate_image.providers.<id>`):
 
 Two profiles are pre-configured: `teleai` (asynchronous Xing-Image2.0, submit + poll + file base URL) and `agnes` (`agnes-image-2.5-flash`, synchronous `POST https://apihub.agnes-ai.cn/v1/images/generations` using `size` + `ratio` and `extra_body.response_format`). Select one with `active_provider`.
 
+Before calling the image provider, the agent runtime refines the `prompt` with one fast, tool-free call to the agent's current text model: it identifies entities referenced in a brief request (for example a pelican or Qin Shi Huang) and expands them into concrete visual features, scene, composition, lighting and style while preserving the user's original intent. The call has a 20-second budget and 600-token cap; the result is normalized, capped at 2000 characters, and falls back to the raw prompt on any failure. The refinement uses the current agent text model and requires no extra configuration.
+
 Credentials (`api_key`, optional `app_id`) are never written to `config.json`. They live in `.security.yml` (0600). Because `tools` is YAML-inline in the config structure, the security file uses top-level tool keys rather than a nested `tools:` mapping:
 
 ```yaml

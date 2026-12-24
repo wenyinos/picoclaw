@@ -95,7 +95,7 @@ setup.
 3. Click **Run**. PicoClaw will be downloaded and installed on the device, and the PicoClaw Web UI will start.
 
    Installer behavior:
-   - Defaults to release `v1.2.6`; pass `--version vX.Y.Z` to choose another
+   - Defaults to release `v1.2.7`; pass `--version vX.Y.Z` to choose another
      release tag, and `--action uninstall` to remove the installation and
      `/root/.picoclaw`.
    - Downloads the release asset and `checksums.txt` from `wenyinos/picoclaw` and

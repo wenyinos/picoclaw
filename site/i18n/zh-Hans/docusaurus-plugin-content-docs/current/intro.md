@@ -9,8 +9,8 @@ slug: /
 
 PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记本、家庭服务器或小板上，接入你常用的聊天应用，执行工具，并维护一个属于你的 workspace。
 
-本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.2.6** 版本。上游项目为
-[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。本 fork 的 0.7–1.2.6
+本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.2.7** 版本。上游项目为
+[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。本 fork 的 0.7–1.2.7
 版本号属于独立发布线，与上游 tag 不对应；上游最新 release 为 v0.3.1。
 
 `dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目。1.0.0 以其
@@ -18,7 +18,7 @@ PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记
 
 ## 这个分支的重点
 
-0.7–1.2.6 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统，并补齐 dsh-im 的
+0.7–1.2.7 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统，并补齐 dsh-im 的
 IM 能力面：
 
 | 领域 | 能力 |
@@ -31,6 +31,14 @@ IM 能力面：
 | 🖥️ **陪伴控制台** | `/memory` 提供总览、搜索、复核、关系/人设编辑、设置、数据库维护以及 0.7.26 升级向导。 |
 | 📦 **可迁移 workspace** | 相对路径、成对迁移 `memory.db` + `forget-ledger.db`，不写入机器相关绝对路径。 |
 | 💾 **备份与迁移** | 经过校验的记忆/整机归档，排队还原、回滚副本与恢复后健康检查。 |
+
+## 1.2.7 新特性
+
+1.2.7 新增 Agnes Image 2.5 Flash 图片渠道、生成前 LLM 提示词润色、独立图片缓存清理、TeleAI 短语音 ASR 与 MiMo ASR、代码审计整改与聊天列表虚拟化，并保留 1.2.6 媒体工具和 1.2.5 CLI 工具（主库 Schema v4、配置 Schema v3，无需迁移，旧 `config.json` 可直接加载）。
+
+- **图片生成**：`generate_image` 支持 `teleai`（Xing-Image2.0）与 `agnes`（`agnes-image-2.5-flash`，同步 `POST https://apihub.agnes-ai.cn/v1/images/generations`，尺寸档位 `1K`–`4K`）切换；生成前由当前 Agent 文本模型润色提示词（识别并展开对象/人物/概念），失败回退原词。产物使用 `generate-image-*` 前缀，可在「工具 → 图片生成 → 图片缓存」手动清理。
+- **语音识别**：`transcribe_audio` 使用 TeleAI 短语音 2202011（ffmpeg 解码 60 秒 PCM 切片，不需要公网媒体桥），也可切换到 MiMo ASR（`mimo-v2.5-asr`）；两者都在「语音 → 语音识别」卡片配置。
+- **审计整改与前端**：pinned_core realm/layer 守卫、boundary supersede fail-closed、`/reload` fail-closed、`/health` PID 仅认证返回、配置/安全文件严格校验、Docker 非 root、CI 门禁、聊天列表虚拟化（`@tanstack/react-virtual`）与五语言文案补齐。
 
 ## 1.2.6 新特性
 

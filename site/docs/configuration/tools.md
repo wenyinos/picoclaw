@@ -214,6 +214,8 @@ The `generate_image` and `transcribe_audio` tools are disabled by default and de
 
 Credentials (`api_key`, optional `app_id`) belong in `.security.yml`, never in `config.json`. Two profiles are pre-configured: `teleai` (asynchronous Xing-Image2.0) and `agnes` (`agnes-image-2.5-flash`, synchronous `POST https://apihub.agnes-ai.cn/v1/images/generations`). Generated images use the `generate-image-*` cache prefix; **Tools → Image Generation → Image cache → Clean image cache** (`POST /api/tools/image-cache/clean`) removes regular `generate-image-*` image files older than one minute without touching `send-image-*` or `tts-*.mp3`.
 
+Before calling the image provider, `generate_image` asks the agent's text model for a fast, tool-free prompt refinement that resolves unfamiliar entities and expands a brief request into visual detail (20s timeout, 600-token cap, normalized and capped at 2000 characters, falling back to the original prompt on failure). The active model is the agent's current text model; no extra configuration is required.
+
 ### Speech recognition (`transcribe_audio`)
 
 | Config | Type | Default | Description |

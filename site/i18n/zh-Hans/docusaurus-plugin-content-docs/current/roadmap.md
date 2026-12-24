@@ -5,7 +5,15 @@ title: 路线图与边界
 
 # 路线图与边界
 
-本页区分 1.2.6 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 起的记忆能力全部为 opt-in、默认关闭。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；其 5.13.0 渠道能力面是对齐目标，不是运行时依赖。
+本页区分 1.2.7 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 起的记忆能力全部为 opt-in、默认关闭。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；其 5.13.0 渠道能力面是对齐目标，不是运行时依赖。
+
+## 1.2.7 已交付
+
+- **Agnes 图片渠道与提示词润色**：`generate_image` 在 `teleai`（Xing-Image2.0）与 `agnes`（`agnes-image-2.5-flash`，同步 `POST https://apihub.agnes-ai.cn/v1/images/generations`，尺寸 `1K`–`4K`）之间切换；生成前由 Agent 文本模型识别实体并展开提示词，失败回退原词。
+- **图片缓存清理**：生成图片使用 `generate-image-*`；「工具 → 图片生成 → 图片缓存」（`POST /api/tools/image-cache/clean`）删除超过 1 分钟的普通文件，不影响 `send-image-*` 与 `tts-*.mp3`。
+- **语音识别**：TeleAI 短语音 2202011（ffmpeg 解码 60 秒 PCM 切片，无需公网媒体桥）与可切换 MiMo ASR（`mimo-v2.5-asr`），在「语音 → 语音识别」配置。
+- **代码审计整改与前端**：pinned_core realm/layer 守卫、boundary supersede fail-closed、`/reload` fail-closed、`/health` PID 仅认证返回、配置/安全文件严格校验、Docker 非 root、CI 修复、聊天列表虚拟化（`@tanstack/react-virtual`）与五语言文案。
+- 主库 Schema v4、配置 Schema v3 不变，无需迁移。
 
 ## 1.2.6 已交付
 

@@ -1,5 +1,39 @@
 # 变更日志
 
+## v1.2.7
+
+1.2.7 新增 Agnes Image 2.5 Flash 图片渠道与 LLM 提示词润色、图片缓存独立清理，语音识别切换为 TeleAI 短语音 2202011 并新增 MiMo ASR，同时合入代码审计整改与聊天列表虚拟化。主库 Schema 保持 v4、配置 Schema 保持 v3，无需数据库迁移；旧 `config.json` 可直接加载，未删除或重命名任何已发布 JSON 配置字段；前端新增 `@tanstack/react-virtual`。完整说明见 [1.2.7 发布说明](docs/releases/v1.2.7.md)。
+
+### 图片生成与缓存
+
+- **Agnes 渠道**：新增 `agnes` Provider（`POST https://apihub.agnes-ai.cn/v1/images/generations`，模型 `agnes-image-2.5-flash`，`size` 支持 `1K`/`2K`/`3K`/`4K` 默认 `2K`，映射 8 种宽高比，`extra_body.response_format` 返回 URL/Base64），与 TeleAI 并列并通过 `active_provider` 切换；后台「工具 → 图片生成」增加 Provider 下拉与尺寸档位。
+- **提示词润色**：`generate_image` 在生成前用当前 Agent 文本模型执行一次无工具快速调用，把简短需求中的对象/人物/概念展开为具体视觉特征、构图、光线、风格；20 秒超时、最多 600 tokens、结果归一化并截断到 2000 字符；失败或空响应自动回退原始提示词并记录警告。
+- **图片缓存清理**：生成图片使用独立 `generate-image-*` 前缀；新增 `POST /api/tools/image-cache/clean` 与「工具 → 图片生成 → 图片缓存 → 清理图片缓存」卡片，只删除超过 1 分钟的普通 `generate-image-*` 图片，不影响 `send-image-*`、`tts-*.mp3`、目录和符号链接；后台孤儿清理覆盖两类图片前缀。
+
+### 语音识别
+
+- TeleAI 识别切换到同步短语音接口 2202011（`POST /aipaas/voice/v1/asr/short`），本地音频经 `ffmpeg` 解码为 16 kHz/16 bit/单声道 PCM 并按 60 秒切片以 Base64 提交；移除 `/api/asr-media/{token}` 公网媒体桥与 `public_base_url` 依赖。
+- 新增 `mimo` Provider（`mimo-v2.5-asr`，OpenAI 兼容 `input_audio` data URL，wav/mp3 直传，其他格式转 wav，`language` 支持 `auto`/`zh`/`en`），并在「语音 → 语音识别」卡片与 TeleAI 切换；工具页「媒体与语音」收窄为「图片生成」。
+
+### 代码审计整改与前端
+
+- 记忆与安全：`pinned_core` 的 `realm`/`layer` 变更需可信 Force；supersede 目标不可读时 fail-closed，并拒绝指向 boundary 的普通 Add/自动标量替换；`/reload` 未配置 token 返回 503；`/health` 仅向有效 Bearer 请求返回 PID；配置更新复用未知字段校验，`.security.yml` 拒绝未知顶层键；`sanitizeSessionKey` 拒绝 `.`/`..`；日志目录 0700/文件 0600；解压权限归一 0644/0755。
+- 可靠性与可观测性：检索通道/账本 MarkApplied/媒体发送/ROLLBACK 失败改为记录日志；重试 sleep 支持 context 取消；HTTP 重试请求安全重放并关闭被拒绝响应体；Cron 保存失败恢复 schedule；PID 临时文件唯一化并 fsync；`error_classifier`、上下文错误识别与 Seahorse FTS 触发器重建收紧。
+- CI/Docker：PR/Release 移除 `pnpm audit` 的 `continue-on-error`，补显式权限与 secrets；TOS 回滚失败不再忽略；compose 默认非 root（`PICOCLAW_UID`/`PICOCLAW_GID` 1000:1000），数据目录迁移到 `/home/picoclaw/.picoclaw`。
+- 前端：聊天消息列表接入 `@tanstack/react-virtual`（先过滤可见消息、动态测高、按索引锚定加载更早消息）；五语言文案补齐。剩余未处理审计项见 `docs/design/code-audit-remediation-followup.zh.md`。
+
+### 升级
+
+- 主库 Schema v4、配置 Schema v3 不变，无需数据库迁移；既有 `config.json` 直接加载。
+- 在「工具 → 图片生成」填写 TeleAI 或 Agnes API Key 后启用 `generate_image`；在「语音 → 语音识别」选择 TeleAI 或 MiMo 并填写 API Key 后启用 `transcribe_audio`；本地/入站转写需安装 `ffmpeg`。
+- 图片提示词润色复用当前 Agent 文本模型，不额外配置 Key；失败自动回退原词。
+
+### 验证
+
+- Go 构建、`go vet`、受影响包测试与 `golangci-lint --new-from-rev=v1.2.6` 通过。
+- 前端 `pnpm run test`（36 用例）、`pnpm run lint`（0 error，1 条 React Compiler 已知 warning）、`pnpm run format`、`pnpm run build` 通过。
+- `make lint-docs`、文档检查与站点构建通过；Agnes `apihub.agnes-ai.cn` URL/Base64 返回、TeleAI 短语音与 MiMo ASR 真实接口冒烟通过。
+
 ## v1.2.6
 
 1.2.6 新增可选的图片生成与语音识别工具，默认接入 TeleAI（天翼 AI）Xing-Image2.0 与 Xing-Audio4.0；后台新增「媒体与语音」配置页，渠道、模型、超时等均可修改。主库 Schema 保持 v4、配置 Schema 保持 v3，无需数据库迁移；旧 `config.json` 可直接加载，未删除或重命名任何已发布 JSON 配置字段，未新增 Go/前端依赖或 SILK 出站。完整说明见 [1.2.6 发布说明](docs/releases/v1.2.6.md)。

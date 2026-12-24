@@ -228,6 +228,8 @@ Provider 配置字段（`tools.generate_image.providers.<id>`）：
 
 默认预置两个 Provider：`teleai`（异步 Xing-Image2.0，提交 + 轮询 + 文件前缀）与 `agnes`（`agnes-image-2.5-flash`，同步 `POST https://apihub.agnes-ai.cn/v1/images/generations`，使用 `size` + `ratio` 与 `extra_body.response_format`），通过 `active_provider` 切换。
 
+调用图片 Provider 前，Agent 运行时会先用当前 Agent 文本模型执行一次快速、无工具的提示词润色：识别简短需求中提到的实体（例如鹈鹕、秦始皇）并展开为具体的外形特征、场景、构图、光线与风格，同时保留用户原始意图。该调用限定 20 秒 / 600 tokens，结果会归一化并截断至 2000 字符，失败时自动回退原始提示词；无需额外配置。
+
 凭据（`api_key`、可选 `app_id`）不会写入 `config.json`，而是保存到 `.security.yml`（0600）。由于 `tools` 在配置结构中是 YAML inline，安全文件使用顶层工具键而非嵌套的 `tools:`：
 
 ```yaml

@@ -5,7 +5,18 @@ title: Changelog
 
 # Changelog
 
-## 1.2.6 — current stable
+## 1.2.7 — current stable
+
+1.2.7 adds the Agnes Image 2.5 Flash provider, LLM prompt refinement before image generation, a separate generated-image cache with manual cleanup, TeleAI short ASR plus MiMo ASR, code-audit remediation and virtualized chat rendering. Memory schema stays **v4**, config schema stays **v3**, existing `config.json` files load directly, and the only new dependency is the frontend `@tanstack/react-virtual@^3.15.4`.
+
+- `generate_image` now supports two selectable providers: `teleai` (Xing-Image2.0, async poll) and `agnes` (`agnes-image-2.5-flash`, synchronous `POST https://apihub.agnes-ai.cn/v1/images/generations` with size tiers `1K`–`4K`, default `2K`, and `extra_body.response_format` URL or Base64). The dashboard **Tools → Image Generation** page adds a provider selector and size field.
+- Before calling the image provider, `generate_image` asks the current agent text model for a fast, tool-free prompt refinement that resolves unfamiliar entities and expands brief requests into visual detail (20s timeout, 600 tokens, normalized and capped at 2000 characters), falling back to the original prompt on failure.
+- Generated images use their own `generate-image-*` cache prefix. **Tools → Image Generation → Image cache → Clean image cache** (`POST /api/tools/image-cache/clean`) removes regular `generate-image-*` images older than one minute without touching `send-image-*`, `tts-*.mp3`, directories or symlinks.
+- `transcribe_audio` now uses TeleAI short speech recognition (2202011) with `ffmpeg`-decoded 16 kHz/16-bit/mono PCM in 60-second chunks and no public media bridge, and adds selectable MiMo ASR (`mimo-v2.5-asr`, OpenAI-compatible `input_audio` data URL with wav/mp3 passthrough and `language` `auto`/`zh`/`en`). Speech settings live on **Voice → Speech recognition**; the Tools media tab now only configures image generation.
+- Code-audit remediation: `pinned_core` realm/layer guard and fail-closed boundary supersede, `/reload` returns 503 without a configured token, `/health` exposes PID only to authenticated callers, strict unknown-field validation for config updates and `.security.yml`, `sanitizeSessionKey` rejects `.`/`..`, log directory/file mode hardening, normalized archive modes, non-root Docker compose runtime, CI audit/permission fixes, Cron save-failure schedule restore, unique PID temp files, request-safe HTTP retries, and logging of previously swallowed errors.
+- Frontend: the chat message list is virtualized with `@tanstack/react-virtual` (filtering before virtualization, measured dynamic heights, index-anchored older-message prepend) and remaining hardcoded strings are localized across all five UI locales.
+
+## 1.2.6 — previous stable
 
 1.2.6 adds two opt-in media tools backed by TeleAI: `generate_image` (Xing-Image2.0) and `transcribe_audio` (Xing-Audio4.0). Memory schema stays **v4**, config schema stays **v3**, existing `config.json` files load directly, and no Go/frontend dependencies were added.
 
