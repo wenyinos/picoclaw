@@ -358,10 +358,6 @@ func (m *Manager) StartAll(ctx context.Context) error {
 		}
 
 		sort.Strings(failedNames)
-		if len(failedStarts) == 0 {
-			return fmt.Errorf("failed to start any enabled channels")
-		}
-
 		logger.ErrorCF("channels", "All enabled channels failed to start", map[string]any{
 			"failed":          len(failedNames),
 			"total":           len(m.channels),
@@ -582,6 +578,7 @@ func (m *Manager) StopAll(ctx context.Context) error {
 	}
 
 	// Stop all channels after workers have drained or been accounted for.
+	var stopErrs []error
 	for name, channel := range channels {
 		logger.InfoCF("channels", "Stopping channel", map[string]any{
 			"channel": name,
@@ -591,6 +588,7 @@ func (m *Manager) StopAll(ctx context.Context) error {
 				"channel": name,
 				"error":   err.Error(),
 			})
+			stopErrs = append(stopErrs, fmt.Errorf("stop channel %s: %w", name, err))
 			continue
 		}
 		m.publishChannelEvent(
@@ -602,6 +600,9 @@ func (m *Manager) StopAll(ctx context.Context) error {
 		)
 	}
 
+	if len(stopErrs) > 0 {
+		return fmt.Errorf("errors stopping channels: %w", errors.Join(stopErrs...))
+	}
 	logger.InfoC("channels", "All channels stopped")
 	return nil
 }

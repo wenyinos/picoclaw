@@ -208,7 +208,12 @@ func (m *Manager) runMediaWorker(ctx context.Context, name string, w *channelWor
 			if !ok {
 				return
 			}
-			_, _ = m.sendMediaWithRetry(ctx, name, w, msg)
+			if _, sendErr := m.sendMediaWithRetry(ctx, name, w, msg); sendErr != nil {
+				logger.WarnCF("channels", "Media message delivery failed", map[string]any{
+					"channel": name,
+					"error":   sendErr.Error(),
+				})
+			}
 		case <-ctx.Done():
 			return
 		}

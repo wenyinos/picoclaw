@@ -313,19 +313,16 @@ func (s *FileMediaStore) cleanExpiredOrphans(match func(string) bool) int {
 		return 0
 	}
 
-	var toRemove []string
-	s.mu.RLock()
+	removed := 0
 	for _, path := range candidates {
-		if state, registered := s.pathStates[path]; registered && state.refCount > 0 {
+		s.mu.Lock()
+		state, registered := s.pathStates[path]
+		if registered && state.refCount > 0 {
+			s.mu.Unlock()
 			continue
 		}
-		toRemove = append(toRemove, path)
-	}
-	s.mu.RUnlock()
-
-	removed := 0
-	for _, path := range toRemove {
 		if err := os.Remove(path); err != nil {
+			s.mu.Unlock()
 			if !os.IsNotExist(err) {
 				logger.WarnCF("media", "orphan cleanup: failed to remove file", map[string]any{
 					"error": err.Error(),
@@ -333,6 +330,7 @@ func (s *FileMediaStore) cleanExpiredOrphans(match func(string) bool) int {
 			}
 			continue
 		}
+		s.mu.Unlock()
 		removed++
 	}
 	return removed

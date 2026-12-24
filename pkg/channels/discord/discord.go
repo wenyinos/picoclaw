@@ -28,7 +28,8 @@ import (
 )
 
 const (
-	sendTimeout = 10 * time.Second
+	discordMaxUploadBytes int64 = 25 << 20
+	sendTimeout                 = 10 * time.Second
 )
 
 var (
@@ -314,6 +315,21 @@ func (c *DiscordChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMes
 			continue
 		}
 
+		info, statErr := os.Stat(localPath)
+		if statErr != nil {
+			logger.ErrorCF("discord", "Failed to stat media file", map[string]any{
+				"path":  localPath,
+				"error": statErr.Error(),
+			})
+			continue
+		}
+		if info.Size() > discordMaxUploadBytes {
+			logger.WarnCF("discord", "Media file exceeds Discord upload limit", map[string]any{
+				"path": localPath,
+				"size": info.Size(),
+			})
+			continue
+		}
 		file, err := os.Open(localPath)
 		if err != nil {
 			logger.ErrorCF("discord", "Failed to open media file", map[string]any{
