@@ -20,30 +20,62 @@ func shouldRetry(statusCode int) bool {
 		statusCode >= 500
 }
 
+// DoRequestWithRetry retries idempotent requests on retryable status codes.
+// Non-GET/HEAD requests with a body are only retried when the request can be
+// replayed via GetBody; otherwise a single attempt is made. The returned
+// response body is owned by the caller, including after retries are exhausted.
 func DoRequestWithRetry(client *http.Client, req *http.Request) (*http.Response, error) {
+	if client == nil || req == nil {
+		return nil, fmt.Errorf("utils: nil client or request")
+	}
+
+	attempts := maxRetries
+	hasBody := req.Body != nil && req.Body != http.NoBody
+	if req.Method != http.MethodGet && req.Method != http.MethodHead && hasBody && req.GetBody == nil {
+		attempts = 1
+	}
+
 	var resp *http.Response
 	var err error
 
-	for i := range maxRetries {
-		if i > 0 && resp != nil {
+	for i := range attempts {
+		attemptReq := req
+		if i > 0 && hasBody && req.GetBody != nil {
+			body, bodyErr := req.GetBody()
+			if bodyErr != nil {
+				return nil, fmt.Errorf("utils: rebuild request body: %w", bodyErr)
+			}
+			attemptReq = req.Clone(req.Context())
+			attemptReq.Body = body
+		}
+
+		resp, err = client.Do(attemptReq)
+		if err != nil {
+			if resp != nil {
+				_ = resp.Body.Close()
+				resp = nil
+			}
+			if i == attempts-1 {
+				return nil, err
+			}
+		} else if resp == nil {
+			return nil, fmt.Errorf("utils: nil response without error")
+		} else if resp.StatusCode == http.StatusOK || !shouldRetry(resp.StatusCode) {
+			return resp, nil
+		} else if i == attempts-1 {
+			return resp, nil
+		} else {
+			delay := retryDelayForAttempt(resp, i)
 			_ = resp.Body.Close()
+			resp = nil
+			if err = sleepWithCtx(req.Context(), delay); err != nil {
+				return nil, fmt.Errorf("failed to sleep: %w", err)
+			}
+			continue
 		}
 
-		resp, err = client.Do(req)
-		if err == nil {
-			if resp.StatusCode == http.StatusOK {
-				break
-			}
-			if !shouldRetry(resp.StatusCode) {
-				break
-			}
-		}
-
-		if i < maxRetries-1 {
+		if i < attempts-1 {
 			if err = sleepWithCtx(req.Context(), retryDelayForAttempt(resp, i)); err != nil {
-				if resp != nil {
-					_ = resp.Body.Close()
-				}
 				return nil, fmt.Errorf("failed to sleep: %w", err)
 			}
 		}
