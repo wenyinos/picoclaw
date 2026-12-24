@@ -547,7 +547,7 @@ func extractZip(archivePath, destDir string) error {
 		if err != nil {
 			return err
 		}
-		mode := (f.Mode() & 0o777) | 0o600
+		mode := safeExtractFileMode(f.Mode())
 		out, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode)
 		if err != nil {
 			_ = rc.Close()
@@ -628,7 +628,7 @@ func extractTarFromReader(tr *tar.Reader, destDir string) error {
 			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 				return err
 			}
-			mode := (os.FileMode(hdr.Mode) & 0o777) | 0o600
+			mode := safeExtractFileMode(os.FileMode(hdr.Mode))
 			out, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode)
 			if err != nil {
 				return err
@@ -687,4 +687,14 @@ func findBinaryInDir(dir, programName string) (string, error) {
 		return "", fmt.Errorf("binary %q not found in archive", programName)
 	}
 	return found, nil
+}
+
+// safeExtractFileMode normalizes archive-provided permissions: symlinks are
+// already rejected; strip setuid/setgid/sticky and group/other write bits, and
+// keep only a generic executable bit.
+func safeExtractFileMode(original os.FileMode) os.FileMode {
+	if original&0o111 != 0 {
+		return 0o755
+	}
+	return 0o644
 }

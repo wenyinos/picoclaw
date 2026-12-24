@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"weak"
@@ -90,6 +91,10 @@ func loadSecurityConfig(cfg *Config, securityPath string) error {
 				skillsNode = valNode
 			}
 		}
+	}
+
+	if err := rejectUnknownSecurityTopLevelKeys(&rootNode, securityPath); err != nil {
+		return err
 	}
 
 	// Decode non-channel fields from the already-parsed node tree.
@@ -452,4 +457,48 @@ func isSensitiveEnvKey(key string) bool {
 		}
 	}
 	return false
+}
+
+// allowedSecurityTopLevelKeys lists the top-level keys that the security
+// projection (.security.yml) may legitimately contain. ToolsConfig is inlined
+// into Config, so its yaml-tagged sections appear at the root.
+var allowedSecurityTopLevelKeys = map[string]struct{}{
+	"channel_list":     {},
+	"channels":         {},
+	"model_list":       {},
+	"voice":            {},
+	"web":              {},
+	"skills":           {},
+	"generate_image":   {},
+	"transcribe_audio": {},
+}
+
+// rejectUnknownSecurityTopLevelKeys fails closed on unknown top-level keys in
+// .security.yml so typos in credential sections are surfaced instead of being
+// silently ignored. Nested provider keys remain flexible because provider maps
+// are user-defined.
+func rejectUnknownSecurityTopLevelKeys(rootNode *yaml.Node, securityPath string) error {
+	if rootNode == nil || len(rootNode.Content) == 0 || rootNode.Content[0] == nil {
+		return nil
+	}
+	doc := rootNode.Content[0]
+	if doc.Kind != yaml.MappingNode {
+		return nil
+	}
+	var unknown []string
+	for i := 0; i+1 < len(doc.Content); i += 2 {
+		key := strings.TrimSpace(doc.Content[i].Value)
+		if key == "" {
+			continue
+		}
+		if _, ok := allowedSecurityTopLevelKeys[key]; !ok {
+			unknown = append(unknown, key)
+		}
+	}
+	if len(unknown) == 0 {
+		return nil
+	}
+	sort.Strings(unknown)
+	return fmt.Errorf("security config %s contains unknown top-level field(s): %s",
+		securityPath, strings.Join(unknown, ", "))
 }

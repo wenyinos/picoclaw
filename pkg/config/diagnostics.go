@@ -15,6 +15,38 @@ import (
 
 var jsonFieldTypeMapCache sync.Map // map[reflect.Type]map[string]reflect.Type
 
+// ValidateConfigJSON checks raw JSON against the Config struct for unknown
+// fields using the same rules as LoadConfig. Channel entries are excluded
+// because channels accept both nested "settings" and channel-specific flat
+// keys, which are validated by the channel decoder itself.
+func ValidateConfigJSON(data []byte) error {
+	var raw any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return fmt.Errorf("config.json: %w", err)
+	}
+	// Strip channel bodies and legacy model_list api_key before unknown-field
+	// validation: channels accept flat/nested channel-specific keys, and legacy
+	// payloads use model_list[].api_key (merged into api_keys during loading).
+	if obj, ok := raw.(map[string]any); ok {
+		for _, key := range []string{"channel_list", "channels"} {
+			delete(obj, key)
+		}
+		if models, ok := obj["model_list"].([]any); ok {
+			for _, item := range models {
+				if m, ok := item.(map[string]any); ok {
+					delete(m, "api_key")
+				}
+			}
+		}
+	}
+	unknown := collectUnknownJSONFields(raw, reflect.TypeOf(Config{}), "")
+	if len(unknown) == 0 {
+		return nil
+	}
+	sort.Strings(unknown)
+	return fmt.Errorf("config.json contains unknown field(s): %s", strings.Join(unknown, ", "))
+}
+
 func decodeJSONWithDiagnostics(data []byte, target any, label string) error {
 	var raw any
 	if err := json.Unmarshal(data, &raw); err != nil {

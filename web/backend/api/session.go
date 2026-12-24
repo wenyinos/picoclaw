@@ -96,6 +96,9 @@ func sanitizeSessionKey(key string) string {
 	key = strings.ReplaceAll(key, ":", "_")
 	key = strings.ReplaceAll(key, "/", "_")
 	key = strings.ReplaceAll(key, "\\", "_")
+	if key == "" || key == "." || key == ".." {
+		return "_"
+	}
 	return key
 }
 

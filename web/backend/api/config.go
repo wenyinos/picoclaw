@@ -70,6 +70,10 @@ func (h *Handler) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("Invalid JSON: %v", err), http.StatusBadRequest)
 		return
 	}
+	if err = normalizeLegacyChannelsKey(raw); err != nil {
+		http.Error(w, fmt.Sprintf("Invalid channel array field: %v", err), http.StatusBadRequest)
+		return
+	}
 	if err = normalizeChannelArrayFields(raw); err != nil {
 		http.Error(w, fmt.Sprintf("Invalid channel array field: %v", err), http.StatusBadRequest)
 		return
@@ -77,6 +81,10 @@ func (h *Handler) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 	normalizedBody, err := json.Marshal(raw)
 	if err != nil {
 		http.Error(w, "Failed to normalize config payload", http.StatusBadRequest)
+		return
+	}
+	if err = config.ValidateConfigJSON(normalizedBody); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	var cfg config.Config
@@ -155,6 +163,10 @@ func (h *Handler) handlePatchConfig(w http.ResponseWriter, r *http.Request) {
 	var patch map[string]any
 	if err = json.Unmarshal(patchBody, &patch); err != nil {
 		http.Error(w, fmt.Sprintf("Invalid JSON: %v", err), http.StatusBadRequest)
+		return
+	}
+	if err = validatePatchUnknownFields(patch); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 
@@ -922,4 +934,35 @@ func applySecureStringsToStruct(rv reflect.Value, rawMap map[string]any) {
 			}
 		}
 	}
+}
+
+// normalizeLegacyChannelsKey renames the legacy "channels" key to "channel_list"
+// so legacy PUT payloads keep working under strict unknown-field validation.
+func normalizeLegacyChannelsKey(raw map[string]any) error {
+	channels, hasChannels := raw["channels"]
+	if !hasChannels {
+		return nil
+	}
+	if _, hasList := raw["channel_list"]; !hasList {
+		raw["channel_list"] = channels
+	}
+	delete(raw, "channels")
+	return nil
+}
+
+// validatePatchUnknownFields validates an RFC 7396 merge patch after applying
+// the legacy channels alias; only keys present in config.Config are accepted.
+func validatePatchUnknownFields(patch map[string]any) error {
+	normalized := make(map[string]any, len(patch))
+	for k, v := range patch {
+		normalized[k] = v
+	}
+	if err := normalizeLegacyChannelsKey(normalized); err != nil {
+		return err
+	}
+	data, err := json.Marshal(normalized)
+	if err != nil {
+		return err
+	}
+	return config.ValidateConfigJSON(data)
 }

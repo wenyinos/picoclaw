@@ -91,7 +91,7 @@ func loadConfigWithLock(path string, migratedCfg **Config, takeReadLock bool) (*
 		return nil, e
 	}
 	if len(data) <= 10 {
-		logger.Warn(fmt.Sprintf("content is [%s]", string(data)))
+		logger.Warn("config file is too short; using default config")
 		return DefaultConfig(), nil
 	}
 
