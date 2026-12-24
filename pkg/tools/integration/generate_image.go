@@ -22,24 +22,26 @@ import (
 )
 
 const (
-	generateImageDownloadTimeout = 120 * time.Second
-	generateImagePromptTimeout   = 20 * time.Second
-	generateImagePromptMaxRunes  = 2000
-	generateImageMaxCount        = 4
+	generateImageDownloadTimeout     = 120 * time.Second
+	generateImagePromptTimeout       = 20 * time.Second
+	generateImagePromptNotifyTimeout = 10 * time.Second
+	generateImagePromptMaxRunes      = 2000
+	generateImageMaxCount            = 4
 )
 
 // GenerateImageTool generates images from a text prompt through the configured
 // provider, stores them in the workspace media cache, and sends them to the
 // active chat.
 type GenerateImageTool struct {
-	workspace     string
-	maxFileSize   int
-	mediaStore    media.MediaStore
-	channelGate   func(channel string) error
-	provider      imagegen.Provider
-	promptRefiner func(ctx context.Context, prompt string) (string, error)
-	client        *http.Client
-	downloadWait  time.Duration
+	workspace      string
+	maxFileSize    int
+	mediaStore     media.MediaStore
+	channelGate    func(channel string) error
+	provider       imagegen.Provider
+	promptRefiner  func(ctx context.Context, prompt string) (string, error)
+	promptNotifier func(ctx context.Context, channel, chatID, content string) error
+	client         *http.Client
+	downloadWait   time.Duration
 }
 
 // NewGenerateImageTool creates the image generation tool. The HTTP client is
@@ -131,6 +133,14 @@ func (t *GenerateImageTool) SetPromptRefiner(
 	t.promptRefiner = refiner
 }
 
+// SetPromptNotifier installs the host callback used to send the image prompt
+// back to the originating chat before calling the image generation provider.
+func (t *GenerateImageTool) SetPromptNotifier(
+	notifier func(ctx context.Context, channel, chatID, content string) error,
+) {
+	t.promptNotifier = notifier
+}
+
 func (t *GenerateImageTool) Execute(ctx context.Context, args map[string]any) *ToolResult {
 	if t.provider == nil {
 		return ErrorResult("image generation provider is not configured")
@@ -184,6 +194,7 @@ func (t *GenerateImageTool) Execute(ctx context.Context, args map[string]any) *T
 	}
 
 	effectivePrompt := t.refinePrompt(ctx, prompt)
+	t.notifyPrompt(ctx, channel, chatID, effectivePrompt)
 	refs, err := t.provider.Generate(ctx, imagegen.Request{
 		Prompt:      effectivePrompt,
 		Count:       count,
@@ -267,6 +278,23 @@ func (t *GenerateImageTool) refinePrompt(ctx context.Context, prompt string) str
 		return prompt
 	}
 	return refined
+}
+
+func (t *GenerateImageTool) notifyPrompt(ctx context.Context, channel, chatID, prompt string) {
+	if t.promptNotifier == nil || strings.TrimSpace(channel) == "" ||
+		strings.TrimSpace(chatID) == "" || strings.TrimSpace(prompt) == "" {
+		return
+	}
+	notifyCtx, cancel := context.WithTimeout(ctx, generateImagePromptNotifyTimeout)
+	defer cancel()
+	content := "正在生成图片，提示词：\n" + prompt
+	if err := t.promptNotifier(notifyCtx, channel, chatID, content); err != nil {
+		logger.WarnCF("generate-image", "failed to send image prompt preview", map[string]any{
+			"channel": channel,
+			"chat_id": chatID,
+			"error":   err.Error(),
+		})
+	}
 }
 
 func normalizeImagePrompt(prompt string) string {

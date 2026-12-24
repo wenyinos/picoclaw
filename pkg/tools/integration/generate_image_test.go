@@ -16,14 +16,18 @@ import (
 )
 
 type fakeImageGenProvider struct {
-	refs []string
-	err  error
-	got  imagegen.Request
+	refs       []string
+	err        error
+	got        imagegen.Request
+	onGenerate func()
 }
 
 func (f *fakeImageGenProvider) Name() string { return "fake-image" }
 
 func (f *fakeImageGenProvider) Generate(_ context.Context, req imagegen.Request) ([]string, error) {
+	if f.onGenerate != nil {
+		f.onGenerate()
+	}
 	f.got = req
 	if f.err != nil {
 		return nil, f.err
@@ -263,5 +267,98 @@ func TestGenerateImageNormalizesRefinedPrompt(t *testing.T) {
 	}
 	if runes := []rune(provider.got.Prompt); len(runes) > generateImagePromptMaxRunes {
 		t.Fatalf("prompt runes = %d, want <= %d", len(runes), generateImagePromptMaxRunes)
+	}
+}
+
+func TestGenerateImageNotifiesRefinedPromptBeforeGeneration(t *testing.T) {
+	img := encodeTestImage(t, "png")
+	dataURI := "data:image/png;base64," + base64.StdEncoding.EncodeToString(img)
+	var events []string
+	var gotChannel, gotChatID, gotContent string
+	provider := &fakeImageGenProvider{
+		refs: []string{dataURI},
+		onGenerate: func() {
+			events = append(events, "generate")
+		},
+	}
+	tool, _ := newGenerateImageTestTool(t, provider)
+	tool.SetPromptRefiner(func(context.Context, string) (string, error) {
+		return "  一只白色大鹈鹕背着秦始皇\n电影级写实  ", nil
+	})
+	tool.SetPromptNotifier(func(_ context.Context, channel, chatID, content string) error {
+		events = append(events, "notify")
+		gotChannel = channel
+		gotChatID = chatID
+		gotContent = content
+		return nil
+	})
+
+	ctx := WithToolContext(context.Background(), "pico", "chat-1")
+	result := tool.Execute(ctx, map[string]any{"prompt": "画鹈鹕骑秦始皇"})
+	if result.IsError {
+		t.Fatalf("Execute error: %s", result.ForLLM)
+	}
+	if !result.ResponseHandled || len(result.Media) != 1 {
+		t.Fatalf("unexpected result: handled=%v media=%d", result.ResponseHandled, len(result.Media))
+	}
+	if len(events) != 2 || events[0] != "notify" || events[1] != "generate" {
+		t.Fatalf("events = %v, want [notify generate]", events)
+	}
+	if gotChannel != "pico" || gotChatID != "chat-1" {
+		t.Fatalf("notify target = %s:%s, want pico:chat-1", gotChannel, gotChatID)
+	}
+	wantContent := "正在生成图片，提示词：\n一只白色大鹈鹕背着秦始皇 电影级写实"
+	if gotContent != wantContent {
+		t.Fatalf("notify content = %q, want %q", gotContent, wantContent)
+	}
+}
+
+func TestGenerateImageNotifiesOriginalPromptOnRefineFailure(t *testing.T) {
+	img := encodeTestImage(t, "png")
+	dataURI := "data:image/png;base64," + base64.StdEncoding.EncodeToString(img)
+	provider := &fakeImageGenProvider{refs: []string{dataURI}}
+	tool, _ := newGenerateImageTestTool(t, provider)
+	tool.SetPromptRefiner(func(context.Context, string) (string, error) {
+		return "", fmt.Errorf("refiner unavailable")
+	})
+	var gotContent string
+	tool.SetPromptNotifier(func(_ context.Context, _, _, content string) error {
+		gotContent = content
+		return nil
+	})
+
+	ctx := WithToolContext(context.Background(), "pico", "chat-1")
+	result := tool.Execute(ctx, map[string]any{"prompt": "画一只橘猫"})
+	if result.IsError {
+		t.Fatalf("Execute error: %s", result.ForLLM)
+	}
+	wantContent := "正在生成图片，提示词：\n画一只橘猫"
+	if gotContent != wantContent {
+		t.Fatalf("notify content = %q, want %q", gotContent, wantContent)
+	}
+	if provider.got.Prompt != "画一只橘猫" {
+		t.Fatalf("provider prompt = %q, want original prompt", provider.got.Prompt)
+	}
+}
+
+func TestGenerateImageContinuesWhenPromptNotifyFails(t *testing.T) {
+	img := encodeTestImage(t, "png")
+	dataURI := "data:image/png;base64," + base64.StdEncoding.EncodeToString(img)
+	provider := &fakeImageGenProvider{refs: []string{dataURI}}
+	tool, _ := newGenerateImageTestTool(t, provider)
+	tool.SetPromptNotifier(func(context.Context, string, string, string) error {
+		return fmt.Errorf("channel busy")
+	})
+
+	ctx := WithToolContext(context.Background(), "pico", "chat-1")
+	result := tool.Execute(ctx, map[string]any{"prompt": "画一只橘猫"})
+	if result.IsError {
+		t.Fatalf("Execute should succeed despite notify failure, got: %s", result.ForLLM)
+	}
+	if len(result.Media) != 1 {
+		t.Fatalf("media refs = %d, want 1", len(result.Media))
+	}
+	if provider.got.Prompt != "画一只橘猫" {
+		t.Fatalf("provider prompt = %q, want 画一只橘猫", provider.got.Prompt)
 	}
 }

@@ -469,6 +469,7 @@ func registerSharedTools(
 					generateImageTool.SetPromptRefiner(func(ctx context.Context, prompt string) (string, error) {
 						return generateImagePrompt(ctx, agent.Provider, agent.Model, prompt)
 					})
+					generateImageTool.SetPromptNotifier(al.sendImagePromptNotice)
 					agent.Tools.Register(generateImageTool)
 				}
 			}
@@ -672,6 +673,49 @@ func (al *AgentLoop) sendLoginNotification(ctx context.Context, channel, chatID,
 		return al.channelManager.SendMessage(ctx, msg)
 	}
 	return al.bus.PublishOutbound(ctx, msg)
+}
+
+// sendImagePromptNotice delivers the image prompt back to the originating chat
+// before the image generation provider runs so the user does not wait blindly.
+func (al *AgentLoop) sendImagePromptNotice(
+	ctx context.Context,
+	channel, chatID, content string,
+) error {
+	if al == nil || strings.TrimSpace(channel) == "" || strings.TrimSpace(chatID) == "" ||
+		strings.TrimSpace(content) == "" {
+		return fmt.Errorf("image prompt notice target is incomplete")
+	}
+	content = GuardAssistantText(content, al.botLanguage())
+	if strings.TrimSpace(content) == "" {
+		return nil
+	}
+	replyToMessageID := tools.ToolReplyToMessageID(ctx)
+	outboundCtx := bus.NewOutboundContext(channel, chatID, replyToMessageID)
+	if chatKind := tools.ToolChatKind(ctx); chatKind != "" {
+		outboundCtx.ChatType = normalizeDirectChatType(chatKind)
+	}
+	outboundAgentID, outboundSessionKey, outboundScope := outboundTurnMetadata(
+		tools.ToolAgentID(ctx),
+		tools.ToolSessionKey(ctx),
+		tools.ToolSessionScope(ctx),
+	)
+	msg := bus.OutboundMessage{
+		Channel:          channel,
+		ChatID:           chatID,
+		Context:          outboundCtx,
+		AgentID:          outboundAgentID,
+		SessionKey:       outboundSessionKey,
+		Scope:            outboundScope,
+		Content:          content,
+		ReplyToMessageID: replyToMessageID,
+	}
+	if al.channelManager != nil {
+		return al.channelManager.SendMessage(ctx, msg)
+	}
+	if al.bus != nil {
+		return al.bus.PublishOutbound(ctx, msg)
+	}
+	return fmt.Errorf("outbound delivery is not configured")
 }
 
 // voiceChannelGate applies the trusted channel-level checks for voice output.
