@@ -443,10 +443,10 @@ func buildAndInsertEntryTx(
 // the replacement. Pinned entries can only be replaced through Correct.
 func resolveSupersededID(ctx context.Context, tx *sql.Tx, in AddInput, now int64) (string, string, error) {
 	if id := strings.TrimSpace(in.SupersedesID); id != "" {
-		var status, domainID string
+		var status, domainID, layer string
 		var pinned int
-		if err := tx.QueryRowContext(ctx, `SELECT status, pinned_core, domain_id FROM entries WHERE id=?`, id).
-			Scan(&status, &pinned, &domainID); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT status, pinned_core, domain_id, layer FROM entries WHERE id=?`, id).
+			Scan(&status, &pinned, &domainID, &layer); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return "", "", fmt.Errorf("memstore: supersedes target %q not found", id)
 			}
@@ -457,6 +457,11 @@ func resolveSupersededID(ctx context.Context, tx *sql.Tx, in AddInput, now int64
 		}
 		if status != StatusActive {
 			return "", "", fmt.Errorf("memstore: supersedes target %q is not active", id)
+		}
+		// Correct already passed its Force approval gate in CorrectAtRevision;
+		// plain Add writes cannot supersede a boundary rule directly.
+		if normalizeLayer(layer) == LayerBoundary && !in.Force {
+			return "", "", ErrBoundaryProposalRequired
 		}
 		if pinned == 1 && !in.Force {
 			return "", "", fmt.Errorf("memstore: entry %q is pinned_core, use memory.correct with force", id)
@@ -479,13 +484,13 @@ func resolveSupersededID(ctx context.Context, tx *sql.Tx, in AddInput, now int64
 		return "", "", nil
 	}
 
-	var oldID, oldValue string
+	var oldID, oldValue, oldLayer string
 	var oldPinned int
 	err := tx.QueryRowContext(ctx,
-		`SELECT id, value, pinned_core FROM entries
+		`SELECT id, value, pinned_core, layer FROM entries
 		 WHERE status='active' AND domain_id=? AND realm=? AND subject=? AND predicate=? AND facet=?
 		 ORDER BY updated_at DESC LIMIT 1`,
-		in.DomainID, in.Realm, in.Subject, in.Predicate, in.Facet).Scan(&oldID, &oldValue, &oldPinned)
+		in.DomainID, in.Realm, in.Subject, in.Predicate, in.Facet).Scan(&oldID, &oldValue, &oldPinned, &oldLayer)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", nil
 	}
@@ -494,6 +499,10 @@ func resolveSupersededID(ctx context.Context, tx *sql.Tx, in AddInput, now int64
 	}
 	if Normalize(oldValue) == Normalize(in.Value) {
 		return "", "", nil
+	}
+	// A boundary rule is never replaced by an automatic profile conflict.
+	if normalizeLayer(oldLayer) == LayerBoundary {
+		return "", "", ErrBoundaryProposalRequired
 	}
 	if oldPinned == 1 {
 		return "", oldID, nil
@@ -596,6 +605,10 @@ func (s *Store) Update(ctx context.Context, id string, in AddInput) (*Entry, err
 			return nil, fmt.Errorf("memstore: entry %q is pinned_core; audience changes need explicit approval", id)
 		case in.Scope != "" && in.Scope != old.Scope:
 			return nil, fmt.Errorf("memstore: entry %q is pinned_core; scope changes need explicit approval", id)
+		case in.Realm != "" && normalizeRealm(in.Realm) != old.Realm:
+			return nil, fmt.Errorf("memstore: entry %q is pinned_core; realm changes need explicit approval", id)
+		case in.Layer != "" && normalizeLayer(in.Layer) != old.Layer:
+			return nil, fmt.Errorf("memstore: entry %q is pinned_core; layer changes need explicit approval", id)
 		case in.ForceStatus != "" && in.ForceStatus != old.Status:
 			return nil, fmt.Errorf("memstore: entry %q is pinned_core; status changes need explicit approval", id)
 		}

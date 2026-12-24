@@ -126,8 +126,12 @@ func (svc *MemoryService) Add(ctx context.Context, mc MemoryContext, in AddInput
 	// it with an ordinary memory. Boundary replacements must go through the
 	// proposal path even when the new row's layer is not boundary.
 	if mc.Purpose == PurposeChat && strings.TrimSpace(in.SupersedesID) != "" {
-		if target, err := svc.store.Get(ctx, in.SupersedesID); err == nil &&
-			target.Layer == LayerBoundary &&
+		target, err := svc.store.Get(ctx, in.SupersedesID)
+		if err != nil {
+			return &AddResult{Action: "blocked_policy"},
+				fmt.Errorf("memstore: supersedes target cannot be verified: %w", err)
+		}
+		if target.Layer == LayerBoundary &&
 			(target.DomainID == "" || target.DomainID == mc.DomainID) {
 			return &AddResult{Action: "blocked_policy"}, ErrBoundaryProposalRequired
 		}
