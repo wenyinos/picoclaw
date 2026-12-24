@@ -35,26 +35,33 @@ RUN npm install -g agent-browser && \
     npx playwright install chromium && \
     chmod -R o+rx $PLAYWRIGHT_BROWSERS_PATH
 
-# Install uv
-RUN curl -LsSf https://astral.sh/uv/install.sh | sh && \
-  ln -s /root/.local/bin/uv /usr/local/bin/uv && \
-  ln -s /root/.local/bin/uvx /usr/local/bin/uvx && \
+# Install uv into a shared path so non-root runtime users can run it
+RUN curl -LsSf https://astral.sh/uv/install.sh | UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh && \
+  test -x /usr/local/bin/uv && \
+  test -x /usr/local/bin/uvx && \
   uv --version
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD wget -q --spider http://localhost:18790/health || exit 1
 
+# Runtime non-root users (compose `user:`) keep data under /home/picoclaw.
+ENV HOME=/home/picoclaw \
+    PICOCLAW_HOME=/home/picoclaw/.picoclaw
+
 # Copy binary
 COPY --from=builder /src/build/picoclaw /usr/local/bin/picoclaw
 
 # Run onboard to create initial directories and config
-RUN /usr/local/bin/picoclaw onboard
+RUN mkdir -p /home/picoclaw && \
+    /usr/local/bin/picoclaw onboard
 
 # Copy default workspace
-COPY workspace/ /root/.picoclaw/workspace/
+COPY workspace/ /home/picoclaw/.picoclaw/workspace/
 
-VOLUME /root/.picoclaw/workspace
+RUN chown -R 1000:1000 /home/picoclaw
+
+VOLUME /home/picoclaw/.picoclaw/workspace
 
 ENTRYPOINT ["picoclaw"]
 CMD ["gateway"]

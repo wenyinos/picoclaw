@@ -1,3 +1,7 @@
+# Runtime services run as a non-root UID/GID (default 1000:1000; override with
+# PICOCLAW_UID / PICOCLAW_GID). Config and named volumes must be accessible to
+# that UID; for existing host config run `sudo chown -R 1000:1000 ../config`,
+# and existing named volumes may need `chown -R 1000:1000` from a root container.
 services:
   # ─────────────────────────────────────────────
   # PicoClaw Agent (one-shot query) - Full MCP Support
@@ -8,12 +12,15 @@ services:
       context: ..
       dockerfile: docker/Dockerfile.full
     container_name: picoclaw-agent-full
+    user: "${PICOCLAW_UID:-1000}:${PICOCLAW_GID:-1000}"
     profiles:
       - agent
+    environment:
+      - NPM_CONFIG_CACHE=/home/picoclaw/.npm
     volumes:
-      - ../config/config.json:/root/.picoclaw/config.json:ro
-      - picoclaw-workspace:/root/.picoclaw/workspace
-      - picoclaw-npm-cache:/root/.npm # npm cache for faster MCP server installs
+      - ../config/config.json:/home/picoclaw/.picoclaw/config.json:ro
+      - picoclaw-workspace:/home/picoclaw/.picoclaw/workspace
+      - picoclaw-npm-cache:/home/picoclaw/.npm # npm cache for faster MCP server installs
     entrypoint: ["picoclaw", "agent"]
     stdin_open: true
     tty: true
@@ -27,16 +34,19 @@ services:
       context: ..
       dockerfile: docker/Dockerfile.full
     container_name: picoclaw-gateway-full
+    user: "${PICOCLAW_UID:-1000}:${PICOCLAW_GID:-1000}"
     restart: unless-stopped
     profiles:
       - gateway
+    environment:
+      - NPM_CONFIG_CACHE=/home/picoclaw/.npm
     volumes:
       # Configuration file
-      - ../config/config.json:/root/.picoclaw/config.json:ro
+      - ../config/config.json:/home/picoclaw/.picoclaw/config.json:ro
       # Persistent workspace (sessions, memory, logs)
-      - picoclaw-workspace:/root/.picoclaw/workspace
+      - picoclaw-workspace:/home/picoclaw/.picoclaw/workspace
       # NPM cache for faster MCP server installs
-      - picoclaw-npm-cache:/root/.npm
+      - picoclaw-npm-cache:/home/picoclaw/.npm
     command: ["gateway"]
 
 volumes:

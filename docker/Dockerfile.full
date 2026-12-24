@@ -28,17 +28,23 @@ RUN apk add --no-cache \
   python3 \
   py3-pip
 
-# Install uv and symlink to system path
-RUN curl -LsSf https://astral.sh/uv/install.sh | sh && \
-  ln -s /root/.local/bin/uv /usr/local/bin/uv && \
-  ln -s /root/.local/bin/uvx /usr/local/bin/uvx && \
+# Install uv into a shared path so non-root runtime users can run it
+RUN curl -LsSf https://astral.sh/uv/install.sh | UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh && \
+  test -x /usr/local/bin/uv && \
+  test -x /usr/local/bin/uvx && \
   uv --version
+
+# Runtime non-root users (set by compose `user:`) keep data under /home/picoclaw.
+ENV HOME=/home/picoclaw \
+    PICOCLAW_HOME=/home/picoclaw/.picoclaw
 
 # Copy binary
 COPY --from=builder /src/build/picoclaw /usr/local/bin/picoclaw
 
-# Create picoclaw home directory
-RUN /usr/local/bin/picoclaw onboard
+# Create picoclaw home directory and npm cache mountpoint owned by the runtime UID
+RUN mkdir -p /home/picoclaw/.picoclaw /home/picoclaw/.npm && \
+  /usr/local/bin/picoclaw onboard && \
+  chown -R 1000:1000 /home/picoclaw
 
 ENTRYPOINT ["picoclaw"]
 CMD ["gateway"]

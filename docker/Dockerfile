@@ -32,6 +32,13 @@ LABEL org.opencontainers.image.title="picoclaw" \
 
 RUN apk add --no-cache ca-certificates tzdata curl
 
+# Runtime non-root users (set by compose `user:`) keep data under /home/picoclaw.
+ENV HOME=/home/picoclaw \
+    PICOCLAW_HOME=/home/picoclaw/.picoclaw
+
+RUN mkdir -p /home/picoclaw/.picoclaw && \
+    chown -R 1000:1000 /home/picoclaw
+
 # Health check
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD wget -q --spider http://localhost:18790/health || exit 1

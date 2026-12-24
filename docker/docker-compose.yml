@@ -1,3 +1,7 @@
+# Runtime services run as a non-root UID/GID (default 1000:1000; override with
+# PICOCLAW_UID / PICOCLAW_GID). PicoClaw data lives under /home/picoclaw/.picoclaw.
+# Migrating from the old ./data:/root/.picoclaw mount: make ./data writable by
+# the runtime UID, e.g. `sudo chown -R 1000:1000 ./data`.
 services:
   # ─────────────────────────────────────────────
   # PicoClaw Agent (one-shot query)
@@ -13,13 +17,14 @@ services:
         BUILD_TIME: "${PICOCLAW_BUILD_TIME:-unknown}"
     image: picoclaw-local:agent
     container_name: picoclaw-agent
+    user: "${PICOCLAW_UID:-1000}:${PICOCLAW_GID:-1000}"
     profiles:
       - agent
     # Uncomment to access host network; leave commented unless needed.
     #extra_hosts:
     #  - "host.docker.internal:host-gateway"
     volumes:
-      - ./data:/root/.picoclaw
+      - ./data:/home/picoclaw/.picoclaw
     entrypoint: ["picoclaw", "agent"]
     stdin_open: true
     tty: true
@@ -38,6 +43,7 @@ services:
         BUILD_TIME: "${PICOCLAW_BUILD_TIME:-unknown}"
     image: picoclaw-local:gateway
     container_name: picoclaw-gateway
+    user: "${PICOCLAW_UID:-1000}:${PICOCLAW_GID:-1000}"
     restart: unless-stopped
     profiles:
       - gateway
@@ -45,7 +51,7 @@ services:
     #extra_hosts:
     #  - "host.docker.internal:host-gateway"
     volumes:
-      - ./data:/root/.picoclaw
+      - ./data:/home/picoclaw/.picoclaw
 
   # ─────────────────────────────────────────────
   # PicoClaw Launcher (Web Console + Gateway)
@@ -61,6 +67,7 @@ services:
         BUILD_TIME: "${PICOCLAW_BUILD_TIME:-unknown}"
     image: picoclaw-local:launcher
     container_name: picoclaw-launcher
+    user: "${PICOCLAW_UID:-1000}:${PICOCLAW_GID:-1000}"
     restart: unless-stopped
     profiles:
       - launcher
@@ -74,4 +81,4 @@ services:
       - "${PICOCLAW_LAUNCHER_BIND:-127.0.0.1}:18800:18800"
       - "${PICOCLAW_LAUNCHER_BIND:-127.0.0.1}:18790:18790"
     volumes:
-      - ./data:/root/.picoclaw
+      - ./data:/home/picoclaw/.picoclaw
