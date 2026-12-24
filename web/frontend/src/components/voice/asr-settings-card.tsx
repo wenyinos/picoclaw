@@ -21,6 +21,13 @@ import {
 } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { showSaveSuccessOrRestartToast } from "@/lib/restart-required"
@@ -30,6 +37,7 @@ interface ASRProviderDraft {
   base_url: string
   short_path: string
   model: string
+  language: string
   timeout_seconds: number
   device_uuid: string
   api_key: string
@@ -51,6 +59,7 @@ function toASRProviderDraft(profile: MediaProviderConfig): ASRProviderDraft {
     base_url: profile.base_url ?? "",
     short_path: profile.short_path ?? "",
     model: profile.model ?? "",
+    language: profile.language ?? "auto",
     timeout_seconds: profile.timeout_seconds ?? 600,
     device_uuid: profile.device_uuid ?? "",
     api_key: "",
@@ -81,6 +90,7 @@ function buildUpdate(draft: ASRDraft): MediaConfigUpdate {
       base_url: provider.base_url.trim(),
       short_path: provider.short_path.trim(),
       model: provider.model.trim(),
+      language: provider.language.trim(),
       timeout_seconds: provider.timeout_seconds,
       device_uuid: provider.device_uuid.trim(),
       ...(provider.api_key.trim() ? { api_key: provider.api_key.trim() } : {}),
@@ -215,7 +225,7 @@ export function ASRSettingsCard() {
             <CardDescription>
               {t(
                 "voice.asr.description",
-                "Configure TeleAI short speech recognition for inbound voice messages and the transcribe_audio tool. Local audio is decoded with ffmpeg and sent in 60-second chunks.",
+                "Configure speech recognition (TeleAI short ASR or MiMo ASR) for inbound voice messages and the transcribe_audio tool.",
               )}
             </CardDescription>
           </div>
@@ -234,7 +244,29 @@ export function ASRSettingsCard() {
         <div className="grid gap-4 md:grid-cols-2">
           <div className="grid gap-2">
             <Label>{t("voice.asr.provider", "Provider")}</Label>
-            <Input value={providerId} readOnly disabled />
+            <Select
+              value={providerId}
+              onValueChange={(value) =>
+                setLocalDraft((current) =>
+                  current ? { ...current, active_provider: value } : current,
+                )
+              }
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {Object.keys(localDraft.providers).map((id) => (
+                  <SelectItem key={id} value={id}>
+                    {id === "teleai"
+                      ? t("voice.asr.provider_teleai", "TeleAI (short ASR)")
+                      : id === "mimo"
+                        ? t("voice.asr.provider_mimo", "MiMo ASR")
+                        : id}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="grid gap-2">
             <Label>{t("voice.asr.base_url", "Base URL")}</Label>
@@ -271,6 +303,30 @@ export function ASRSettingsCard() {
                 }))
               }
             />
+          </div>
+          <div className="grid gap-2">
+            <Label>{t("voice.asr.language", "Language")}</Label>
+            <Select
+              value={provider.language || "auto"}
+              onValueChange={(value) =>
+                patchProvider((current) => ({ ...current, language: value }))
+              }
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="auto">
+                  {t("voice.asr.language_auto", "Auto detect")}
+                </SelectItem>
+                <SelectItem value="zh">
+                  {t("voice.asr.language_zh", "Chinese")}
+                </SelectItem>
+                <SelectItem value="en">
+                  {t("voice.asr.language_en", "English")}
+                </SelectItem>
+              </SelectContent>
+            </Select>
           </div>
           <div className="grid gap-2">
             <Label>{t("voice.asr.timeout", "Timeout (seconds)")}</Label>

@@ -20,6 +20,8 @@ type fakeFileTranscriber struct {
 	err     error
 }
 
+func (f *fakeFileTranscriber) Name() string { return "fake-asr" }
+
 func (f *fakeFileTranscriber) TranscribeFile(
 	ctx context.Context,
 	audioFilePath string,
@@ -33,7 +35,7 @@ func (f *fakeFileTranscriber) TranscribeFile(
 	return &asr.TranscriptionResponse{Text: f.text}, nil
 }
 
-func newTranscribeTool(t *testing.T, provider audioFileTranscriber) (*TranscribeAudioTool, string) {
+func newTranscribeTool(t *testing.T, provider asr.FileTranscriber) (*TranscribeAudioTool, string) {
 	t.Helper()
 	workspace := t.TempDir()
 	tool := NewTranscribeAudioTool(workspace, provider)

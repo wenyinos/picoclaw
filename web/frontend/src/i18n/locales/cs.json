@@ -1641,7 +1641,13 @@
       "auto_inbound": "Automaticky přepisovat příchozí hlas",
       "auto_inbound_hint": "Automaticky přepisovat příchozí zvukové zprávy, pokud to rozsah chatu nástroje transcribe_audio povoluje.",
       "clear_key": "Vymazat uložený API klíč",
-      "clear_app_id": "Vymazat uložený App ID"
+      "clear_app_id": "Vymazat uložený App ID",
+      "provider_teleai": "TeleAI (krátké ASR)",
+      "provider_mimo": "MiMo ASR",
+      "language": "Jazyk",
+      "language_auto": "Automaticky detekovat",
+      "language_zh": "Čínština",
+      "language_en": "Angličtina"
     }
   },
   "cron": {

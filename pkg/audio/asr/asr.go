@@ -128,10 +128,8 @@ func DetectTranscriber(cfg *config.Config) Transcriber {
 	}
 
 	// The explicit transcribe_audio provider takes precedence when enabled.
-	// The gateway injects a file-link resolver; without one the transcriber
-	// reports a clear error instead of silently falling back.
 	if cfg.Tools.TranscribeAudio.Enabled {
-		if tr := NewTeleAITranscriberFromConfig(cfg); tr != nil {
+		if tr := NewProviderTranscriberFromConfig(cfg); tr != nil {
 			return tr
 		}
 	}

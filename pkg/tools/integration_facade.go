@@ -110,7 +110,7 @@ func NewGenerateImageTool(
 
 func NewTranscribeAudioTool(
 	workspace string,
-	provider *asr.TeleAIProvider,
+	provider asr.FileTranscriber,
 ) *TranscribeAudioTool {
 	return integrationtools.NewTranscribeAudioTool(workspace, provider)
 }

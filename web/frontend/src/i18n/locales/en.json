@@ -106,7 +106,13 @@
       "auto_inbound": "Auto-transcribe inbound voice",
       "auto_inbound_hint": "Transcribe inbound audio messages when the transcribe_audio tool's chat scope allows the conversation.",
       "clear_key": "Clear stored API key",
-      "clear_app_id": "Clear stored App ID"
+      "clear_app_id": "Clear stored App ID",
+      "provider_teleai": "TeleAI (short ASR)",
+      "provider_mimo": "MiMo ASR",
+      "language": "Language",
+      "language_auto": "Auto detect",
+      "language_zh": "Chinese",
+      "language_en": "English"
     }
   },
   "launcherLogin": {

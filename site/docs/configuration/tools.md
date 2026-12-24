@@ -225,7 +225,9 @@ Credentials (`api_key`, optional `app_id`) belong in `.security.yml`, never in `
 | `tools.transcribe_audio.providers.<id>.timeout_seconds` | int | `600` | Overall operation timeout (clamped 60–1800) |
 | `tools.transcribe_audio.providers.<id>.device_uuid` | string | `""` | Optional `Device-UUID` header |
 
-- The short speech API accepts Base64 PCM directly; no public file URL is required. PicoClaw decodes local audio with `ffmpeg` to 16 kHz/16-bit/mono PCM and submits 60-second chunks, merging the text. `ffmpeg` must be installed on the gateway host.
+- Two providers are pre-configured: **teleai** (short speech 2202011, Base64 PCM with 60-second chunks) and **mimo** (`mimo-v2.5-asr`, OpenAI-compatible data URL, wav/mp3 up to 10 MB Base64). Select one with `active_provider`.
+- `ffmpeg` must be installed on the gateway host to decode/convert local audio.
+- `tools.transcribe_audio.providers.<id>.language` (`auto`/`zh`/`en`) applies to MiMo ASR.
 - `file_path`, `query_path`, `stream_path`, `public_base_url` and `poll_interval_seconds` remain only for 1.2.6 config compatibility and are ignored.
 - The `transcribe_audio` card reports `blocked` / `requires_asr_provider` until an API key is configured; `generate_image` reports `requires_image_provider`.
 - Legacy `voice.model_name` ASR still works when `transcribe_audio` is disabled.

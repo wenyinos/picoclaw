@@ -469,6 +469,7 @@ type ToolsConfig struct {
 const (
 	ImageProviderTeleAI = "teleai"
 	ASRProviderTeleAI   = "teleai"
+	ASRProviderMimo     = "mimo"
 )
 
 // GenerateImageConfig configures the image generation tool. The active
@@ -586,6 +587,7 @@ type TranscribeAudioProviderConfig struct {
 	BaseURL        string `json:"base_url,omitempty"        yaml:"-"`
 	ShortPath      string `json:"short_path,omitempty"      yaml:"-"`
 	Model          string `json:"model,omitempty"           yaml:"-"`
+	Language       string `json:"language,omitempty"        yaml:"-"`
 	TimeoutSeconds int    `json:"timeout_seconds,omitempty" yaml:"-"`
 	DeviceUUID     string `json:"device_uuid,omitempty"     yaml:"-"`
 

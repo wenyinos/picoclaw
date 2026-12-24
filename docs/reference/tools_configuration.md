@@ -298,9 +298,14 @@ generate_image:
 
 ### `transcribe_audio`
 
-`transcribe_audio` transcribes a public audio URL or a workspace audio file with TeleAI short speech recognition (2202011) and returns the transcript to the model; by default it does not send a chat message. It is **disabled by default** and defaults to private-only (`chat_scope.private=true`, `chat_scope.group=false`).
+`transcribe_audio` transcribes a public audio URL or a workspace audio file with a configured speech provider and returns the transcript to the model; by default it does not send a chat message. It is **disabled by default** and defaults to private-only (`chat_scope.private=true`, `chat_scope.group=false`).
 
-The short speech API accepts Base64 PCM directly, so no public file URL or media bridge is required. PicoClaw decodes local audio to 16 kHz/16-bit/mono PCM with `ffmpeg` and submits it in 60-second chunks, merging the text. `ffmpeg` must be available on the gateway host for any local-file or inbound transcription.
+Two providers are pre-configured and selectable via `active_provider`:
+
+- **teleai** — TeleAI short speech recognition (2202011): accepts Base64 PCM directly, so no public file URL is required. PicoClaw decodes local audio to 16 kHz/16-bit/mono PCM with `ffmpeg` and submits it in 60-second chunks.
+- **mimo** — MiMo ASR (`mimo-v2.5-asr`): OpenAI-compatible `/chat/completions` with an `input_audio` data URL (wav/mp3, max 10 MB Base64). Non-wav/mp3 audio is converted to wav with `ffmpeg`; `asr_options.language` accepts `auto`/`zh`/`en`.
+
+`ffmpeg` must be available on the gateway host for local-file or inbound transcription with either provider.
 
 | Setting | Type | Default | Meaning |
 |---------|------|---------|---------|
@@ -358,6 +363,12 @@ transcribe_audio:
           "model": "短语音识别(2202011)",
           "timeout_seconds": 600,
           "device_uuid": ""
+        },
+        "mimo": {
+          "base_url": "https://api.xiaomimimo.com/v1",
+          "model": "mimo-v2.5-asr",
+          "language": "auto",
+          "timeout_seconds": 600
         }
       }
     }

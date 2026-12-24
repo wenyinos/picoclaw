@@ -20,27 +20,18 @@ const (
 	transcribeMaxBytes    = 50 << 20 // 50 MiB for an explicit audio URL
 )
 
-// audioFileTranscriber is the subset of asr.TeleAIProvider used by the tool.
-type audioFileTranscriber interface {
-	TranscribeFile(
-		ctx context.Context,
-		audioFilePath string,
-		opts asr.TranscribeOptions,
-	) (*asr.TranscriptionResponse, error)
-}
-
 // TranscribeAudioTool transcribes a public audio URL or a workspace audio file
-// through the configured short speech provider.
+// through the configured speech provider.
 type TranscribeAudioTool struct {
 	workspace   string
-	provider    audioFileTranscriber
+	provider    asr.FileTranscriber
 	channelGate func(channel string) error
 	client      *http.Client
 	maxBytes    int64
 }
 
 // NewTranscribeAudioTool creates the speech-to-text tool.
-func NewTranscribeAudioTool(workspace string, provider audioFileTranscriber) *TranscribeAudioTool {
+func NewTranscribeAudioTool(workspace string, provider asr.FileTranscriber) *TranscribeAudioTool {
 	client, err := utils.CreateSafeHTTPClient(utils.SafeHTTPClientOptions{
 		Timeout:      120 * time.Second,
 		MaxRedirects: 5,

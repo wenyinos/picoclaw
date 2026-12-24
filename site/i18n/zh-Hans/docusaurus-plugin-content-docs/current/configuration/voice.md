@@ -207,7 +207,7 @@ API Key 不进入 `config.json`。后台通过现有安全机制写入权限受�
 除旧版 `voice.model_name` ASR 路径外，可启用 `transcribe_audio` 工具卡片（默认关闭、默认仅私聊），并在「语音 → 语音识别」卡片配置 TeleAI 短语音识别（2202011）。启用的 Provider 优先于 `voice.model_name`。
 
 - `auto_transcribe_inbound`（默认 true）仅在工具启用且工具聊天范围允许当前会话类型时生效。
-- 不需要公网文件 URL：PicoClaw 用 `ffmpeg` 将本地音频解码为 16 kHz/16 bit/单声道 PCM，按 60 秒切片提交并合并文本；网关主机需安装 `ffmpeg`。
+- 「语音 → 语音识别」卡片提供两个 Provider：TeleAI 短语音（2202011，Base64 PCM 按 60 秒切片）与 MiMo ASR（`mimo-v2.5-asr`，wav/mp3 data URL）。网关主机需安装 `ffmpeg` 以解码或转换本地音频。
 - 凭据保存在 `.security.yml`；流式 ASR 暂未接线。
 
 ## 边界

@@ -225,7 +225,9 @@ SerpAPI 同时支持网页搜索（Google 引擎）和图片搜索（Google Imag
 | `tools.transcribe_audio.providers.<id>.timeout_seconds` | int | `600` | 总操作超时（秒，60–1800） |
 | `tools.transcribe_audio.providers.<id>.device_uuid` | string | `""` | 可选 `Device-UUID` 请求头 |
 
-- 短语音接口直接接受 Base64 PCM，不需要公网文件 URL。PicoClaw 用 `ffmpeg` 将本地音频解码为 16 kHz/16 bit/单声道 PCM，按 60 秒切片提交并合并文本；网关主机需安装 `ffmpeg`。
+- 默认预置两个 Provider：**teleai**（短语音 2202011，Base64 PCM，按 60 秒切片）与 **mimo**（`mimo-v2.5-asr`，OpenAI 兼容 data URL，wav/mp3，Base64 上限 10 MB），通过 `active_provider` 切换。
+- 网关主机需安装 `ffmpeg` 以解码/转换本地音频。
+- `tools.transcribe_audio.providers.<id>.language`（`auto`/`zh`/`en`）用于 MiMo ASR。
 - `file_path`、`query_path`、`stream_path`、`public_base_url`、`poll_interval_seconds` 仅为兼容 1.2.6 旧配置保留，短语音 Provider 会忽略。
 - 未配置 API Key 时，`transcribe_audio` 卡片显示 `blocked` / `requires_asr_provider`，`generate_image` 显示 `requires_image_provider`。
 - `transcribe_audio` 关闭时，旧版 `voice.model_name` ASR 仍可用。

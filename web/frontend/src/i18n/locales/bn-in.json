@@ -1641,7 +1641,13 @@
       "auto_inbound": "ইনবাউন্ড ভয়েস স্বয়ংক্রিয়ভাবে ট্রান্সক্রাইব করুন",
       "auto_inbound_hint": "transcribe_audio টুলের চ্যাট স্কোপ অনুমতি দিলে ইনবাউন্ড অডিও বার্তা স্বয়ংক্রিয়ভাবে ট্রান্সক্রাইব করুন।",
       "clear_key": "সংরক্ষিত API কী মুছুন",
-      "clear_app_id": "সংরক্ষিত App ID মুছুন"
+      "clear_app_id": "সংরক্ষিত App ID মুছুন",
+      "provider_teleai": "TeleAI (সংক্ষিপ্ত ASR)",
+      "provider_mimo": "MiMo ASR",
+      "language": "ভাষা",
+      "language_auto": "স্বয়ংক্রিয় শনাক্ত",
+      "language_zh": "চীনা",
+      "language_en": "ইংরেজি"
     }
   },
   "cron": {

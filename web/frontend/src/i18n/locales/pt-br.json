@@ -1641,7 +1641,13 @@
       "auto_inbound": "Transcrever voz recebida automaticamente",
       "auto_inbound_hint": "Transcreve mensagens de áudio recebidas quando o escopo de chat da ferramenta transcribe_audio permitir.",
       "clear_key": "Limpar chave de API salva",
-      "clear_app_id": "Limpar App ID salvo"
+      "clear_app_id": "Limpar App ID salvo",
+      "provider_teleai": "TeleAI (ASR curto)",
+      "provider_mimo": "MiMo ASR",
+      "language": "Idioma",
+      "language_auto": "Detectar automaticamente",
+      "language_zh": "Chinês",
+      "language_en": "Inglês"
     }
   },
   "cron": {

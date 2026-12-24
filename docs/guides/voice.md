@@ -191,14 +191,14 @@ For Qwen-Audio-TTS and Voice Studio, the provider-returned audio URL is download
 PicoClaw supports two inbound speech-to-text paths:
 
 1. **Legacy model_list ASR** — set `voice.model_name` to an ASR-capable `model_list` entry (ElevenLabs, Whisper-compatible, or an audio-capable chat model). This is documented in `pkg/audio/asr/README.md` and still works unchanged when `transcribe_audio` is disabled.
-2. **Explicit short speech provider** — enable the `transcribe_audio` tool card in **Tools**, then configure its provider on the **Voice → Speech recognition** card. When enabled, `tools.transcribe_audio.providers.<id>` takes precedence over `voice.model_name`.
+2. **Explicit speech provider** — enable the `transcribe_audio` tool card in **Tools**, then configure its provider on the **Voice → Speech recognition** card. When enabled, `tools.transcribe_audio.providers.<id>` takes precedence over `voice.model_name`.
 
-The TeleAI short speech provider (2202011) is pre-filled and editable:
+Two providers are pre-filled and editable; select one with `active_provider`:
 
-- `tools.transcribe_audio.active_provider`: `teleai` by default.
-- Provider profile: `base_url`, `short_path` (default `/aipaas/voice/v1/asr/short`), `model`, `timeout_seconds` (default 600), optional `device_uuid`.
-- Credentials (`api_key`, optional `app_id`) are stored in `.security.yml` (0600), never in `config.json`.
-- The `transcribe_audio` tool is **disabled by default** and private-only by default. The dashboard card reports `blocked` / `requires_asr_provider` until an API key is configured.
+- `teleai` — TeleAI short speech recognition (2202011): `short_path` (default `/aipaas/voice/v1/asr/short`), `model` (`短语音识别(2202011)`), optional `device_uuid`; Base64 PCM submitted in 60-second chunks.
+- `mimo` — MiMo ASR (`mimo-v2.5-asr`): `base_url` `https://api.xiaomimimo.com/v1`, `model`, `language` (`auto`/`zh`/`en`); wav/mp3 sent as data URL (max 10 MB Base64).
+
+Common fields: `timeout_seconds` (default 600). Credentials (`api_key`, optional `app_id`) are stored in `.security.yml` (0600), never in `config.json`. The `transcribe_audio` tool is **disabled by default** and private-only by default; the dashboard card reports `blocked` / `requires_asr_provider` until an API key is configured for the active provider.
 
 ### Automatic inbound transcription
 

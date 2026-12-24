@@ -409,6 +409,12 @@ func DefaultConfig() *Config {
 						Model:          "短语音识别(2202011)",
 						TimeoutSeconds: 600,
 					},
+					ASRProviderMimo: {
+						BaseURL:        "https://api.xiaomimimo.com/v1",
+						Model:          "mimo-v2.5-asr",
+						Language:       "auto",
+						TimeoutSeconds: 600,
+					},
 				},
 			},
 			ZhihuKnowledge:  NewToolConfig(true, true, false),

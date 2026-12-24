@@ -695,6 +695,12 @@
           "model": "短语音识别(2202011)",
           "timeout_seconds": 600,
           "device_uuid": ""
+        },
+        "mimo": {
+          "base_url": "https://api.xiaomimimo.com/v1",
+          "model": "mimo-v2.5-asr",
+          "language": "auto",
+          "timeout_seconds": 600
         }
       }
     },

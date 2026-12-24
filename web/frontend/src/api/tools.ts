@@ -99,6 +99,7 @@ export interface MediaProviderConfig {
   submit_path?: string
   query_path?: string
   short_path?: string
+  language?: string
   file_path?: string
   stream_path?: string
   file_base_url?: string
@@ -134,6 +135,7 @@ export interface MediaProviderUpdate {
   submit_path?: string
   query_path?: string
   short_path?: string
+  language?: string
   file_path?: string
   stream_path?: string
   file_base_url?: string

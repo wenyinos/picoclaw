@@ -261,9 +261,14 @@ generate_image:
 
 ### `transcribe_audio`
 
-`transcribe_audio` 使用 TeleAI 短语音识别（2202011）转写公网音频 URL 或 workspace 内音频文件，并将文本返回给模型；默认不发送聊天消息。工具**默认关闭**且默认仅私聊可用（`chat_scope.private=true`、`chat_scope.group=false`）。
+`transcribe_audio` 使用已配置的语音 Provider 转写公网音频 URL 或 workspace 内音频文件，并将文本返回给模型；默认不发送聊天消息。工具**默认关闭**且默认仅私聊可用（`chat_scope.private=true`、`chat_scope.group=false`）。
 
-短语音接口直接接受 Base64 PCM，因此**不需要公网文件 URL 或媒体桥**。PicoClaw 用 `ffmpeg` 将本地音频解码为 16 kHz/16 bit/单声道 PCM，按 60 秒切片提交并合并文本。本地文件与入站自动转写要求网关主机安装 `ffmpeg`。
+默认预置两个可选 Provider，通过 `active_provider` 切换：
+
+- **teleai** — TeleAI 短语音识别（2202011）：直接接受 Base64 PCM，不需要公网文件 URL。PicoClaw 用 `ffmpeg` 将本地音频解码为 16 kHz/16 bit/单声道 PCM，按 60 秒切片提交并合并文本。
+- **mimo** — MiMo ASR（`mimo-v2.5-asr`）：OpenAI 兼容 `/chat/completions`，以 `input_audio` data URL 提交（wav/mp3，Base64 上限 10 MB）。非 wav/mp3 音频用 `ffmpeg` 转为 wav；`asr_options.language` 支持 `auto`/`zh`/`en`。
+
+本地文件与入站自动转写要求网关主机安装 `ffmpeg`。
 
 | 配置项 | 类型 | 默认值 | 说明 |
 |--------|------|--------|------|
@@ -321,6 +326,12 @@ transcribe_audio:
           "model": "短语音识别(2202011)",
           "timeout_seconds": 600,
           "device_uuid": ""
+        },
+        "mimo": {
+          "base_url": "https://api.xiaomimimo.com/v1",
+          "model": "mimo-v2.5-asr",
+          "language": "auto",
+          "timeout_seconds": 600
         }
       }
     }

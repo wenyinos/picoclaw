@@ -21,6 +21,7 @@ type mediaProviderConfig struct {
 	StreamPath             string `json:"stream_path,omitempty"`
 	FileBaseURL            string `json:"file_base_url,omitempty"`
 	Model                  string `json:"model,omitempty"`
+	Language               string `json:"language,omitempty"`
 	TaskID                 int    `json:"task_id,omitempty"`
 	TimeoutSeconds         int    `json:"timeout_seconds,omitempty"`
 	PollIntervalSeconds    int    `json:"poll_interval_seconds,omitempty"`
@@ -43,6 +44,7 @@ type mediaProviderUpdate struct {
 	StreamPath             string  `json:"stream_path"`
 	FileBaseURL            string  `json:"file_base_url"`
 	Model                  string  `json:"model"`
+	Language               string  `json:"language"`
 	TaskID                 int     `json:"task_id"`
 	TimeoutSeconds         int     `json:"timeout_seconds"`
 	PollIntervalSeconds    int     `json:"poll_interval_seconds"`
@@ -166,6 +168,7 @@ func buildMediaConfigResponse(cfg *config.Config) mediaConfigResponse {
 			QueryPath:           profile.QueryPath,
 			StreamPath:          profile.StreamPath,
 			Model:               profile.Model,
+			Language:            profile.Language,
 			TimeoutSeconds:      profile.TimeoutSeconds,
 			PollIntervalSeconds: profile.PollIntervalSeconds,
 			PublicBaseURL:       profile.PublicBaseURL,
@@ -290,6 +293,9 @@ func applyTranscribeAudioConfig(cfg *config.Config, update *mediaASRUpdate) erro
 		if patch.Model != "" {
 			current.Model = strings.TrimSpace(patch.Model)
 		}
+		if patch.Language != "" {
+			current.Language = strings.ToLower(strings.TrimSpace(patch.Language))
+		}
 		current.PublicBaseURL = strings.TrimSpace(patch.PublicBaseURL)
 		if patch.TimeoutSeconds > 0 {
 			current.TimeoutSeconds = patch.TimeoutSeconds
@@ -333,6 +339,13 @@ func validateASRProviderUpdate(patch mediaProviderUpdate) error {
 	if patch.PublicBaseURL != "" {
 		if _, err := validateOptionalHTTPURL(patch.PublicBaseURL, "transcribe_audio public_base_url"); err != nil {
 			return err
+		}
+	}
+	if patch.Language != "" {
+		switch strings.ToLower(strings.TrimSpace(patch.Language)) {
+		case "auto", "zh", "en":
+		default:
+			return fmt.Errorf("transcribe_audio language must be auto, zh, or en")
 		}
 	}
 	for name, path := range map[string]string{

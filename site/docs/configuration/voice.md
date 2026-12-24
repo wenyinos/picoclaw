@@ -209,7 +209,7 @@ The legacy `voice.tts_model_name` and `model_list` path remains supported when n
 Besides the legacy `voice.model_name` ASR path, enable the `transcribe_audio` tool card (default off, private-only) and configure TeleAI short speech recognition (2202011) on the **Voice → Speech recognition** card. The configured provider takes precedence over `voice.model_name`.
 
 - `auto_transcribe_inbound` (default true) only applies when the tool is enabled and the tool's chat scope allows the conversation kind.
-- No public file URL is required: PicoClaw decodes local audio with `ffmpeg` to 16 kHz/16-bit/mono PCM and submits it in 60-second chunks, merging the text. `ffmpeg` must be installed on the gateway host.
+- Two providers are available on the **Voice → Speech recognition** card: TeleAI short speech (2202011, Base64 PCM in 60-second chunks) and MiMo ASR (`mimo-v2.5-asr`, wav/mp3 data URL). `ffmpeg` must be installed on the gateway host to decode or convert local audio.
 - Credentials stay in `.security.yml`; streaming ASR is not wired.
 
 ## Boundaries

@@ -189,14 +189,14 @@ Qwen-Audio-TTS 与 Voice Studio 返回的音频 URL 通过共享网络目的地�
 PicoClaw 支持两条入站语音转文字路径：
 
 1. **旧版 `model_list` ASR**：把 `voice.model_name` 指向一个支持 ASR 的 `model_list` 条目（ElevenLabs、Whisper 兼容或音频对话模型）。该方式见 `pkg/audio/asr/README.md`，在 `transcribe_audio` 未启用时保持不变。
-2. **显式短语音 Provider**：在后台「工具」启用 `transcribe_audio` 工具卡片，再到「语音 → 语音识别」卡片配置 Provider。启用后，`tools.transcribe_audio.providers.<id>` 优先于 `voice.model_name`。
+2. **显式语音 Provider**：在后台「工具」启用 `transcribe_audio` 工具卡片，再到「语音 → 语音识别」卡片配置 Provider。启用后，`tools.transcribe_audio.providers.<id>` 优先于 `voice.model_name`。
 
-TeleAI 短语音识别（2202011）Provider 默认预填且可修改：
+默认预置两个 Provider，通过 `active_provider` 切换：
 
-- `tools.transcribe_audio.active_provider` 默认 `teleai`。
-- Provider 配置：`base_url`、`short_path`（默认 `/aipaas/voice/v1/asr/short`）、`model`、`timeout_seconds`（默认 600），可选 `device_uuid`。
-- 凭据（`api_key`、可选 `app_id`）保存在 `.security.yml`（0600），不写入 `config.json`。
-- `transcribe_audio` 工具**默认关闭**且默认仅私聊可用。未配置 API Key 时，后台卡片显示 `blocked` / `requires_asr_provider`。
+- `teleai` — TeleAI 短语音识别（2202011）：`short_path`（默认 `/aipaas/voice/v1/asr/short`）、`model`（`短语音识别(2202011)`）、可选 `device_uuid`；Base64 PCM 按 60 秒切片提交。
+- `mimo` — MiMo ASR（`mimo-v2.5-asr`）：`base_url` 为 `https://api.xiaomimimo.com/v1`，`model`、`language`（`auto`/`zh`/`en`）；wav/mp3 以 data URL 提交（Base64 上限 10 MB）。
+
+公共字段：`timeout_seconds`（默认 600）。凭据（`api_key`、可选 `app_id`）保存在 `.security.yml`（0600），不写入 `config.json`。`transcribe_audio` 工具**默认关闭**且默认仅私聊可用；当前活动 Provider 未配置 API Key 时，后台卡片显示 `blocked` / `requires_asr_provider`。
 
 ### 入站自动转写
 

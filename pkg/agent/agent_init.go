@@ -478,7 +478,7 @@ func registerSharedTools(
 				logger.WarnCF("agent", "transcribe_audio enabled but speech provider is not configured", map[string]any{
 					"provider": active,
 				})
-			} else if speechProvider, err := asr.NewTeleAIProvider(profile); err != nil {
+			} else if speechProvider, err := asr.NewProviderFromConfig(active, profile); err != nil {
 				logger.WarnCF(
 					"agent",
 					"transcribe_audio enabled but speech provider configuration is invalid",

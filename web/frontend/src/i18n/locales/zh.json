@@ -106,7 +106,13 @@
       "auto_inbound": "自动转写入站语音",
       "auto_inbound_hint": "当 transcribe_audio 工具的聊天范围允许当前会话时，自动转写入站音频消息。",
       "clear_key": "清除已保存的 API Key",
-      "clear_app_id": "清除已保存的 App ID"
+      "clear_app_id": "清除已保存的 App ID",
+      "provider_teleai": "TeleAI（短语音）",
+      "provider_mimo": "MiMo ASR",
+      "language": "语种",
+      "language_auto": "自动检测",
+      "language_zh": "中文",
+      "language_en": "英文"
     }
   },
   "launcherLogin": {
