@@ -20,7 +20,7 @@
 - 记忆与安全：`pinned_core` 的 `realm`/`layer` 变更需可信 Force；supersede 目标不可读时 fail-closed，并拒绝指向 boundary 的普通 Add/自动标量替换；`/reload` 未配置 token 返回 503；`/health` 仅向有效 Bearer 请求返回 PID；配置更新复用未知字段校验，`.security.yml` 拒绝未知顶层键；`sanitizeSessionKey` 拒绝 `.`/`..`；日志目录 0700/文件 0600；解压权限归一 0644/0755。
 - 可靠性与可观测性：检索通道/账本 MarkApplied/媒体发送/ROLLBACK 失败改为记录日志；重试 sleep 支持 context 取消；HTTP 重试请求安全重放并关闭被拒绝响应体；Cron 保存失败恢复 schedule；PID 临时文件唯一化并 fsync；`error_classifier`、上下文错误识别与 Seahorse FTS 触发器重建收紧。
 - CI/Docker：PR/Release 移除 `pnpm audit` 的 `continue-on-error`，补显式权限与 secrets；TOS 回滚失败不再忽略；compose 默认非 root（`PICOCLAW_UID`/`PICOCLAW_GID` 1000:1000），数据目录迁移到 `/home/picoclaw/.picoclaw`。
-- 前端：聊天消息列表接入 `@tanstack/react-virtual`（先过滤可见消息、动态测高、按索引锚定加载更早消息）；五语言文案补齐。剩余未处理审计项见 `docs/design/code-audit-remediation-followup.zh.md`。
+- 前端：聊天消息列表接入 `@tanstack/react-virtual`（先过滤可见消息、动态测高、按索引锚定加载更早消息）；五语言文案补齐；升级 shadcn、Vite、TanStack Router、i18next、ESLint/Prettier 等依赖并添加 `pnpm.overrides`，使 `pnpm audit --audit-level=high` 为 0 漏洞、CI 前端安全审计恢复阻断。剩余未处理审计项见 `docs/design/code-audit-remediation-followup.zh.md`。
 
 ### 升级
 
@@ -31,7 +31,7 @@
 ### 验证
 
 - Go 构建、`go vet`、受影响包测试与 `golangci-lint --new-from-rev=v1.2.6` 通过。
-- 前端 `pnpm run test`（36 用例）、`pnpm run lint`（0 error，1 条 React Compiler 已知 warning）、`pnpm run format`、`pnpm run build` 通过。
+- 前端 `pnpm run test`（36 用例）、`pnpm run lint`（0 error，1 条 React Compiler 已知 warning）、`pnpm run format`、`pnpm run check:i18n`、`pnpm run build`、`pnpm audit --audit-level=high`（0 漏洞）与 `pnpm install --frozen-lockfile` 通过。
 - `make lint-docs`、文档检查与站点构建通过；Agnes `apihub.agnes-ai.cn` URL/Base64 返回、TeleAI 短语音与 MiMo ASR 真实接口冒烟通过。
 
 ## v1.2.6
