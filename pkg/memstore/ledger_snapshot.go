@@ -181,14 +181,23 @@ func CompareLedgerSnapshots(archive, active LedgerSnapshotProof) error {
 	for _, current := range active.Obligations {
 		previous, ok := bySeq[current.Seq]
 		if !ok {
-			return fmt.Errorf("memstore: backup forget ledger is older than the active forget ledger (missing obligation %d)", current.Seq)
+			return fmt.Errorf(
+				"memstore: backup forget ledger is older than the active forget ledger (missing obligation %d)",
+				current.Seq,
+			)
 		}
 		if !sameObligationIdentity(previous, current) {
-			return fmt.Errorf("memstore: backup forget ledger obligation %d differs from the active ledger", current.Seq)
+			return fmt.Errorf(
+				"memstore: backup forget ledger obligation %d differs from the active ledger",
+				current.Seq,
+			)
 		}
 		archiveRank, activeRank := obligationStatusRank(previous.Status), obligationStatusRank(current.Status)
 		if archiveRank < 0 || activeRank < 0 || archiveRank < activeRank {
-			return fmt.Errorf("memstore: backup forget ledger obligation %d is older than the active ledger", current.Seq)
+			return fmt.Errorf(
+				"memstore: backup forget ledger obligation %d is older than the active ledger",
+				current.Seq,
+			)
 		}
 		if current.Status == "applied" && previous.Status == "applied" &&
 			previous.AppliedSeq < current.AppliedSeq {
@@ -517,7 +526,11 @@ func VerifyMemoryPairProof(ctx context.Context, dbPath string, proof MemoryPairP
 		return err
 	}
 	if revision != proof.MemoryRevision {
-		return fmt.Errorf("memstore: memory snapshot revision %d does not match manifest %d", revision, proof.MemoryRevision)
+		return fmt.Errorf(
+			"memstore: memory snapshot revision %d does not match manifest %d",
+			revision,
+			proof.MemoryRevision,
+		)
 	}
 	ledgerSnap, err := ReadLedgerSnapshotFile(ctx, LedgerPathFor(dbPath))
 	if err != nil {
@@ -534,7 +547,11 @@ func VerifyMemoryPairProof(ctx context.Context, dbPath string, proof MemoryPairP
 // replace the active ledger identity. Missing, corrupt, or unprovable active
 // state is rejected; only a truly uninitialized installation may adopt a
 // different ledger identity.
-func ValidateRestoreLedgerAgainstActive(ctx context.Context, activeDBPath string, archive LedgerSnapshotProof) (bool, error) {
+func ValidateRestoreLedgerAgainstActive(
+	ctx context.Context,
+	activeDBPath string,
+	archive LedgerSnapshotProof,
+) (bool, error) {
 	activeDBPath = filepath.Clean(activeDBPath)
 	ledgerPath := LedgerPathFor(activeDBPath)
 	dbExists := fileExists(activeDBPath)
