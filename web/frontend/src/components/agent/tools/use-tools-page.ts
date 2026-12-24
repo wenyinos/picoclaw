@@ -107,7 +107,10 @@ export function useToolsPage() {
       const gateway = await refreshGatewayState({ force: true })
       showSaveSuccessOrRestartToast(
         t,
-        t("pages.agent.tools.media.save_success", "Settings saved successfully"),
+        t(
+          "pages.agent.tools.media.save_success",
+          "Settings saved successfully",
+        ),
         t("pages.agent.tools.media.title", "Media & Speech Configuration"),
         gateway?.restartRequired === true,
       )

@@ -129,7 +129,9 @@ function buildUpdate(draft: MediaDraft): MediaConfigUpdate {
     imageProviders[id] = providerUpdate(provider)
   }
   const asrProviders: Record<string, MediaProviderUpdate> = {}
-  for (const [id, provider] of Object.entries(draft.transcribe_audio.providers)) {
+  for (const [id, provider] of Object.entries(
+    draft.transcribe_audio.providers,
+  )) {
     asrProviders[id] = providerUpdate(provider)
   }
   return {
@@ -165,7 +167,10 @@ export function MediaSettingsTab({
     if (!draft || !localDraft) {
       return false
     }
-    return JSON.stringify(buildUpdate(localDraft)) !== JSON.stringify(stripEmpty(buildUpdate(buildDraft(draft))))
+    return (
+      JSON.stringify(buildUpdate(localDraft)) !==
+      JSON.stringify(stripEmpty(buildUpdate(buildDraft(draft))))
+    )
   }, [draft, localDraft])
 
   if (hasError) {
@@ -232,10 +237,7 @@ export function MediaSettingsTab({
       <div className="flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
         <div className="max-w-xl space-y-3">
           <h1 className="text-foreground/90 text-2xl font-semibold tracking-tight">
-            {t(
-              "pages.agent.tools.media.title",
-              "Media & Speech Configuration",
-            )}
+            {t("pages.agent.tools.media.title", "Media & Speech Configuration")}
           </h1>
           <p className="text-muted-foreground/80 text-[14px] leading-relaxed">
             {t(
@@ -267,7 +269,11 @@ export function MediaSettingsTab({
       <ProviderSection
         title={t("pages.agent.tools.media.image_section", "Image Generation")}
         providerId={localDraft.generate_image.active_provider}
-        provider={localDraft.generate_image.providers[localDraft.generate_image.active_provider]}
+        provider={
+          localDraft.generate_image.providers[
+            localDraft.generate_image.active_provider
+          ]
+        }
         kind="image"
         onPatch={(updater) =>
           patchImageProvider(localDraft.generate_image.active_provider, updater)
@@ -277,7 +283,11 @@ export function MediaSettingsTab({
       <ProviderSection
         title={t("pages.agent.tools.media.asr_section", "Speech Recognition")}
         providerId={localDraft.transcribe_audio.active_provider}
-        provider={localDraft.transcribe_audio.providers[localDraft.transcribe_audio.active_provider]}
+        provider={
+          localDraft.transcribe_audio.providers[
+            localDraft.transcribe_audio.active_provider
+          ]
+        }
         kind="asr"
         autoTranscribe={localDraft.transcribe_audio.auto_transcribe_inbound}
         onAutoTranscribeChange={(checked) =>
@@ -309,7 +319,9 @@ function stripEmpty(value: unknown): unknown {
   }
   if (value && typeof value === "object") {
     const out: Record<string, unknown> = {}
-    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    for (const [key, item] of Object.entries(
+      value as Record<string, unknown>,
+    )) {
       if (item === undefined) continue
       if (typeof item === "string" && item === "") continue
       out[key] = stripEmpty(item)
@@ -433,7 +445,9 @@ function ProviderSection({
             </>
           ) : (
             <>
-              <Field label={t("pages.agent.tools.media.file_path", "File path")}>
+              <Field
+                label={t("pages.agent.tools.media.file_path", "File path")}
+              >
                 <Input
                   value={provider.file_path}
                   onChange={(e) =>
