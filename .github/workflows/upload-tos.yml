@@ -138,24 +138,36 @@ jobs:
           fi
           rollback_latest() {
             if [ "$had_backup" = "true" ]; then
-              aws s3 sync "s3://$BUCKET/$BACKUP/" "s3://$BUCKET/latest/" \
-                --endpoint-url "$TOS_ENDPOINT" --delete --only-show-errors || true
+              if ! aws s3 sync "s3://$BUCKET/$BACKUP/" "s3://$BUCKET/latest/" \
+                   --endpoint-url "$TOS_ENDPOINT" --delete --only-show-errors; then
+                echo "::error::Failed to restore latest from $BACKUP during rollback."
+                return 1
+              fi
             else
-              aws s3 rm "s3://$BUCKET/latest/" --recursive \
-                --endpoint-url "$TOS_ENDPOINT" --only-show-errors || true
+              if ! aws s3 rm "s3://$BUCKET/latest/" --recursive \
+                   --endpoint-url "$TOS_ENDPOINT" --only-show-errors; then
+                echo "::error::Failed to clear latest prefix during rollback."
+                return 1
+              fi
             fi
           }
           if ! aws s3 sync "s3://$BUCKET/$STAGING/" "s3://$BUCKET/latest/" \
                --endpoint-url "$TOS_ENDPOINT" --delete --only-show-errors; then
-            rollback_latest
-            echo "::error::Failed to switch latest prefix; restored previous latest."
+            if rollback_latest; then
+              echo "::error::Failed to switch latest prefix; restored previous latest."
+            else
+              echo "::error::Failed to switch latest prefix and rollback also failed; manual intervention required."
+            fi
             exit 1
           fi
           printf '%s\n' "$TAG" > "$work/VERSION"
           if ! aws s3 cp "$work/VERSION" "s3://$BUCKET/latest/VERSION" \
                --endpoint-url "$TOS_ENDPOINT" --only-show-errors; then
-            rollback_latest
-            echo "::error::Failed to update latest VERSION pointer; restored previous latest."
+            if rollback_latest; then
+              echo "::error::Failed to update latest VERSION pointer; restored previous latest."
+            else
+              echo "::error::Failed to update latest VERSION pointer and rollback also failed; manual intervention required."
+            fi
             exit 1
           fi
 
