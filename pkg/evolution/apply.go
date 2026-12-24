@@ -30,11 +30,12 @@ func NewApplier(paths Paths, now func() time.Time) *Applier {
 }
 
 func (a *Applier) ApplyDraft(ctx context.Context, workspace string, draft SkillDraft) error {
-	rollback, err := a.applyDraftWithRollback(ctx, workspace, draft)
-	if err != nil {
+	// applyDraftWithRollback returns a rollback closure for callers that need to
+	// undo the write later (runtime_drafts). A successful ApplyDraft keeps the
+	// applied skill, so the closure is intentionally not invoked here.
+	if _, err := a.applyDraftWithRollback(ctx, workspace, draft); err != nil {
 		return err
 	}
-	_ = rollback
 	return nil
 }
 

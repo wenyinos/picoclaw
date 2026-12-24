@@ -100,13 +100,34 @@ func WritePidFile(homePath, host string, port int) (*PidFileData, error) {
 		return nil, fmt.Errorf("failed to create pid directory: %w", err)
 	}
 
-	// Write atomically via temp file + rename.
-	tmp := pidPath + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+	// Write atomically via a unique temp file + rename.
+	tmpFile, err := os.CreateTemp(dir, ".pid-*.tmp")
+	if err != nil {
+		return nil, fmt.Errorf("failed to create pid temp file: %w", err)
+	}
+	tmp := tmpFile.Name()
+	cleanup := func() { _ = os.Remove(tmp) }
+	if err := tmpFile.Chmod(0o600); err != nil {
+		_ = tmpFile.Close()
+		cleanup()
+		return nil, fmt.Errorf("failed to chmod pid temp file: %w", err)
+	}
+	if _, err := tmpFile.Write(raw); err != nil {
+		_ = tmpFile.Close()
+		cleanup()
 		return nil, fmt.Errorf("failed to write pid file: %w", err)
 	}
+	if err := tmpFile.Sync(); err != nil {
+		_ = tmpFile.Close()
+		cleanup()
+		return nil, fmt.Errorf("failed to sync pid file: %w", err)
+	}
+	if err := tmpFile.Close(); err != nil {
+		cleanup()
+		return nil, fmt.Errorf("failed to close pid temp file: %w", err)
+	}
 	if err := os.Rename(tmp, pidPath); err != nil {
-		os.Remove(tmp)
+		cleanup()
 		return nil, fmt.Errorf("failed to rename pid file: %w", err)
 	}
 	logger.Debugf("wrote pid file: %s success", pidPath)

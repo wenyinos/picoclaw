@@ -301,6 +301,15 @@ func (cs *CronService) checkJobs() {
 
 	if err := cs.saveStoreUnsafe(); err != nil {
 		logger.ErrorCF("cron", "Failed to save store", map[string]any{"error": err.Error()})
+		// Restore in-memory schedule so the job is retried on the next tick instead
+		// of running without persisted state.
+		for i := range cs.store.Jobs {
+			if dueMap[cs.store.Jobs[i].ID] {
+				next := now
+				cs.store.Jobs[i].State.NextRunAtMS = &next
+			}
+		}
+		dueJobIDs = nil
 	}
 
 	lock.Release()
