@@ -428,13 +428,13 @@ func (e *HTTPError) Error() string {
 			e.APIBase,
 			e.ContentType,
 			e.StatusCode,
-			e.BodyPreview,
+			ResponsePreview([]byte(e.BodyPreview), 256),
 		)
 	}
 	return fmt.Sprintf(
 		"API request failed:\n  Status: %d\n  Body:   %s",
 		e.StatusCode,
-		e.BodyPreview,
+		ResponsePreview([]byte(e.BodyPreview), 256),
 	)
 }
 

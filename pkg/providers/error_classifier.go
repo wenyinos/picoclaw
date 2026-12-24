@@ -14,9 +14,10 @@ import (
 
 // Common patterns in Go HTTP error messages
 var httpStatusPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`status[:\s]+(\d{3})`),
-	regexp.MustCompile(`http[/\s]+\d*\.?\d*\s+(\d{3})`),
-	regexp.MustCompile(`\b([3-5]\d{2})\b`),
+	regexp.MustCompile(`(?i)status[:\s]+([1-5]\d{2})\b`),
+	regexp.MustCompile(`(?i)http[/\s]+\d*\.?\d*\s+([1-5]\d{2})\b`),
+	regexp.MustCompile(`(?i)(?:status code|http error)[:\s]+([1-5]\d{2})\b`),
+	regexp.MustCompile(`(?i)\berror[:\s]+([1-5]\d{2})\b`),
 }
 
 // errorPattern defines a single pattern (string or regex) for error classification.
@@ -101,10 +102,10 @@ var (
 		substr("unauthorized"),
 		substr("forbidden"),
 		substr("access denied"),
-		substr("expired"),
 		substr("token has expired"),
-		rxp(`\b401\b`),
-		rxp(`\b403\b`),
+		substr("expired"),
+		rxp(`(?i)\b(?:status[:\s]+|http[/\s]+\S+\s+)?401\b`),
+		rxp(`(?i)\b(?:status[:\s]+|http[/\s]+\S+\s+)?403\b`),
 		substr("no credentials found"),
 		substr("no api key found"),
 	}
