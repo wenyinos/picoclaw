@@ -2,8 +2,6 @@ package agent
 
 import (
 	"context"
-	"fmt"
-	"strings"
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/providers"
@@ -19,43 +17,16 @@ func generateImagePrompt(
 	model string,
 	request string,
 ) (string, error) {
-	request = strings.TrimSpace(request)
-	if request == "" {
-		return "", fmt.Errorf("image prompt is empty")
-	}
-	if provider == nil {
-		return "", fmt.Errorf("text provider is not configured")
-	}
-	if strings.TrimSpace(model) == "" {
-		model = provider.GetDefaultModel()
-	}
-
-	callCtx, cancel := context.WithTimeout(ctx, 18*time.Second)
-	defer cancel()
-
-	options := map[string]any{
-		"max_tokens":  600,
-		"temperature": 0.3,
-	}
-	if capable, ok := provider.(providers.ThinkingCapable); ok && capable.SupportsThinking() {
-		options["thinking_level"] = "off"
-	}
-
-	response, err := provider.Chat(
-		callCtx,
-		[]providers.Message{
-			{Role: "system", Content: imagePromptSystemPrompt},
-			{Role: "user", Content: "用户需求：" + request},
-		},
-		nil,
+	return generateOneShotInstruction(
+		ctx,
+		provider,
 		model,
-		options,
+		imagePromptSystemPrompt,
+		request,
+		18*time.Second,
+		600,
+		0.3,
+		"image prompt is empty",
+		"text model returned an empty image prompt",
 	)
-	if err != nil {
-		return "", err
-	}
-	if response == nil || strings.TrimSpace(response.Content) == "" {
-		return "", fmt.Errorf("text model returned an empty image prompt")
-	}
-	return strings.TrimSpace(response.Content), nil
 }

@@ -39,9 +39,37 @@ func generateVoiceInstruction(
 	systemPrompt string,
 	request string,
 ) (string, error) {
+	return generateOneShotInstruction(
+		ctx,
+		provider,
+		model,
+		systemPrompt,
+		request,
+		5*time.Second,
+		96,
+		0.2,
+		"voice request is empty",
+		"text model returned an empty voice instruction",
+	)
+}
+
+// generateOneShotInstruction performs a single fast text-model call with no
+// tools, used for short helper generations such as voice and image prompts.
+func generateOneShotInstruction(
+	ctx context.Context,
+	provider providers.LLMProvider,
+	model string,
+	systemPrompt string,
+	request string,
+	timeout time.Duration,
+	maxTokens int,
+	temperature float64,
+	emptyRequestErr string,
+	emptyResponseErr string,
+) (string, error) {
 	request = strings.TrimSpace(request)
 	if request == "" {
-		return "", fmt.Errorf("voice request is empty")
+		return "", fmt.Errorf("%s", emptyRequestErr)
 	}
 	if provider == nil {
 		return "", fmt.Errorf("text provider is not configured")
@@ -50,12 +78,12 @@ func generateVoiceInstruction(
 		model = provider.GetDefaultModel()
 	}
 
-	callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	options := map[string]any{
-		"max_tokens":  96,
-		"temperature": 0.2,
+		"max_tokens":  maxTokens,
+		"temperature": temperature,
 	}
 	if capable, ok := provider.(providers.ThinkingCapable); ok && capable.SupportsThinking() {
 		options["thinking_level"] = "off"
@@ -75,7 +103,7 @@ func generateVoiceInstruction(
 		return "", err
 	}
 	if response == nil || strings.TrimSpace(response.Content) == "" {
-		return "", fmt.Errorf("text model returned an empty voice instruction")
+		return "", fmt.Errorf("%s", emptyResponseErr)
 	}
 	return strings.TrimSpace(response.Content), nil
 }
