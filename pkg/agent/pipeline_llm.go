@@ -360,16 +360,7 @@ func (p *Pipeline) CallLLM(
 		if errors.As(err, &truncatedErr) {
 			break
 		}
-		isContextError := !isTransientError && (strings.Contains(errMsg, "context_length_exceeded") ||
-			strings.Contains(errMsg, "context window") ||
-			strings.Contains(errMsg, "context_window") ||
-			strings.Contains(errMsg, "maximum context length") ||
-			strings.Contains(errMsg, "token limit") ||
-			strings.Contains(errMsg, "too many tokens") ||
-			strings.Contains(errMsg, "max_tokens") ||
-			strings.Contains(errMsg, "invalidparameter") ||
-			strings.Contains(errMsg, "prompt is too long") ||
-			strings.Contains(errMsg, "request too large"))
+		isContextError := !isTransientError && isContextLimitErrorMessage(errMsg)
 
 		if isTransientError && retry < maxRetries {
 			backoff := time.Duration(retry+1) * time.Duration(backoffSecs) * time.Second
@@ -888,6 +879,32 @@ func providerForFallbackCandidate(
 		return nil, fmt.Errorf("fallback model %q has no active provider", candidate.Model)
 	}
 	return activeProvider, nil
+}
+
+// isContextLimitErrorMessage matches only explicit context/token overflow
+// messages. Broad substrings such as "max_tokens" or "invalidparameter" also
+// appear on unrelated request validation errors and must not trigger history
+// compaction.
+func isContextLimitErrorMessage(errMsg string) bool {
+	for _, phrase := range []string{
+		"context_length_exceeded",
+		"context length exceeded",
+		"context window",
+		"context_window",
+		"maximum context length",
+		"token limit",
+		"too many tokens",
+		"prompt is too long",
+		"request too large",
+		"max message tokens",
+		"exceeds the maximum number of tokens",
+		"input is too long",
+	} {
+		if strings.Contains(errMsg, phrase) {
+			return true
+		}
+	}
+	return false
 }
 
 func transientLLMRetryReason(err error) (string, bool) {
