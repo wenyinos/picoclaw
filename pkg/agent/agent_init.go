@@ -466,6 +466,9 @@ func registerSharedTools(
 					})
 				} else {
 					generateImageTool.SetChannelGate(al.imageGenerationChannelGate)
+					generateImageTool.SetPromptRefiner(func(ctx context.Context, prompt string) (string, error) {
+						return generateImagePrompt(ctx, agent.Provider, agent.Model, prompt)
+					})
 					agent.Tools.Register(generateImageTool)
 				}
 			}

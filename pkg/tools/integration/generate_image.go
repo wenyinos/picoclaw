@@ -23,6 +23,8 @@ import (
 
 const (
 	generateImageDownloadTimeout = 120 * time.Second
+	generateImagePromptTimeout   = 20 * time.Second
+	generateImagePromptMaxRunes  = 2000
 	generateImageMaxCount        = 4
 )
 
@@ -30,13 +32,14 @@ const (
 // provider, stores them in the workspace media cache, and sends them to the
 // active chat.
 type GenerateImageTool struct {
-	workspace    string
-	maxFileSize  int
-	mediaStore   media.MediaStore
-	channelGate  func(channel string) error
-	provider     imagegen.Provider
-	client       *http.Client
-	downloadWait time.Duration
+	workspace     string
+	maxFileSize   int
+	mediaStore    media.MediaStore
+	channelGate   func(channel string) error
+	provider      imagegen.Provider
+	promptRefiner func(ctx context.Context, prompt string) (string, error)
+	client        *http.Client
+	downloadWait  time.Duration
 }
 
 // NewGenerateImageTool creates the image generation tool. The HTTP client is
@@ -75,7 +78,9 @@ func (t *GenerateImageTool) Description() string {
 	return "Generate one or more images from a text prompt and send them as the reply. " +
 		"Use this tool when the user asks you to draw, paint, or generate a new image. " +
 		"The generated images are the entire reply; do not also send a separate text reply. " +
-		"Provide a concrete prompt; aspect_ratio defaults to 1:1, count defaults to 1 (max 4)."
+		"Pass the user's request as prompt (even if brief); the tool asks a text model to resolve " +
+		"unfamiliar entities and expand it into a detailed visual prompt before generation. " +
+		"aspect_ratio defaults to 1:1, count defaults to 1 (max 4)."
 }
 
 func (t *GenerateImageTool) Parameters() map[string]any {
@@ -115,6 +120,15 @@ func (t *GenerateImageTool) SetMediaStore(store media.MediaStore) {
 // SetChannelGate installs the trusted per-channel media capability check.
 func (t *GenerateImageTool) SetChannelGate(gate func(channel string) error) {
 	t.channelGate = gate
+}
+
+// SetPromptRefiner injects the host's fast text-model call that expands a
+// short user request into a detailed image prompt. It is optional in tests;
+// the agent runtime always installs it.
+func (t *GenerateImageTool) SetPromptRefiner(
+	refiner func(ctx context.Context, prompt string) (string, error),
+) {
+	t.promptRefiner = refiner
 }
 
 func (t *GenerateImageTool) Execute(ctx context.Context, args map[string]any) *ToolResult {
@@ -169,8 +183,9 @@ func (t *GenerateImageTool) Execute(ctx context.Context, args map[string]any) *T
 		return ErrorResult("quality must be one of normal, highres, midres, lowres")
 	}
 
+	effectivePrompt := t.refinePrompt(ctx, prompt)
 	refs, err := t.provider.Generate(ctx, imagegen.Request{
-		Prompt:      prompt,
+		Prompt:      effectivePrompt,
 		Count:       count,
 		AspectRatio: aspectRatio,
 		Quality:     quality,
@@ -232,6 +247,40 @@ var generateImageRatios = map[string]struct{}{
 
 var generateImageQualities = map[string]struct{}{
 	"normal": {}, "highres": {}, "midres": {}, "lowres": {},
+}
+
+func (t *GenerateImageTool) refinePrompt(ctx context.Context, prompt string) string {
+	if t.promptRefiner == nil {
+		return prompt
+	}
+	refineCtx, cancel := context.WithTimeout(ctx, generateImagePromptTimeout)
+	defer cancel()
+	refined, err := t.promptRefiner(refineCtx, prompt)
+	if err != nil {
+		logger.WarnCF("generate-image", "image prompt refinement failed; using original prompt", map[string]any{
+			"error": err.Error(),
+		})
+		return prompt
+	}
+	refined = normalizeImagePrompt(refined)
+	if refined == "" {
+		return prompt
+	}
+	return refined
+}
+
+func normalizeImagePrompt(prompt string) string {
+	prompt = strings.TrimSpace(prompt)
+	if prompt == "" {
+		return ""
+	}
+	prompt = strings.Join(strings.Fields(prompt), " ")
+	prompt = strings.Trim(prompt, "\"'`“”‘’")
+	runes := []rune(prompt)
+	if len(runes) > generateImagePromptMaxRunes {
+		prompt = string(runes[:generateImagePromptMaxRunes])
+	}
+	return strings.TrimSpace(prompt)
 }
 
 func (t *GenerateImageTool) materializeImage(ctx context.Context, ref, dir string) (string, string, error) {

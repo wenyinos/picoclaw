@@ -200,3 +200,68 @@ func (rt *rewriteTransport) RoundTrip(req *http.Request) (*http.Response, error)
 }
 
 var _ = filepath.Join
+
+func TestGenerateImageRefinesPromptBeforeProviderCall(t *testing.T) {
+	img := encodeTestImage(t, "png")
+	dataURI := "data:image/png;base64," + base64.StdEncoding.EncodeToString(img)
+	provider := &fakeImageGenProvider{refs: []string{dataURI}}
+	tool, _ := newGenerateImageTestTool(t, provider)
+	var gotRefine string
+	tool.SetPromptRefiner(func(_ context.Context, prompt string) (string, error) {
+		gotRefine = prompt
+		return "  一只白色大鹈鹕背着穿黑色龙袍、头戴冕旒的秦始皇，电影级写实，广角构图  ", nil
+	})
+
+	ctx := WithToolContext(context.Background(), "pico", "chat-1")
+	result := tool.Execute(ctx, map[string]any{"prompt": "画鹈鹕骑秦始皇"})
+	if result.IsError {
+		t.Fatalf("Execute error: %s", result.ForLLM)
+	}
+	if gotRefine != "画鹈鹕骑秦始皇" {
+		t.Fatalf("refiner input = %q", gotRefine)
+	}
+	if provider.got.Prompt != "一只白色大鹈鹕背着穿黑色龙袍、头戴冕旒的秦始皇，电影级写实，广角构图" {
+		t.Fatalf("provider prompt = %q", provider.got.Prompt)
+	}
+}
+
+func TestGenerateImageFallsBackToOriginalPromptOnRefineFailure(t *testing.T) {
+	img := encodeTestImage(t, "png")
+	dataURI := "data:image/png;base64," + base64.StdEncoding.EncodeToString(img)
+	provider := &fakeImageGenProvider{refs: []string{dataURI}}
+	tool, _ := newGenerateImageTestTool(t, provider)
+	tool.SetPromptRefiner(func(context.Context, string) (string, error) {
+		return "", fmt.Errorf("refiner unavailable")
+	})
+
+	ctx := WithToolContext(context.Background(), "pico", "chat-1")
+	result := tool.Execute(ctx, map[string]any{"prompt": "画一只橘猫"})
+	if result.IsError {
+		t.Fatalf("Execute error: %s", result.ForLLM)
+	}
+	if provider.got.Prompt != "画一只橘猫" {
+		t.Fatalf("provider prompt = %q, want original prompt", provider.got.Prompt)
+	}
+}
+
+func TestGenerateImageNormalizesRefinedPrompt(t *testing.T) {
+	img := encodeTestImage(t, "png")
+	dataURI := "data:image/png;base64," + base64.StdEncoding.EncodeToString(img)
+	provider := &fakeImageGenProvider{refs: []string{dataURI}}
+	tool, _ := newGenerateImageTestTool(t, provider)
+	tool.SetPromptRefiner(func(context.Context, string) (string, error) {
+		return "  \n 第一行   第二行\n\n" + strings.Repeat("猫", 2500) + "  ", nil
+	})
+
+	ctx := WithToolContext(context.Background(), "pico", "chat-1")
+	result := tool.Execute(ctx, map[string]any{"prompt": "画猫"})
+	if result.IsError {
+		t.Fatalf("Execute error: %s", result.ForLLM)
+	}
+	if strings.Contains(provider.got.Prompt, "\n") {
+		t.Fatalf("prompt still contains newlines: %q", provider.got.Prompt[:40])
+	}
+	if runes := []rune(provider.got.Prompt); len(runes) > generateImagePromptMaxRunes {
+		t.Fatalf("prompt runes = %d, want <= %d", len(runes), generateImagePromptMaxRunes)
+	}
+}
