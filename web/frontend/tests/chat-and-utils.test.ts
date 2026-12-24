@@ -26,7 +26,13 @@ import {
   isLauncherSetupPathname,
   normalizePathname,
 } from "@/lib/launcher-login-path"
+import type { ChatMessage } from "@/store/chat"
 import { getChatState, updateChatStore } from "@/store/chat"
+
+import {
+  estimateChatRowHeight,
+  visibleChatMessages,
+} from "../src/features/chat/virtualize"
 
 describe("launcher-login-path", () => {
   it("normalizes trailing slashes and empty strings", () => {
@@ -230,4 +236,51 @@ describe("handlePicoMessage", () => {
     )
     assert.equal(getChatState().isTyping, false)
   })
+})
+
+it("visibleChatMessages filters before virtualization", () => {
+  const messages: ChatMessage[] = [
+    { id: "1", role: "user", content: "hi", timestamp: 1 },
+    {
+      id: "2",
+      role: "assistant",
+      content: "thought",
+      timestamp: 2,
+      kind: "thought",
+    },
+    { id: "3", role: "assistant", content: "answer", timestamp: 3 },
+  ]
+  const visible = visibleChatMessages(
+    messages,
+    "none",
+    (_v, kind) => kind !== "thought",
+  )
+  assert.deepEqual(
+    visible.map((m) => m.id),
+    ["1", "3"],
+  )
+})
+
+it("estimateChatRowHeight grows with content and attachments", () => {
+  const short = estimateChatRowHeight({
+    id: "a",
+    role: "user",
+    content: "hi",
+    timestamp: 0,
+  })
+  const long = estimateChatRowHeight({
+    id: "b",
+    role: "assistant",
+    content: "x".repeat(400),
+    timestamp: 0,
+  })
+  const attached = estimateChatRowHeight({
+    id: "c",
+    role: "user",
+    content: "hi",
+    timestamp: 0,
+    attachments: [{ type: "image", url: "https://example.test/a.png" }],
+  })
+  assert.ok(long > short)
+  assert.ok(attached > short)
 })

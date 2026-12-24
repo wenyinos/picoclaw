@@ -1,10 +1,12 @@
 import { IconPlus } from "@tabler/icons-react"
+import { useVirtualizer } from "@tanstack/react-virtual"
 import { useAtom } from "jotai"
 import {
   type ChangeEvent,
   type ClipboardEvent,
   type DragEvent,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react"
@@ -36,6 +38,10 @@ import {
   getTransferredFiles,
   hasFileTransfer,
 } from "@/features/chat/image-input"
+import {
+  estimateChatRowHeight,
+  visibleChatMessages,
+} from "@/features/chat/virtualize"
 import { useChatModels } from "@/hooks/use-chat-models"
 import { useGateway } from "@/hooks/use-gateway"
 import { usePicoChat } from "@/hooks/use-pico-chat"
@@ -141,7 +147,36 @@ export function ChatPage() {
     newChat,
     loadOlderMessages,
   } = usePicoChat()
-  const pendingPrependHeightRef = useRef<number | null>(null)
+  const pendingPrependRef = useRef<{
+    firstIndex: number
+    totalCount: number
+  } | null>(null)
+
+  const visibleMessages = useMemo(
+    () =>
+      visibleChatMessages(
+        messages,
+        assistantDetailVisibility,
+        shouldShowAssistantMessage,
+      ),
+    [messages, assistantDetailVisibility],
+  )
+
+  const virtualizer = useVirtualizer({
+    count: visibleMessages.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: (index) =>
+      estimateChatRowHeight(
+        visibleMessages[index] ?? {
+          id: "",
+          role: "assistant",
+          content: "",
+          timestamp: 0,
+        },
+      ),
+    overscan: 6,
+    getItemKey: (index) => visibleMessages[index]?.id ?? index,
+  })
 
   const { state: gwState } = useGateway()
   const isGatewayRunning = gwState === "running"
@@ -187,12 +222,15 @@ export function ChatPage() {
       element.scrollTop <= 80 &&
       historyHasMore &&
       !isLoadingOlder &&
-      pendingPrependHeightRef.current === null
+      pendingPrependRef.current === null
     ) {
-      pendingPrependHeightRef.current = element.scrollHeight
+      pendingPrependRef.current = {
+        firstIndex: virtualizer.getVirtualItems()[0]?.index ?? 0,
+        totalCount: visibleMessages.length,
+      }
       void loadOlderMessages().then((added) => {
         if (!added) {
-          pendingPrependHeightRef.current = null
+          pendingPrependRef.current = null
         }
       })
     }
@@ -200,7 +238,7 @@ export function ChatPage() {
   }
 
   useEffect(() => {
-    pendingPrependHeightRef.current = null
+    pendingPrependRef.current = null
   }, [activeSessionId])
 
   useEffect(() => {
@@ -208,15 +246,20 @@ export function ChatPage() {
     if (!element) {
       return
     }
-    if (pendingPrependHeightRef.current !== null) {
-      const previousHeight = pendingPrependHeightRef.current
-      pendingPrependHeightRef.current = null
-      element.scrollTop += element.scrollHeight - previousHeight
+    if (pendingPrependRef.current !== null) {
+      const pending = pendingPrependRef.current
+      pendingPrependRef.current = null
+      const added = visibleMessages.length - pending.totalCount
+      if (added > 0) {
+        virtualizer.scrollToIndex(pending.firstIndex + added, {
+          align: "start",
+        })
+      }
     } else if (isAtBottom) {
       element.scrollTop = element.scrollHeight
     }
     syncScrollState(element)
-  }, [messages, isTyping, isAtBottom])
+  }, [messages, visibleMessages, isTyping, isAtBottom, virtualizer])
 
   const handleSend = (content: string) => {
     if ((!content.trim() && attachments.length === 0) || !canInput) {
@@ -430,34 +473,50 @@ export function ChatPage() {
             />
           )}
 
-          {messages.map((msg) => {
-            if (
-              !shouldShowAssistantMessage(assistantDetailVisibility, msg.kind)
-            ) {
-              return null
-            }
-
-            return (
-              <div key={msg.id} className="flex w-full">
-                {msg.role === "assistant" ? (
-                  <AssistantMessage
-                    content={msg.content}
-                    attachments={msg.attachments}
-                    kind={msg.kind}
-                    modelName={msg.modelName}
-                    toolCalls={msg.toolCalls}
-                    timestamp={msg.timestamp}
-                  />
-                ) : (
-                  <UserMessage
-                    content={msg.content}
-                    attachments={msg.attachments}
-                    timestamp={msg.timestamp}
-                  />
-                )}
-              </div>
-            )
-          })}
+          {visibleMessages.length > 0 && (
+            <div
+              style={{
+                height: `${virtualizer.getTotalSize()}px`,
+                width: "100%",
+                position: "relative",
+              }}
+            >
+              {virtualizer.getVirtualItems().map((virtualRow) => {
+                const msg = visibleMessages[virtualRow.index]
+                if (!msg) {
+                  return null
+                }
+                return (
+                  <div
+                    key={msg.id}
+                    ref={virtualizer.measureElement}
+                    data-index={virtualRow.index}
+                    className="absolute top-0 left-0 flex w-full pb-8"
+                    style={{
+                      transform: `translateY(${virtualRow.start}px)`,
+                    }}
+                  >
+                    {msg.role === "assistant" ? (
+                      <AssistantMessage
+                        content={msg.content}
+                        attachments={msg.attachments}
+                        kind={msg.kind}
+                        modelName={msg.modelName}
+                        toolCalls={msg.toolCalls}
+                        timestamp={msg.timestamp}
+                      />
+                    ) : (
+                      <UserMessage
+                        content={msg.content}
+                        attachments={msg.attachments}
+                        timestamp={msg.timestamp}
+                      />
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          )}
 
           {isTyping && <TypingIndicator />}
         </div>
