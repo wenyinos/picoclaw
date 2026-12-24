@@ -25,7 +25,9 @@ func TestFullBackupRestoreRoundTrip(t *testing.T) {
 	if err := config.SaveConfig(configPath, cfg); err != nil {
 		t.Fatalf("SaveConfig: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(home, ".security.yml"), []byte("providers: {}\n"), 0o600); err != nil {
+	// A valid .security.yml uses a known top-level section; the round trip
+	// asserts the restored file differs from the later live value.
+	if err := os.WriteFile(filepath.Join(home, ".security.yml"), []byte("voice:\n  tts:\n    providers: {}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Join(home, "state"), 0o700); err != nil {
@@ -96,7 +98,7 @@ func TestFullBackupRestoreRoundTrip(t *testing.T) {
 	if err := os.WriteFile(sessionPath, []byte(`{"role":"user","content":"changed"}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(home, ".security.yml"), []byte("changed: true\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(home, ".security.yml"), []byte("voice:\n  tts:\n    providers: {}\n  changed: true\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	status, err := RequestFullRestore(context.Background(), BackupOptions{
