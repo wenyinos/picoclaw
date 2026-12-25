@@ -104,6 +104,40 @@ type wecomUploadMediaFinishResponse struct {
 	CreatedAt json.RawMessage `json:"created_at"`
 }
 
+type wecomQuoteTextContent struct {
+	Content string `json:"content"`
+}
+
+type wecomQuoteImageContent struct {
+	URL    string `json:"url"`
+	AESKey string `json:"aeskey,omitempty"`
+}
+
+type wecomQuoteFileContent struct {
+	URL         string `json:"url"`
+	AESKey      string `json:"aeskey,omitempty"`
+	FileName    string `json:"filename,omitempty"`
+	FileNameAlt string `json:"file_name,omitempty"`
+}
+
+type wecomQuoteMixedItem struct {
+	MsgType string                  `json:"msgtype"`
+	Text    *wecomQuoteTextContent  `json:"text,omitempty"`
+	Image   *wecomQuoteImageContent `json:"image,omitempty"`
+	File    *wecomQuoteFileContent  `json:"file,omitempty"`
+}
+
+type wecomQuoteContent struct {
+	MsgType string                  `json:"msgtype"`
+	Text    *wecomQuoteTextContent  `json:"text,omitempty"`
+	Image   *wecomQuoteImageContent `json:"image,omitempty"`
+	File    *wecomQuoteFileContent  `json:"file,omitempty"`
+	Voice   *wecomQuoteTextContent  `json:"voice,omitempty"`
+	Mixed   *struct {
+		MsgItem []wecomQuoteMixedItem `json:"msg_item"`
+	} `json:"mixed,omitempty"`
+}
+
 type wecomIncomingMessage struct {
 	MsgID    string `json:"msgid"`
 	AIBotID  string `json:"aibotid"`
@@ -147,12 +181,7 @@ type wecomIncomingMessage struct {
 			} `json:"file,omitempty"`
 		} `json:"msg_item"`
 	} `json:"mixed,omitempty"`
-	Quote *struct {
-		MsgType string `json:"msgtype"`
-		Text    *struct {
-			Content string `json:"content"`
-		} `json:"text,omitempty"`
-	} `json:"quote,omitempty"`
+	Quote *wecomQuoteContent `json:"quote,omitempty"`
 	Event *struct {
 		EventType string `json:"eventtype"`
 	} `json:"event,omitempty"`

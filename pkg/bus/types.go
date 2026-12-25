@@ -13,6 +13,26 @@ type SenderInfo struct {
 	DisplayName string `json:"display_name,omitempty"` // display name
 }
 
+// ReplyAttachment summarizes a quoted attachment without carrying its bytes.
+// Only images are downloaded into the media store; other kinds stay summaries.
+type ReplyAttachment struct {
+	Kind string `json:"kind"`           // file / audio / video / other
+	Name string `json:"name,omitempty"` // basename only
+}
+
+// ReplyReference is the one-level quoted-message snapshot attached to the
+// current inbound message. It is transient request data and never persisted
+// in session history.
+type ReplyReference struct {
+	MessageID         string            `json:"message_id,omitempty"`
+	AuthorID          string            `json:"author_id,omitempty"`
+	AuthorName        string            `json:"author_name,omitempty"`
+	Content           string            `json:"content,omitempty"`
+	Images            []string          `json:"images,omitempty"` // media:// refs for quoted images
+	Attachments       []ReplyAttachment `json:"attachments,omitempty"`
+	UnavailableReason string            `json:"unavailable_reason,omitempty"`
+}
+
 // InboundContext captures the normalized, platform-agnostic facts about an
 // inbound message. This is the source of truth for routing and session
 // allocation.
@@ -35,8 +55,9 @@ type InboundContext struct {
 	ReplyToMessageID string `json:"reply_to_message_id,omitempty"`
 	ReplyToSenderID  string `json:"reply_to_sender_id,omitempty"`
 
-	ReplyHandles map[string]string `json:"reply_handles,omitempty"`
-	Raw          map[string]string `json:"raw,omitempty"`
+	ReplyHandles   map[string]string `json:"reply_handles,omitempty"`
+	Raw            map[string]string `json:"raw,omitempty"`
+	ReplyReference *ReplyReference   `json:"reply_reference,omitempty"`
 }
 
 type InboundMessage struct {

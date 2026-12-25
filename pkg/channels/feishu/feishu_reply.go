@@ -10,6 +10,7 @@ import (
 
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 
+	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
@@ -23,15 +24,16 @@ const (
 	maxReplyContextLen = 600
 )
 
-func (c *FeishuChannel) prependReplyContext(
+// buildReplyReference fetches the immediately replied message and converts it
+// into the common one-level reference. Quoted images are downloaded; quoted
+// files and other media are summaries only.
+func (c *FeishuChannel) buildReplyReference(
 	ctx context.Context,
 	message *larkim.EventMessage,
 	chatID string,
-	content string,
-	mediaRefs []string,
-) (string, []string) {
+) *bus.ReplyReference {
 	if message == nil {
-		return content, mediaRefs
+		return nil
 	}
 
 	lookupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -39,13 +41,7 @@ func (c *FeishuChannel) prependReplyContext(
 
 	targetMessageID := c.resolveReplyTargetMessageID(lookupCtx, message)
 	if targetMessageID == "" {
-		logger.DebugCF("feishu", "No reply target resolved; skip reply context", map[string]any{
-			"message_id": stringValue(message.MessageId),
-			"parent_id":  stringValue(message.ParentId),
-			"root_id":    stringValue(message.RootId),
-			"thread_id":  stringValue(message.ThreadId),
-		})
-		return content, mediaRefs
+		return nil
 	}
 
 	repliedMessage, err := c.fetchMessageByID(lookupCtx, targetMessageID)
@@ -54,7 +50,10 @@ func (c *FeishuChannel) prependReplyContext(
 			"target_message_id": targetMessageID,
 			"error":             err.Error(),
 		})
-		return content, mediaRefs
+		return &bus.ReplyReference{MessageID: targetMessageID, UnavailableReason: "not-found"}
+	}
+	if repliedMessage.Deleted != nil && *repliedMessage.Deleted {
+		return &bus.ReplyReference{MessageID: targetMessageID, UnavailableReason: "deleted"}
 	}
 
 	messageType := stringValue(repliedMessage.MsgType)
@@ -63,23 +62,58 @@ func (c *FeishuChannel) prependReplyContext(
 		rawContent = stringValue(repliedMessage.Body.Content)
 	}
 
-	var repliedMediaRefs []string
-	if store := c.GetMediaStore(); store != nil {
-		repliedMediaRefs = c.downloadInboundMedia(lookupCtx, chatID, targetMessageID, messageType, rawContent, store)
-		if messageType == larkim.MsgTypeInteractive {
-			_, externalURLs := extractCardImageKeys(rawContent)
-			if len(externalURLs) > 0 {
-				repliedMediaRefs = append(repliedMediaRefs, externalURLs...)
-			}
+	ref := &bus.ReplyReference{MessageID: targetMessageID}
+	if repliedMessage.Sender != nil {
+		ref.AuthorID = stringValue(repliedMessage.Sender.Id)
+		ref.AuthorName = stringValue(repliedMessage.Sender.SenderName)
+	}
+
+	repliedContent := ""
+	switch messageType {
+	case larkim.MsgTypeImage, larkim.MsgTypePost, larkim.MsgTypeInteractive:
+		if store := c.GetMediaStore(); store != nil {
+			ref.Images = append(ref.Images, c.downloadInboundMedia(
+				lookupCtx,
+				chatID,
+				targetMessageID,
+				messageType,
+				rawContent,
+				store,
+			)...)
 		}
+		repliedContent = extractContent(messageType, rawContent)
+		if messageType == larkim.MsgTypeInteractive {
+			ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{Kind: "other", Name: "interactive card"})
+		}
+	case larkim.MsgTypeFile:
+		ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{
+			Kind: "file",
+			Name: feishuReplyAttachmentName(rawContent, "file"),
+		})
+		repliedContent = extractContent(messageType, rawContent)
+	case larkim.MsgTypeAudio:
+		ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{Kind: "audio", Name: "audio"})
+	case larkim.MsgTypeMedia:
+		ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{Kind: "video", Name: "video"})
+	default:
+		repliedContent = extractContent(messageType, rawContent)
 	}
-
-	repliedContent := normalizeRepliedContent(messageType, rawContent, repliedMediaRefs)
-	if len(repliedMediaRefs) > 0 {
-		mediaRefs = append(repliedMediaRefs, mediaRefs...)
+	if containsFeishuUpgradePlaceholder(rawContent) || containsFeishuUpgradePlaceholder(repliedContent) {
+		repliedContent = ""
 	}
+	ref.Content = strings.TrimSpace(repliedContent)
+	if ref.Content == "" && len(ref.Images) == 0 && len(ref.Attachments) == 0 {
+		ref.UnavailableReason = "not-delivered"
+	}
+	return ref
+}
 
-	return formatReplyContext(targetMessageID, repliedContent, content), mediaRefs
+func feishuReplyAttachmentName(rawContent, fallback string) string {
+	content := strings.TrimSpace(extractContent("file", rawContent))
+	if content != "" {
+		return content
+	}
+	return fallback
 }
 
 func (c *FeishuChannel) resolveReplyTargetMessageID(ctx context.Context, message *larkim.EventMessage) string {

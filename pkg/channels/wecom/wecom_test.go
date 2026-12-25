@@ -879,16 +879,9 @@ func TestDispatchIncoming_GroupTriggerMentionOnly(t *testing.T) {
 			Text: &struct {
 				Content string `json:"content"`
 			}{Content: ""},
-			Quote: &struct {
-				MsgType string `json:"msgtype"`
-				Text    *struct {
-					Content string `json:"content"`
-				} `json:"text,omitempty"`
-			}{
+			Quote: &wecomQuoteContent{
 				MsgType: "text",
-				Text: &struct {
-					Content string `json:"content"`
-				}{Content: "@bot earlier message"},
+				Text:    &wecomQuoteTextContent{Content: "@bot earlier message"},
 			},
 		},
 	}
@@ -921,16 +914,9 @@ func TestDispatchIncoming_GroupTriggerMentionOnly(t *testing.T) {
 		Text: &struct {
 			Content string `json:"content"`
 		}{Content: "@bot"},
-		Quote: &struct {
-			MsgType string `json:"msgtype"`
-			Text    *struct {
-				Content string `json:"content"`
-			} `json:"text,omitempty"`
-		}{
+		Quote: &wecomQuoteContent{
 			MsgType: "text",
-			Text: &struct {
-				Content string `json:"content"`
-			}{Content: "quoted question"},
+			Text:    &wecomQuoteTextContent{Content: "quoted question"},
 		},
 	}
 	quoted.From.UserID = "user-1"
@@ -939,8 +925,12 @@ func TestDispatchIncoming_GroupTriggerMentionOnly(t *testing.T) {
 	}
 	select {
 	case inbound := <-messageBus.InboundChan():
-		if inbound.Content != "quoted question" {
-			t.Fatalf("inbound.Content = %q, want quoted question", inbound.Content)
+		if inbound.Content != "" {
+			t.Fatalf("inbound.Content = %q, want empty", inbound.Content)
+		}
+		if inbound.Context.ReplyReference == nil ||
+			inbound.Context.ReplyReference.Content != "quoted question" {
+			t.Fatalf("reply reference = %#v", inbound.Context.ReplyReference)
 		}
 		if inbound.Channel != "wecom-group" {
 			t.Fatalf("inbound.Channel = %q, want wecom-group", inbound.Channel)

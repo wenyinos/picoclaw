@@ -471,18 +471,18 @@ func (c *WhatsAppNativeChannel) handleIncoming(evt *events.Message) {
 
 	var mediaPaths []string
 
-	metadata := buildWhatsAppInboundMetadata(evt, chatID, senderID, quotedID, quotedBot, isGroup)
-
 	peerKind := "direct"
 	if isGroup {
 		peerKind = "group"
 	}
 	messageID := evt.Info.ID
+	replyReference := c.whatsappReplyReference(chatID, messageID, contextInfo)
+	metadata := buildWhatsAppInboundMetadata(evt, chatID, senderID, quotedID, quotedBot, isGroup)
 	mediaPaths, mediaPlaceholder := c.downloadInboundMedia(msg, chatID, messageID)
 	if content == "" {
 		content = mediaPlaceholder
 	}
-	if content == "" && len(mediaPaths) == 0 {
+	if content == "" && len(mediaPaths) == 0 && replyReference == nil {
 		return
 	}
 
@@ -497,16 +497,72 @@ func (c *WhatsAppNativeChannel) handleIncoming(evt *events.Message) {
 	)
 
 	inboundCtx := bus.InboundContext{
-		Channel:   "whatsapp",
-		ChatID:    chatID,
-		SenderID:  senderID,
-		MessageID: messageID,
-		ChatType:  peerKind,
-		Mentioned: mentioned,
-		Raw:       metadata,
+		Channel:        "whatsapp",
+		ChatID:         chatID,
+		SenderID:       senderID,
+		MessageID:      messageID,
+		ChatType:       peerKind,
+		Mentioned:      mentioned,
+		ReplyReference: replyReference,
+		Raw:            metadata,
 	}
 
 	c.HandleInboundContext(c.runCtx, chatID, content, mediaPaths, inboundCtx, sender)
+}
+
+// whatsappReplyReference converts contextInfo.quotedMessage into the common
+// one-level reference. Quoted images are downloaded; files stay summaries.
+func (c *WhatsAppNativeChannel) whatsappReplyReference(
+	chatID, messageID string,
+	contextInfo *waE2E.ContextInfo,
+) *bus.ReplyReference {
+	if contextInfo == nil {
+		return nil
+	}
+	quoted := contextInfo.GetQuotedMessage()
+	if quoted == nil {
+		return nil
+	}
+
+	ref := &bus.ReplyReference{
+		MessageID: strings.TrimSpace(contextInfo.GetStanzaID()),
+		AuthorID:  strings.TrimSpace(contextInfo.GetParticipant()),
+	}
+	switch {
+	case quoted.GetConversation() != "":
+		ref.Content = utils.SanitizeMessageContent(quoted.GetConversation())
+	case quoted.GetExtendedTextMessage() != nil:
+		ref.Content = utils.SanitizeMessageContent(quoted.GetExtendedTextMessage().GetText())
+	case quoted.GetImageMessage() != nil:
+		ref.Content = utils.SanitizeMessageContent(quoted.GetImageMessage().GetCaption())
+		if mediaRefs, _ := c.downloadInboundMedia(quoted, chatID, messageID+"-quote"); len(mediaRefs) > 0 {
+			ref.Images = append(ref.Images, mediaRefs...)
+		}
+	case quoted.GetStickerMessage() != nil:
+		if mediaRefs, _ := c.downloadInboundMedia(quoted, chatID, messageID+"-quote"); len(mediaRefs) > 0 {
+			ref.Images = append(ref.Images, mediaRefs...)
+		}
+	case quoted.GetVideoMessage() != nil:
+		ref.Content = utils.SanitizeMessageContent(quoted.GetVideoMessage().GetCaption())
+		ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{Kind: "video", Name: "video"})
+	case quoted.GetAudioMessage() != nil:
+		ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{Kind: "audio", Name: "audio"})
+	case quoted.GetDocumentMessage() != nil:
+		name := strings.TrimSpace(quoted.GetDocumentMessage().GetFileName())
+		if name == "" {
+			name = "file"
+		}
+		ref.Content = utils.SanitizeMessageContent(quoted.GetDocumentMessage().GetCaption())
+		ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{Kind: "file", Name: name})
+	default:
+		ref.UnavailableReason = "unsupported"
+	}
+
+	if ref.Content == "" && len(ref.Images) == 0 && len(ref.Attachments) == 0 &&
+		ref.UnavailableReason == "" {
+		ref.UnavailableReason = "not-delivered"
+	}
+	return ref
 }
 
 func buildWhatsAppInboundMetadata(

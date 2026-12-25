@@ -72,3 +72,7 @@ rm -rf ~/.picoclaw/workspace/whatsapp
 ## 1.1.0 LID self-chat
 
 The native channel recognises `@lid` self-chat in addition to the phone-number JID. Message edits are disabled for that chat, so the complete answer is sent as a new message instead of leaving a stale placeholder.
+
+## Quoted messages
+
+When a user replies to a message, PicoClaw attaches a one-level quoted-message context to the current turn. Quoted text and author are passed to the model as untrusted reference data; quoted images are downloaded and processed through the normal image limits, while quoted files/audio/video are represented only by kind and filename. Quoted text never participates in command, approval, or question matching.

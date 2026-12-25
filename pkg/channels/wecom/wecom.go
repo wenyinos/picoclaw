@@ -581,6 +581,7 @@ func (c *WeComChannel) dispatchIncoming(reqID string, msg wecomIncomingMessage) 
 		content             string
 		quoteText           string
 		mediaRefs           []string
+		replyReference      *bus.ReplyReference
 		groupTriggerChecked bool
 		err                 error
 	)
@@ -647,10 +648,6 @@ func (c *WeComChannel) dispatchIncoming(reqID string, msg wecomIncomingMessage) 
 	if err != nil {
 		return err
 	}
-	if msg.Quote != nil && msg.Quote.Text != nil {
-		quoteText = strings.TrimSpace(msg.Quote.Text.Content)
-	}
-
 	isMentioned := false
 	if peerKind == "group" && !groupTriggerChecked {
 		var cleaned string
@@ -662,17 +659,22 @@ func (c *WeComChannel) dispatchIncoming(reqID string, msg wecomIncomingMessage) 
 		content = filtered
 	}
 
-	if content == "" && quoteText != "" {
-		content = quoteText
-	}
-	if content == "" && len(mediaRefs) == 0 {
-		return c.respondImmediate(reqID, "The WeCom message did not contain usable content.")
-	}
-
 	// The channel answers the command menu itself so it also works when the
 	// agent is busy or the platform cannot render template cards.
 	if isWeComMenuCommand(content) {
 		return c.respondImmediate(reqID, wecomMenuText(c.BotLanguage(), peerKind))
+	}
+
+	replyReference = c.wecomReplyReference(c.ctx, scope, msg)
+	if replyReference != nil {
+		quoteText = replyReference.Content
+	}
+
+	if content == "" && replyReference == nil && quoteText != "" {
+		content = quoteText
+	}
+	if content == "" && len(mediaRefs) == 0 && replyReference == nil {
+		return c.respondImmediate(reqID, "The WeCom message did not contain usable content.")
 	}
 
 	turn := wecomTurn{
@@ -712,13 +714,14 @@ func (c *WeComChannel) dispatchIncoming(reqID string, msg wecomIncomingMessage) 
 	}
 
 	inboundCtx := bus.InboundContext{
-		Channel:   c.Name(),
-		Account:   strings.TrimSpace(msg.AIBotID),
-		ChatID:    actualChatID,
-		ChatType:  peerKind,
-		SenderID:  senderID,
-		MessageID: msg.MsgID,
-		Mentioned: isMentioned,
+		Channel:        c.Name(),
+		Account:        strings.TrimSpace(msg.AIBotID),
+		ChatID:         actualChatID,
+		ChatType:       peerKind,
+		SenderID:       senderID,
+		MessageID:      msg.MsgID,
+		Mentioned:      isMentioned,
+		ReplyReference: replyReference,
 		ReplyHandles: map[string]string{
 			"req_id": reqID,
 		},
@@ -811,6 +814,98 @@ func (c *WeComChannel) collectMixedMedia(
 		content = "[media]"
 	}
 	return content, refs, nil
+}
+
+// wecomReplyReference converts the optional quote payload into a transient
+// one-level reference. Quoted images are downloaded into the media store;
+// quoted files remain name/type summaries only.
+func (c *WeComChannel) wecomReplyReference(
+	ctx context.Context,
+	scope string,
+	msg wecomIncomingMessage,
+) *bus.ReplyReference {
+	quote := msg.Quote
+	if quote == nil {
+		return nil
+	}
+	ref := &bus.ReplyReference{}
+	var contentParts []string
+
+	appendImage := func(url, aesKey string) {
+		if strings.TrimSpace(url) == "" {
+			return
+		}
+		mediaRef, err := c.storeRemoteMedia(
+			ctx,
+			scope,
+			msg.MsgID+"-quote-image",
+			url,
+			aesKey,
+			".jpg",
+		)
+		if err != nil {
+			logger.WarnCF("wecom", "Failed to download quoted image", map[string]any{
+				"message_id": msg.MsgID,
+				"error":      err.Error(),
+			})
+			return
+		}
+		ref.Images = append(ref.Images, mediaRef)
+	}
+	appendFile := func(name string) {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			name = "file"
+		}
+		ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{Kind: "file", Name: name})
+	}
+
+	// Read by field shape rather than msgtype: quote payloads from older
+	// clients can omit msgtype while still carrying a text or media field.
+	if quote.Text != nil {
+		contentParts = append(contentParts, quote.Text.Content)
+	}
+	if quote.Voice != nil {
+		contentParts = append(contentParts, quote.Voice.Content)
+	}
+	if quote.Image != nil {
+		appendImage(quote.Image.URL, quote.Image.AESKey)
+	}
+	if quote.File != nil {
+		name := strings.TrimSpace(quote.File.FileName)
+		if name == "" {
+			name = strings.TrimSpace(quote.File.FileNameAlt)
+		}
+		appendFile(name)
+	}
+	if quote.Mixed != nil {
+		for _, item := range quote.Mixed.MsgItem {
+			if item.Text != nil {
+				contentParts = append(contentParts, item.Text.Content)
+			}
+			if item.Image != nil {
+				appendImage(item.Image.URL, item.Image.AESKey)
+			}
+			if item.File != nil {
+				name := strings.TrimSpace(item.File.FileName)
+				if name == "" {
+					name = strings.TrimSpace(item.File.FileNameAlt)
+				}
+				appendFile(name)
+			}
+		}
+	}
+
+	ref.Content = strings.TrimSpace(strings.Join(contentParts, "\n"))
+	if ref.Content == "" && len(ref.Images) == 0 && len(ref.Attachments) == 0 {
+		switch strings.ToLower(strings.TrimSpace(quote.MsgType)) {
+		case "text", "voice", "image", "file", "mixed":
+			ref.UnavailableReason = "not-delivered"
+		default:
+			ref.UnavailableReason = "unsupported"
+		}
+	}
+	return ref
 }
 
 func (c *WeComChannel) respondImmediate(reqID, content string) error {

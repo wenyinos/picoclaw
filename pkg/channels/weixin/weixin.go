@@ -362,8 +362,9 @@ func (c *WeixinChannel) handleInboundMessage(ctx context.Context, msg WeixinMess
 		}
 	}
 
+	replyReference := c.weixinReplyReference(ctx, fromUserID, messageID, msg)
 	content := strings.Join(parts, "\n")
-	if content == "" && len(mediaRefs) == 0 {
+	if content == "" && len(mediaRefs) == 0 && replyReference == nil {
 		return
 	}
 
@@ -390,12 +391,13 @@ func (c *WeixinChannel) handleInboundMessage(ctx context.Context, msg WeixinMess
 	c.flushOutboundQueue(ctx, fromUserID)
 
 	inboundCtx := bus.InboundContext{
-		Channel:   "weixin",
-		ChatID:    fromUserID,
-		ChatType:  "direct",
-		SenderID:  fromUserID,
-		MessageID: messageID,
-		Raw:       metadata,
+		Channel:        "weixin",
+		ChatID:         fromUserID,
+		ChatType:       "direct",
+		SenderID:       fromUserID,
+		MessageID:      messageID,
+		ReplyReference: replyReference,
+		Raw:            metadata,
 	}
 	if msg.ContextToken != "" {
 		inboundCtx.ReplyHandles = map[string]string{
@@ -404,6 +406,79 @@ func (c *WeixinChannel) handleInboundMessage(ctx context.Context, msg WeixinMess
 	}
 
 	c.HandleInboundContext(ctx, fromUserID, content, mediaRefs, inboundCtx, sender)
+}
+
+// weixinReplyReference converts an iLink ref_msg snapshot into the common
+// one-level reply reference. Images are downloaded; files stay summaries.
+func (c *WeixinChannel) weixinReplyReference(
+	ctx context.Context,
+	fromUserID, messageID string,
+	msg WeixinMessage,
+) *bus.ReplyReference {
+	for _, item := range msg.ItemList {
+		ref := item.RefMsg
+		if ref == nil {
+			continue
+		}
+		quoted := ref.MessageItem
+		if quoted == nil {
+			if title := strings.TrimSpace(ref.Title); title != "" {
+				return &bus.ReplyReference{Content: title}
+			}
+			continue
+		}
+
+		reply := &bus.ReplyReference{MessageID: strings.TrimSpace(quoted.MsgID)}
+		var contentParts []string
+		// Read by field shape rather than the unstable item type: some iLink
+		// bot quotes arrive as an unknown type with text_item populated.
+		if quoted.TextItem != nil {
+			contentParts = append(contentParts, quoted.TextItem.Text)
+		}
+		if quoted.VoiceItem != nil {
+			contentParts = append(contentParts, quoted.VoiceItem.Text)
+		}
+		if quoted.ImageItem != nil {
+			imageItem := *quoted
+			// Some iLink bot quotes omit the item type while still carrying
+			// image_item. Force the shape expected by the media downloader.
+			imageItem.Type = MessageItemTypeImage
+			mediaRef, err := c.downloadMediaFromItem(
+				ctx,
+				fromUserID,
+				messageID+"-quote",
+				&imageItem,
+			)
+			if err != nil {
+				logger.WarnCF("weixin", "Failed to download quoted image", map[string]any{
+					"from_user_id": fromUserID,
+					"message_id":   messageID,
+					"error":        err.Error(),
+				})
+			} else if mediaRef != "" {
+				reply.Images = append(reply.Images, mediaRef)
+			}
+		}
+		if quoted.FileItem != nil {
+			name := strings.TrimSpace(quoted.FileItem.FileName)
+			if name == "" {
+				name = "file"
+			}
+			reply.Attachments = append(reply.Attachments, bus.ReplyAttachment{Kind: "file", Name: name})
+		}
+		if quoted.VideoItem != nil {
+			reply.Attachments = append(reply.Attachments, bus.ReplyAttachment{Kind: "video", Name: "video"})
+		}
+		reply.Content = strings.TrimSpace(strings.Join(contentParts, "\n"))
+		if reply.Content == "" {
+			reply.Content = strings.TrimSpace(ref.Title)
+		}
+		if reply.Content != "" || len(reply.Images) > 0 || len(reply.Attachments) > 0 {
+			return reply
+		}
+		return &bus.ReplyReference{MessageID: reply.MessageID, UnavailableReason: "not-delivered"}
+	}
+	return nil
 }
 
 // Send implements channels.Channel by sending a text message to the WeChat user.

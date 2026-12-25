@@ -167,3 +167,7 @@ This is automatic and has no configuration knobs.
 - `native_command_panel` wires `/menu` card buttons to command callbacks; only the menu command whitelist is accepted.
 - `assistant_center_card` sends the command menu card after `/new`.
 - With the channel-level `voice_enabled` switch on, transcribed voice input asks the model to answer through `send_tts`; if TTS is unavailable it falls back to text.
+
+## Quoted messages
+
+When a user replies to a message, PicoClaw attaches a one-level quoted-message context to the current turn. Quoted text and author are passed to the model as untrusted reference data; quoted images are downloaded and processed through the normal image limits, while quoted files/audio/video are represented only by kind and filename. Quoted text never participates in command, approval, or question matching.

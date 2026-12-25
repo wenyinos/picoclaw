@@ -617,20 +617,6 @@ func (c *DiscordChannel) handleMessage(s *discordgo.Session, m *discordgo.Messag
 	// double-expanding links that appear in the referenced message.
 	content = c.resolveDiscordRefs(s, content, m.GuildID)
 
-	// Prepend referenced (quoted) message content if this is a reply
-	if m.MessageReference != nil && m.ReferencedMessage != nil {
-		refContent := m.ReferencedMessage.Content
-		if refContent != "" {
-			refAuthor := "unknown"
-			if m.ReferencedMessage.Author != nil {
-				refAuthor = m.ReferencedMessage.Author.Username
-			}
-			refContent = c.resolveDiscordRefs(s, refContent, m.GuildID)
-			content = fmt.Sprintf("[quoted message from %s]: %s\n\n%s",
-				refAuthor, refContent, content)
-		}
-	}
-
 	senderID := m.Author.ID
 
 	mediaPaths := make([]string, 0, len(m.Attachments))
@@ -669,7 +655,8 @@ func (c *DiscordChannel) handleMessage(s *discordgo.Session, m *discordgo.Messag
 		}
 	}
 
-	if content == "" && len(mediaPaths) == 0 {
+	replyReference := c.discordReplyReference(m, storeMedia)
+	if content == "" && len(mediaPaths) == 0 && replyReference == nil {
 		return
 	}
 
@@ -684,8 +671,83 @@ func (c *DiscordChannel) handleMessage(s *discordgo.Session, m *discordgo.Messag
 	})
 
 	inboundCtx := c.buildInboundContext(m, resolvedChatID, isMentioned, sender)
+	inboundCtx.ReplyReference = replyReference
 
 	c.HandleInboundContext(ctx, resolvedChatID, content, mediaPaths, inboundCtx, sender)
+}
+
+// discordReplyReference converts the referenced-message snapshot into the
+// common one-level reference. Quoted images are downloaded; non-image
+// attachments remain summaries. A missing snapshot is fetched once by ID.
+func (c *DiscordChannel) discordReplyReference(
+	m *discordgo.MessageCreate,
+	storeMedia func(localPath string, attachment *discordgo.MessageAttachment) string,
+) *bus.ReplyReference {
+	if m == nil || m.MessageReference == nil {
+		return nil
+	}
+	referenced := m.ReferencedMessage
+	if referenced == nil && c.session != nil {
+		fetched, err := c.session.ChannelMessage(m.ChannelID, m.MessageReference.MessageID)
+		if err != nil {
+			return &bus.ReplyReference{
+				MessageID:         m.MessageReference.MessageID,
+				UnavailableReason: "not-delivered",
+			}
+		}
+		referenced = fetched
+	}
+	if referenced == nil {
+		return &bus.ReplyReference{
+			MessageID:         m.MessageReference.MessageID,
+			UnavailableReason: "not-delivered",
+		}
+	}
+
+	ref := &bus.ReplyReference{
+		MessageID: referenced.ID,
+		Content:   strings.TrimSpace(referenced.Content),
+	}
+	if referenced.Author != nil {
+		ref.AuthorID = referenced.Author.ID
+		ref.AuthorName = referenceAuthorName(referenced.Author)
+		if ref.AuthorName == "" {
+			ref.AuthorName = "unknown"
+		}
+	}
+	for _, attachment := range referenced.Attachments {
+		if attachment == nil {
+			continue
+		}
+		tag := attachmentMediaTag(attachment.Filename, attachment.ContentType)
+		switch tag {
+		case "image":
+			localPath := c.downloadAttachment(attachment.URL, attachment.Filename)
+			if localPath != "" && storeMedia != nil {
+				ref.Images = append(ref.Images, storeMedia(localPath, attachment))
+			}
+		case "audio":
+			ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{Kind: "audio", Name: attachment.Filename})
+		case "video":
+			ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{Kind: "video", Name: attachment.Filename})
+		default:
+			ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{Kind: "file", Name: attachment.Filename})
+		}
+	}
+	if ref.Content == "" && len(ref.Images) == 0 && len(ref.Attachments) == 0 {
+		ref.UnavailableReason = "not-delivered"
+	}
+	return ref
+}
+
+func referenceAuthorName(author *discordgo.User) string {
+	if author == nil {
+		return ""
+	}
+	if strings.TrimSpace(author.Username) != "" {
+		return author.Username
+	}
+	return author.ID
 }
 
 func (c *DiscordChannel) buildInboundContext(

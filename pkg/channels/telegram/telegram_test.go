@@ -1536,6 +1536,12 @@ func assertHandleMessageQuotedUserReply(
 	require.True(t, ok)
 	assert.Equal(t, strconv.Itoa(replyMessageID), inbound.Context.ReplyToMessageID)
 	assert.Equal(t, expectedContent, inbound.Content)
+	require.NotNil(t, inbound.Context.ReplyReference)
+	wantQuoted := replyText
+	if wantQuoted == "" {
+		wantQuoted = replyCaption
+	}
+	assert.Equal(t, wantQuoted, inbound.Context.ReplyReference.Content)
 }
 
 func TestHandleMessage_ReplyToMessage_PrependsQuotedTextAndMetadata(t *testing.T) {
@@ -1551,7 +1557,7 @@ func TestHandleMessage_ReplyToMessage_PrependsQuotedTextAndMetadata(t *testing.T
 		"",
 		12,
 		"Bob",
-		"[quoted user message from Bob]: old context\n\nfollow up",
+		"follow up",
 	)
 }
 
@@ -1568,7 +1574,7 @@ func TestHandleMessage_ReplyToMessage_UsesCaptionWhenQuotedTextMissing(t *testin
 		"caption context",
 		14,
 		"Dave",
-		"[quoted user message from Dave]: caption context\n\nanswer this",
+		"answer this",
 	)
 }
 
@@ -1621,11 +1627,10 @@ func TestHandleMessage_ReplyToOwnBotMessage_UsesAssistantRole(t *testing.T) {
 	inbound, ok := <-messageBus.InboundChan()
 	require.True(t, ok)
 	assert.Equal(t, "101", inbound.Context.ReplyToMessageID)
-	assert.Equal(
-		t,
-		"[quoted assistant message from afjcjsbx_picoclaw_bot]: Fatto! Ho creato il file notizie_2026_03_28.md\n\nti ricordi questo file?",
-		inbound.Content,
-	)
+	assert.Equal(t, "ti ricordi questo file?", inbound.Content)
+	require.NotNil(t, inbound.Context.ReplyReference)
+	assert.Equal(t, "Fatto! Ho creato il file notizie_2026_03_28.md", inbound.Context.ReplyReference.Content)
+	assert.Equal(t, "Pico", inbound.Context.ReplyReference.AuthorName)
 }
 
 func TestTelegramQuotedContent_IncludesVoiceMarkerAlongsideCaption(t *testing.T) {

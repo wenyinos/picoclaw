@@ -41,7 +41,7 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 	initialPromptReq.ActiveSkills = append([]string(nil), contextualSkills...)
 	messages, memoryTokens := ts.agent.ContextBuilder.BuildMessagesFromPromptWithUsage(initialPromptReq)
 	currentTurnStart := len(messages)
-	if strings.TrimSpace(ts.userMessage) != "" || len(ts.media) > 0 {
+	if turnHasUserInput(ts) {
 		currentTurnStart = len(messages) - 1
 	}
 
@@ -97,7 +97,7 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 				ts.agent.MaxTokens,
 			)
 			currentTurnStart = len(messages)
-			if strings.TrimSpace(ts.userMessage) != "" || len(ts.media) > 0 {
+			if turnHasUserInput(ts) {
 				currentTurnStart = len(messages) - 1
 			}
 			messages = resolveMediaRefs(
@@ -128,8 +128,12 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 		}
 	}
 
-	if !ts.opts.NoHistory && (strings.TrimSpace(ts.userMessage) != "" || len(ts.media) > 0) {
-		rootMsg := userPromptMessage(ts.userMessage, ts.media)
+	if !ts.opts.NoHistory && turnHasUserInput(ts) {
+		rootContent := ts.userMessage
+		if strings.TrimSpace(rootContent) == "" && hasReplyReference(ts) {
+			rootContent = "[quoted message]"
+		}
+		rootMsg := userPromptMessage(rootContent, ts.media)
 		if len(rootMsg.Media) > 0 {
 			ts.agent.Sessions.AddFullMessage(ts.sessionKey, rootMsg)
 		} else {

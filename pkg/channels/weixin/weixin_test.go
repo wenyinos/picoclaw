@@ -291,7 +291,7 @@ func TestSessionPauseGuard(t *testing.T) {
 	}
 }
 
-func TestSelectInboundMediaItemFallsBackToRefMessage(t *testing.T) {
+func TestSelectInboundMediaItemIgnoresRefMessage(t *testing.T) {
 	msg := WeixinMessage{
 		ItemList: []MessageItem{
 			{
@@ -313,12 +313,29 @@ func TestSelectInboundMediaItemFallsBackToRefMessage(t *testing.T) {
 		},
 	}
 
-	item := selectInboundMediaItem(msg)
-	if item == nil {
-		t.Fatal("selectInboundMediaItem() = nil, want ref media item")
+	if item := selectInboundMediaItem(msg); item != nil {
+		t.Fatalf("selectInboundMediaItem() = %#v, want nil", item)
 	}
-	if item.Type != MessageItemTypeImage {
-		t.Fatalf("selectInboundMediaItem().Type = %d, want %d", item.Type, MessageItemTypeImage)
+}
+
+func TestWeixinReplyReferenceExtractsText(t *testing.T) {
+	msg := WeixinMessage{
+		ItemList: []MessageItem{
+			{
+				Type: MessageItemTypeText,
+				RefMsg: &RefMessage{
+					MessageItem: &MessageItem{
+						Type:     MessageItemTypeText,
+						TextItem: &TextItem{Text: "quoted question"},
+					},
+				},
+			},
+		},
+	}
+	ch := &WeixinChannel{}
+	ref := ch.weixinReplyReference(context.Background(), "user-1", "message-1", msg)
+	if ref == nil || ref.Content != "quoted question" {
+		t.Fatalf("reply reference = %#v", ref)
 	}
 }
 

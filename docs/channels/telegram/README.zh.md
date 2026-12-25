@@ -83,3 +83,7 @@ explain how to squash the last 3 commits
 ## 1.1.0 访问控制
 
 `settings.dm_allow_from`、`settings.group_allow_from`、`settings.command_allow_from` 分别限制私聊、群聊与命令执行。留空回退渠道级 `allow_from`；命令白名单为空表示不额外限制。机器人菜单与固定命令文案跟随 `agents.defaults.bot_language`。
+
+## 引用消息
+
+用户回复一条消息时，PicoClaw 会把一层引用消息作为当前 turn 的不可信参考数据传给模型：引用文字和作者会进入引用块，引用图片会下载并沿用现有图片限制，引用文件/语音/视频只保留类型和文件名。引用文字不会参与命令、审批或问题回答判定。

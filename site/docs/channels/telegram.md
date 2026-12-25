@@ -144,3 +144,7 @@ The bot handles photos, audio files, documents, and voice messages. Voice messag
 ## Access control in 1.1.0
 
 `settings.dm_allow_from`, `settings.group_allow_from` and `settings.command_allow_from` scope direct messages, group messages and command execution separately. Empty values fall back to the channel-level `allow_from`; an empty command list adds no restriction. The bot menu and fixed command text follow `agents.defaults.bot_language`.
+
+## Quoted messages
+
+When a user replies to a message, PicoClaw attaches a one-level quoted-message context to the current turn. Quoted text and author are passed to the model as untrusted reference data; quoted images are downloaded and processed through the normal image limits, while quoted files/audio/video are represented only by kind and filename. Quoted text never participates in command, approval, or question matching.

@@ -370,12 +370,17 @@ func spawnSubTurn(
 		agent.Tools = baseAgent.Tools.Clone()
 	}
 
-	// Create processOptions for the child turn
+	// Create processOptions for the child turn. Quoted-message context belongs
+	// to the parent turn only; never repeat it in a child prompt.
+	childInbound := cloneInboundContext(parentTS.opts.Dispatch.InboundContext)
+	if childInbound != nil {
+		childInbound.ReplyReference = nil
+	}
 	dispatch := DispatchRequest{
 		SessionKey:     childID,
 		UserMessage:    cfg.SystemPrompt,
 		Media:          nil,
-		InboundContext: cloneInboundContext(parentTS.opts.Dispatch.InboundContext),
+		InboundContext: childInbound,
 	}
 	opts := processOptions{
 		Dispatch:                dispatch,

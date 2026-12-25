@@ -153,3 +153,7 @@ The three legacy WeCom channel types (`wecom`, `wecom_app`, `wecom_aibot`) have 
 
 - Check whether `allow_from` is blocking the sender.
 - Check that `channel_list.wecom.settings.bot_id` and `channel_list.wecom.settings.secret` are set and non-empty.
+
+## Quoted messages
+
+When a user replies to a message, PicoClaw attaches a one-level quoted-message context to the current turn. Quoted text and author are passed to the model as untrusted reference data; quoted images are downloaded and processed through the normal image limits, while quoted files/audio/video are represented only by kind and filename. Quoted text never participates in command, approval, or question matching.

@@ -9,8 +9,10 @@ import (
 	"github.com/tencent-connect/botgo/dto"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/identity"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/media"
 )
 
 // QQ event types that botgo v0.2.1 does not declare. They are delivered through
@@ -46,6 +48,19 @@ type qqMessageAuthor struct {
 type qqMessageScene struct {
 	Source string   `json:"source"`
 	Ext    []string `json:"ext"`
+}
+
+func (s *qqMessageScene) referencedIndex() string {
+	if s == nil {
+		return ""
+	}
+	for _, entry := range s.Ext {
+		key, value, ok := strings.Cut(entry, "=")
+		if ok && strings.TrimSpace(key) == "ref_msg_idx" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
 }
 
 type qqMessageAttachment struct {
@@ -267,7 +282,8 @@ func (c *QQChannel) handleGroupMessageData(data *qqGroupMessageData, mentioned b
 	for _, note := range attachmentNotes {
 		content = appendContent(content, note)
 	}
-	if content == "" && len(mediaPaths) == 0 {
+	replyReference := c.qqReplyReference(chatID, data.ID, data.MessageScene, data.MsgElements)
+	if content == "" && len(mediaPaths) == 0 && replyReference == nil {
 		logger.DebugC("qq", "Received empty group message with no attachments, ignoring")
 		return nil
 	}
@@ -284,6 +300,7 @@ func (c *QQChannel) handleGroupMessageData(data *qqGroupMessageData, mentioned b
 	c.recordChatState(chatID, "group", data.ID, newSeqCounter())
 
 	inboundCtx := c.buildGroupInboundContext(chatID, senderID, data, mentioned)
+	inboundCtx.ReplyReference = replyReference
 
 	if len(mediaPaths) == 0 && c.tryHandleMenuCommand(c.ctx, chatID, content) {
 		return nil
@@ -345,8 +362,13 @@ func firstNonEmpty(values ...string) string {
 }
 
 type qqMsgElement struct {
-	Content     string         `json:"content"`
-	MsgElements []qqMsgElement `json:"msg_elements"`
+	MsgIdx      string                `json:"msg_idx"`
+	Author      *qqMessageAuthor      `json:"author"`
+	MessageType int                   `json:"message_type"`
+	Content     string                `json:"content"`
+	Attachments []qqMessageAttachment `json:"attachments"`
+	ArkData     json.RawMessage       `json:"ark_data"`
+	MsgElements []qqMsgElement        `json:"msg_elements"`
 }
 
 // qqStructuredFallback extracts readable text from card and reference message
@@ -395,4 +417,113 @@ func qqElementText(element qqMsgElement) []string {
 		parts = append(parts, qqElementText(child)...)
 	}
 	return parts
+}
+
+// qqReplyReference converts a QQ ref_msg_idx + msg_elements snapshot into the
+// common one-level reply reference. Quoted images are downloaded; all other
+// quoted attachments remain type/name summaries.
+func (c *QQChannel) qqReplyReference(
+	chatID, messageID string,
+	scene *qqMessageScene,
+	elements []json.RawMessage,
+) *bus.ReplyReference {
+	refIndex := scene.referencedIndex()
+	if refIndex == "" {
+		return nil
+	}
+
+	var quoted *qqMsgElement
+	for _, raw := range elements {
+		var element qqMsgElement
+		if err := json.Unmarshal(raw, &element); err != nil {
+			continue
+		}
+		candidate := element
+		if quoted == nil {
+			quoted = &candidate
+		}
+		if element.MsgIdx == refIndex {
+			quoted = &candidate
+			break
+		}
+	}
+	if quoted == nil {
+		return &bus.ReplyReference{MessageID: refIndex, UnavailableReason: "not-delivered"}
+	}
+
+	ref := &bus.ReplyReference{MessageID: firstNonEmpty(quoted.MsgIdx, refIndex)}
+	if quoted.Author != nil {
+		ref.AuthorID = firstNonEmpty(quoted.Author.ID, quoted.Author.MemberOpenID, quoted.Author.UserOpenID)
+		ref.AuthorName = firstNonEmpty(quoted.Author.MemberNickname, quoted.Author.Username)
+	}
+
+	contentParts := qqElementText(*quoted)
+	for _, attachment := range quoted.Attachments {
+		dtoAttachment := &dto.MessageAttachment{
+			URL:         attachment.URL,
+			FileName:    attachment.FileName,
+			ContentType: attachment.ContentType,
+			Size:        int(attachment.Size),
+			Height:      attachment.Height,
+			Width:       attachment.Width,
+		}
+		kind := qqAttachmentKind(dtoAttachment)
+		switch kind {
+		case "image":
+			if refPath := c.storeQQQuotedImage(chatID, messageID, dtoAttachment); refPath != "" {
+				ref.Images = append(ref.Images, refPath)
+			}
+		case "audio":
+			if text := strings.TrimSpace(attachment.ASRReferText); text != "" {
+				contentParts = append(contentParts, text)
+			}
+			ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{
+				Kind: "audio",
+				Name: qqAttachmentFilename(dtoAttachment),
+			})
+		case "video":
+			ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{
+				Kind: "video",
+				Name: qqAttachmentFilename(dtoAttachment),
+			})
+		default:
+			ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{
+				Kind: "file",
+				Name: qqAttachmentFilename(dtoAttachment),
+			})
+		}
+	}
+	ref.Content = strings.TrimSpace(strings.Join(contentParts, "\n"))
+	if ref.Content == "" && len(ref.Images) == 0 && len(ref.Attachments) == 0 {
+		ref.UnavailableReason = "not-delivered"
+	}
+	return ref
+}
+
+func (c *QQChannel) storeQQQuotedImage(
+	chatID, messageID string,
+	attachment *dto.MessageAttachment,
+) string {
+	if attachment == nil || strings.TrimSpace(attachment.URL) == "" {
+		return ""
+	}
+	filename := qqAttachmentFilename(attachment)
+	localPath := c.downloadAttachment(attachment.URL, filename)
+	if localPath == "" {
+		return ""
+	}
+	store := c.GetMediaStore()
+	if store == nil {
+		return ""
+	}
+	ref, err := store.Store(localPath, media.MediaMeta{
+		Filename:      filename,
+		ContentType:   attachment.ContentType,
+		Source:        "qq",
+		CleanupPolicy: media.CleanupPolicyDeleteOnCleanup,
+	}, channels.BuildMediaScope("qq", chatID, messageID+"-quote"))
+	if err != nil {
+		return ""
+	}
+	return ref
 }

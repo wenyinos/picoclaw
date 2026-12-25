@@ -1367,7 +1367,11 @@ func (c *TelegramChannel) handleMessages(ctx context.Context, messages []*telego
 		if len(quotedMedia) > 0 {
 			mediaPaths = append(quotedMedia, mediaPaths...)
 		}
-		content = c.prependTelegramQuotedReply(content, message.ReplyToMessage)
+		inboundCtx.ReplyReference = c.telegramReplyReference(
+			ctx,
+			message.ReplyToMessage,
+			storeMedia,
+		)
 	}
 
 	logger.DebugCF("telegram", "Received message", map[string]any{
@@ -1463,56 +1467,51 @@ func indexedMediaFilename(prefix, ext string, index int, total int) string {
 	return fmt.Sprintf("%s-%d%s", prefix, index+1, ext)
 }
 
-func (c *TelegramChannel) prependTelegramQuotedReply(content string, reply *telego.Message) string {
-	quoted := strings.TrimSpace(telegramQuotedContent(reply))
-	if quoted == "" {
-		return content
+func (c *TelegramChannel) telegramReplyReference(
+	ctx context.Context,
+	reply *telego.Message,
+	storeMedia func(localPath, filename string) string,
+) *bus.ReplyReference {
+	if reply == nil {
+		return nil
+	}
+	ref := &bus.ReplyReference{
+		MessageID:  fmt.Sprintf("%d", reply.MessageID),
+		AuthorName: telegramQuotedAuthor(reply),
+	}
+	if reply.From != nil {
+		ref.AuthorID = fmt.Sprintf("%d", reply.From.ID)
+	}
+	ref.Content = strings.TrimSpace(telegramQuotedContent(reply))
+	if ref.Content == "" && reply.Quote != nil {
+		ref.Content = strings.TrimSpace(reply.Quote.Text)
 	}
 
-	author := telegramQuotedAuthor(reply)
-	role := c.telegramQuotedRole(reply)
-	if strings.TrimSpace(content) == "" {
-		return fmt.Sprintf("[quoted %s message from %s]: %s", role, author, quoted)
-	}
-	return fmt.Sprintf("[quoted %s message from %s]: %s\n\n%s", role, author, quoted, content)
-}
-
-func (c *TelegramChannel) telegramQuotedRole(message *telego.Message) string {
-	if message == nil {
-		return "unknown"
-	}
-
-	if message.From != nil {
-		if !message.From.IsBot {
-			return "user"
+	if len(reply.Photo) > 0 && storeMedia != nil {
+		photo := reply.Photo[len(reply.Photo)-1]
+		if localPath := c.downloadPhoto(ctx, photo.FileID); localPath != "" {
+			ref.Images = append(ref.Images, storeMedia(localPath, "quote-image.jpg"))
 		}
-		if c.isOwnBotUser(message.From) {
-			return "assistant"
+	}
+	switch {
+	case reply.Voice != nil:
+		ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{Kind: "audio", Name: "voice"})
+	case reply.Audio != nil:
+		ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{Kind: "audio", Name: "audio"})
+	case reply.Video != nil:
+		ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{Kind: "video", Name: "video"})
+	}
+	if reply.Document != nil {
+		name := strings.TrimSpace(reply.Document.FileName)
+		if name == "" {
+			name = "file"
 		}
-		return "bot"
+		ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{Kind: "file", Name: name})
 	}
-
-	if message.SenderChat != nil {
-		return "chat"
+	if ref.Content == "" && len(ref.Images) == 0 && len(ref.Attachments) == 0 {
+		ref.UnavailableReason = "not-delivered"
 	}
-
-	return "unknown"
-}
-
-func (c *TelegramChannel) isOwnBotUser(user *telego.User) bool {
-	if c == nil || c.bot == nil || user == nil || !user.IsBot {
-		return false
-	}
-
-	if botID := c.bot.ID(); botID != 0 && user.ID == botID {
-		return true
-	}
-
-	botUsername := strings.TrimPrefix(strings.TrimSpace(c.bot.Username()), "@")
-	if botUsername == "" {
-		return false
-	}
-	return strings.EqualFold(strings.TrimPrefix(strings.TrimSpace(user.Username), "@"), botUsername)
+	return ref
 }
 
 func telegramQuotedAuthor(message *telego.Message) string {

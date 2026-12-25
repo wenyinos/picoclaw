@@ -68,3 +68,7 @@ If you only see `Bot is typing`, check that `placeholder.enabled` or `tool_feedb
 3. Obtain the Bot Token
 4. Fill in the Bot Token in the configuration file
 5. Invite the bot to your server and grant the necessary permissions (e.g. Send Messages, Read Message History)
+
+## Quoted messages
+
+When a user replies to a message, PicoClaw attaches a one-level quoted-message context to the current turn. Quoted text and author are passed to the model as untrusted reference data; quoted images are downloaded and processed through the normal image limits, while quoted files/audio/video are represented only by kind and filename. Quoted text never participates in command, approval, or question matching.

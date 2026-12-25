@@ -155,7 +155,8 @@ func (c *QQChannel) handleC2CMessageData(data *qqC2CMessageData) error {
 	for _, note := range attachmentNotes {
 		content = appendContent(content, note)
 	}
-	if content == "" && len(mediaPaths) == 0 {
+	replyReference := c.qqReplyReference(senderID, data.ID, data.MessageScene, data.MsgElements)
+	if content == "" && len(mediaPaths) == 0 && replyReference == nil {
 		logger.DebugC("qq", "Received empty C2C message with no attachments, ignoring")
 		return nil
 	}
@@ -172,13 +173,14 @@ func (c *QQChannel) handleC2CMessageData(data *qqC2CMessageData) error {
 		"account_id": senderID,
 	}
 	inboundCtx := bus.InboundContext{
-		Channel:   c.Name(),
-		Account:   c.accountID(),
-		ChatID:    senderID,
-		ChatType:  "direct",
-		SenderID:  senderID,
-		MessageID: data.ID,
-		Raw:       metadata,
+		Channel:        c.Name(),
+		Account:        c.accountID(),
+		ChatID:         senderID,
+		ChatType:       "direct",
+		SenderID:       senderID,
+		MessageID:      data.ID,
+		ReplyReference: replyReference,
+		Raw:            metadata,
 	}
 	if len(mediaPaths) == 0 && c.tryHandleMenuCommand(c.ctx, senderID, content) {
 		return nil

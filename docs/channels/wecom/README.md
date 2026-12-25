@@ -149,3 +149,7 @@ All fields can be overridden via environment variables with the prefix `PICOCLAW
 
 - Check whether `allow_from` is blocking the sender.
 - Check that `channels.wecom.bot_id` and `channels.wecom.secret` are set and non-empty.
+
+## Quoted messages
+
+When a user replies to a message, PicoClaw attaches a one-level quoted-message context to the current turn. Quoted text and author are passed to the model as untrusted reference data; quoted images are downloaded and processed through the normal image limits, while quoted files/audio/video are represented only by kind and filename. Quoted text never participates in command, approval, or question matching.

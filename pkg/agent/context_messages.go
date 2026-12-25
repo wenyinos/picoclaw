@@ -339,11 +339,16 @@ func (cb *ContextBuilder) BuildMessagesFromPromptWithUsage(req PromptBuildReques
 	// Add conversation history
 	messages = append(messages, history...)
 
-	// Add current user message. Media-only turns must still be preserved so
-	// multimodal providers receive the uploaded image even when the user sends
-	// no accompanying text.
-	if strings.TrimSpace(req.CurrentMessage) != "" || len(req.Media) > 0 {
-		messages = append(messages, userPromptMessage(req.CurrentMessage, req.Media))
+	// Add current user message. Media-only and quote-only turns must still be
+	// preserved so multimodal providers receive the images even when the user
+	// sends no accompanying text.
+	media := append([]string(nil), req.Media...)
+	if req.ReplyReference != nil {
+		media = append(media, req.ReplyReference.Images...)
+	}
+	currentContent := prependReplyReference(req.CurrentMessage, req.ReplyReference)
+	if strings.TrimSpace(currentContent) != "" || len(media) > 0 {
+		messages = append(messages, userPromptMessage(currentContent, media))
 	}
 	if len(messages) == 0 {
 		messages = append(messages, userPromptMessage("", nil))

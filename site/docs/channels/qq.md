@@ -180,3 +180,7 @@ group/C2C reactions and message history are not integrated.
 ## Native menu
 
 Set `menu_keyboard: true` in the QQ channel settings to answer `/menu` with a native QQ keyboard. Buttons send their command text back through the interaction callback, so normal command permissions still apply.
+
+## Quoted messages
+
+When a user replies to a message, PicoClaw attaches a one-level quoted-message context to the current turn. Quoted text and author are passed to the model as untrusted reference data; quoted images are downloaded and processed through the normal image limits, while quoted files/audio/video are represented only by kind and filename. Quoted text never participates in command, approval, or question matching.

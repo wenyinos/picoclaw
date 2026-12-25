@@ -149,3 +149,7 @@ picoclaw auth wecom --timeout 10m
 
 - 检查 `allow_from` 是否屏蔽了发送者。
 - 确认 `channels.wecom.bot_id` 和 `channels.wecom.secret` 已填写且非空。
+
+## 引用消息
+
+用户回复一条消息时，PicoClaw 会把一层引用消息作为当前 turn 的不可信参考数据传给模型：引用文字和作者会进入引用块，引用图片会下载并沿用现有图片限制，引用文件/语音/视频只保留类型和文件名。引用文字不会参与命令、审批或问题回答判定。

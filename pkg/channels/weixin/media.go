@@ -432,16 +432,6 @@ func selectInboundMediaItem(msg WeixinMessage) *MessageItem {
 		}
 	}
 
-	for i := range msg.ItemList {
-		item := &msg.ItemList[i]
-		if item.Type != MessageItemTypeText || item.RefMsg == nil || item.RefMsg.MessageItem == nil {
-			continue
-		}
-		if isDownloadableMediaItem(item.RefMsg.MessageItem) {
-			return item.RefMsg.MessageItem
-		}
-	}
-
 	return nil
 }
 

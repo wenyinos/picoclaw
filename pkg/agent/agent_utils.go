@@ -56,6 +56,9 @@ func outboundContextFromInbound(
 	}
 
 	outboundCtx := *cloneInboundContext(inbound)
+	// Quoted content is inbound-only. Never copy it into outbound messages,
+	// event metadata, or channel delivery payloads.
+	outboundCtx.ReplyReference = nil
 	if outboundCtx.Channel == "" {
 		outboundCtx.Channel = channel
 	}

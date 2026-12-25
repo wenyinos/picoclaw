@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
@@ -113,6 +114,8 @@ type PromptBuildRequest struct {
 
 	CurrentMessage string
 	Media          []string
+
+	ReplyReference *bus.ReplyReference
 
 	Channel           string
 	ChatID            string

@@ -22,8 +22,14 @@ func newTurnContext(
 	if inbound == nil && route == nil && scope == nil {
 		return nil
 	}
+	inboundCopy := cloneInboundContext(inbound)
+	if inboundCopy != nil {
+		// TurnContext feeds hooks and runtime events. Quoted content is prompt
+		// data only and must not leak into event payloads or logs.
+		inboundCopy.ReplyReference = nil
+	}
 	return &TurnContext{
-		Inbound: cloneInboundContext(inbound),
+		Inbound: inboundCopy,
 		Route:   cloneResolvedRoute(route),
 		Scope:   session.CloneScope(scope),
 	}
@@ -47,6 +53,17 @@ func cloneInboundContext(ctx *bus.InboundContext) *bus.InboundContext {
 	cloned := *ctx
 	cloned.ReplyHandles = cloneStringMap(ctx.ReplyHandles)
 	cloned.Raw = cloneStringMap(ctx.Raw)
+	cloned.ReplyReference = cloneReplyReference(ctx.ReplyReference)
+	return &cloned
+}
+
+func cloneReplyReference(ref *bus.ReplyReference) *bus.ReplyReference {
+	if ref == nil {
+		return nil
+	}
+	cloned := *ref
+	cloned.Images = append([]string(nil), ref.Images...)
+	cloned.Attachments = append([]bus.ReplyAttachment(nil), ref.Attachments...)
 	return &cloned
 }
 

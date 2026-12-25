@@ -44,7 +44,8 @@ func (ctx InboundContext) isZero() bool {
 		ctx.ReplyToMessageID == "" &&
 		ctx.ReplyToSenderID == "" &&
 		len(ctx.ReplyHandles) == 0 &&
-		len(ctx.Raw) == 0
+		len(ctx.Raw) == 0 &&
+		ctx.ReplyReference == nil
 }
 
 func normalizeInboundContext(ctx InboundContext) InboundContext {
@@ -61,7 +62,31 @@ func normalizeInboundContext(ctx InboundContext) InboundContext {
 	ctx.ReplyToSenderID = strings.TrimSpace(ctx.ReplyToSenderID)
 	ctx.ReplyHandles = cloneStringMap(ctx.ReplyHandles)
 	ctx.Raw = cloneStringMap(ctx.Raw)
+	ctx.ReplyReference = normalizeReplyReference(ctx.ReplyReference)
 	return ctx
+}
+
+func normalizeReplyReference(ref *ReplyReference) *ReplyReference {
+	if ref == nil {
+		return nil
+	}
+	cloned := *ref
+	cloned.MessageID = strings.TrimSpace(cloned.MessageID)
+	cloned.AuthorID = strings.TrimSpace(cloned.AuthorID)
+	cloned.AuthorName = strings.TrimSpace(cloned.AuthorName)
+	cloned.Images = append([]string(nil), ref.Images...)
+	if len(ref.Attachments) > 0 {
+		cloned.Attachments = make([]ReplyAttachment, len(ref.Attachments))
+		for i, attachment := range ref.Attachments {
+			cloned.Attachments[i] = ReplyAttachment{
+				Kind: strings.ToLower(strings.TrimSpace(attachment.Kind)),
+				Name: strings.TrimSpace(attachment.Name),
+			}
+		}
+	} else {
+		cloned.Attachments = nil
+	}
+	return &cloned
 }
 
 func cloneStringMap(src map[string]string) map[string]string {

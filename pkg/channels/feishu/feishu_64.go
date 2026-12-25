@@ -708,9 +708,9 @@ func (c *FeishuChannel) handleMessageReceive(ctx context.Context, event *larkim.
 	}
 
 	if replyTargetID(message) != "" || stringValue(message.ThreadId) != "" {
-		content, mediaRefs = c.prependReplyContext(ctx, message, chatID, content, mediaRefs)
+		inboundCtx.ReplyReference = c.buildReplyReference(ctx, message, chatID)
 	}
-	if content == "" {
+	if content == "" && inboundCtx.ReplyReference == nil {
 		content = "[empty message]"
 	}
 

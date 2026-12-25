@@ -611,3 +611,17 @@ func TestTryHandleMenuCommand_DisabledFallsThrough(t *testing.T) {
 		t.Fatal("disabled menu must return false")
 	}
 }
+
+func TestQQReplyReferenceExtractsText(t *testing.T) {
+	scene := &qqMessageScene{Ext: []string{"ref_msg_idx=REF-1"}}
+	elements := []json.RawMessage{
+		json.RawMessage(`{"msg_idx":"REF-1","content":"quoted question","author":{"id":"user-2","username":"Bob"}}`),
+	}
+	ref := (&QQChannel{}).qqReplyReference("group-1", "msg-1", scene, elements)
+	if ref == nil || ref.Content != "quoted question" {
+		t.Fatalf("reply reference = %#v", ref)
+	}
+	if ref.MessageID != "REF-1" || ref.AuthorID != "user-2" || ref.AuthorName != "Bob" {
+		t.Fatalf("reply reference metadata = %#v", ref)
+	}
+}
