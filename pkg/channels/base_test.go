@@ -395,8 +395,11 @@ func TestBaseChannel_HandleMessageWithContext_DMAllowList(t *testing.T) {
 	}
 	select {
 	case msg := <-msgBus.InboundChan():
-		if msg.SenderID != "telegram:200" {
-			t.Fatalf("SenderID = %q, want %q", msg.SenderID, "telegram:200")
+		if msg.SenderID != "200" {
+			t.Fatalf("SenderID = %q, want %q", msg.SenderID, "200")
+		}
+		if msg.Sender.CanonicalID != "telegram:200" {
+			t.Fatalf("Sender.CanonicalID = %q, want %q", msg.Sender.CanonicalID, "telegram:200")
 		}
 	default:
 		t.Fatal("expected DM from dm_allow_from sender to be published")
