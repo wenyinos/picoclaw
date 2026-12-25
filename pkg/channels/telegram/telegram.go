@@ -1339,9 +1339,8 @@ func (c *TelegramChannel) handleMessages(ctx context.Context, messages []*telego
 	}
 
 	// In group chats, apply unified group trigger filtering
-	isMentioned := false
 	if message.Chat.Type != "private" {
-		isMentioned = c.isBotMentioned(message)
+		isMentioned := c.isBotMentioned(message)
 		inboundCtx.Mentioned = isMentioned
 		if isMentioned {
 			content = c.stripBotMention(content)
