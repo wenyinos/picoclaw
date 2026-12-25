@@ -11,14 +11,14 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/bottext"
 	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/commands"
 	"github.com/sipeed/picoclaw/pkg/identity"
 	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
 // feishuMenuCommands lists the shortcuts rendered as buttons in the /menu card.
-// Callback handling is intentionally not wired here; the buttons are useful as
-// a discoverable, display-only command list until a card callback endpoint is
-// added.
+// Group and unknown chat types filter DirectOnly entries using
+// commands.BuiltinDefinitions so the UI matches runtime enforcement.
 var feishuMenuCommands = []string{
 	"/status",
 	"/new",
@@ -31,6 +31,34 @@ var feishuMenuCommands = []string{
 	"/compact",
 	"/help",
 	"/menu",
+}
+
+func allowedFeishuMenuCommandSet(chatType string) map[string]bool {
+	allowed := make(map[string]bool)
+	for _, def := range commands.FilterDefinitionsForChatType(commands.BuiltinDefinitions(), chatType) {
+		name := strings.ToLower(strings.TrimSpace(def.Name))
+		if name != "" {
+			allowed["/"+name] = true
+		}
+		for _, alias := range def.Aliases {
+			a := strings.ToLower(strings.TrimSpace(alias))
+			if a != "" {
+				allowed["/"+a] = true
+			}
+		}
+	}
+	return allowed
+}
+
+func allowedFeishuMenuCommands(chatType string) []string {
+	allowed := allowedFeishuMenuCommandSet(chatType)
+	out := make([]string, 0, len(feishuMenuCommands))
+	for _, command := range feishuMenuCommands {
+		if allowed[strings.ToLower(command)] {
+			out = append(out, command)
+		}
+	}
+	return out
 }
 
 func isMenuCommand(content string) bool {
@@ -46,14 +74,14 @@ func isMenuCommand(content string) bool {
 	}
 }
 
-func buildMenuCard(language string) (string, error) {
+func buildMenuCard(language, chatType string) (string, error) {
 	elements := []map[string]any{
 		{
 			"tag":     "markdown",
 			"content": bottext.T(language, "feishu.menu.hint"),
 		},
 	}
-	for _, command := range feishuMenuCommands {
+	for _, command := range allowedFeishuMenuCommands(chatType) {
 		elements = append(elements, map[string]any{
 			"tag":  "button",
 			"text": map[string]any{"tag": "plain_text", "content": command},
@@ -81,11 +109,11 @@ func buildMenuCard(language string) (string, error) {
 	return string(data), nil
 }
 
-func menuTextFallback(language string) string {
+func menuTextFallback(language, chatType string) string {
 	var b strings.Builder
 	b.WriteString(bottext.T(language, "menu.header"))
 	b.WriteString("\n")
-	for _, command := range feishuMenuCommands {
+	for _, command := range allowedFeishuMenuCommands(chatType) {
 		b.WriteString(command)
 		b.WriteString("\n")
 	}
@@ -95,7 +123,7 @@ func menuTextFallback(language string) string {
 // tryHandleMenuCommand sends the interactive menu card when card_menu is
 // enabled and the inbound message is /menu or /m. It returns true when the
 // command was consumed so the message is not forwarded to the agent.
-func (c *FeishuChannel) tryHandleMenuCommand(ctx context.Context, chatID, content string) bool {
+func (c *FeishuChannel) tryHandleMenuCommand(ctx context.Context, chatID, chatType, content string) bool {
 	if c == nil || c.config == nil || !c.config.CardMenu {
 		return false
 	}
@@ -104,7 +132,7 @@ func (c *FeishuChannel) tryHandleMenuCommand(ctx context.Context, chatID, conten
 	}
 
 	language := c.BotLanguage()
-	cardContent, err := buildMenuCard(language)
+	cardContent, err := buildMenuCard(language, chatType)
 	if err == nil {
 		if _, sendErr := c.sendCard(ctx, chatID, cardContent); sendErr == nil {
 			return true
@@ -117,13 +145,25 @@ func (c *FeishuChannel) tryHandleMenuCommand(ctx context.Context, chatID, conten
 		"chat_id": chatID,
 		"error":   err.Error(),
 	})
-	if _, textErr := c.sendText(ctx, chatID, menuTextFallback(language)); textErr != nil {
+	if _, textErr := c.sendText(ctx, chatID, menuTextFallback(language, chatType)); textErr != nil {
 		logger.ErrorCF("feishu", "Menu text fallback failed", map[string]any{
 			"chat_id": chatID,
 			"error":   textErr.Error(),
 		})
 	}
 	return true
+}
+
+func (c *FeishuChannel) lastInboundChatType(chatID string) string {
+	if c == nil || chatID == "" {
+		return ""
+	}
+	if stored, ok := c.lastInbound.Load(chatID); ok {
+		if inbound, ok := stored.(bus.InboundContext); ok {
+			return strings.TrimSpace(inbound.ChatType)
+		}
+	}
+	return ""
 }
 
 // isFeishuMenuPanelCommand restricts card callbacks to the commands rendered by
@@ -138,8 +178,16 @@ func isFeishuMenuPanelCommand(command string) bool {
 	return command == "/m"
 }
 
-// handleCardActionTrigger publishes a menu button click as an inbound command.
-// It is only registered when native_command_panel is enabled.
+func isFeishuMenuPanelCommandForChatType(command, chatType string) bool {
+	if !isFeishuMenuPanelCommand(command) {
+		return false
+	}
+	normalized := strings.TrimSpace(strings.ToLower(command))
+	return allowedFeishuMenuCommandSet(chatType)[normalized]
+}
+
+// handleCardActionTrigger routes approval card actions unconditionally and
+// dispatches menu button clicks when native_command_panel is enabled.
 func (c *FeishuChannel) handleCardActionTrigger(
 	ctx context.Context,
 	event *callback.CardActionTriggerEvent,
@@ -148,13 +196,13 @@ func (c *FeishuChannel) handleCardActionTrigger(
 	if event == nil || event.Event == nil || event.Event.Action == nil {
 		return empty, nil
 	}
-	rawCommand, _ := event.Event.Action.Value["command"].(string)
-	if !isFeishuMenuPanelCommand(rawCommand) {
-		logger.DebugCF("feishu", "Ignoring card action with unknown command", map[string]any{
-			"command": rawCommand,
-		})
+	if rawApprovalID, _ := event.Event.Action.Value["approval_id"].(string); strings.TrimSpace(rawApprovalID) != "" {
+		return c.handleApprovalCardAction(ctx, event)
+	}
+	if c.config == nil || !c.config.NativeCommandPanel {
 		return empty, nil
 	}
+	rawCommand, _ := event.Event.Action.Value["command"].(string)
 	chatID := ""
 	messageID := ""
 	if event.Event.Context != nil {
@@ -164,21 +212,28 @@ func (c *FeishuChannel) handleCardActionTrigger(
 	if chatID == "" {
 		return empty, nil
 	}
-	operatorID := ""
-	if event.Event.Operator != nil {
-		operatorID = strings.TrimSpace(event.Event.Operator.OpenID)
+	chatType := c.lastInboundChatType(chatID)
+	if !isFeishuMenuPanelCommandForChatType(rawCommand, chatType) {
+		logger.DebugCF("feishu", "Ignoring card action with disallowed command", map[string]any{
+			"command":   rawCommand,
+			"chat_type": chatType,
+		})
+		return empty, nil
 	}
+	operatorID := extractFeishuOperatorID(event.Event.Operator)
+	channelName := c.Name()
 	sender := bus.SenderInfo{
-		Platform:    "feishu",
+		Platform:    channelName,
 		PlatformID:  operatorID,
-		CanonicalID: identity.BuildCanonicalID("feishu", operatorID),
+		CanonicalID: identity.BuildCanonicalID(channelName, operatorID),
 	}
 	if !c.IsAllowedSender(sender) {
 		return empty, nil
 	}
 	inboundCtx := bus.InboundContext{
-		Channel:   "feishu",
+		Channel:   channelName,
 		ChatID:    chatID,
+		ChatType:  chatType,
 		SenderID:  operatorID,
 		MessageID: messageID,
 		Raw:       map[string]string{"card_action": "true"},
@@ -215,11 +270,11 @@ func isNewSessionCommand(content string) bool {
 
 // sendAssistantCenterCard sends the command menu as the post-/new assistant
 // center card. Failures are best effort and never interrupt the command.
-func (c *FeishuChannel) sendAssistantCenterCard(ctx context.Context, chatID string) {
+func (c *FeishuChannel) sendAssistantCenterCard(ctx context.Context, chatID, chatType string) {
 	if c == nil || c.config == nil || !c.config.AssistantCenterCard || chatID == "" {
 		return
 	}
-	cardContent, err := buildMenuCard(c.BotLanguage())
+	cardContent, err := buildMenuCard(c.BotLanguage(), chatType)
 	if err != nil {
 		return
 	}

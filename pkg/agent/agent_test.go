@@ -1493,12 +1493,32 @@ func TestHandleCommand_UseCommandRejectsUnknownSkill(t *testing.T) {
 		SenderID: "telegram:123",
 		ChatID:   "chat-1",
 		Content:  "/use missing explain how to list files",
+		Context:  bus.InboundContext{ChatType: "direct"},
 	}, agent, &opts)
 	if !handled {
 		t.Fatal("expected /use with unknown skill to be handled")
 	}
 	if !strings.Contains(reply, "未知技能：missing") {
 		t.Fatalf("reply = %q, want unknown skill error", reply)
+	}
+
+	// Non-private chats must reject /use without invoking clear/arm/inline.
+	for _, chatType := range []string{"group", ""} {
+		groupOpts := processOptions{SessionKey: "agent:main:group-1"}
+		al.setPendingSkills(groupOpts.SessionKey, []string{"existing-skill"})
+		groupReply, groupHandled := al.handleCommand(context.Background(), bus.InboundMessage{
+			Channel:  "telegram",
+			SenderID: "telegram:123",
+			ChatID:   "group-1",
+			Content:  "/use clear",
+			Context:  bus.InboundContext{ChatType: chatType},
+		}, agent, &groupOpts)
+		if !groupHandled || groupReply != "该命令仅限私聊使用。" {
+			t.Fatalf("chatType=%q /use clear = (%v, %q), want direct-only error", chatType, groupHandled, groupReply)
+		}
+		if pending := al.takePendingSkills(groupOpts.SessionKey); len(pending) != 1 || pending[0] != "existing-skill" {
+			t.Fatalf("chatType=%q /use clear mutated pending skills: %#v", chatType, pending)
+		}
 	}
 }
 

@@ -27,7 +27,6 @@ func TestHandleC2CMessage_IncludesAccountIDMetadata(t *testing.T) {
 	messageBus := bus.NewMessageBus()
 	ch := &QQChannel{
 		BaseChannel: channels.NewBaseChannel("qq", nil, messageBus, nil),
-		dedup:       make(map[string]time.Time),
 		done:        make(chan struct{}),
 		ctx:         context.Background(),
 	}
@@ -70,7 +69,6 @@ func TestHandleC2CMessage_AttachmentOnlyPublishesMedia(t *testing.T) {
 
 	ch := &QQChannel{
 		BaseChannel: channels.NewBaseChannel("qq", nil, messageBus, nil),
-		dedup:       make(map[string]time.Time),
 		done:        make(chan struct{}),
 		ctx:         context.Background(),
 		downloadFn: func(urlStr, filename string) string {
@@ -127,7 +125,6 @@ func TestHandleGroupATMessage_AttachmentOnlyPublishesMedia(t *testing.T) {
 
 	ch := &QQChannel{
 		BaseChannel: channels.NewBaseChannel("qq", nil, messageBus, nil),
-		dedup:       make(map[string]time.Time),
 		done:        make(chan struct{}),
 		ctx:         context.Background(),
 		downloadFn: func(urlStr, filename string) string {
@@ -207,15 +204,12 @@ func TestSendMedia_UploadsLocalFileAsBase64(t *testing.T) {
 		BaseChannel: channels.NewBaseChannel("qq", nil, messageBus, nil),
 		config:      &config.QQSettings{},
 		api:         api,
-		dedup:       make(map[string]time.Time),
 		done:        make(chan struct{}),
 		ctx:         context.Background(),
 	}
 	ch.SetRunning(true)
 	ch.SetMediaStore(store)
-	ch.chatType.Store("group-1", "group")
-	ch.lastMsgID.Store("group-1", "msg-1")
-	ch.msgSeqCounters.Store("group-1", new(atomic.Uint64))
+	ch.recordChatState("group-1", "group", "msg-1", new(atomic.Uint64))
 
 	_, err = ch.SendMedia(context.Background(), bus.OutboundMediaMessage{
 		ChatID: "group-1",
@@ -304,13 +298,12 @@ func assertAudioWAVUploadType(t *testing.T, duration time.Duration, wantFileType
 		BaseChannel: channels.NewBaseChannel("qq", nil, messageBus, nil),
 		config:      &config.QQSettings{},
 		api:         api,
-		dedup:       make(map[string]time.Time),
 		done:        make(chan struct{}),
 		ctx:         context.Background(),
 	}
 	ch.SetRunning(true)
 	ch.SetMediaStore(store)
-	ch.chatType.Store("group-1", "group")
+	ch.setChatKind("group-1", "group")
 
 	_, err = ch.SendMedia(context.Background(), bus.OutboundMediaMessage{
 		ChatID: "group-1",
@@ -340,12 +333,11 @@ func TestSendMedia_RemoteAudioFallsBackToFileUpload(t *testing.T) {
 		BaseChannel: channels.NewBaseChannel("qq", nil, messageBus, nil),
 		config:      &config.QQSettings{},
 		api:         api,
-		dedup:       make(map[string]time.Time),
 		done:        make(chan struct{}),
 		ctx:         context.Background(),
 	}
 	ch.SetRunning(true)
-	ch.chatType.Store("user-1", "direct")
+	ch.setChatKind("user-1", "direct")
 
 	_, err := ch.SendMedia(context.Background(), bus.OutboundMediaMessage{
 		ChatID: "user-1",
@@ -386,13 +378,12 @@ func TestSendMedia_LocalAudioWithUnknownDurationFallsBackToFileUpload(t *testing
 		BaseChannel: channels.NewBaseChannel("qq", nil, messageBus, nil),
 		config:      &config.QQSettings{},
 		api:         api,
-		dedup:       make(map[string]time.Time),
 		done:        make(chan struct{}),
 		ctx:         context.Background(),
 	}
 	ch.SetRunning(true)
 	ch.SetMediaStore(store)
-	ch.chatType.Store("group-1", "group")
+	ch.setChatKind("group-1", "group")
 
 	_, err = ch.SendMedia(context.Background(), bus.OutboundMediaMessage{
 		ChatID: "group-1",
@@ -422,12 +413,11 @@ func TestSendMedia_UsesRemoteURLUploadForC2C(t *testing.T) {
 		BaseChannel: channels.NewBaseChannel("qq", nil, messageBus, nil),
 		config:      &config.QQSettings{},
 		api:         api,
-		dedup:       make(map[string]time.Time),
 		done:        make(chan struct{}),
 		ctx:         context.Background(),
 	}
 	ch.SetRunning(true)
-	ch.chatType.Store("user-1", "direct")
+	ch.setChatKind("user-1", "direct")
 
 	_, err := ch.SendMedia(context.Background(), bus.OutboundMediaMessage{
 		ChatID: "user-1",
@@ -495,13 +485,12 @@ func TestSendMedia_LocalFileUploadIncludesStoredFilename(t *testing.T) {
 		BaseChannel: channels.NewBaseChannel("qq", nil, messageBus, nil),
 		config:      &config.QQSettings{},
 		api:         api,
-		dedup:       make(map[string]time.Time),
 		done:        make(chan struct{}),
 		ctx:         context.Background(),
 	}
 	ch.SetRunning(true)
 	ch.SetMediaStore(store)
-	ch.chatType.Store("user-1", "direct")
+	ch.setChatKind("user-1", "direct")
 
 	_, err = ch.SendMedia(context.Background(), bus.OutboundMediaMessage{
 		ChatID: "user-1",
@@ -535,12 +524,11 @@ func TestSendMedia_ReturnsSendFailedWithoutMediaStore(t *testing.T) {
 		BaseChannel: channels.NewBaseChannel("qq", nil, messageBus, nil),
 		config:      &config.QQSettings{},
 		api:         &fakeQQAPI{},
-		dedup:       make(map[string]time.Time),
 		done:        make(chan struct{}),
 		ctx:         context.Background(),
 	}
 	ch.SetRunning(true)
-	ch.chatType.Store("group-1", "group")
+	ch.setChatKind("group-1", "group")
 
 	_, err := ch.SendMedia(context.Background(), bus.OutboundMediaMessage{
 		ChatID: "group-1",
@@ -583,14 +571,13 @@ func TestSendMedia_ReturnsSendFailedWhenLocalFileExceedsBase64MiBLimit(t *testin
 		config: &config.QQSettings{
 			MaxBase64FileSizeMiB: 1,
 		},
-		api:   api,
-		dedup: make(map[string]time.Time),
-		done:  make(chan struct{}),
-		ctx:   context.Background(),
+		api:  api,
+		done: make(chan struct{}),
+		ctx:  context.Background(),
 	}
 	ch.SetRunning(true)
 	ch.SetMediaStore(store)
-	ch.chatType.Store("group-1", "group")
+	ch.setChatKind("group-1", "group")
 
 	_, err = ch.SendMedia(context.Background(), bus.OutboundMediaMessage{
 		ChatID: "group-1",

@@ -259,7 +259,7 @@ func TestSendMenuCard(t *testing.T) {
 		CardMenu:       true,
 	})
 
-	if !ch.sendMenuCard(context.Background(), "cid-group") {
+	if !ch.sendMenuCard(context.Background(), "cid-group", "group") {
 		t.Fatal("sendMenuCard() = false, want true")
 	}
 
@@ -279,6 +279,43 @@ func TestSendMenuCard(t *testing.T) {
 	if !strings.Contains(content, "/menu") || !strings.Contains(content, "/compact") {
 		t.Fatalf("menu content = %q", content)
 	}
+	for _, hidden := range []string{"/reload", "/switch", "/use", "/model", "/session"} {
+		if strings.Contains(content, hidden) {
+			t.Fatalf("group menu leaked direct-only command %q: %q", hidden, content)
+		}
+	}
+}
+
+func TestSendMenuCard_DirectIncludesDirectOnly(t *testing.T) {
+	fake := &fakeDingTalkServer{}
+	ch, _ := fake.newChannel(t, config.DingTalkSettings{
+		RobotCode:      "robot-1",
+		CardTemplateID: "card-template-1",
+		CardMenu:       true,
+	})
+
+	if !ch.sendMenuCard(context.Background(), "user-1", "direct") {
+		t.Fatal("sendMenuCard() = false, want true")
+	}
+
+	_, creates, _, _, _, _ := fake.snapshot()
+	if len(creates) != 1 {
+		t.Fatalf("card creates = %d, want 1", len(creates))
+	}
+	data, ok := creates[0]["cardData"].(map[string]any)
+	if !ok {
+		t.Fatalf("cardData missing: %+v", creates[0])
+	}
+	params, ok := data["cardParamMap"].(map[string]any)
+	if !ok {
+		t.Fatalf("cardParamMap missing: %+v", data)
+	}
+	content := stringValue(params["content"])
+	for _, want := range []string{"/menu", "/reload", "/model", "/session"} {
+		if !strings.Contains(content, want) {
+			t.Fatalf("direct menu missing command %q: %q", want, content)
+		}
+	}
 }
 
 func TestSendMenuCardFailureFallsBack(t *testing.T) {
@@ -289,7 +326,7 @@ func TestSendMenuCardFailureFallsBack(t *testing.T) {
 		CardMenu:       true,
 	})
 
-	if ch.sendMenuCard(context.Background(), "cid-group") {
+	if ch.sendMenuCard(context.Background(), "cid-group", "group") {
 		t.Fatal("sendMenuCard() = true, want fallback on create failure")
 	}
 	if ch.cardMenuEnabled() != true {

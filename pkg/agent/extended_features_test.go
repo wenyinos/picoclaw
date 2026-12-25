@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sipeed/picoclaw/pkg/bottext"
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/config"
 )
@@ -58,10 +59,33 @@ func TestBatchInputCollectAndSubmit(t *testing.T) {
 		t.Fatalf("joined content = %q", msg.Content)
 	}
 
-	msg = &bus.InboundMessage{Content: "/batch", Context: bus.InboundContext{ChatType: "group"}}
+	wantDirectOnly := bottext.T(bottext.DefaultLanguage, "command.direct_only")
+	for _, chatType := range []string{"group", ""} {
+		for _, cmd := range []string{"/batch", "/send", "/cancel"} {
+			msg = &bus.InboundMessage{Content: cmd, Context: bus.InboundContext{ChatType: chatType}}
+			handled, reply = al.handleBatchInput(msg, sessionKey)
+			if !handled || reply != wantDirectOnly {
+				t.Fatalf("chatType=%q %s = %v/%q, want true/%q", chatType, cmd, handled, reply, wantDirectOnly)
+			}
+		}
+	}
+
+	// Non-private plain text must not join an active private batch.
+	msg = &bus.InboundMessage{Content: "/batch", Context: bus.InboundContext{ChatType: "direct"}}
+	if handled, _ = al.handleBatchInput(msg, sessionKey); !handled {
+		t.Fatal("expected private /batch to be handled")
+	}
+	for _, chatType := range []string{"group", ""} {
+		msg = &bus.InboundMessage{Content: "leak", Context: bus.InboundContext{ChatType: chatType}}
+		handled, reply = al.handleBatchInput(msg, sessionKey)
+		if !handled || reply != wantDirectOnly {
+			t.Fatalf("chatType=%q collecting text = %v/%q, want true/%q", chatType, handled, reply, wantDirectOnly)
+		}
+	}
+	msg = &bus.InboundMessage{Content: "/send", Context: bus.InboundContext{ChatType: "direct"}}
 	handled, reply = al.handleBatchInput(msg, sessionKey)
-	if !handled || !strings.Contains(reply, "private") {
-		t.Fatalf("group batch = %v/%q", handled, reply)
+	if !handled || reply != "No messages were collected." {
+		t.Fatalf("expected no leaked messages after non-private text, got %v/%q", handled, reply)
 	}
 }
 

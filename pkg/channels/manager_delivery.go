@@ -113,49 +113,52 @@ func (m *Manager) preSend(ctx context.Context, name string, msg bus.OutboundMess
 		clearTrackedToolFeedbackMessage(ch, chatID, &msg.Context)
 	}
 
-	// 5. Try editing placeholder
-	if v, loaded := m.placeholders.LoadAndDelete(key); loaded {
-		if entry, ok := v.(placeholderEntry); ok && entry.id != "" {
-			if isToolFeedback && separateToolFeedbackMessages {
-				if deleter, ok := ch.(MessageDeleter); ok {
-					deleter.DeleteMessage(ctx, chatID, entry.id) // best effort
-				}
-				return nil, false
-			}
-			if outboundMessageBypassesPlaceholderEdit(msg) {
-				if deleter, ok := ch.(MessageDeleter); ok {
-					deleter.DeleteMessage(ctx, chatID, entry.id) // best effort
-				}
-				return nil, false
-			}
-			if editor, ok := ch.(MessageEditor); ok {
-				content := msg.Content
-				trackedContent := msg.Content
-				if isToolFeedback {
-					trackedContent = prepareToolFeedbackMessageContent(ch, msg.Content)
-					content = InitialAnimatedToolFeedbackContent(trackedContent)
-				}
-				err := func() error {
-					if payloadEditor, ok := ch.(MessageEditorWithPayload); ok {
-						return payloadEditor.EditMessageWithPayload(
-							ctx,
-							chatID,
-							entry.id,
-							outboundMessageEditPayload(msg, content),
-						)
+	// 5. Try editing placeholder.
+	// Approval prompts leave the placeholder untouched so the final reply can edit it.
+	if !outboundMessageIsApproval(msg) {
+		if v, loaded := m.placeholders.LoadAndDelete(key); loaded {
+			if entry, ok := v.(placeholderEntry); ok && entry.id != "" {
+				if isToolFeedback && separateToolFeedbackMessages {
+					if deleter, ok := ch.(MessageDeleter); ok {
+						deleter.DeleteMessage(ctx, chatID, entry.id) // best effort
 					}
-					return editor.EditMessage(ctx, chatID, entry.id, content)
-				}()
-				if err == nil {
-					trackedChatID := trackedToolFeedbackMessageChatID(ch, chatID, &msg.Context)
-					if tracker, ok := ch.(toolFeedbackMessageTracker); ok && isToolFeedback {
-						tracker.RecordToolFeedbackMessage(trackedChatID, entry.id, trackedContent)
-					} else if !isToolFeedback {
-						dismissTrackedToolFeedbackMessage(ctx, ch, chatID, &msg.Context)
-					}
-					return []string{entry.id}, true
+					return nil, false
 				}
-				// edit failed → fall through to normal Send
+				if outboundMessageBypassesPlaceholderEdit(msg) {
+					if deleter, ok := ch.(MessageDeleter); ok {
+						deleter.DeleteMessage(ctx, chatID, entry.id) // best effort
+					}
+					return nil, false
+				}
+				if editor, ok := ch.(MessageEditor); ok {
+					content := msg.Content
+					trackedContent := msg.Content
+					if isToolFeedback {
+						trackedContent = prepareToolFeedbackMessageContent(ch, msg.Content)
+						content = InitialAnimatedToolFeedbackContent(trackedContent)
+					}
+					err := func() error {
+						if payloadEditor, ok := ch.(MessageEditorWithPayload); ok {
+							return payloadEditor.EditMessageWithPayload(
+								ctx,
+								chatID,
+								entry.id,
+								outboundMessageEditPayload(msg, content),
+							)
+						}
+						return editor.EditMessage(ctx, chatID, entry.id, content)
+					}()
+					if err == nil {
+						trackedChatID := trackedToolFeedbackMessageChatID(ch, chatID, &msg.Context)
+						if tracker, ok := ch.(toolFeedbackMessageTracker); ok && isToolFeedback {
+							tracker.RecordToolFeedbackMessage(trackedChatID, entry.id, trackedContent)
+						} else if !isToolFeedback {
+							dismissTrackedToolFeedbackMessage(ctx, ch, chatID, &msg.Context)
+						}
+						return []string{entry.id}, true
+					}
+					// edit failed → fall through to normal Send
+				}
 			}
 		}
 	}

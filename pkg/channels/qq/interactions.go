@@ -44,6 +44,12 @@ type qqInteractionResolved struct {
 func (c *QQChannel) SendStructured(
 	ctx context.Context, chatID string, msg QQStructuredMessage,
 ) ([]string, error) {
+	return c.sendStructured(ctx, chatID, msg, false)
+}
+
+func (c *QQChannel) sendStructured(
+	ctx context.Context, chatID string, msg QQStructuredMessage, keepTextMsg bool,
+) ([]string, error) {
 	if !c.IsRunning() {
 		return nil, channels.ErrNotRunning
 	}
@@ -57,7 +63,7 @@ func (c *QQChannel) SendStructured(
 	}
 	chatID = normalized
 	if kindHint != "" {
-		c.chatType.Store(chatID, kindHint)
+		c.setChatKind(chatID, kindHint)
 	}
 
 	chatKind := c.getChatKind(chatID)
@@ -70,7 +76,7 @@ func (c *QQChannel) SendStructured(
 		Ark:              msg.Ark,
 		Embed:            msg.Embed,
 	}
-	if toCreate.MsgType == 0 && (msg.Markdown != nil || msg.Keyboard != nil) {
+	if !keepTextMsg && toCreate.MsgType == 0 && (msg.Markdown != nil || msg.Keyboard != nil) {
 		toCreate.MsgType = dto.MarkdownMsg
 	}
 	if toCreate.Markdown == nil && toCreate.MsgType == dto.MarkdownMsg && toCreate.Content != "" {
@@ -120,7 +126,7 @@ func (c *QQChannel) RecallMessage(ctx context.Context, chatID, messageID string)
 	}
 	chatID = normalized
 	if kindHint != "" {
-		c.chatType.Store(chatID, kindHint)
+		c.setChatKind(chatID, kindHint)
 	}
 	if c.getChatKind(chatID) == "group" {
 		return c.api.RetractGroupMessage(ctx, chatID, messageID)
@@ -179,6 +185,20 @@ func (c *QQChannel) handleInteractionData(data *dto.WSInteractionData) error {
 			}
 		}
 
+		resolved := qqInteractionResolved{}
+		if data.Data != nil && len(data.Data.Resolved) > 0 {
+			_ = json.Unmarshal(data.Data.Resolved, &resolved)
+		}
+
+		content := strings.TrimSpace(resolved.ButtonData)
+		if content == "" {
+			content = strings.TrimSpace(resolved.FeatureID)
+		}
+
+		if interactionType == 11 && strings.HasPrefix(content, qqApprovalCallbackPrefix) {
+			return c.handleApprovalInteraction(data, chatID, senderID, chatType, resolved, content)
+		}
+
 		sender := bus.SenderInfo{
 			Platform:    "qq",
 			PlatformID:  senderID,
@@ -198,16 +218,6 @@ func (c *QQChannel) handleInteractionData(data *dto.WSInteractionData) error {
 			}
 		} else if !c.IsAllowedSender(sender) {
 			return nil
-		}
-
-		resolved := qqInteractionResolved{}
-		if data.Data != nil && len(data.Data.Resolved) > 0 {
-			_ = json.Unmarshal(data.Data.Resolved, &resolved)
-		}
-
-		content := strings.TrimSpace(resolved.ButtonData)
-		if content == "" {
-			content = strings.TrimSpace(resolved.FeatureID)
 		}
 
 		switch interactionType {
@@ -234,24 +244,11 @@ func (c *QQChannel) handleInteractionData(data *dto.WSInteractionData) error {
 			return nil
 		}
 
-		c.chatType.Store(chatID, chatType)
+		c.setChatKind(chatID, chatType)
 		c.rememberEventID(chatID, data.ID)
-		c.msgSeqCounters.Store(chatID, newSeqCounter())
+		c.resetMsgSeqCounter(chatID)
 
-		metadata := map[string]string{
-			"account_id":       senderID,
-			"interaction_id":   data.ID,
-			"interaction_type": fmt.Sprintf("%d", interactionType),
-		}
-		if resolved.ButtonID != "" {
-			metadata["button_id"] = resolved.ButtonID
-		}
-		if resolved.FeatureID != "" {
-			metadata["feature_id"] = resolved.FeatureID
-		}
-		if chatType == "group" {
-			metadata["group_id"] = chatID
-		}
+		metadata := buildQQInteractionMetadata(data.ID, senderID, chatType, chatID, interactionType, resolved)
 
 		inboundCtx := bus.InboundContext{
 			Channel:   c.Name(),

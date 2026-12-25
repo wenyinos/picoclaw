@@ -331,6 +331,9 @@ toolLoop:
 				ts.opts.SenderID,
 				ts.sessionKey,
 				toolName,
+				ts.opts.Dispatch.InboundContext,
+				ts.opts.Dispatch.ReplyToMessageID(),
+				toolArgs,
 			)
 			if requested && !decision.Approved {
 				exec.allResponsesHandled = false

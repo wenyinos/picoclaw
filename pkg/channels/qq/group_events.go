@@ -234,6 +234,12 @@ func (c *QQChannel) handleGroupMessageData(data *qqGroupMessageData, mentioned b
 	// before downloading attachments so ignored messages do not create media.
 	respond, cleaned := c.ShouldRespondInGroup(mentioned, content)
 	if !respond {
+		// Record non-triggered group messages without calling isDuplicate or
+		// downloading attachments; SQLite deduplicates by message ID.
+		if historyContent := qqGroupHistoryContent(content, data.Attachments); historyContent != "" {
+			inboundCtx := c.buildGroupInboundContext(chatID, senderID, data, mentioned)
+			c.CaptureGroupHistory(chatID, historyContent, nil, inboundCtx, sender)
+		}
 		return nil
 	}
 	content = cleaned
@@ -277,6 +283,22 @@ func (c *QQChannel) handleGroupMessageData(data *qqGroupMessageData, mentioned b
 
 	c.recordChatState(chatID, "group", data.ID, newSeqCounter())
 
+	inboundCtx := c.buildGroupInboundContext(chatID, senderID, data, mentioned)
+
+	if len(mediaPaths) == 0 && c.tryHandleMenuCommand(c.ctx, chatID, content) {
+		return nil
+	}
+
+	c.HandleInboundContext(c.ctx, chatID, content, mediaPaths, inboundCtx, sender)
+
+	return nil
+}
+
+func (c *QQChannel) buildGroupInboundContext(
+	chatID, senderID string,
+	data *qqGroupMessageData,
+	mentioned bool,
+) bus.InboundContext {
 	metadata := map[string]string{
 		"account_id": senderID,
 		"group_id":   chatID,
@@ -284,7 +306,7 @@ func (c *QQChannel) handleGroupMessageData(data *qqGroupMessageData, mentioned b
 	if data.Author != nil && data.Author.MemberRole != "" {
 		metadata["member_role"] = data.Author.MemberRole
 	}
-	inboundCtx := bus.InboundContext{
+	return bus.InboundContext{
 		Channel:   c.Name(),
 		Account:   c.accountID(),
 		ChatID:    chatID,
@@ -294,14 +316,17 @@ func (c *QQChannel) handleGroupMessageData(data *qqGroupMessageData, mentioned b
 		Mentioned: mentioned,
 		Raw:       metadata,
 	}
+}
 
-	if len(mediaPaths) == 0 && c.tryHandleMenuCommand(c.ctx, chatID, content) {
-		return nil
+func qqGroupHistoryContent(content string, attachments []*qqMessageAttachment) string {
+	_, voiceText := qqVoiceASRText(attachments)
+	if voiceText != "" {
+		content = appendContent(content, voiceText)
 	}
-
-	c.HandleInboundContext(c.ctx, chatID, content, mediaPaths, inboundCtx, sender)
-
-	return nil
+	for _, att := range qqBotgoAttachments(qqNonVoiceAttachments(attachments)) {
+		content = appendContent(content, qqAttachmentNote(att))
+	}
+	return content
 }
 
 var qqMentionPattern = regexp.MustCompile(`<@[^>]+>`)

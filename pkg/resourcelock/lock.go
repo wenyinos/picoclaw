@@ -12,7 +12,10 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
 // Mode selects shared (snapshot/runtime) or exclusive (replacement) access.
@@ -65,18 +68,54 @@ func DefaultHome() string {
 
 // Handle holds the acquired lock files until Release.
 type Handle struct {
+	mu    sync.Mutex
 	files []*os.File
 }
 
 func (h *Handle) Release() {
+	_ = h.ReleaseErr()
+}
+
+// ReleaseErr unlocks and closes all acquired lock files in reverse order.
+// It is idempotent and safe for concurrent calls. Every file is processed even
+// if an earlier unlock or close fails, and the first error is returned.
+func (h *Handle) ReleaseErr() error {
 	if h == nil {
-		return
+		return nil
 	}
-	for i := len(h.files) - 1; i >= 0; i-- {
-		_ = unlockFile(h.files[i])
-		_ = h.files[i].Close()
-	}
+	h.mu.Lock()
+	files := h.files
 	h.files = nil
+	h.mu.Unlock()
+
+	var firstErr error
+	for i := len(files) - 1; i >= 0; i-- {
+		f := files[i]
+		if f == nil {
+			continue
+		}
+		if err := unlockFile(f); err != nil {
+			logger.WarnCF("resourcelock", "Failed to release resource lock", map[string]any{
+				"stage": "unlock",
+				"path":  f.Name(),
+				"error": err.Error(),
+			})
+			if firstErr == nil {
+				firstErr = fmt.Errorf("resourcelock: unlock %s: %w", f.Name(), err)
+			}
+		}
+		if err := f.Close(); err != nil {
+			logger.WarnCF("resourcelock", "Failed to release resource lock", map[string]any{
+				"stage": "close",
+				"path":  f.Name(),
+				"error": err.Error(),
+			})
+			if firstErr == nil {
+				firstErr = fmt.Errorf("resourcelock: close %s: %w", f.Name(), err)
+			}
+		}
+	}
+	return firstErr
 }
 
 func canonicalPath(path string) string {
@@ -152,7 +191,13 @@ func Acquire(ctx context.Context, lockDir string, timeout time.Duration, specs .
 				return nil, fmt.Errorf("resourcelock: open lock file: %w", err)
 			}
 			if err := tryLockFile(f, merged[key]); err != nil {
-				_ = f.Close()
+				if closeErr := f.Close(); closeErr != nil {
+					logger.WarnCF("resourcelock", "Failed to release resource lock", map[string]any{
+						"stage": "close",
+						"path":  f.Name(),
+						"error": closeErr.Error(),
+					})
+				}
 				if isWouldBlock(err) {
 					lockedAll = false
 					busyErr = fmt.Errorf("resourcelock: resource busy (%s)", strings.TrimPrefix(key, "path:"))

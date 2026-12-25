@@ -12,6 +12,7 @@ type Handler func(ctx context.Context, req Request, rt *Runtime) error
 type Request struct {
 	Channel  string
 	ChatID   string
+	ChatType string
 	SenderID string
 	Language string
 	Text     string

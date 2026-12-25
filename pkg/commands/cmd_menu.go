@@ -13,6 +13,7 @@ func batchCommand() Definition {
 		Name:        "batch",
 		Description: "Start collecting up to 10 text messages (private chats)",
 		Usage:       "/batch",
+		DirectOnly:  true,
 		Handler: func(_ context.Context, req Request, _ *Runtime) error {
 			return req.Reply(tr(req, "batch.start"))
 		},
@@ -24,6 +25,7 @@ func sendCommand() Definition {
 		Name:        "send",
 		Description: "Submit the collected batch messages",
 		Usage:       "/send",
+		DirectOnly:  true,
 		Handler: func(_ context.Context, req Request, _ *Runtime) error {
 			return req.Reply(tr(req, "batch.none"))
 		},
@@ -35,6 +37,7 @@ func cancelCommand() Definition {
 		Name:        "cancel",
 		Description: "Cancel batch input and discard collected messages",
 		Usage:       "/cancel",
+		DirectOnly:  true,
 		Handler: func(_ context.Context, req Request, _ *Runtime) error {
 			return req.Reply(tr(req, "batch.none_short"))
 		},
@@ -51,7 +54,7 @@ func menuCommand() Definition {
 			if rt == nil || rt.ListDefinitions == nil {
 				return req.Reply(tr(req, "unavailable"))
 			}
-			defs := rt.ListDefinitions()
+			defs := FilterDefinitionsForChatType(rt.ListDefinitions(), req.ChatType)
 			language := bottext.Normalize(rt.Language)
 			var b strings.Builder
 			b.WriteString(bottext.T(language, "menu.header"))

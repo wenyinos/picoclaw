@@ -14,6 +14,7 @@ func sessionCommand() Definition {
 		Aliases:     []string{"sessions", "sessionlist"},
 		Description: "List sessions or bind this chat to one",
 		Usage:       "/session [id]",
+		DirectOnly:  true,
 		Handler: func(_ context.Context, req Request, rt *Runtime) error {
 			if rt == nil {
 				return req.Reply(tr(req, "unavailable"))
@@ -53,7 +54,9 @@ func sessionCommand() Definition {
 				if title == "" {
 					title = s.Key
 				}
-				b.WriteString(fmt.Sprintf("%s %s%s\n", marker, title, bottext.T(language, "session.messages", s.Messages)))
+				b.WriteString(
+					fmt.Sprintf("%s %s%s\n", marker, title, bottext.T(language, "session.messages", s.Messages)),
+				)
 			}
 			if len(sessions) > limit {
 				b.WriteString(bottext.T(language, "session.more", len(sessions)-limit))

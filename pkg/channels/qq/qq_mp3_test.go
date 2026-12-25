@@ -108,13 +108,12 @@ func assertQQMP3UploadType(t *testing.T, duration time.Duration, wantFileType ui
 		BaseChannel: channels.NewBaseChannel("qq", nil, bus.NewMessageBus(), nil),
 		config:      &config.QQSettings{},
 		api:         api,
-		dedup:       make(map[string]time.Time),
 		done:        make(chan struct{}),
 		ctx:         context.Background(),
 	}
 	ch.SetRunning(true)
 	ch.SetMediaStore(store)
-	ch.chatType.Store("group-1", "group")
+	ch.setChatKind("group-1", "group")
 
 	_, err = ch.SendMedia(context.Background(), bus.OutboundMediaMessage{
 		ChatID: "group-1",
@@ -164,13 +163,12 @@ func TestSendMedia_MP3C2CUsesVoiceUpload(t *testing.T) {
 		BaseChannel: channels.NewBaseChannel("qq", nil, bus.NewMessageBus(), nil),
 		config:      &config.QQSettings{},
 		api:         api,
-		dedup:       make(map[string]time.Time),
 		done:        make(chan struct{}),
 		ctx:         context.Background(),
 	}
 	ch.SetRunning(true)
 	ch.SetMediaStore(store)
-	ch.chatType.Store("user-1", "direct")
+	ch.setChatKind("user-1", "direct")
 
 	_, err = ch.SendMedia(context.Background(), bus.OutboundMediaMessage{
 		ChatID: "user-1",
@@ -209,13 +207,12 @@ func TestSendMedia_CorruptMP3FallsBackToFile(t *testing.T) {
 		BaseChannel: channels.NewBaseChannel("qq", nil, bus.NewMessageBus(), nil),
 		config:      &config.QQSettings{},
 		api:         api,
-		dedup:       make(map[string]time.Time),
 		done:        make(chan struct{}),
 		ctx:         context.Background(),
 	}
 	ch.SetRunning(true)
 	ch.SetMediaStore(store)
-	ch.chatType.Store("group-1", "group")
+	ch.setChatKind("group-1", "group")
 
 	_, err = ch.SendMedia(context.Background(), bus.OutboundMediaMessage{
 		ChatID: "group-1",

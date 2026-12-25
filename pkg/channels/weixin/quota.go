@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
@@ -96,62 +97,84 @@ type queuedWeixinOutbound struct {
 }
 
 type weixinOutboundQueue struct {
-	mu    sync.Mutex
-	items map[string][]queuedWeixinOutbound
+	once  sync.Once
+	chats *channels.BoundedCache[string, []queuedWeixinOutbound]
 }
 
 func newWeixinOutboundQueue() *weixinOutboundQueue {
-	return &weixinOutboundQueue{items: make(map[string][]queuedWeixinOutbound)}
+	return &weixinOutboundQueue{
+		chats: channels.NewBoundedCache[string, []queuedWeixinOutbound](weixinOutboundChatsMax, 0),
+	}
+}
+
+func (q *weixinOutboundQueue) ensureChats() *channels.BoundedCache[string, []queuedWeixinOutbound] {
+	if q == nil {
+		return nil
+	}
+	q.once.Do(func() {
+		if q.chats == nil {
+			q.chats = channels.NewBoundedCache[string, []queuedWeixinOutbound](weixinOutboundChatsMax, 0)
+		}
+	})
+	return q.chats
 }
 
 func (q *weixinOutboundQueue) enqueue(chatID string, items ...queuedWeixinOutbound) {
 	if q == nil || strings.TrimSpace(chatID) == "" || len(items) == 0 {
 		return
 	}
-	q.mu.Lock()
-	defer q.mu.Unlock()
-
-	if _, exists := q.items[chatID]; !exists && len(q.items) >= weixinOutboundChatsMax {
-		for k := range q.items {
-			delete(q.items, k)
-			break
+	chats := q.ensureChats()
+	chats.Mutate(chatID, true, func(old []queuedWeixinOutbound, _ bool) ([]queuedWeixinOutbound, bool) {
+		queue := make([]queuedWeixinOutbound, 0, len(old)+len(items))
+		queue = append(queue, old...)
+		queue = append(queue, items...)
+		if len(queue) > weixinOutboundQueueMax {
+			// Keep the newest backlog; old entries were already superseded by newer
+			// agent output and would otherwise permanently block the queue.
+			drop := len(queue) - weixinOutboundQueueMax
+			queue = append([]queuedWeixinOutbound(nil), queue[drop:]...)
 		}
-	}
-	queue := append(q.items[chatID], items...)
-	if len(queue) > weixinOutboundQueueMax {
-		// Keep the newest backlog; old entries were already superseded by newer
-		// agent output and would otherwise permanently block the queue.
-		drop := len(queue) - weixinOutboundQueueMax
-		queue = queue[drop:]
-	}
-	q.items[chatID] = queue
+		return queue, true
+	})
 }
 
 func (q *weixinOutboundQueue) front(chatID string) (queuedWeixinOutbound, bool) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	queue := q.items[chatID]
-	if len(queue) == 0 {
+	chats := q.ensureChats()
+	if chats == nil {
+		return queuedWeixinOutbound{}, false
+	}
+	queue, ok := chats.Peek(chatID)
+	if !ok || len(queue) == 0 {
 		return queuedWeixinOutbound{}, false
 	}
 	return queue[0], true
 }
 
 func (q *weixinOutboundQueue) popFront(chatID string) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	queue := q.items[chatID]
-	if len(queue) <= 1 {
-		delete(q.items, chatID)
+	chats := q.ensureChats()
+	if chats == nil {
 		return
 	}
-	q.items[chatID] = queue[1:]
+	chats.Mutate(chatID, false, func(old []queuedWeixinOutbound, exists bool) ([]queuedWeixinOutbound, bool) {
+		if !exists || len(old) <= 1 {
+			return nil, false
+		}
+		next := make([]queuedWeixinOutbound, len(old)-1)
+		copy(next, old[1:])
+		return next, true
+	})
 }
 
 func (q *weixinOutboundQueue) length(chatID string) int {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	return len(q.items[chatID])
+	chats := q.ensureChats()
+	if chats == nil {
+		return 0
+	}
+	queue, ok := chats.Peek(chatID)
+	if !ok {
+		return 0
+	}
+	return len(queue)
 }
 
 func (c *WeixinChannel) enqueueOutbound(chatID string, items ...queuedWeixinOutbound) {

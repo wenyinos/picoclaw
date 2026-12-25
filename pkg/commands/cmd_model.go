@@ -12,6 +12,7 @@ func modelCommand() Definition {
 		Aliases:     []string{"models"},
 		Description: "List or switch the model for the current session",
 		Usage:       "/model [name]",
+		DirectOnly:  true,
 		Handler: func(_ context.Context, req Request, rt *Runtime) error {
 			if rt == nil {
 				return req.Reply(tr(req, "unavailable"))

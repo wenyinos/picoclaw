@@ -756,3 +756,266 @@ func TestDispatchIncoming_DisallowedSenderMediaIgnored(t *testing.T) {
 	default:
 	}
 }
+
+func TestNewChannel_NameFallbackAndReqIDStoreIsolation(t *testing.T) {
+	t.Parallel()
+
+	cfg := &config.WeComSettings{BotID: "bot-1"}
+	cfg.SetSecret("secret-1")
+
+	chNil, err := NewChannel(nil, cfg, bus.NewMessageBus())
+	if err != nil {
+		t.Fatalf("NewChannel(nil) error = %v", err)
+	}
+	if chNil.Name() != config.ChannelWeCom {
+		t.Fatalf("chNil.Name() = %q, want %q", chNil.Name(), config.ChannelWeCom)
+	}
+
+	emptyBC := &config.Channel{Type: config.ChannelWeCom, Enabled: true}
+	chEmpty, err := NewChannel(emptyBC, cfg, bus.NewMessageBus())
+	if err != nil {
+		t.Fatalf("NewChannel(empty) error = %v", err)
+	}
+	if chEmpty.Name() != config.ChannelWeCom {
+		t.Fatalf("chEmpty.Name() = %q, want %q", chEmpty.Name(), config.ChannelWeCom)
+	}
+
+	namedBC := &config.Channel{Type: config.ChannelWeCom, Enabled: true}
+	namedBC.SetName("wecom-sales")
+	chNamed, err := NewChannel(namedBC, cfg, bus.NewMessageBus())
+	if err != nil {
+		t.Fatalf("NewChannel(named) error = %v", err)
+	}
+	if chNamed.Name() != "wecom-sales" {
+		t.Fatalf("chNamed.Name() = %q, want wecom-sales", chNamed.Name())
+	}
+
+	defaultPath := defaultReqIDStorePathFor(config.ChannelWeCom)
+	if !strings.HasSuffix(defaultPath, "reqid-store.json") {
+		t.Fatalf("defaultPath = %q, want reqid-store.json suffix", defaultPath)
+	}
+	salesPath := defaultReqIDStorePathFor("wecom-sales")
+	if !strings.Contains(salesPath, "reqid-store-wecom-sales.json") {
+		t.Fatalf("salesPath = %q, want reqid-store-wecom-sales.json", salesPath)
+	}
+	dotPath := defaultReqIDStorePathFor("wecom.a")
+	colonPath := defaultReqIDStorePathFor("wecom:a")
+	if dotPath == colonPath || dotPath == defaultPath {
+		t.Fatalf("sanitized paths collided: dot=%q colon=%q default=%q", dotPath, colonPath, defaultPath)
+	}
+
+	chEmpty.SetName("wecom-override")
+	if chEmpty.Name() != "wecom-override" {
+		t.Fatalf("after SetName: Name() = %q, want wecom-override", chEmpty.Name())
+	}
+}
+
+func TestDispatchIncoming_GroupTriggerMentionOnly(t *testing.T) {
+	t.Parallel()
+
+	var mediaHits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mediaHits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	messageBus := bus.NewMessageBus()
+	cfg := &config.WeComSettings{BotID: "bot-1", SendThinkingMessage: true}
+	cfg.SetSecret("secret-1")
+	bc := &config.Channel{
+		Type:         config.ChannelWeCom,
+		Enabled:      true,
+		GroupTrigger: config.GroupTriggerConfig{MentionOnly: true},
+	}
+	bc.SetName("wecom-group")
+	ch, err := NewChannel(bc, cfg, messageBus)
+	if err != nil {
+		t.Fatalf("NewChannel() error = %v", err)
+	}
+	ch.ctx = context.Background()
+	ch.routes = newReqIDStore(filepath.Join(t.TempDir(), "reqids.json"))
+
+	var commands []wecomCommand
+	ch.commandSend = func(cmd wecomCommand, _ time.Duration) (wecomEnvelope, error) {
+		commands = append(commands, cmd)
+		return wecomTestAck(nil), nil
+	}
+
+	ignored := []wecomIncomingMessage{
+		{
+			MsgID:    "g-text",
+			ChatID:   "group-1",
+			ChatType: "group",
+			MsgType:  "text",
+			Text: &struct {
+				Content string `json:"content"`
+			}{Content: "plain chat"},
+		},
+		{
+			MsgID:    "g-menu-no-at",
+			ChatID:   "group-1",
+			ChatType: "group",
+			MsgType:  "text",
+			Text: &struct {
+				Content string `json:"content"`
+			}{Content: "/menu"},
+		},
+		{
+			MsgID:    "g-img",
+			ChatID:   "group-1",
+			ChatType: "group",
+			MsgType:  "image",
+			Image: &struct {
+				URL    string `json:"url"`
+				AESKey string `json:"aeskey,omitempty"`
+			}{URL: srv.URL + "/g.jpg"},
+		},
+		{
+			MsgID:    "g-quote-fake-at",
+			ChatID:   "group-1",
+			ChatType: "group",
+			MsgType:  "text",
+			Text: &struct {
+				Content string `json:"content"`
+			}{Content: ""},
+			Quote: &struct {
+				MsgType string `json:"msgtype"`
+				Text    *struct {
+					Content string `json:"content"`
+				} `json:"text,omitempty"`
+			}{
+				MsgType: "text",
+				Text: &struct {
+					Content string `json:"content"`
+				}{Content: "@bot earlier message"},
+			},
+		},
+	}
+	for i := range ignored {
+		ignored[i].From.UserID = "user-1"
+		if err := ch.dispatchIncoming("req-ign-"+ignored[i].MsgID, ignored[i]); err != nil {
+			t.Fatalf("dispatchIncoming(%s) error = %v", ignored[i].MsgID, err)
+		}
+	}
+
+	if len(commands) != 0 {
+		t.Fatalf("commands = %d, want 0 for filtered group messages", len(commands))
+	}
+	if hits := mediaHits.Load(); hits != 0 {
+		t.Fatalf("mediaHits = %d, want 0 for filtered group image", hits)
+	}
+	if _, ok := ch.getTurn("group-1"); ok {
+		t.Fatal("filtered group messages must not create a turn")
+	}
+	if _, ok := ch.routes.Get("group-1"); ok {
+		t.Fatal("filtered group messages must not persist a req_id route")
+	}
+
+	// Mentioned message with quote fallback should succeed and strip @bot.
+	quoted := wecomIncomingMessage{
+		MsgID:    "g-at-quote",
+		ChatID:   "group-1",
+		ChatType: "group",
+		MsgType:  "text",
+		Text: &struct {
+			Content string `json:"content"`
+		}{Content: "@bot"},
+		Quote: &struct {
+			MsgType string `json:"msgtype"`
+			Text    *struct {
+				Content string `json:"content"`
+			} `json:"text,omitempty"`
+		}{
+			MsgType: "text",
+			Text: &struct {
+				Content string `json:"content"`
+			}{Content: "quoted question"},
+		},
+	}
+	quoted.From.UserID = "user-1"
+	if err := ch.dispatchIncoming("req-quoted", quoted); err != nil {
+		t.Fatalf("dispatchIncoming(quoted) error = %v", err)
+	}
+	select {
+	case inbound := <-messageBus.InboundChan():
+		if inbound.Content != "quoted question" {
+			t.Fatalf("inbound.Content = %q, want quoted question", inbound.Content)
+		}
+		if inbound.Channel != "wecom-group" {
+			t.Fatalf("inbound.Channel = %q, want wecom-group", inbound.Channel)
+		}
+		if !inbound.Context.Mentioned {
+			t.Fatal("expected inbound.Context.Mentioned = true")
+		}
+	default:
+		t.Fatal("expected mentioned quoted message to publish inbound")
+	}
+}
+
+func TestDispatchIncoming_GroupTriggerPrefixes(t *testing.T) {
+	t.Parallel()
+
+	messageBus := bus.NewMessageBus()
+	cfg := &config.WeComSettings{BotID: "bot-1"}
+	cfg.SetSecret("secret-1")
+	bc := &config.Channel{
+		Type:         config.ChannelWeCom,
+		Enabled:      true,
+		GroupTrigger: config.GroupTriggerConfig{Prefixes: []string{"!"}},
+	}
+	ch, err := NewChannel(bc, cfg, messageBus)
+	if err != nil {
+		t.Fatalf("NewChannel() error = %v", err)
+	}
+	ch.ctx = context.Background()
+	ch.routes = newReqIDStore(filepath.Join(t.TempDir(), "reqids.json"))
+
+	var commands []wecomCommand
+	ch.commandSend = func(cmd wecomCommand, _ time.Duration) (wecomEnvelope, error) {
+		commands = append(commands, cmd)
+		return wecomTestAck(nil), nil
+	}
+
+	ignored := wecomIncomingMessage{
+		MsgID:    "p-miss",
+		ChatID:   "group-p",
+		ChatType: "group",
+		MsgType:  "text",
+		Text: &struct {
+			Content string `json:"content"`
+		}{Content: "no prefix here"},
+	}
+	ignored.From.UserID = "user-1"
+	if err := ch.dispatchIncoming("req-p-miss", ignored); err != nil {
+		t.Fatalf("dispatchIncoming(miss) error = %v", err)
+	}
+	if _, ok := ch.getTurn("group-p"); ok {
+		t.Fatal("unmatched prefix must not create a turn")
+	}
+	if len(commands) != 0 {
+		t.Fatalf("commands = %d, want 0", len(commands))
+	}
+
+	matched := wecomIncomingMessage{
+		MsgID:    "p-hit",
+		ChatID:   "group-p",
+		ChatType: "group",
+		MsgType:  "text",
+		Text: &struct {
+			Content string `json:"content"`
+		}{Content: "!ping"},
+	}
+	matched.From.UserID = "user-1"
+	if err := ch.dispatchIncoming("req-p-hit", matched); err != nil {
+		t.Fatalf("dispatchIncoming(hit) error = %v", err)
+	}
+	select {
+	case inbound := <-messageBus.InboundChan():
+		if inbound.Content != "ping" {
+			t.Fatalf("inbound.Content = %q, want ping", inbound.Content)
+		}
+	default:
+		t.Fatal("expected prefix-matched message to publish inbound")
+	}
+}

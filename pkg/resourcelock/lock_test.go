@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -55,7 +56,12 @@ func TestAliasPathsShareLockKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer first.Release()
-	if _, err := Acquire(context.Background(), lockDir, 100*time.Millisecond, PathSpec(aliasPath, Exclusive)); err == nil {
+	if _, err := Acquire(
+		context.Background(),
+		lockDir,
+		100*time.Millisecond,
+		PathSpec(aliasPath, Exclusive),
+	); err == nil {
 		t.Fatal("symlinked alias must resolve to the same lock")
 	}
 }
@@ -127,4 +133,86 @@ func TestProcessExitReleasesLock(t *testing.T) {
 		t.Fatalf("lock must be released after process exit: %v", err)
 	}
 	recovered.Release()
+}
+
+func TestHandleReleaseErrIdempotent(t *testing.T) {
+	var nilHandle *Handle
+	if err := nilHandle.ReleaseErr(); err != nil {
+		t.Fatalf("nil handle ReleaseErr returned error: %v", err)
+	}
+
+	base := t.TempDir()
+	lockDir := filepath.Join(base, "locks")
+	spec := PathSpec(filepath.Join(base, "resource.db"), Exclusive)
+	handle, err := Acquire(context.Background(), lockDir, time.Second, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	errs := make(chan error, 8)
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs <- handle.ReleaseErr()
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent ReleaseErr returned error: %v", err)
+		}
+	}
+	if err := handle.ReleaseErr(); err != nil {
+		t.Fatalf("repeated ReleaseErr returned error: %v", err)
+	}
+
+	reacquired, err := Acquire(context.Background(), lockDir, 200*time.Millisecond, spec)
+	if err != nil {
+		t.Fatalf("lock should be available after ReleaseErr: %v", err)
+	}
+	if err := reacquired.ReleaseErr(); err != nil {
+		t.Fatalf("reacquired ReleaseErr failed: %v", err)
+	}
+}
+
+func TestHandleReleaseErrReportsFailureAndReleasesRemaining(t *testing.T) {
+	base := t.TempDir()
+	lockDir := filepath.Join(base, "locks")
+	specA := PathSpec(filepath.Join(base, "a.db"), Exclusive)
+	specB := PathSpec(filepath.Join(base, "b.db"), Exclusive)
+
+	handle, err := Acquire(context.Background(), lockDir, time.Second, specA, specB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(handle.files) != 2 {
+		t.Fatalf("expected 2 lock files, got %d", len(handle.files))
+	}
+
+	// Pre-close the last acquired file so reverse-order release hits an error
+	// first and must still continue unlocking and closing the earlier file.
+	if err := handle.files[1].Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := handle.ReleaseErr(); err == nil {
+		t.Fatal("expected ReleaseErr to return error for pre-closed lock file")
+	}
+	if err := handle.ReleaseErr(); err != nil {
+		t.Fatalf("second ReleaseErr should be idempotent, got: %v", err)
+	}
+
+	reacquiredA, err := Acquire(context.Background(), lockDir, 200*time.Millisecond, specA)
+	if err != nil {
+		t.Fatalf("specA must be released despite error on another file: %v", err)
+	}
+	reacquiredA.Release()
+
+	reacquiredB, err := Acquire(context.Background(), lockDir, 200*time.Millisecond, specB)
+	if err != nil {
+		t.Fatalf("specB must be released after close: %v", err)
+	}
+	reacquiredB.Release()
 }

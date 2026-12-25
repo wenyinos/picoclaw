@@ -463,7 +463,7 @@ func TestMenuCommandDetection(t *testing.T) {
 }
 
 func TestMenuCardListsCommands(t *testing.T) {
-	raw, err := buildMenuCard("zh")
+	raw, err := buildMenuCard("zh", "direct")
 	if err != nil {
 		t.Fatalf("buildMenuCard error = %v", err)
 	}
@@ -517,6 +517,27 @@ func TestMenuCardListsCommands(t *testing.T) {
 	if len(buttons) != len(feishuMenuCommands) {
 		t.Fatalf("menu buttons = %d, want %d", len(buttons), len(feishuMenuCommands))
 	}
+
+	for _, chatType := range []string{"group", ""} {
+		groupRaw, err := buildMenuCard("zh", chatType)
+		if err != nil {
+			t.Fatalf("buildMenuCard(%q) error = %v", chatType, err)
+		}
+		for _, forbidden := range []string{"/session", "/workspace", "/model"} {
+			if strings.Contains(groupRaw, `"`+forbidden+`"`) {
+				t.Fatalf("chatType %q menu card must filter %s: %s", chatType, forbidden, groupRaw)
+			}
+		}
+		if !strings.Contains(groupRaw, `"/status"`) {
+			t.Fatalf("chatType %q menu card missing /status: %s", chatType, groupRaw)
+		}
+		fallback := menuTextFallback("zh", chatType)
+		for _, forbidden := range []string{"/session", "/workspace", "/model"} {
+			if strings.Contains(fallback, forbidden) {
+				t.Fatalf("chatType %q menu fallback must filter %s: %s", chatType, forbidden, fallback)
+			}
+		}
+	}
 }
 
 func TestTryHandleMenuCommandSendsCard(t *testing.T) {
@@ -524,7 +545,7 @@ func TestTryHandleMenuCommandSendsCard(t *testing.T) {
 	cfg := &config.FeishuSettings{CardMenu: true}
 	ch := newTestFeishuChannel(t, srv.server.URL, cfg)
 
-	if !ch.tryHandleMenuCommand(context.Background(), "oc_chat", "/m") {
+	if !ch.tryHandleMenuCommand(context.Background(), "oc_chat", "direct", "/m") {
 		t.Fatal("tryHandleMenuCommand() = false, want true")
 	}
 	creates := srv.creates()
@@ -544,7 +565,7 @@ func TestTryHandleMenuCommandDisabledDoesNothing(t *testing.T) {
 	srv := newFeishuTestServer(t)
 	ch := newTestFeishuChannel(t, srv.server.URL, &config.FeishuSettings{})
 
-	if ch.tryHandleMenuCommand(context.Background(), "oc_chat", "/menu") {
+	if ch.tryHandleMenuCommand(context.Background(), "oc_chat", "direct", "/menu") {
 		t.Fatal("tryHandleMenuCommand() = true with card_menu disabled")
 	}
 	if got := len(srv.creates()); got != 0 {
@@ -557,7 +578,7 @@ func TestTryHandleMenuCommandFallsBackToText(t *testing.T) {
 	srv.failCreate = true
 	ch := newTestFeishuChannel(t, srv.server.URL, &config.FeishuSettings{CardMenu: true})
 
-	if !ch.tryHandleMenuCommand(context.Background(), "oc_chat", "/menu") {
+	if !ch.tryHandleMenuCommand(context.Background(), "oc_chat", "direct", "/menu") {
 		t.Fatal("tryHandleMenuCommand() = false, want true")
 	}
 	creates := srv.creates()

@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -937,4 +938,284 @@ func TestCronService_ListAndEnableReturnDeepCopies(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
+}
+
+func TestCronService_SlowJobReloadDoesNotReenter(t *testing.T) {
+	var runs atomic.Int32
+	started := make(chan struct{})
+	release := make(chan struct{})
+
+	cs, path := setupService(t, func(job *CronJob) (string, error) {
+		if runs.Add(1) == 1 {
+			close(started)
+			<-release
+		}
+		return "ok", nil
+	})
+	everyMS := int64(50)
+	due := time.Now().Add(-time.Second).UnixMilli()
+	writeSeedStore(t, path, CronJob{
+		ID:          "slow-periodic",
+		Name:        "slow-periodic",
+		Enabled:     true,
+		Schedule:    CronSchedule{Kind: "every", EveryMS: &everyMS},
+		Payload:     CronPayload{Kind: "agent_turn", Message: "tick", Channel: "cli", To: "direct"},
+		State:       CronJobState{NextRunAtMS: &due},
+		CreatedAtMS: due,
+		UpdatedAtMS: due,
+	})
+
+	if err := cs.Start(); err != nil {
+		t.Fatalf("Start failed: %v", err)
+	}
+	defer func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+		cs.Stop()
+	}()
+
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("slow job did not start")
+	}
+
+	if err := cs.Reload(); err != nil {
+		t.Fatalf("Reload during slow job failed: %v", err)
+	}
+	cs.checkJobs()
+
+	cs.mu.RLock()
+	nextWake := cs.getNextWakeMS()
+	cs.mu.RUnlock()
+	if nextWake != nil {
+		t.Fatalf("running job should be skipped by getNextWakeMS, got %d", *nextWake)
+	}
+
+	time.Sleep(120 * time.Millisecond)
+	if got := runs.Load(); got != 1 {
+		t.Fatalf("slow job re-entered while running: runs=%d, want 1", got)
+	}
+}
+
+func waitJobIdle(t *testing.T, cs *CronService, jobID string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		cs.mu.RLock()
+		running := cs.isJobRunningLocked(jobID)
+		cs.mu.RUnlock()
+		if !running {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("job %s did not finish in time", jobID)
+}
+
+func writeSeedStore(t *testing.T, path string, jobs ...CronJob) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.MarshalIndent(CronStore{Version: 1, Jobs: jobs}, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func startBlockingJob(t *testing.T, job CronJob) (*CronService, string, chan struct{}) {
+	t.Helper()
+	started := make(chan struct{})
+	release := make(chan struct{})
+	cs, path := setupService(t, func(job *CronJob) (string, error) {
+		close(started)
+		<-release
+		return "ok", nil
+	})
+	writeSeedStore(t, path, job)
+	if err := cs.Start(); err != nil {
+		t.Fatalf("Start failed: %v", err)
+	}
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+		cs.Stop()
+	})
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("job %s did not start in time", job.ID)
+	}
+	return cs, path, release
+}
+
+func TestCronService_SlowJobDisableAndRemoveDoNotResurrect(t *testing.T) {
+	t.Run("disable", func(t *testing.T) {
+		everyMS := int64(60_000)
+		due := time.Now().Add(-time.Second).UnixMilli()
+		cs, _, release := startBlockingJob(t, CronJob{
+			ID:          "disable-me",
+			Name:        "disable-me",
+			Enabled:     true,
+			Schedule:    CronSchedule{Kind: "every", EveryMS: &everyMS},
+			Payload:     CronPayload{Kind: "agent_turn", Message: "m", Channel: "cli", To: "direct"},
+			State:       CronJobState{NextRunAtMS: &due},
+			CreatedAtMS: due,
+			UpdatedAtMS: due,
+		})
+		if disabled := cs.EnableJob("disable-me", false); disabled == nil {
+			t.Fatal("EnableJob(false) returned nil")
+		}
+		close(release)
+		waitJobIdle(t, cs, "disable-me")
+
+		got, ok := cs.GetJob("disable-me")
+		if !ok {
+			t.Fatal("disabled job disappeared")
+		}
+		if got.Enabled || got.State.NextRunAtMS != nil {
+			t.Fatalf("disabled job should stay disabled with nil next run: %+v", got)
+		}
+		if got.State.LastStatus != "ok" {
+			t.Fatalf("expected last status ok, got %q", got.State.LastStatus)
+		}
+	})
+
+	t.Run("remove", func(t *testing.T) {
+		everyMS := int64(60_000)
+		due := time.Now().Add(-time.Second).UnixMilli()
+		cs, path, release := startBlockingJob(t, CronJob{
+			ID:          "remove-me",
+			Name:        "remove-me",
+			Enabled:     true,
+			Schedule:    CronSchedule{Kind: "every", EveryMS: &everyMS},
+			Payload:     CronPayload{Kind: "agent_turn", Message: "m", Channel: "cli", To: "direct"},
+			State:       CronJobState{NextRunAtMS: &due},
+			CreatedAtMS: due,
+			UpdatedAtMS: due,
+		})
+		if !cs.RemoveJob("remove-me") {
+			t.Fatal("RemoveJob returned false")
+		}
+		close(release)
+		waitJobIdle(t, cs, "remove-me")
+
+		if _, ok := cs.GetJob("remove-me"); ok {
+			t.Fatal("removed job resurrected in memory")
+		}
+		reloaded := NewCronService(path, nil)
+		if _, ok := reloaded.GetJob("remove-me"); ok {
+			t.Fatal("removed job resurrected on disk")
+		}
+	})
+
+	t.Run("reschedule_at", func(t *testing.T) {
+		due := time.Now().Add(-time.Second).UnixMilli()
+		cs, _, release := startBlockingJob(t, CronJob{
+			ID:             "at-reschedule",
+			Name:           "at-reschedule",
+			Enabled:        true,
+			Schedule:       CronSchedule{Kind: "at", AtMS: &due},
+			Payload:        CronPayload{Kind: "agent_turn", Message: "m", Channel: "cli", To: "direct"},
+			State:          CronJobState{NextRunAtMS: &due},
+			CreatedAtMS:    due,
+			UpdatedAtMS:    due,
+			DeleteAfterRun: true,
+		})
+		job, ok := cs.GetJob("at-reschedule")
+		if !ok {
+			t.Fatal("job not found while running")
+		}
+		futureAt := time.Now().Add(time.Hour).UnixMilli()
+		job.Schedule = CronSchedule{Kind: "at", AtMS: &futureAt}
+		if err := cs.UpdateJob(job); err != nil {
+			t.Fatalf("UpdateJob failed: %v", err)
+		}
+		close(release)
+		waitJobIdle(t, cs, "at-reschedule")
+
+		got, ok := cs.GetJob("at-reschedule")
+		if !ok {
+			t.Fatal("rescheduled one-time job was deleted after previous run completed")
+		}
+		if !got.Enabled || got.State.NextRunAtMS == nil || *got.State.NextRunAtMS != futureAt {
+			t.Fatalf("rescheduled one-time job lost new schedule: %+v", got)
+		}
+	})
+}
+
+func TestCronService_PeriodicJobWakesRunLoopAfterCompletion(t *testing.T) {
+	runs := make(chan time.Time, 4)
+	cs, _ := setupService(t, func(job *CronJob) (string, error) {
+		runs <- time.Now()
+		return "ok", nil
+	})
+	if err := cs.Start(); err != nil {
+		t.Fatalf("Start failed: %v", err)
+	}
+	defer cs.Stop()
+
+	everyMS := int64(120)
+	if _, err := cs.AddJob(
+		"periodic",
+		CronSchedule{Kind: "every", EveryMS: &everyMS},
+		"tick",
+		"cli",
+		"direct",
+	); err != nil {
+		t.Fatalf("AddJob failed: %v", err)
+	}
+
+	timeout := time.After(2 * time.Second)
+	for range 2 {
+		select {
+		case <-runs:
+		case <-timeout:
+			t.Fatal("periodic job did not wake runLoop for subsequent execution")
+		}
+	}
+}
+
+func TestCronService_RemoveAndEnableSaveFailureKeepStateAndDoNotNotify(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cron", "jobs.json")
+	cs := NewCronService(path, nil)
+	cs.wakeChan = make(chan struct{}, 1)
+
+	everyMS := int64(60_000)
+	job, err := cs.AddJob("keep", CronSchedule{Kind: "every", EveryMS: &everyMS}, "msg", "cli", "direct")
+	if err != nil {
+		t.Fatalf("AddJob failed: %v", err)
+	}
+	<-cs.wakeChan
+
+	if err := makeStoreUnwritable(path); err != nil {
+		t.Fatalf("makeStoreUnwritable failed: %v", err)
+	}
+
+	if cs.RemoveJob(job.ID) {
+		t.Fatal("expected RemoveJob to fail when store cannot be read/saved")
+	}
+	if _, ok := cs.GetJob(job.ID); !ok {
+		t.Fatal("job removed from memory after failed RemoveJob")
+	}
+	assertNoWakeNotification(t, cs)
+
+	if cs.EnableJob(job.ID, false) != nil {
+		t.Fatal("expected EnableJob to fail when store cannot be read/saved")
+	}
+	got, ok := cs.GetJob(job.ID)
+	if !ok || !got.Enabled || got.State.NextRunAtMS == nil {
+		t.Fatalf("job mutated in memory after failed EnableJob: %+v, ok=%v", got, ok)
+	}
+	assertNoWakeNotification(t, cs)
 }

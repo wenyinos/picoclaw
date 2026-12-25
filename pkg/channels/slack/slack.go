@@ -60,7 +60,7 @@ func NewSlackChannel(
 		channels.WithReasoningChannelID(bc.ReasoningChannelID),
 	)
 
-	return &SlackChannel{
+	ch := &SlackChannel{
 		BaseChannel:  base,
 		config:       cfg,
 		api:          api,
@@ -77,7 +77,9 @@ func NewSlackChannel(
 			_, _, err := api.PostMessageContext(ctx, channelID, opts...)
 			return err
 		},
-	}, nil
+	}
+	ch.SetOwner(ch)
+	return ch, nil
 }
 
 func (c *SlackChannel) Start(ctx context.Context) error {
@@ -403,6 +405,10 @@ func (c *SlackChannel) handleMessageEvent(ev *slackevents.MessageEvent) {
 	if !strings.HasPrefix(channelID, "D") {
 		respond, cleaned := c.ShouldRespondInGroup(isBotMessage, content)
 		if !respond {
+			if historyContent := slackHistoryContent(content, ev); historyContent != "" {
+				inboundCtx := c.buildInboundContext(channelID, threadTS, messageTS, senderID, "channel")
+				c.CaptureGroupHistory(chatID, historyContent, nil, inboundCtx, sender)
+			}
 			return
 		}
 		content = cleaned
@@ -447,14 +453,6 @@ func (c *SlackChannel) handleMessageEvent(ev *slackevents.MessageEvent) {
 		peerKind = "direct"
 	}
 
-	metadata := map[string]string{
-		"message_ts": messageTS,
-		"channel_id": channelID,
-		"thread_ts":  threadTS,
-		"platform":   "slack",
-		"team_id":    c.teamID,
-	}
-
 	logger.DebugCF("slack", "Received message", map[string]any{
 		"sender_id":  senderID,
 		"chat_id":    chatID,
@@ -462,6 +460,21 @@ func (c *SlackChannel) handleMessageEvent(ev *slackevents.MessageEvent) {
 		"has_thread": threadTS != "",
 	})
 
+	inboundCtx := c.buildInboundContext(channelID, threadTS, messageTS, senderID, peerKind)
+
+	c.HandleInboundContext(c.ctx, chatID, content, mediaPaths, inboundCtx, sender)
+}
+
+func (c *SlackChannel) buildInboundContext(
+	channelID, threadTS, messageTS, senderID, peerKind string,
+) bus.InboundContext {
+	metadata := map[string]string{
+		"message_ts": messageTS,
+		"channel_id": channelID,
+		"thread_ts":  threadTS,
+		"platform":   "slack",
+		"team_id":    c.teamID,
+	}
 	inboundCtx := bus.InboundContext{
 		Channel:   c.Name(),
 		Account:   c.teamID,
@@ -476,8 +489,26 @@ func (c *SlackChannel) handleMessageEvent(ev *slackevents.MessageEvent) {
 	if threadTS != "" {
 		inboundCtx.TopicID = threadTS
 	}
+	return inboundCtx
+}
 
-	c.HandleInboundContext(c.ctx, chatID, content, mediaPaths, inboundCtx, sender)
+func slackHistoryContent(content string, ev *slackevents.MessageEvent) string {
+	historyContent := content
+	if ev != nil && ev.Message != nil && len(ev.Message.Files) > 0 {
+		for _, file := range ev.Message.Files {
+			name := strings.TrimSpace(file.Name)
+			if name == "" {
+				name = "file"
+			}
+			placeholder := fmt.Sprintf("[file: %s]", name)
+			if strings.TrimSpace(historyContent) == "" {
+				historyContent = placeholder
+			} else {
+				historyContent += "\n" + placeholder
+			}
+		}
+	}
+	return strings.TrimSpace(historyContent)
 }
 
 func isSlackBotMessageEvent(ev *slackevents.MessageEvent) bool {

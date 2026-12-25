@@ -33,6 +33,7 @@ func TestTelegramCapabilities(t *testing.T) {
 		channels.CapabilityVoice,
 		channels.CapabilityCommands,
 		channels.CapabilityGroupHistory,
+		channels.CapabilityApprovalButtons,
 	} {
 		if !caps[want] {
 			t.Errorf("capability %q = false, want true", want)

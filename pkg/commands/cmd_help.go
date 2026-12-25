@@ -15,9 +15,11 @@ func helpCommand() Definition {
 		Usage:       "/help",
 		Handler: func(_ context.Context, req Request, rt *Runtime) error {
 			var defs []Definition
-			language := bottext.DefaultLanguage
+			language := bottext.Normalize(req.Language)
 			if rt != nil {
-				language = bottext.Normalize(rt.Language)
+				if rt.Language != "" {
+					language = bottext.Normalize(rt.Language)
+				}
 				if rt.ListDefinitions != nil {
 					defs = rt.ListDefinitions()
 				} else {
@@ -26,6 +28,7 @@ func helpCommand() Definition {
 			} else {
 				defs = BuiltinDefinitions()
 			}
+			defs = FilterDefinitionsForChatType(defs, req.ChatType)
 			return req.Reply(formatHelpMessage(defs, language))
 		},
 	}

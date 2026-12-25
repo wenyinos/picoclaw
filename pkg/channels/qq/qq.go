@@ -42,6 +42,8 @@ const (
 
 	qqToolProgressInterval = 1500 * time.Millisecond
 	qqDefaultTextChunkSize = 2000
+	qqEventIDTTL           = 5 * time.Minute
+	qqChatStateMaxSize     = 2048
 )
 
 // qqToolProgressEnabled is off by default: QQ groups get noisy quickly and
@@ -63,6 +65,14 @@ type qqAPI interface {
 	Transport(ctx context.Context, method, url string, body any) ([]byte, error)
 }
 
+type qqChatState struct {
+	kind           string
+	lastMsgID      string
+	lastEventID    string
+	eventExpiresAt time.Time
+	msgSeqCounter  *atomic.Uint64
+}
+
 type QQChannel struct {
 	*channels.BaseChannel
 	bc         *config.Channel
@@ -73,21 +83,16 @@ type QQChannel struct {
 	cancel     context.CancelFunc
 	downloadFn func(urlStr, filename string) string
 
-	// Chat routing: track whether a chatID is group or direct.
-	chatType sync.Map // chatID → "group" | "direct"
+	// Bounded per-chat routing and passive-reply state (lazily initialized).
+	chatStatesOnce sync.Once
+	chatStates     *channels.BoundedCache[string, *qqChatState]
 
-	// Passive reply: store last inbound message ID per chat.
-	lastMsgID sync.Map // chatID → string
+	// Bounded TTL dedup cache (lazily initialized).
+	dedupOnce sync.Once
+	dedup     *channels.BoundedCache[string, struct{}]
 
-	// Interaction reply: store the interaction ID that a chat should answer.
-	lastEventID sync.Map // chatID → string
-
-	// msg_seq: per-chat atomic counter for multi-part replies.
-	msgSeqCounters sync.Map // chatID → *atomic.Uint64
-
-	// Time-based dedup replacing the unbounded map.
-	dedup   map[string]time.Time
-	muDedup sync.Mutex
+	// Tracks which user may resolve each pending native approval button.
+	approvals channels.ApprovalRequesterStore
 
 	// Throttles tool progress messages per chat.
 	toolProgressMu sync.Mutex
@@ -106,14 +111,15 @@ func NewQQChannel(bc *config.Channel, cfg *config.QQSettings, messageBus *bus.Me
 		channels.WithBotLanguage(bc.BotLanguage),
 	)
 
-	return &QQChannel{
+	ch := &QQChannel{
 		BaseChannel:    base,
 		bc:             bc,
 		config:         cfg,
-		dedup:          make(map[string]time.Time),
 		toolProgressAt: make(map[string]time.Time),
 		done:           make(chan struct{}),
-	}, nil
+	}
+	ch.SetOwner(ch)
+	return ch, nil
 }
 
 func (c *QQChannel) Start(ctx context.Context) error {
@@ -174,7 +180,7 @@ func (c *QQChannel) Start(ctx context.Context) error {
 	// Pre-register reasoning_channel_id as group chat if configured,
 	// so outbound-only destinations are routed correctly.
 	if c.bc.ReasoningChannelID != "" {
-		c.chatType.Store(c.bc.ReasoningChannelID, "group")
+		c.setChatKind(c.bc.ReasoningChannelID, "group")
 	}
 
 	c.SetRunning(true)
@@ -218,6 +224,7 @@ func qqGatewayEventSubscriptions() []message.EventId {
 func (c *QQChannel) Stop(ctx context.Context) error {
 	logger.InfoC("qq", "Stopping QQ bot")
 	c.SetRunning(false)
+	c.approvals.Clear()
 
 	// Signal the dedup janitor to stop (idempotent).
 	c.stopOnce.Do(func() { close(c.done) })
@@ -229,19 +236,107 @@ func (c *QQChannel) Stop(ctx context.Context) error {
 	return nil
 }
 
+func (c *QQChannel) dedupCache() *channels.BoundedCache[string, struct{}] {
+	c.dedupOnce.Do(func() {
+		c.dedup = channels.NewBoundedCache[string, struct{}](dedupMaxSize, dedupTTL)
+	})
+	return c.dedup
+}
+
+func (c *QQChannel) chatStateCache() *channels.BoundedCache[string, *qqChatState] {
+	c.chatStatesOnce.Do(func() {
+		c.chatStates = channels.NewBoundedCache[string, *qqChatState](qqChatStateMaxSize, 0)
+	})
+	return c.chatStates
+}
+
+func cloneQQChatState(old *qqChatState, exists bool) *qqChatState {
+	if !exists || old == nil {
+		return &qqChatState{}
+	}
+	cp := *old
+	return &cp
+}
+
+func (c *QQChannel) mutateChatState(chatID string, refreshOrder bool, fn func(s *qqChatState)) {
+	if chatID == "" {
+		return
+	}
+	c.chatStateCache().Mutate(chatID, refreshOrder, func(old *qqChatState, exists bool) (*qqChatState, bool) {
+		next := cloneQQChatState(old, exists)
+		fn(next)
+		return next, true
+	})
+}
+
+func (c *QQChannel) setChatKind(chatID, kind string) {
+	if kind == "" {
+		return
+	}
+	c.mutateChatState(chatID, true, func(s *qqChatState) {
+		s.kind = kind
+	})
+}
+
 // getChatKind returns the chat type for a given chatID ("group" or "direct").
 // Unknown chatIDs default to "group" and log a warning, since QQ group IDs are
 // more common as outbound-only destinations (e.g. reasoning_channel_id).
 func (c *QQChannel) getChatKind(chatID string) string {
-	if v, ok := c.chatType.Load(chatID); ok {
-		if k, ok := v.(string); ok {
-			return k
-		}
+	if st, ok := c.chatStateCache().Peek(chatID); ok && st != nil && st.kind != "" {
+		return st.kind
 	}
 	logger.DebugCF("qq", "Unknown chat type for chatID, defaulting to group", map[string]any{
 		"chat_id": chatID,
 	})
 	return "group"
+}
+
+func (c *QQChannel) getLastMsgID(chatID string) string {
+	if st, ok := c.chatStateCache().Peek(chatID); ok && st != nil {
+		return st.lastMsgID
+	}
+	return ""
+}
+
+func (c *QQChannel) setLastEventID(chatID, eventID string) {
+	c.mutateChatState(chatID, true, func(s *qqChatState) {
+		s.lastEventID = eventID
+		if eventID == "" {
+			s.eventExpiresAt = time.Time{}
+			return
+		}
+		s.eventExpiresAt = time.Now().Add(qqEventIDTTL)
+	})
+}
+
+func (c *QQChannel) getLastEventID(chatID string) (string, bool) {
+	st, ok := c.chatStateCache().Peek(chatID)
+	if !ok || st == nil || st.lastEventID == "" {
+		return "", false
+	}
+	now := time.Now()
+	if !st.eventExpiresAt.IsZero() && !st.eventExpiresAt.After(now) {
+		eventID := st.lastEventID
+		c.mutateChatState(chatID, false, func(s *qqChatState) {
+			if s.lastEventID == eventID && !s.eventExpiresAt.IsZero() && !s.eventExpiresAt.After(now) {
+				s.lastEventID = ""
+				s.eventExpiresAt = time.Time{}
+			}
+		})
+		return "", false
+	}
+	return st.lastEventID, true
+}
+
+func (c *QQChannel) hasLastEventID(chatID string) bool {
+	_, ok := c.getLastEventID(chatID)
+	return ok
+}
+
+func (c *QQChannel) resetMsgSeqCounter(chatID string) {
+	c.mutateChatState(chatID, true, func(s *qqChatState) {
+		s.msgSeqCounter = newSeqCounter()
+	})
 }
 
 func newSeqCounter() *atomic.Uint64 {
@@ -262,12 +357,7 @@ func (c *QQChannel) rememberEventID(chatID, eventID string) {
 	if chatID == "" || eventID == "" {
 		return
 	}
-	c.lastEventID.Store(chatID, eventID)
-	time.AfterFunc(5*time.Minute, func() {
-		if v, ok := c.lastEventID.Load(chatID); ok && v == eventID {
-			c.lastEventID.Delete(chatID)
-		}
-	})
+	c.setLastEventID(chatID, eventID)
 }
 
 func (c *QQChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]string, error) {
@@ -291,10 +381,10 @@ func (c *QQChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]string
 		})
 	}
 	if kindHint != "" {
-		c.chatType.Store(chatID, kindHint)
+		c.setChatKind(chatID, kindHint)
 	}
 	if hint := normalizeChatKind(msg.Context.ChatType); hint != "" {
-		c.chatType.Store(chatID, hint)
+		c.setChatKind(chatID, hint)
 	}
 	msg.ChatID = chatID
 
@@ -509,16 +599,12 @@ func (c *QQChannel) StartTyping(ctx context.Context, chatID string) (func(), err
 	}
 	chatID = normalized
 	if kindHint != "" {
-		c.chatType.Store(chatID, kindHint)
+		c.setChatKind(chatID, kindHint)
 	}
 
 	// We need a stored msg_id for passive InputNotify; skip if none available.
-	v, ok := c.lastMsgID.Load(chatID)
-	if !ok {
-		return func() {}, nil
-	}
-	msgID, ok := v.(string)
-	if !ok || msgID == "" {
+	msgID := c.getLastMsgID(chatID)
+	if msgID == "" {
 		return func() {}, nil
 	}
 
@@ -598,10 +684,10 @@ func (c *QQChannel) SendMediaResult(ctx context.Context, msg bus.OutboundMediaMe
 		})
 	}
 	if kindHint != "" {
-		c.chatType.Store(chatID, kindHint)
+		c.setChatKind(chatID, kindHint)
 	}
 	if hint := normalizeChatKind(msg.Context.ChatType); hint != "" {
-		c.chatType.Store(chatID, hint)
+		c.setChatKind(chatID, hint)
 	}
 	msg.ChatID = chatID
 	chatKind := c.getChatKind(chatID)
@@ -882,30 +968,26 @@ func (c *QQChannel) sendUploadedMedia(
 }
 
 func (c *QQChannel) applyPassiveReplyMetadata(chatID string, msg *dto.MessageToCreate) {
-	// Interaction callbacks must be answered with event_id, not msg_id.
-	if v, ok := c.lastEventID.Load(chatID); ok {
-		if eventID, ok := v.(string); ok && eventID != "" {
-			msg.EventID = eventID
-			if counterVal, ok := c.msgSeqCounters.Load(chatID); ok {
-				if counter, ok := counterVal.(*atomic.Uint64); ok {
-					msg.MsgSeq = uint32(counter.Add(1))
-				}
-			}
-			return
-		}
+	eventID, hasEvent := c.getLastEventID(chatID)
+	st, ok := c.chatStateCache().Peek(chatID)
+	if !ok || st == nil {
+		return
 	}
 
-	if v, ok := c.lastMsgID.Load(chatID); ok {
-		if msgID, ok := v.(string); ok && msgID != "" {
-			msg.MsgID = msgID
+	// Interaction callbacks must be answered with event_id, not msg_id.
+	if hasEvent {
+		msg.EventID = eventID
+		if st.msgSeqCounter != nil {
+			msg.MsgSeq = uint32(st.msgSeqCounter.Add(1))
+		}
+		return
+	}
 
-			// Increment msg_seq atomically for multi-part replies.
-			if counterVal, ok := c.msgSeqCounters.Load(chatID); ok {
-				if counter, ok := counterVal.(*atomic.Uint64); ok {
-					seq := counter.Add(1)
-					msg.MsgSeq = uint32(seq)
-				}
-			}
+	if st.lastMsgID != "" {
+		msg.MsgID = st.lastMsgID
+		// Increment msg_seq atomically for multi-part replies.
+		if st.msgSeqCounter != nil {
+			msg.MsgSeq = uint32(st.msgSeqCounter.Add(1))
 		}
 	}
 }
@@ -1102,35 +1184,11 @@ func qqAttachmentNote(attachment *dto.MessageAttachment) string {
 }
 
 // isDuplicate checks whether a message has been seen within the TTL window.
-// It also enforces a hard cap on map size by evicting oldest entries.
 func (c *QQChannel) isDuplicate(messageID string) bool {
-	c.muDedup.Lock()
-	defer c.muDedup.Unlock()
-
-	if ts, exists := c.dedup[messageID]; exists && time.Since(ts) < dedupTTL {
-		return true
-	}
-
-	// Enforce hard cap: evict oldest entries when at capacity.
-	if len(c.dedup) >= dedupMaxSize {
-		var oldestID string
-		var oldestTS time.Time
-		for id, ts := range c.dedup {
-			if oldestID == "" || ts.Before(oldestTS) {
-				oldestID = id
-				oldestTS = ts
-			}
-		}
-		if oldestID != "" {
-			delete(c.dedup, oldestID)
-		}
-	}
-
-	c.dedup[messageID] = time.Now()
-	return false
+	return !c.dedupCache().AddIfAbsent(messageID, struct{}{})
 }
 
-// dedupJanitor periodically evicts expired entries from the dedup map.
+// dedupJanitor periodically evicts expired entries from the dedup cache.
 func (c *QQChannel) dedupJanitor() {
 	ticker := time.NewTicker(dedupInterval)
 	defer ticker.Stop()
@@ -1140,48 +1198,19 @@ func (c *QQChannel) dedupJanitor() {
 		case <-c.done:
 			return
 		case <-ticker.C:
-			// Collect expired keys under read-like scan.
-			c.muDedup.Lock()
-			now := time.Now()
-			var expired []string
-			for id, ts := range c.dedup {
-				if now.Sub(ts) >= dedupTTL {
-					expired = append(expired, id)
-				}
-			}
-			for _, id := range expired {
-				delete(c.dedup, id)
-			}
-			c.muDedup.Unlock()
+			c.dedupCache().PurgeExpired()
 		}
 	}
 }
 
-const qqChatStateMaxSize = 2048
-
 func (c *QQChannel) recordChatState(chatID, kind, msgID string, counter *atomic.Uint64) {
-	if _, exists := c.chatType.Load(chatID); !exists {
-		count := 0
-		c.chatType.Range(func(_, _ any) bool {
-			count++
-			return count < qqChatStateMaxSize
-		})
-		if count >= qqChatStateMaxSize {
-			evict := qqChatStateMaxSize / 4
-			c.chatType.Range(func(k, _ any) bool {
-				c.chatType.Delete(k)
-				c.lastMsgID.Delete(k)
-				c.lastEventID.Delete(k)
-				c.msgSeqCounters.Delete(k)
-				evict--
-				return evict > 0
-			})
-		}
-	}
-	c.chatType.Store(chatID, kind)
-	c.lastMsgID.Store(chatID, msgID)
-	c.lastEventID.Delete(chatID)
-	c.msgSeqCounters.Store(chatID, counter)
+	c.mutateChatState(chatID, true, func(s *qqChatState) {
+		s.kind = kind
+		s.lastMsgID = msgID
+		s.lastEventID = ""
+		s.eventExpiresAt = time.Time{}
+		s.msgSeqCounter = counter
+	})
 }
 
 // isHTTPURL returns true if s starts with http:// or https://.

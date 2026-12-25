@@ -148,6 +148,7 @@ const (
 	metadataKeyOutboundKind    = "outbound_kind"
 	messageKindThought         = "thought"
 	messageKindToolFeedback    = "tool_feedback"
+	messageKindApproval        = "approval"
 	messageKindToolCalls       = "tool_calls"
 	outboundKindFinal          = "final"
 	metadataKeyAccountID       = "account_id"

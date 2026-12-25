@@ -8,8 +8,11 @@ import (
 	"github.com/tencent-connect/botgo/dto/keyboard"
 
 	"github.com/sipeed/picoclaw/pkg/bottext"
+	"github.com/sipeed/picoclaw/pkg/commands"
 	"github.com/sipeed/picoclaw/pkg/logger"
 )
+
+const qqMenuButtonsPerRow = 3
 
 // menuButtons lists the commands exposed by the native QQ menu. Button data is
 // sent back by QQ as interaction button_data, so it must be the exact command
@@ -34,16 +37,18 @@ func (c *QQChannel) tryHandleMenuCommand(ctx context.Context, chatID, content st
 	if cmd != "/menu" && cmd != "/m" {
 		return false
 	}
-	if c.getChatKind(chatID) == "" {
+	chatKind := c.getChatKind(chatID)
+	if chatKind == "" {
+		return false
+	}
+	filtered := menuButtonsForChatKind(chatKind)
+	if len(filtered) == 0 {
 		return false
 	}
 
 	keyboardPayload := &keyboard.MessageKeyboard{
 		Content: &keyboard.CustomKeyboard{
-			Rows: []*keyboard.Row{
-				{Buttons: menuRow(menuButtons[:3])},
-				{Buttons: menuRow(menuButtons[3:])},
-			},
+			Rows: buildMenuRows(filtered),
 		},
 	}
 	_, err := c.SendStructured(ctx, chatID, QQStructuredMessage{
@@ -59,6 +64,29 @@ func (c *QQChannel) tryHandleMenuCommand(ctx context.Context, chatID, content st
 		return false
 	}
 	return true
+}
+
+func menuButtonsForChatKind(chatKind string) []string {
+	allowed := make(map[string]struct{})
+	for _, def := range commands.FilterDefinitionsForChatType(commands.BuiltinDefinitions(), chatKind) {
+		allowed["/"+def.Name] = struct{}{}
+	}
+	out := make([]string, 0, len(menuButtons))
+	for _, cmd := range menuButtons {
+		if _, ok := allowed[cmd]; ok {
+			out = append(out, cmd)
+		}
+	}
+	return out
+}
+
+func buildMenuRows(commandsList []string) []*keyboard.Row {
+	rows := make([]*keyboard.Row, 0, (len(commandsList)+qqMenuButtonsPerRow-1)/qqMenuButtonsPerRow)
+	for i := 0; i < len(commandsList); i += qqMenuButtonsPerRow {
+		end := min(i+qqMenuButtonsPerRow, len(commandsList))
+		rows = append(rows, &keyboard.Row{Buttons: menuRow(commandsList[i:end])})
+	}
+	return rows
 }
 
 func menuRow(commands []string) []*keyboard.Button {

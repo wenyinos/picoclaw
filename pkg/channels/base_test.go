@@ -7,6 +7,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/grouphistory"
 )
 
 func TestBaseChannelIsAllowed(t *testing.T) {
@@ -424,5 +425,172 @@ func TestBaseChannel_HandleMessageWithContext_DMAllowList(t *testing.T) {
 	case msg := <-msgBus.InboundChan():
 		t.Fatalf("unexpected DM published for unauthorized sender: %+v", msg)
 	default:
+	}
+}
+
+type capTestChannel struct {
+	*BaseChannel
+	caps        CapabilitySet
+	typingCount int
+	reactCount  int
+	phCount     int
+}
+
+func (c *capTestChannel) Start(context.Context) error { return nil }
+func (c *capTestChannel) Stop(context.Context) error  { return nil }
+func (c *capTestChannel) Send(context.Context, bus.OutboundMessage) ([]string, error) {
+	return nil, nil
+}
+func (c *capTestChannel) Capabilities() CapabilitySet { return c.caps }
+func (c *capTestChannel) StartTyping(context.Context, string) (func(), error) {
+	c.typingCount++
+	return func() {}, nil
+}
+
+func (c *capTestChannel) ReactToMessage(context.Context, string, string) (func(), error) {
+	c.reactCount++
+	return func() {}, nil
+}
+
+func (c *capTestChannel) SendPlaceholder(context.Context, string) (string, error) {
+	c.phCount++
+	return "ph-1", nil
+}
+
+type noopPlaceholderRecorder struct{}
+
+func (noopPlaceholderRecorder) RecordPlaceholder(string, string, string)  {}
+func (noopPlaceholderRecorder) RecordTypingStop(string, string, func())   {}
+func (noopPlaceholderRecorder) RecordReactionUndo(string, string, func()) {}
+
+func TestBaseChannelPublishDirectInbound(t *testing.T) {
+	nilBusCh := NewBaseChannel("custom_bot", nil, nil, nil)
+	if err := nilBusCh.PublishDirectInbound(context.Background(), bus.InboundMessage{
+		Context: bus.InboundContext{Channel: "custom_bot", ChatID: "g1", ChatType: "group"},
+		Content: "direct",
+	}); err != nil {
+		t.Fatalf("PublishDirectInbound with nil bus returned error: %v", err)
+	}
+
+	store, err := grouphistory.Open(grouphistory.Options{Root: t.TempDir()})
+	if err != nil {
+		t.Fatalf("open grouphistory: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+	grouphistory.SetDefault(store)
+	t.Cleanup(func() { grouphistory.SetDefault(nil) })
+
+	msgBus := bus.NewMessageBus()
+	defer msgBus.Close()
+	bc := NewBaseChannel("custom_bot", nil, msgBus, nil)
+	owner := &capTestChannel{
+		BaseChannel: bc,
+		caps:        CapabilitySet{CapabilityGroupHistory: true},
+	}
+	bc.SetOwner(owner)
+	bc.SetPlaceholderRecorder(noopPlaceholderRecorder{})
+
+	if err := bc.PublishDirectInbound(context.Background(), bus.InboundMessage{
+		Context: bus.InboundContext{
+			Channel:   "custom_bot",
+			ChatID:    "g1",
+			ChatType:  "group",
+			SenderID:  "u1",
+			MessageID: "m-direct",
+		},
+		Content: "/approval ap_1 approve",
+	}); err != nil {
+		t.Fatalf("PublishDirectInbound: %v", err)
+	}
+
+	msg := <-msgBus.InboundChan()
+	if msg.ChatID != "g1" || msg.SenderID != "u1" || msg.Content != "/approval ap_1 approve" {
+		t.Fatalf("unexpected direct message: %+v", msg)
+	}
+	if owner.typingCount != 0 || owner.reactCount != 0 || owner.phCount != 0 {
+		t.Fatalf("direct inbound must not trigger indicators: typing=%d react=%d ph=%d",
+			owner.typingCount, owner.reactCount, owner.phCount)
+	}
+	res, err := store.Query("custom_bot", "", "g1", grouphistory.Query{Kind: "messages", Limit: 10})
+	if err != nil {
+		t.Fatalf("query grouphistory: %v", err)
+	}
+	if len(res.Messages) != 0 {
+		t.Fatalf("direct inbound must not write group history, got %+v", res.Messages)
+	}
+}
+
+func TestBaseChannelCaptureGroupHistoryAndCapabilityGate(t *testing.T) {
+	store, err := grouphistory.Open(grouphistory.Options{Root: t.TempDir()})
+	if err != nil {
+		t.Fatalf("open grouphistory: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+	grouphistory.SetDefault(store)
+	t.Cleanup(func() { grouphistory.SetDefault(nil) })
+
+	msgBus := bus.NewMessageBus()
+	defer msgBus.Close()
+
+	// Enabled via CapabilityProvider even for custom instance name.
+	enabledBC := NewBaseChannel("dt_team_bot", nil, msgBus, nil)
+	enabledOwner := &capTestChannel{
+		BaseChannel: enabledBC,
+		caps:        CapabilitySet{CapabilityGroupHistory: true},
+	}
+	enabledBC.SetOwner(enabledOwner)
+	enabledBC.SetPlaceholderRecorder(noopPlaceholderRecorder{})
+
+	enabledBC.CaptureGroupHistory("group-1", "passive note", nil, bus.InboundContext{
+		ChatID:    "group-1",
+		ChatType:  "group",
+		SenderID:  "u1",
+		MessageID: "m-cap-1",
+	})
+	select {
+	case msg := <-msgBus.InboundChan():
+		t.Fatalf("CaptureGroupHistory must not publish to bus: %+v", msg)
+	default:
+	}
+	if enabledOwner.typingCount != 0 || enabledOwner.reactCount != 0 || enabledOwner.phCount != 0 {
+		t.Fatal("CaptureGroupHistory must not trigger typing/reaction/placeholder")
+	}
+
+	res, err := store.Query("dt_team_bot", "", "group-1", grouphistory.Query{Kind: "messages", Limit: 10})
+	if err != nil {
+		t.Fatalf("query dt_team_bot: %v", err)
+	}
+	if len(res.Messages) != 1 || res.Messages[0].Text != "passive note" {
+		t.Fatalf("dt_team_bot messages = %+v", res.Messages)
+	}
+
+	// Disabled explicitly via CapabilityProvider even when name is in static allowlist.
+	disabledBC := NewBaseChannel("telegram", nil, msgBus, nil)
+	disabledOwner := &capTestChannel{
+		BaseChannel: disabledBC,
+		caps:        CapabilitySet{CapabilityGroupHistory: false},
+	}
+	disabledBC.SetOwner(disabledOwner)
+	disabledBC.CaptureGroupHistory("group-2", "should skip", nil, bus.InboundContext{
+		ChatID:    "group-2",
+		ChatType:  "group",
+		SenderID:  "u2",
+		MessageID: "m-cap-2",
+	})
+	if err := disabledBC.HandleMessageWithContext(
+		context.Background(),
+		"group-2",
+		"still skip archive",
+		nil,
+		bus.InboundContext{ChatID: "group-2", ChatType: "group", SenderID: "u2", MessageID: "m-cap-3"},
+	); err != nil {
+		t.Fatalf("HandleMessageWithContext: %v", err)
+	}
+	skipped, err := store.Query("telegram", "", "group-2", grouphistory.Query{Kind: "messages", Limit: 10})
+	if err != nil {
+		t.Fatalf("query telegram: %v", err)
+	}
+	if len(skipped.Messages) != 0 {
+		t.Fatalf("expected CapabilityGroupHistory=false to block capture, got %+v", skipped.Messages)
 	}
 }

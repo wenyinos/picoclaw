@@ -333,3 +333,38 @@ func TestParseCallbackXML(t *testing.T) {
 		t.Fatalf("unexpected message: %+v", msg)
 	}
 }
+
+func TestChannelNameFallbackAndSetName(t *testing.T) {
+	t.Run("empty bc name falls back to default", func(t *testing.T) {
+		ch, _ := newTestChannel(t, testSettings())
+		if got := ch.Name(); got != config.ChannelWeComApp {
+			t.Fatalf("Name() = %q, want %q", got, config.ChannelWeComApp)
+		}
+	})
+
+	t.Run("nil bc falls back to default", func(t *testing.T) {
+		messageBus := bus.NewMessageBus()
+		t.Cleanup(messageBus.Close)
+		ch, err := NewWeComAppChannel(nil, testSettings(), messageBus)
+		if err != nil {
+			t.Fatalf("NewWeComAppChannel: %v", err)
+		}
+		t.Cleanup(func() { _ = ch.Stop(context.Background()) })
+		if got := ch.Name(); got != config.ChannelWeComApp {
+			t.Fatalf("Name() = %q, want %q", got, config.ChannelWeComApp)
+		}
+	})
+
+	t.Run("inherits BaseChannel SetName for multi-instance", func(t *testing.T) {
+		ch1, _ := newTestChannel(t, testSettings())
+		ch2, _ := newTestChannel(t, testSettings())
+		ch1.SetName("wecom_app_corp1")
+		ch2.SetName("wecom_app_corp2")
+		if got := ch1.Name(); got != "wecom_app_corp1" {
+			t.Fatalf("ch1.Name() = %q, want %q", got, "wecom_app_corp1")
+		}
+		if got := ch2.Name(); got != "wecom_app_corp2" {
+			t.Fatalf("ch2.Name() = %q, want %q", got, "wecom_app_corp2")
+		}
+	})
+}

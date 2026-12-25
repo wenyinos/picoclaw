@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"testing"
-	"time"
 
 	"github.com/tencent-connect/botgo/dto"
 	"github.com/tencent-connect/botgo/openapi/options"
@@ -34,7 +33,12 @@ func (f *sequenceQQAPI) Transport(ctx context.Context, method, url string, body 
 	return f.fakeQQAPI.Transport(ctx, method, url, body)
 }
 
-func (f *sequenceQQAPI) PostGroupMessage(_ context.Context, groupID string, msg dto.APIMessage, _ ...options.Option) (*dto.Message, error) {
+func (f *sequenceQQAPI) PostGroupMessage(
+	_ context.Context,
+	groupID string,
+	msg dto.APIMessage,
+	_ ...options.Option,
+) (*dto.Message, error) {
 	f.sends++
 	if f.sends == f.failSendAt {
 		return nil, errors.New("transient send failure")
@@ -47,12 +51,11 @@ func newPartialQQChannel(api *sequenceQQAPI) *QQChannel {
 		BaseChannel: channels.NewBaseChannel("qq", nil, bus.NewMessageBus(), nil),
 		config:      &config.QQSettings{},
 		api:         api,
-		dedup:       make(map[string]time.Time),
 		done:        make(chan struct{}),
 		ctx:         context.Background(),
 	}
 	ch.SetRunning(true)
-	ch.chatType.Store("group-1", "group")
+	ch.setChatKind("group-1", "group")
 	return ch
 }
 

@@ -5,5 +5,6 @@ func useCommand() Definition {
 		Name:        "use",
 		Description: "Force a specific installed skill for one request",
 		Usage:       "/use <skill> [message]",
+		DirectOnly:  true,
 	}
 }

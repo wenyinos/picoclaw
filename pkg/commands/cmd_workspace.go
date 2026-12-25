@@ -12,6 +12,7 @@ func workspaceCommand() Definition {
 		Aliases:     []string{"workspaces", "ws", "wsl"},
 		Description: "List or switch the agent workspace",
 		Usage:       "/workspace [name]",
+		DirectOnly:  true,
 		Handler: func(_ context.Context, req Request, rt *Runtime) error {
 			if rt == nil || rt.GetWorkspace == nil {
 				return req.Reply(tr(req, "unavailable"))

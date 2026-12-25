@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	slacksdk "github.com/slack-go/slack"
+	"github.com/slack-go/slack/slackevents"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
@@ -261,4 +262,74 @@ type slackUploadRecord struct {
 	File    string
 	Name    string
 	Title   string
+}
+
+func TestSlackHistoryContent(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		ev      *slackevents.MessageEvent
+		want    string
+	}{
+		{
+			name:    "text only",
+			content: "hello channel",
+			want:    "hello channel",
+		},
+		{
+			name: "file only uses placeholder",
+			ev: &slackevents.MessageEvent{
+				Message: &slacksdk.Msg{
+					Files: []slacksdk.File{{Name: "notes.pdf"}},
+				},
+			},
+			want: "[file: notes.pdf]",
+		},
+		{
+			name:    "text and multiple files",
+			content: "see attached",
+			ev: &slackevents.MessageEvent{
+				Message: &slacksdk.Msg{
+					Files: []slacksdk.File{
+						{Name: "a.png"},
+						{Name: ""},
+					},
+				},
+			},
+			want: "see attached\n[file: a.png]\n[file: file]",
+		},
+		{
+			name:    "empty",
+			content: "   ",
+			want:    "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := slackHistoryContent(tt.content, tt.ev); got != tt.want {
+				t.Fatalf("slackHistoryContent() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSlackBuildInboundContext_ThreadUsesChannelID(t *testing.T) {
+	ch := &SlackChannel{
+		BaseChannel: channels.NewBaseChannel("slack", nil, nil, nil),
+		teamID:      "T123",
+	}
+	got := ch.buildInboundContext("C123456", "1234567890.123456", "1234567890.999999", "U456", "channel")
+	if got.ChatID != "C123456" {
+		t.Fatalf("ChatID = %q, want %q without threadTS", got.ChatID, "C123456")
+	}
+	if got.TopicID != "1234567890.123456" {
+		t.Fatalf("TopicID = %q, want %q", got.TopicID, "1234567890.123456")
+	}
+	if got.ChatType != "channel" {
+		t.Fatalf("ChatType = %q, want %q", got.ChatType, "channel")
+	}
+	if got.Raw["thread_ts"] != "1234567890.123456" {
+		t.Fatalf("Raw[thread_ts] = %q, want %q", got.Raw["thread_ts"], "1234567890.123456")
+	}
 }

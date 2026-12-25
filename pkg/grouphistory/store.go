@@ -190,7 +190,7 @@ func Default() *Store {
 // the archive.
 func CaptureEnabled(channel string) bool {
 	switch strings.ToLower(strings.TrimSpace(channel)) {
-	case "telegram", "discord", "slack", "feishu", "qq", "whatsapp", "whatsapp_native":
+	case "telegram", "discord", "slack", "feishu", "qq", "dingtalk", "whatsapp", "whatsapp_native":
 		return true
 	default:
 		return false
@@ -201,8 +201,19 @@ func CaptureEnabled(channel string) bool {
 // no-op outside group conversations, for unsupported channels, or when the
 // archive is unavailable. Media-store refs are resolved into local copies.
 func CaptureInbound(channel string, msg bus.InboundMessage, store media.MediaStore) {
+	if !CaptureEnabled(channel) {
+		return
+	}
+	CaptureInboundMessage(channel, msg, store)
+}
+
+// CaptureInboundMessage records a group message using the default store without
+// applying the CaptureEnabled name allowlist. Callers must gate capture via
+// channel capability detection or CaptureEnabled. The instance name is kept as
+// passed in channel.
+func CaptureInboundMessage(channel string, msg bus.InboundMessage, store media.MediaStore) {
 	s := Default()
-	if s == nil || !CaptureEnabled(channel) {
+	if s == nil {
 		return
 	}
 	chatType := strings.ToLower(strings.TrimSpace(msg.Context.ChatType))

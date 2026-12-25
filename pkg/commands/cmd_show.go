@@ -8,6 +8,7 @@ func showCommand() Definition {
 	return Definition{
 		Name:        "show",
 		Description: "Show current configuration",
+		DirectOnly:  true,
 		SubCommands: []SubCommand{
 			{
 				Name:        "model",

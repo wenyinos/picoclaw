@@ -139,7 +139,7 @@ func (c *QQChannel) sendSystemNotice(chatID, chatKind, text string) {
 		return
 	}
 
-	c.chatType.Store(chatID, chatKind)
+	c.setChatKind(chatID, chatKind)
 	msg := &dto.MessageToCreate{Content: text, MsgType: dto.TextMsg}
 	if chatKind == "group" {
 		msg.Content = sanitizeURLs(msg.Content)

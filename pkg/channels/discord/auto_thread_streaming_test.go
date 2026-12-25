@@ -154,7 +154,11 @@ func TestResolveAutoThread_CreatesAndReusesThread(t *testing.T) {
 		ParentID: "chan-1",
 		Type:     discordgo.ChannelTypeGuildPublicThread,
 	})
-	chatID, isThread, mentioned = ch.resolveAutoThread(context.Background(), &discordgo.MessageCreate{Message: threadMsg}, false)
+	chatID, isThread, mentioned = ch.resolveAutoThread(
+		context.Background(),
+		&discordgo.MessageCreate{Message: threadMsg},
+		false,
+	)
 	if chatID != "thread-1" || !isThread || !mentioned {
 		t.Fatalf("thread resolve = (%q,%v,%v), want (thread-1,true,true)", chatID, isThread, mentioned)
 	}
@@ -258,6 +262,7 @@ func TestDiscordCapabilities(t *testing.T) {
 		channels.CapabilityImage,
 		channels.CapabilityThread,
 		channels.CapabilityGroupHistory,
+		channels.CapabilityApprovalButtons,
 	} {
 		if !caps[want] {
 			t.Errorf("capability %q = false, want true", want)

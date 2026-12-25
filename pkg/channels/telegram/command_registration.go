@@ -2,11 +2,13 @@ package telegram
 
 import (
 	"context"
+	"fmt"
 	"math/rand"
 	"slices"
 	"time"
 
 	"github.com/mymmrac/telego"
+	tu "github.com/mymmrac/telego/telegoutil"
 
 	"github.com/sipeed/picoclaw/pkg/commands"
 	"github.com/sipeed/picoclaw/pkg/logger"
@@ -29,10 +31,31 @@ func commandRegistrationDelay(attempt int) time.Duration {
 	return time.Duration(float64(base) * (0.5 + rand.Float64()*0.5))
 }
 
-// RegisterCommands registers bot commands on Telegram platform.
+// RegisterCommands registers bot commands on Telegram platform with chat-type scopes.
 func (c *TelegramChannel) RegisterCommands(ctx context.Context, defs []commands.Definition) error {
-	botCommands := make([]telego.BotCommand, 0, len(defs))
 	language := c.BotLanguage()
+	allCommands := buildTelegramBotCommands(defs, language)
+	groupCommands := buildTelegramBotCommands(commands.FilterDefinitionsForChatType(defs, "group"), language)
+
+	targets := []struct {
+		scope telego.BotCommandScope
+		cmds  []telego.BotCommand
+	}{
+		{scope: tu.ScopeAllPrivateChats(), cmds: allCommands},
+		{scope: tu.ScopeAllGroupChats(), cmds: groupCommands},
+		{scope: tu.ScopeDefault(), cmds: groupCommands},
+	}
+
+	for _, target := range targets {
+		if err := c.syncScopedCommands(ctx, target.scope, target.cmds); err != nil {
+			return fmt.Errorf("register telegram commands (%s): %w", target.scope.ScopeType(), err)
+		}
+	}
+	return nil
+}
+
+func buildTelegramBotCommands(defs []commands.Definition, language string) []telego.BotCommand {
+	botCommands := make([]telego.BotCommand, 0, len(defs))
 	for _, def := range defs {
 		description := def.DescriptionFor(language)
 		if def.Name == "" || description == "" {
@@ -43,18 +66,28 @@ func (c *TelegramChannel) RegisterCommands(ctx context.Context, defs []commands.
 			Description: description,
 		})
 	}
+	return botCommands
+}
 
-	current, err := c.bot.GetMyCommands(ctx, &telego.GetMyCommandsParams{})
+func (c *TelegramChannel) syncScopedCommands(
+	ctx context.Context,
+	scope telego.BotCommandScope,
+	botCommands []telego.BotCommand,
+) error {
+	current, err := c.bot.GetMyCommands(ctx, &telego.GetMyCommandsParams{Scope: scope})
 	if err != nil {
 		// If we can't read current commands, fall through to set them.
 		logger.WarnCF("telegram", "Failed to get current commands, will set unconditionally",
-			map[string]any{"error": err.Error()})
+			map[string]any{"scope": scope.ScopeType(), "error": err.Error()})
 	} else if slices.Equal(current, botCommands) {
-		logger.DebugCF("telegram", "Bot commands are up to date", nil)
+		logger.DebugCF("telegram", "Bot commands are up to date", map[string]any{
+			"scope": scope.ScopeType(),
+		})
 		return nil
 	}
 
 	return c.bot.SetMyCommands(ctx, &telego.SetMyCommandsParams{
+		Scope:    scope,
 		Commands: botCommands,
 	})
 }

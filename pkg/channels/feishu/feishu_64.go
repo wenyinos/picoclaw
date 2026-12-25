@@ -53,6 +53,7 @@ type FeishuChannel struct {
 	// replies only carry channel/chat, so this restores the reply target,
 	// mention flag and thread fields used by reply_in_thread/auto topics.
 	lastInbound sync.Map
+	approvals   channels.ApprovalRequesterStore
 
 	mu     sync.Mutex
 	cancel context.CancelFunc
@@ -108,10 +109,8 @@ func (c *FeishuChannel) Start(ctx context.Context) error {
 	}
 
 	dispatcher := larkdispatcher.NewEventDispatcher(c.config.VerificationToken.String(), c.config.EncryptKey.String()).
-		OnP2MessageReceiveV1(c.handleMessageReceive)
-	if c.config.NativeCommandPanel {
-		dispatcher = dispatcher.OnP2CardActionTrigger(c.handleCardActionTrigger)
-	}
+		OnP2MessageReceiveV1(c.handleMessageReceive).
+		OnP2CardActionTrigger(c.handleCardActionTrigger)
 
 	runCtx, cancel := context.WithCancel(ctx)
 
@@ -155,6 +154,7 @@ func (c *FeishuChannel) Stop(ctx context.Context) error {
 	if c.progress != nil {
 		c.progress.StopAll()
 	}
+	c.approvals.Clear()
 
 	c.SetRunning(false)
 	logger.InfoC("feishu", "Feishu channel stopped")
@@ -617,10 +617,11 @@ func (c *FeishuChannel) handleMessageReceive(ctx context.Context, event *larkim.
 	// Check allowlist early to avoid downloading media for rejected senders.
 	// BaseChannel.HandleMessage will check again, but this avoids wasted network I/O.
 	chatType := stringValue(message.ChatType)
+	channelName := c.Name()
 	senderInfo := bus.SenderInfo{
-		Platform:    "feishu",
+		Platform:    channelName,
 		PlatformID:  senderID,
-		CanonicalID: identity.BuildCanonicalID("feishu", senderID),
+		CanonicalID: identity.BuildCanonicalID(channelName, senderID),
 	}
 	if chatType == "p2p" {
 		if !c.AuthorizeDM(ctx, senderInfo, func(replyCtx context.Context, text string) error {
@@ -659,20 +660,34 @@ func (c *FeishuChannel) handleMessageReceive(ctx context.Context, event *larkim.
 	}
 	metadata := buildInboundMetadata(message, sender)
 
-	var (
-		inboundChatType string
-		isMentioned     bool
-	)
+	inboundCtx := bus.InboundContext{
+		Channel:          channelName,
+		ChatID:           chatID,
+		TopicID:          stringValue(message.ThreadId),
+		SenderID:         senderID,
+		MessageID:        messageID,
+		ReplyToMessageID: replyTargetID(message),
+		Raw:              metadata,
+	}
+	if sender != nil && sender.TenantKey != nil && *sender.TenantKey != "" {
+		inboundCtx.SpaceType = "tenant"
+		inboundCtx.SpaceID = *sender.TenantKey
+	}
+
 	if chatType == "p2p" {
-		inboundChatType = "direct"
+		inboundCtx.ChatType = "direct"
 	} else {
-		inboundChatType = "group"
+		inboundCtx.ChatType = "group"
 
 		// Check if bot was mentioned
-		isMentioned = c.isBotMentioned(message)
+		isMentioned := c.isBotMentioned(message)
 		if !isMentioned {
 			isMentioned = c.autoTopicMention(message)
 		}
+		inboundCtx.Mentioned = isMentioned
+
+		// Keep original content before stripping mention placeholders for group history.
+		rawGroupContent := content
 
 		// Strip mention placeholders from content before group trigger check
 		if len(message.Mentions) > 0 {
@@ -682,12 +697,13 @@ func (c *FeishuChannel) handleMessageReceive(ctx context.Context, event *larkim.
 		// In group chats, apply unified group trigger filtering
 		respond, cleaned := c.ShouldRespondInGroup(isMentioned, content)
 		if !respond {
+			c.CaptureGroupHistory(chatID, rawGroupContent, mediaRefs, inboundCtx, senderInfo)
 			return nil
 		}
 		content = cleaned
 	}
 
-	if c.tryHandleMenuCommand(ctx, chatID, content) {
+	if c.tryHandleMenuCommand(ctx, chatID, inboundCtx.ChatType, content) {
 		return nil
 	}
 
@@ -712,24 +728,11 @@ func (c *FeishuChannel) handleMessageReceive(ctx context.Context, event *larkim.
 		"thread_id":  stringValue(message.ThreadId),
 	})
 
-	inboundCtx := bus.InboundContext{
-		Channel:   "feishu",
-		ChatID:    chatID,
-		ChatType:  inboundChatType,
-		SenderID:  senderID,
-		MessageID: messageID,
-		Mentioned: isMentioned,
-		Raw:       metadata,
-	}
-	if sender != nil && sender.TenantKey != nil && *sender.TenantKey != "" {
-		inboundCtx.SpaceType = "tenant"
-		inboundCtx.SpaceID = *sender.TenantKey
-	}
 	storeBoundedSyncMap(&c.lastInbound, chatID, inboundCtx, 1024)
 
 	c.HandleInboundContext(ctx, chatID, content, mediaRefs, inboundCtx, senderInfo)
 	if c.config != nil && c.config.AssistantCenterCard && isNewSessionCommand(content) {
-		c.sendAssistantCenterCard(ctx, chatID)
+		c.sendAssistantCenterCard(ctx, chatID, inboundCtx.ChatType)
 	}
 	return nil
 }
@@ -851,7 +854,7 @@ func (c *FeishuChannel) downloadInboundMedia(
 	store media.MediaStore,
 ) []string {
 	var refs []string
-	scope := channels.BuildMediaScope("feishu", chatID, messageID)
+	scope := channels.BuildMediaScope(c.Name(), chatID, messageID)
 
 	switch messageType {
 	case larkim.MsgTypeImage:
@@ -1063,7 +1066,7 @@ func (c *FeishuChannel) storeResourceFile(
 
 	ref, err := store.Store(localPath, media.MediaMeta{
 		Filename:      filename,
-		Source:        "feishu",
+		Source:        c.Name(),
 		CleanupPolicy: media.CleanupPolicyDeleteOnCleanup,
 	}, scope)
 	if err != nil {

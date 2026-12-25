@@ -4,6 +4,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/sipeed/picoclaw/pkg/bottext"
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/commands"
 )
@@ -49,8 +50,8 @@ func (al *AgentLoop) handleBatchInput(msg *bus.InboundMessage, sessionKey string
 
 	switch {
 	case isCommand && name == "batch":
-		if isGroupChat(msg) {
-			return true, "Batch input is only available in private chats."
+		if !bus.IsPrivateChatType(msg.Context.ChatType) {
+			return true, bottext.T(al.botLanguage(), "command.direct_only")
 		}
 		store.mu.Lock()
 		store.collecting[key] = true
@@ -59,6 +60,9 @@ func (al *AgentLoop) handleBatchInput(msg *bus.InboundMessage, sessionKey string
 		return true, "Batch input started. Send up to 10 text messages, then /send to submit or /cancel to discard."
 
 	case isCommand && name == "cancel":
+		if !bus.IsPrivateChatType(msg.Context.ChatType) {
+			return true, bottext.T(al.botLanguage(), "command.direct_only")
+		}
 		store.mu.Lock()
 		active := store.collecting[key]
 		delete(store.collecting, key)
@@ -70,6 +74,9 @@ func (al *AgentLoop) handleBatchInput(msg *bus.InboundMessage, sessionKey string
 		return true, "There is no active batch input."
 
 	case isCommand && name == "send":
+		if !bus.IsPrivateChatType(msg.Context.ChatType) {
+			return true, bottext.T(al.botLanguage(), "command.direct_only")
+		}
 		if !collecting {
 			return true, "There is no active batch input. Start one with /batch."
 		}
@@ -93,8 +100,8 @@ func (al *AgentLoop) handleBatchInput(msg *bus.InboundMessage, sessionKey string
 	if isCommand {
 		return false, ""
 	}
-	if isGroupChat(msg) {
-		return true, "Batch input is only available in private chats."
+	if !bus.IsPrivateChatType(msg.Context.ChatType) {
+		return true, bottext.T(al.botLanguage(), "command.direct_only")
 	}
 	store.mu.Lock()
 	if len(store.messages[key]) >= batchInputLimit {
@@ -105,18 +112,6 @@ func (al *AgentLoop) handleBatchInput(msg *bus.InboundMessage, sessionKey string
 	count := len(store.messages[key])
 	store.mu.Unlock()
 	return true, "Collected (" + itoa(count) + "/10). Use /send to submit or /cancel to discard."
-}
-
-func isGroupChat(msg *bus.InboundMessage) bool {
-	if msg == nil {
-		return false
-	}
-	switch strings.ToLower(strings.TrimSpace(msg.Context.ChatType)) {
-	case "group", "channel", "public":
-		return true
-	default:
-		return false
-	}
 }
 
 func itoa(n int) string {

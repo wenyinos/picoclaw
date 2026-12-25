@@ -60,6 +60,11 @@ func (e *Executor) executeDefinition(ctx context.Context, req Request, def Defin
 		req.Language = e.language()
 	}
 
+	if !def.AllowedInChatType(req.ChatType) {
+		err := req.Reply(tr(req, "command.direct_only"))
+		return ExecuteResult{Outcome: OutcomeHandled, Command: def.Name, Err: err}
+	}
+
 	// Simple command — no sub-commands
 	if len(def.SubCommands) == 0 {
 		if def.Handler == nil {

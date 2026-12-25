@@ -170,8 +170,74 @@ func TestCaptureInboundRequiresGroupAndSupportedChannel(t *testing.T) {
 	if CaptureEnabled("irc") {
 		t.Fatal("irc must not capture group history")
 	}
-	if !CaptureEnabled("telegram") || !CaptureEnabled("whatsapp_native") {
+	if !CaptureEnabled("telegram") || !CaptureEnabled("dingtalk") || !CaptureEnabled("whatsapp_native") {
 		t.Fatal("declared capture channels must be enabled")
+	}
+}
+
+func TestCaptureInboundMessageSupportsMultiBotInstanceName(t *testing.T) {
+	store := openTestStore(t)
+	SetDefault(store)
+	t.Cleanup(func() { SetDefault(nil) })
+
+	// Private chats, empty chat IDs, and empty messages are rejected.
+	CaptureInboundMessage("tg_team_bot", bus.InboundMessage{
+		Context:   bus.InboundContext{ChatID: "u1", ChatType: "direct"},
+		ChatID:    "u1",
+		MessageID: "m-dm",
+		Content:   "private message",
+	}, nil)
+	CaptureInboundMessage("tg_team_bot", bus.InboundMessage{
+		Context:   bus.InboundContext{ChatID: "", ChatType: "group"},
+		ChatID:    "",
+		MessageID: "m-empty-chat",
+		Content:   "no group id",
+	}, nil)
+	CaptureInboundMessage("tg_team_bot", bus.InboundMessage{
+		Context:   bus.InboundContext{ChatID: "group-42", ChatType: "group"},
+		ChatID:    "group-42",
+		MessageID: "m-empty-body",
+		Content:   "   ",
+	}, nil)
+
+	// Custom instance name bypasses the static allowlist and preserves instance name.
+	CaptureInboundMessage("tg_team_bot", bus.InboundMessage{
+		Context: bus.InboundContext{
+			Channel:  "tg_team_bot",
+			ChatID:   "group-42",
+			ChatType: "group",
+		},
+		Channel:   "tg_team_bot",
+		ChatID:    "group-42",
+		SenderID:  "u1",
+		MessageID: "m-group-1",
+		Content:   "hello multi-bot group",
+	}, nil)
+
+	// DingTalk is also enabled in CaptureEnabled.
+	CaptureInbound("dingtalk", bus.InboundMessage{
+		Context:   bus.InboundContext{Channel: "dingtalk", ChatID: "dt-group-1", ChatType: "group"},
+		Channel:   "dingtalk",
+		ChatID:    "dt-group-1",
+		SenderID:  "u2",
+		MessageID: "dt-m1",
+		Content:   "hello dingtalk group",
+	}, nil)
+
+	res, err := store.Query("tg_team_bot", "", "group-42", Query{Kind: "messages", Limit: 10})
+	if err != nil {
+		t.Fatalf("query tg_team_bot: %v", err)
+	}
+	if len(res.Messages) != 1 || res.Messages[0].Text != "hello multi-bot group" {
+		t.Fatalf("tg_team_bot messages = %+v", res.Messages)
+	}
+
+	dtRes, err := store.Query("dingtalk", "", "dt-group-1", Query{Kind: "messages", Limit: 10})
+	if err != nil {
+		t.Fatalf("query dingtalk: %v", err)
+	}
+	if len(dtRes.Messages) != 1 || dtRes.Messages[0].Text != "hello dingtalk group" {
+		t.Fatalf("dingtalk messages = %+v", dtRes.Messages)
 	}
 }
 

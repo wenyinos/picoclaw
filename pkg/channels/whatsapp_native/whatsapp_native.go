@@ -78,6 +78,9 @@ type WhatsAppNativeChannel struct {
 // SetMediaStore injects the shared media store used for inbound/outbound files.
 func (c *WhatsAppNativeChannel) SetMediaStore(store media.MediaStore) {
 	c.mediaStore = store
+	if c.BaseChannel != nil {
+		c.BaseChannel.SetMediaStore(store)
+	}
 }
 
 // NewWhatsAppNativeChannel creates a WhatsApp channel that uses whatsmeow for connection.
@@ -410,6 +413,26 @@ func (c *WhatsAppNativeChannel) handleIncoming(evt *events.Message) {
 		DisplayName: evt.Info.PushName,
 	}
 	if !whatsappAccessAllowed(c.mode, c.contacts, isGroup, selfChat, senderID, mentioned) {
+		if isGroup && c.mode == whatsappModeOpen && !mentioned && c.IsAllowedSender(sender) {
+			historyContent := content
+			if historyContent == "" {
+				historyContent = whatsappHistoryMediaPlaceholder(msg)
+			}
+			if strings.TrimSpace(historyContent) != "" {
+				metadata := buildWhatsAppInboundMetadata(evt, chatID, senderID, quotedID, quotedBot, true)
+				inboundCtx := bus.InboundContext{
+					Channel:   "whatsapp",
+					ChatID:    chatID,
+					SenderID:  senderID,
+					MessageID: evt.Info.ID,
+					ChatType:  "group",
+					Mentioned: false,
+					Raw:       metadata,
+				}
+				c.CaptureGroupHistory(chatID, historyContent, nil, inboundCtx, sender)
+			}
+			return
+		}
 		logger.DebugCF("whatsapp", "Ignoring message outside access mode", map[string]any{
 			"chat_id":  chatID,
 			"sender":   senderID,
@@ -448,24 +471,7 @@ func (c *WhatsAppNativeChannel) handleIncoming(evt *events.Message) {
 
 	var mediaPaths []string
 
-	metadata := make(map[string]string)
-	metadata["message_id"] = evt.Info.ID
-	if evt.Info.PushName != "" {
-		metadata["user_name"] = evt.Info.PushName
-	}
-	if quotedID != "" {
-		metadata["quoted_message_id"] = quotedID
-	}
-	if quotedBot {
-		metadata["quoted_bot_message"] = "true"
-	}
-	if isGroup {
-		metadata["peer_kind"] = "group"
-		metadata["peer_id"] = chatID
-	} else {
-		metadata["peer_kind"] = "direct"
-		metadata["peer_id"] = senderID
-	}
+	metadata := buildWhatsAppInboundMetadata(evt, chatID, senderID, quotedID, quotedBot, isGroup)
 
 	peerKind := "direct"
 	if isGroup {
@@ -501,6 +507,61 @@ func (c *WhatsAppNativeChannel) handleIncoming(evt *events.Message) {
 	}
 
 	c.HandleInboundContext(c.runCtx, chatID, content, mediaPaths, inboundCtx, sender)
+}
+
+func buildWhatsAppInboundMetadata(
+	evt *events.Message,
+	chatID, senderID, quotedID string,
+	quotedBot, isGroup bool,
+) map[string]string {
+	metadata := make(map[string]string)
+	metadata["message_id"] = evt.Info.ID
+	if evt.Info.PushName != "" {
+		metadata["user_name"] = evt.Info.PushName
+	}
+	if quotedID != "" {
+		metadata["quoted_message_id"] = quotedID
+	}
+	if quotedBot {
+		metadata["quoted_bot_message"] = "true"
+	}
+	if isGroup {
+		metadata["peer_kind"] = "group"
+		metadata["peer_id"] = chatID
+	} else {
+		metadata["peer_kind"] = "direct"
+		metadata["peer_id"] = senderID
+	}
+	return metadata
+}
+
+func whatsappHistoryCaptionedText(caption, tag string) string {
+	caption = utils.SanitizeMessageContent(caption)
+	if caption != "" {
+		return caption + "\n" + tag
+	}
+	return tag
+}
+
+func whatsappHistoryMediaPlaceholder(msg *waE2E.Message) string {
+	switch {
+	case msg.GetImageMessage() != nil:
+		return whatsappHistoryCaptionedText(msg.GetImageMessage().GetCaption(), "[image]")
+	case msg.GetVideoMessage() != nil:
+		return whatsappHistoryCaptionedText(msg.GetVideoMessage().GetCaption(), "[video]")
+	case msg.GetAudioMessage() != nil:
+		return "[audio]"
+	case msg.GetDocumentMessage() != nil:
+		tag := "[document]"
+		if name := strings.TrimSpace(msg.GetDocumentMessage().GetFileName()); name != "" {
+			tag = fmt.Sprintf("[file: %s]", name)
+		}
+		return whatsappHistoryCaptionedText(msg.GetDocumentMessage().GetCaption(), tag)
+	case msg.GetStickerMessage() != nil:
+		return "[sticker]"
+	default:
+		return ""
+	}
 }
 
 func (c *WhatsAppNativeChannel) ownID() string {

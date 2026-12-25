@@ -1,12 +1,17 @@
 package wecom
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/sipeed/picoclaw/pkg/config"
 )
 
 type wecomRoute struct {
@@ -35,10 +40,48 @@ func newReqIDStore(path string) *reqIDStore {
 }
 
 func defaultReqIDStorePath() string {
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		return filepath.Join(home, ".picoclaw", "wecom", "reqid-store.json")
+	return defaultReqIDStorePathFor("")
+}
+
+func defaultReqIDStorePathFor(channelName string) string {
+	filename := "reqid-store.json"
+	tempFilename := "picoclaw-wecom-reqid-store.json"
+	trimmed := strings.TrimSpace(channelName)
+	if trimmed != "" && trimmed != config.ChannelWeCom {
+		sanitized := sanitizeReqIDStoreName(trimmed)
+		filename = "reqid-store-" + sanitized + ".json"
+		tempFilename = "picoclaw-wecom-reqid-store-" + sanitized + ".json"
 	}
-	return filepath.Join(os.TempDir(), "picoclaw-wecom-reqid-store.json")
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		return filepath.Join(home, ".picoclaw", "wecom", filename)
+	}
+	return filepath.Join(os.TempDir(), tempFilename)
+}
+
+func sanitizeReqIDStoreName(channelName string) string {
+	raw := strings.TrimSpace(channelName)
+	if raw == "" {
+		return ""
+	}
+	changed := false
+	sanitized := strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') ||
+			(r >= '0' && r <= '9') || r == '-' || r == '_' {
+			return r
+		}
+		changed = true
+		return '_'
+	}, raw)
+	sanitized = strings.Trim(sanitized, "_")
+	if sanitized == "" || changed {
+		sum := sha256.Sum256([]byte(raw))
+		suffix := hex.EncodeToString(sum[:4])
+		if sanitized == "" {
+			return suffix
+		}
+		return sanitized + "-" + suffix
+	}
+	return sanitized
 }
 
 const wecomMaxRoutes = 2048

@@ -7,7 +7,9 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,6 +18,8 @@ import (
 	"github.com/sipeed/picoclaw/pkg/audio/tts"
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
+	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/grouphistory"
 )
 
 type stubTTSProvider struct{}
@@ -332,5 +336,106 @@ func TestSend_NonToolFeedbackFinalizerStillStartsTTS(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("expected TTS to start for finalized tracked tool feedback reply")
+	}
+}
+
+func TestHandleMessage_GroupHistoryCapturesSkippedMessages(t *testing.T) {
+	store, err := grouphistory.Open(grouphistory.Options{Root: t.TempDir()})
+	if err != nil {
+		t.Fatalf("grouphistory.Open() error = %v", err)
+	}
+	prev := grouphistory.Default()
+	grouphistory.SetDefault(store)
+	defer func() {
+		grouphistory.SetDefault(prev)
+		_ = store.Close()
+	}()
+
+	var downloadHits atomic.Int32
+	dlServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		downloadHits.Add(1)
+		http.Error(w, "must not download", http.StatusInternalServerError)
+	}))
+	defer dlServer.Close()
+
+	session, err := discordgo.New("Bot test-token")
+	if err != nil {
+		t.Fatalf("discordgo.New() error = %v", err)
+	}
+	session.State.User = &discordgo.User{ID: "bot-1", Username: "picoclaw"}
+
+	msgBus := bus.NewMessageBus()
+	cfg := &config.DiscordSettings{}
+	base := channels.NewBaseChannel(
+		"discord",
+		cfg,
+		msgBus,
+		nil,
+		channels.WithGroupTrigger(config.GroupTriggerConfig{MentionOnly: true}),
+	)
+	ch := &DiscordChannel{
+		BaseChannel:      base,
+		session:          session,
+		config:           cfg,
+		ctx:              context.Background(),
+		typingStop:       make(map[string]chan struct{}),
+		bus:              msgBus,
+		botUserID:        "bot-1",
+		voiceSSRC:        make(map[string]map[uint32]string),
+		autoThreads:      make(map[string]string),
+		autoThreadStarts: make(map[string]string),
+	}
+	ch.SetOwner(ch)
+
+	// 1. Plain unmentioned group message with reply reference.
+	ch.handleMessage(session, &discordgo.MessageCreate{Message: &discordgo.Message{
+		ID:               "msg-text",
+		ChannelID:        "chan-1",
+		GuildID:          "guild-1",
+		Content:          "casual chat",
+		Author:           &discordgo.User{ID: "user-1", Username: "alice"},
+		MessageReference: &discordgo.MessageReference{MessageID: "msg-orig", ChannelID: "chan-1", GuildID: "guild-1"},
+	}})
+
+	// 2. Attachment-only unmentioned group message (must not download attachment).
+	ch.handleMessage(session, &discordgo.MessageCreate{Message: &discordgo.Message{
+		ID:        "msg-file",
+		ChannelID: "chan-1",
+		GuildID:   "guild-1",
+		Content:   "",
+		Author:    &discordgo.User{ID: "user-2", Username: "bob"},
+		Attachments: []*discordgo.MessageAttachment{
+			{Filename: "report.pdf", URL: dlServer.URL + "/report.pdf"},
+		},
+	}})
+
+	// 3. Empty whitespace-only message without attachments (must be ignored).
+	ch.handleMessage(session, &discordgo.MessageCreate{Message: &discordgo.Message{
+		ID:        "msg-empty",
+		ChannelID: "chan-1",
+		GuildID:   "guild-1",
+		Content:   "   ",
+		Author:    &discordgo.User{ID: "user-3", Username: "carol"},
+	}})
+
+	select {
+	case msg := <-msgBus.InboundChan():
+		t.Fatalf("skipped group message was unexpectedly forwarded: %+v", msg)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	if got := downloadHits.Load(); got != 0 {
+		t.Fatalf("attachment download hits = %d, want 0", got)
+	}
+
+	history, err := store.RecentContext(ch.Name(), "", "chan-1", 10, 4000)
+	if err != nil {
+		t.Fatalf("RecentContext() error = %v", err)
+	}
+	if !strings.Contains(history, "casual chat") {
+		t.Fatalf("group history missing skipped text message: %q", history)
+	}
+	if !strings.Contains(history, "[attachment: report.pdf]") {
+		t.Fatalf("group history missing attachment placeholder: %q", history)
 	}
 }

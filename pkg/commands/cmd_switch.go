@@ -8,6 +8,7 @@ func switchCommand() Definition {
 	return Definition{
 		Name:        "switch",
 		Description: "Switch model",
+		DirectOnly:  true,
 		SubCommands: []SubCommand{
 			{
 				Name:        "model",

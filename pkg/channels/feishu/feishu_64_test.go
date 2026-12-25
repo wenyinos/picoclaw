@@ -11,6 +11,8 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
+	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/grouphistory"
 	"github.com/sipeed/picoclaw/pkg/media"
 )
 
@@ -434,5 +436,95 @@ func TestResetTrackedToolFeedbackAfterEditFailure_DismissesTrackedMessage(t *tes
 	}
 	if _, ok := ch.currentToolFeedbackMessage("chat-1"); ok {
 		t.Fatal("expected tracked tool feedback to be cleared after edit failure reset")
+	}
+}
+
+func TestHandleMessageReceiveCapturesGroupHistoryOnEarlyReturn(t *testing.T) {
+	store, err := grouphistory.Open(grouphistory.Options{Root: t.TempDir()})
+	if err != nil {
+		t.Fatalf("grouphistory.Open: %v", err)
+	}
+	prev := grouphistory.Default()
+	grouphistory.SetDefault(store)
+	t.Cleanup(func() {
+		grouphistory.SetDefault(prev)
+		_ = store.Close()
+	})
+
+	msgBus := bus.NewMessageBus()
+	defer msgBus.Close()
+
+	cfg := &config.FeishuSettings{}
+	ch := &FeishuChannel{
+		BaseChannel: channels.NewBaseChannel(
+			"feishu",
+			cfg,
+			msgBus,
+			nil,
+			channels.WithGroupTrigger(config.GroupTriggerConfig{MentionOnly: true}),
+		),
+		config: cfg,
+	}
+	ch.SetName("feishu_team")
+	ch.SetOwner(ch)
+	ch.botOpenID.Store("ou_bot")
+
+	otherUser := "ou_other"
+	mentionKey := "@_user_1"
+	event := &larkim.P2MessageReceiveV1{
+		Event: &larkim.P2MessageReceiveV1Data{
+			Message: &larkim.EventMessage{
+				MessageId:   strPtr("om_group_1"),
+				ChatId:      strPtr("oc_group"),
+				ChatType:    strPtr("group"),
+				MessageType: strPtr(larkim.MsgTypeText),
+				Content:     strPtr(`{"text":"@_user_1 hello group"}`),
+				ThreadId:    strPtr("omt_9"),
+				ParentId:    strPtr("om_parent"),
+				Mentions: []*larkim.MentionEvent{
+					{
+						Key: &mentionKey,
+						Id:  &larkim.UserId{OpenId: &otherUser},
+					},
+				},
+			},
+			Sender: &larkim.EventSender{
+				SenderId: &larkim.UserId{
+					UserId: strPtr("u_alice"),
+					OpenId: strPtr("ou_alice"),
+				},
+			},
+		},
+	}
+
+	if err := ch.handleMessageReceive(context.Background(), event); err != nil {
+		t.Fatalf("handleMessageReceive() error = %v", err)
+	}
+
+	select {
+	case msg := <-msgBus.InboundChan():
+		t.Fatalf("unexpected inbound message when not mentioned: %+v", msg)
+	default:
+	}
+
+	res, err := store.Query("feishu_team", "", "oc_group", grouphistory.Query{Kind: "messages"})
+	if err != nil {
+		t.Fatalf("store.Query() error = %v", err)
+	}
+	if len(res.Messages) != 1 {
+		t.Fatalf("archived messages = %d, want 1", len(res.Messages))
+	}
+	got := res.Messages[0]
+	if got.Text != "@_user_1 hello group" {
+		t.Fatalf("archived Text = %q, want unstripped mention text", got.Text)
+	}
+	if got.ThreadID != "omt_9" {
+		t.Fatalf("archived ThreadID = %q, want omt_9", got.ThreadID)
+	}
+	if got.ReplyTo != "om_parent" {
+		t.Fatalf("archived ReplyTo = %q, want om_parent", got.ReplyTo)
+	}
+	if got.SenderID != "feishu_team:u_alice" {
+		t.Fatalf("archived SenderID = %q, want feishu_team:u_alice", got.SenderID)
 	}
 }

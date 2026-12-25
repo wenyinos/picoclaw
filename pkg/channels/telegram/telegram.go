@@ -66,6 +66,8 @@ type TelegramChannel struct {
 	commandRegDelayFn func(int) time.Duration
 	commandRegCancel  context.CancelFunc
 
+	approvals channels.ApprovalRequesterStore
+
 	mediaGroupMu    sync.Mutex
 	mediaGroups     map[string]*telegramMediaGroup
 	mediaGroupDelay time.Duration
@@ -152,6 +154,7 @@ func NewTelegramChannel(
 		mediaGroupDelay: telegramMediaGroupDelay(telegramCfg),
 	}
 	ch.progress = channels.NewToolFeedbackAnimator(ch.EditMessage)
+	ch.SetOwner(ch)
 	return ch, nil
 }
 
@@ -240,6 +243,9 @@ func (c *TelegramChannel) Start(ctx context.Context) error {
 	bh.HandleMessage(func(ctx *th.Context, message telego.Message) error {
 		return c.handleMessage(ctx, &message)
 	}, th.AnyMessage())
+	bh.HandleCallbackQuery(func(ctx *th.Context, query telego.CallbackQuery) error {
+		return c.handleApprovalCallbackQuery(ctx, &query)
+	}, th.AnyCallbackQuery())
 
 	c.SetRunning(true)
 	logger.InfoCF("telegram", "Telegram bot connected", map[string]any{
@@ -279,6 +285,7 @@ func (c *TelegramChannel) Stop(ctx context.Context) error {
 	if c.commandRegCancel != nil {
 		c.commandRegCancel()
 	}
+	c.approvals.Clear()
 
 	return nil
 }
@@ -1292,15 +1299,56 @@ func (c *TelegramChannel) handleMessages(ctx context.Context, messages []*telego
 		content = "[media only]"
 	}
 
+	// For forum topics, embed the thread ID as "chatID/threadID" so replies
+	// route to the correct topic and each topic gets its own session.
+	// Only forum groups (IsForum) are handled; regular group reply threads
+	// must share one session per group.
+	compositeChatID := fmt.Sprintf("%d", chatID)
+	threadID := message.MessageThreadID
+	if message.Chat.IsForum && threadID != 0 {
+		compositeChatID = fmt.Sprintf("%d/%d", chatID, threadID)
+	}
+
+	peerKind := "direct"
+	if message.Chat.Type != "private" {
+		peerKind = "group"
+	}
+	messageID := fmt.Sprintf("%d", message.MessageID)
+
+	metadata := map[string]string{
+		"user_id":    fmt.Sprintf("%d", user.ID),
+		"username":   user.Username,
+		"first_name": user.FirstName,
+		"is_group":   fmt.Sprintf("%t", message.Chat.Type != "private"),
+	}
+
+	inboundCtx := bus.InboundContext{
+		Channel:  c.Name(),
+		ChatID:   compositeChatID,
+		ChatType: peerKind,
+		SenderID: platformID,
+		// MessageID matches the platform ID used by replies and archives.
+		MessageID: messageID,
+		Raw:       metadata,
+	}
+	if message.Chat.IsForum && threadID != 0 {
+		inboundCtx.TopicID = fmt.Sprintf("%d", threadID)
+	}
+	if message.ReplyToMessage != nil {
+		inboundCtx.ReplyToMessageID = fmt.Sprintf("%d", message.ReplyToMessage.MessageID)
+	}
+
 	// In group chats, apply unified group trigger filtering
 	isMentioned := false
 	if message.Chat.Type != "private" {
 		isMentioned = c.isBotMentioned(message)
+		inboundCtx.Mentioned = isMentioned
 		if isMentioned {
 			content = c.stripBotMention(content)
 		}
 		respond, cleaned := c.ShouldRespondInGroup(isMentioned, content)
 		if !respond {
+			c.CaptureGroupHistory(compositeChatID, content, mediaPaths, inboundCtx, sender)
 			return nil
 		}
 		content = cleaned
@@ -1323,51 +1371,12 @@ func (c *TelegramChannel) handleMessages(ctx context.Context, messages []*telego
 		content = c.prependTelegramQuotedReply(content, message.ReplyToMessage)
 	}
 
-	// For forum topics, embed the thread ID as "chatID/threadID" so replies
-	// route to the correct topic and each topic gets its own session.
-	// Only forum groups (IsForum) are handled; regular group reply threads
-	// must share one session per group.
-	compositeChatID := fmt.Sprintf("%d", chatID)
-	threadID := message.MessageThreadID
-	if message.Chat.IsForum && threadID != 0 {
-		compositeChatID = fmt.Sprintf("%d/%d", chatID, threadID)
-	}
-
 	logger.DebugCF("telegram", "Received message", map[string]any{
 		"sender_id": sender.CanonicalID,
 		"chat_id":   compositeChatID,
 		"thread_id": threadID,
 		"preview":   utils.Truncate(content, 50),
 	})
-
-	peerKind := "direct"
-	if message.Chat.Type != "private" {
-		peerKind = "group"
-	}
-	messageID := fmt.Sprintf("%d", message.MessageID)
-
-	metadata := map[string]string{
-		"user_id":    fmt.Sprintf("%d", user.ID),
-		"username":   user.Username,
-		"first_name": user.FirstName,
-		"is_group":   fmt.Sprintf("%t", message.Chat.Type != "private"),
-	}
-
-	inboundCtx := bus.InboundContext{
-		Channel:   c.Name(),
-		ChatID:    compositeChatID,
-		ChatType:  peerKind,
-		SenderID:  platformID,
-		MessageID: messageID,
-		Mentioned: isMentioned,
-		Raw:       metadata,
-	}
-	if message.Chat.IsForum && threadID != 0 {
-		inboundCtx.TopicID = fmt.Sprintf("%d", threadID)
-	}
-	if message.ReplyToMessage != nil {
-		inboundCtx.ReplyToMessageID = fmt.Sprintf("%d", message.ReplyToMessage.MessageID)
-	}
 
 	c.HandleMessageWithContext(
 		c.ctx,

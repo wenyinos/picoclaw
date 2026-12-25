@@ -26,8 +26,8 @@ const (
 type CapabilitySet map[Capability]bool
 
 // CapabilityProvider lets a channel declare capabilities that cannot be
-// inferred from Go interfaces (file vs image media, threads, approval
-// buttons, group-history capture).
+// inferred from Go interfaces (file vs image media, threads, group-history
+// capture, or explicit approval button declarations).
 type CapabilityProvider interface {
 	Capabilities() CapabilitySet
 }
@@ -69,6 +69,9 @@ func DetectCapabilities(ch Channel) CapabilitySet {
 	}
 	if _, ok := ch.(CommandRegistrarCapable); ok {
 		set[CapabilityCommands] = true
+	}
+	if _, ok := ch.(ApprovalPrompter); ok {
+		set[CapabilityApprovalButtons] = true
 	}
 	return set
 }

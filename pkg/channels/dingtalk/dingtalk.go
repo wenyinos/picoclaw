@@ -68,14 +68,16 @@ func NewDingTalkChannel(
 		channels.WithBotLanguage(bc.BotLanguage),
 	)
 
-	return &DingTalkChannel{
+	ch := &DingTalkChannel{
 		BaseChannel:  base,
 		config:       cfg,
 		clientID:     cfg.ClientID,
 		clientSecret: cfg.ClientSecret.String(),
 		api:          newAPIClient(cfg.ClientID, cfg.ClientSecret.String()),
 		now:          time.Now,
-	}, nil
+	}
+	ch.SetOwner(ch)
+	return ch, nil
 }
 
 // Start initializes the DingTalk channel with Stream Mode
@@ -291,33 +293,8 @@ func (c *DingTalkChannel) onChatBotMessageReceived(
 		"session_webhook":   data.SessionWebhook,
 	}
 
-	var (
-		chatType    string
-		isMentioned bool
-	)
-	if data.ConversationType == "1" {
-		chatType = "direct"
-	} else {
-		chatType = "group"
-		isMentioned = data.IsInAtList
-		if isMentioned {
-			content = stripLeadingAtMentions(content)
-		}
-		// In group chats, apply unified group trigger filtering
-		respond, cleaned := c.ShouldRespondInGroup(isMentioned, content)
-		if !respond {
-			return nil, nil
-		}
-		content = cleaned
-	}
-
-	logger.DebugCF("dingtalk", "Received message", map[string]any{
-		"sender_nick": senderNick,
-		"sender_id":   senderID,
-		"preview":     utils.Truncate(content, 50),
-	})
-
-	// Build sender info
+	// Build sender info before group trigger filtering so unauthorized senders
+	// never trigger group history capture or webhook caching.
 	platformID := senderID
 	if platformID == "" {
 		platformID = chatID
@@ -333,15 +310,48 @@ func (c *DingTalkChannel) onChatBotMessageReceived(
 		DisplayName: senderNick,
 	}
 
-	if chatType == "direct" {
+	var (
+		chatType    string
+		isMentioned bool
+	)
+	if data.ConversationType == "1" {
+		chatType = "direct"
 		if !c.AuthorizeDM(ctx, sender, func(replyCtx context.Context, text string) error {
 			return c.sendWebhookText(replyCtx, data.SessionWebhook, text)
 		}) {
 			return nil, nil
 		}
-	} else if !c.IsAllowedSender(sender) {
-		return nil, nil
+	} else {
+		chatType = "group"
+		if !c.IsAllowedSender(sender) {
+			return nil, nil
+		}
+		isMentioned = data.IsInAtList
+		if isMentioned {
+			content = stripLeadingAtMentions(content)
+		}
+		// In group chats, apply unified group trigger filtering
+		respond, cleaned := c.ShouldRespondInGroup(isMentioned, content)
+		if !respond {
+			c.CaptureGroupHistory(chatID, content, nil, bus.InboundContext{
+				Channel:   c.Name(),
+				ChatID:    chatID,
+				ChatType:  "group",
+				SenderID:  resolvedSenderID,
+				MessageID: strings.TrimSpace(data.MsgId),
+				Mentioned: isMentioned,
+				Raw:       metadata,
+			}, sender)
+			return nil, nil
+		}
+		content = cleaned
 	}
+
+	logger.DebugCF("dingtalk", "Received message", map[string]any{
+		"sender_nick": senderNick,
+		"sender_id":   senderID,
+		"preview":     utils.Truncate(content, 50),
+	})
 
 	// Store the session webhook only after authorization succeeds.
 	if _, exists := c.sessionWebhooks.Load(chatID); !exists {
@@ -365,16 +375,17 @@ func (c *DingTalkChannel) onChatBotMessageReceived(
 	// card_menu renders /menu as an AI Card before the command reaches the
 	// agent. Card failures fall through so /menu still replies as text.
 	if c.cardMenuEnabled() && isDingTalkMenuCommand(content) {
-		if c.sendMenuCard(ctx, chatID) {
+		if c.sendMenuCard(ctx, chatID, chatType) {
 			return nil, nil
 		}
 	}
 
 	inboundCtx := bus.InboundContext{
-		Channel:   "dingtalk",
+		Channel:   c.Name(),
 		ChatID:    chatID,
 		ChatType:  chatType,
 		SenderID:  resolvedSenderID,
+		MessageID: strings.TrimSpace(data.MsgId),
 		Mentioned: isMentioned,
 		Raw:       metadata,
 	}
@@ -511,8 +522,8 @@ func isDingTalkMenuCommand(text string) bool {
 
 // sendMenuCard renders the localized command menu into the configured AI Card
 // template. It returns false on any failure so the agent can reply with text.
-func (c *DingTalkChannel) sendMenuCard(ctx context.Context, chatID string) bool {
-	content := c.menuText()
+func (c *DingTalkChannel) sendMenuCard(ctx context.Context, chatID, chatType string) bool {
+	content := c.menuText(chatType)
 	if strings.TrimSpace(content) == "" || strings.TrimSpace(chatID) == "" {
 		return false
 	}
@@ -536,12 +547,12 @@ func (c *DingTalkChannel) sendMenuCard(ctx context.Context, chatID string) bool 
 	return true
 }
 
-func (c *DingTalkChannel) menuText() string {
+func (c *DingTalkChannel) menuText(chatType string) string {
 	language := bottext.Normalize(c.BotLanguage())
 	var b strings.Builder
 	b.WriteString(bottext.T(language, "menu.header"))
 	b.WriteString("\n")
-	for _, def := range commands.BuiltinDefinitions() {
+	for _, def := range commands.FilterDefinitionsForChatType(commands.BuiltinDefinitions(), chatType) {
 		b.WriteString(fmt.Sprintf("/%s - %s\n", def.Name, def.DescriptionFor(language)))
 	}
 	return strings.TrimRight(b.String(), "\n")

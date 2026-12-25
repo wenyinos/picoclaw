@@ -10,9 +10,11 @@ func TestShowListHandlers_ChannelPolicy(t *testing.T) {
 	ex := NewExecutor(NewRegistry(BuiltinDefinitions()), nil)
 
 	var telegramReply string
-	handled := ex.Execute(context.Background(), Request{Language: "en",
-		Channel: "telegram",
-		Text:    "/show channel",
+	handled := ex.Execute(context.Background(), Request{
+		Language: "en",
+		Channel:  "telegram",
+		ChatType: "direct",
+		Text:     "/show channel",
 		Reply: func(text string) error {
 			telegramReply = text
 			return nil
@@ -26,9 +28,11 @@ func TestShowListHandlers_ChannelPolicy(t *testing.T) {
 	}
 
 	var whatsappReply string
-	handledWhatsApp := ex.Execute(context.Background(), Request{Language: "en",
-		Channel: "whatsapp",
-		Text:    "/show channel",
+	handledWhatsApp := ex.Execute(context.Background(), Request{
+		Language: "en",
+		Channel:  "whatsapp",
+		ChatType: "direct",
+		Text:     "/show channel",
 		Reply: func(text string) error {
 			whatsappReply = text
 			return nil
@@ -44,9 +48,10 @@ func TestShowListHandlers_ChannelPolicy(t *testing.T) {
 		t.Fatalf("whatsapp /show reply=%q, want=%q", whatsappReply, "Current Channel: whatsapp")
 	}
 
-	passthrough := ex.Execute(context.Background(), Request{Language: "en",
-		Channel: "whatsapp",
-		Text:    "/foo",
+	passthrough := ex.Execute(context.Background(), Request{
+		Language: "en",
+		Channel:  "whatsapp",
+		Text:     "/foo",
 	})
 	if passthrough.Outcome != OutcomePassthrough {
 		t.Fatalf("whatsapp /foo outcome=%v, want=%v", passthrough.Outcome, OutcomePassthrough)
@@ -57,7 +62,8 @@ func TestShowListHandlers_ChannelPolicy(t *testing.T) {
 }
 
 func TestShowListHandlers_ListHandledOnAllChannels(t *testing.T) {
-	rt := &Runtime{Language: "en",
+	rt := &Runtime{
+		Language: "en",
 		GetEnabledChannels: func() []string {
 			return []string{"telegram"}
 		},
@@ -68,9 +74,11 @@ func TestShowListHandlers_ListHandledOnAllChannels(t *testing.T) {
 	ex := NewExecutor(NewRegistry(BuiltinDefinitions()), rt)
 
 	var reply string
-	res := ex.Execute(context.Background(), Request{Language: "en",
-		Channel: "whatsapp",
-		Text:    "/list channels",
+	res := ex.Execute(context.Background(), Request{
+		Language: "en",
+		Channel:  "whatsapp",
+		ChatType: "direct",
+		Text:     "/list channels",
 		Reply: func(text string) error {
 			reply = text
 			return nil
@@ -87,9 +95,11 @@ func TestShowListHandlers_ListHandledOnAllChannels(t *testing.T) {
 	}
 
 	reply = ""
-	res = ex.Execute(context.Background(), Request{Language: "en",
-		Channel: "whatsapp",
-		Text:    "/list skills",
+	res = ex.Execute(context.Background(), Request{
+		Language: "en",
+		Channel:  "whatsapp",
+		ChatType: "direct",
+		Text:     "/list skills",
 		Reply: func(text string) error {
 			reply = text
 			return nil

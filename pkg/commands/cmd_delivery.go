@@ -10,6 +10,7 @@ func deliveryCommand() Definition {
 		Name:        "delivery",
 		Description: "Bind this session to a proactive delivery target",
 		Usage:       "/delivery bind <bot_id> <target_id> | /delivery unbind",
+		DirectOnly:  true,
 		Handler: func(_ context.Context, req Request, rt *Runtime) error {
 			if rt == nil {
 				return req.Reply(tr(req, "unavailable"))

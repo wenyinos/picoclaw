@@ -8,6 +8,7 @@ func checkCommand() Definition {
 	return Definition{
 		Name:        "check",
 		Description: "Check channel availability",
+		DirectOnly:  true,
 		SubCommands: []SubCommand{
 			{
 				Name:        "channel",

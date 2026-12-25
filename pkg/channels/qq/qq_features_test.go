@@ -26,7 +26,6 @@ func newTestQQChannel(t *testing.T, settings *config.QQSettings) (*QQChannel, *b
 			channels.WithGroupTrigger(config.GroupTriggerConfig{}),
 		),
 		config: settings,
-		dedup:  make(map[string]time.Time),
 		done:   make(chan struct{}),
 		ctx:    context.Background(),
 	}
@@ -179,8 +178,8 @@ func TestRecallMessage_RoutesByChatKind(t *testing.T) {
 	ch, _ := newTestQQChannel(t, &config.QQSettings{})
 	api := &fakeQQAPI{}
 	ch.api = api
-	ch.chatType.Store("group-1", "group")
-	ch.chatType.Store("user-1", "direct")
+	ch.setChatKind("group-1", "group")
+	ch.setChatKind("user-1", "direct")
 
 	if err := ch.RecallMessage(context.Background(), "group-1", "msg-1"); err != nil {
 		t.Fatalf("RecallMessage(group) error = %v", err)
@@ -347,7 +346,7 @@ func TestWebhookDispatchesGroupMessage(t *testing.T) {
 func TestHandleGroupMessage_ClearsInteractionEventID(t *testing.T) {
 	ch, _ := newTestQQChannel(t, &config.QQSettings{})
 	ch.ctx = context.Background()
-	ch.lastEventID.Store("group-1", "interaction-1")
+	ch.setLastEventID("group-1", "interaction-1")
 
 	if err := ch.handleGroupMessageData(&qqGroupMessageData{
 		ID:          "msg-1",
@@ -357,7 +356,7 @@ func TestHandleGroupMessage_ClearsInteractionEventID(t *testing.T) {
 	}, true); err != nil {
 		t.Fatalf("handleGroupMessageData(): %v", err)
 	}
-	if _, ok := ch.lastEventID.Load("group-1"); ok {
+	if ch.hasLastEventID("group-1") {
 		t.Fatal("new group message must clear the interaction event ID")
 	}
 }
@@ -553,27 +552,50 @@ func TestTryHandleMenuCommand_SendsNativeKeyboard(t *testing.T) {
 	api := &fakeQQAPI{}
 	ch.api = api
 	ch.SetRunning(true)
-	ch.chatType.Store("group-1", "group")
+	ch.setChatKind("group-1", "group")
 
 	if !ch.tryHandleMenuCommand(context.Background(), "group-1", "/menu") {
-		t.Fatal("tryHandleMenuCommand returned false")
+		t.Fatal("tryHandleMenuCommand(group) returned false")
 	}
 	if len(api.groupMessages) != 1 {
 		t.Fatalf("groupMessages = %d, want 1", len(api.groupMessages))
 	}
 	created, ok := api.groupMessages[0].(*dto.MessageToCreate)
 	if !ok || created.Keyboard == nil || created.Keyboard.Content == nil {
-		t.Fatalf("keyboard payload = %#v", api.groupMessages[0])
+		t.Fatalf("group keyboard payload = %#v", api.groupMessages[0])
 	}
 	rows := created.Keyboard.Content.Rows
-	if len(rows) != 2 || len(rows[0].Buttons) != 3 || len(rows[1].Buttons) != 3 {
-		t.Fatalf("rows = %#v", rows)
+	if len(rows) != 2 || len(rows[0].Buttons) != 3 || len(rows[1].Buttons) != 1 {
+		t.Fatalf("group rows = %#v, want [3, 1]", rows)
 	}
 	if got := rows[0].Buttons[0].Action.Data; got != "/status" {
 		t.Fatalf("first button data = %q, want /status", got)
 	}
 	if got := rows[0].Buttons[0].Action.Type; got != keyboard.ActionTypeCallback {
 		t.Fatalf("first button action = %v, want callback", got)
+	}
+	for _, row := range rows {
+		for _, btn := range row.Buttons {
+			if btn.Action.Data == "/model" || btn.Action.Data == "/session" {
+				t.Fatalf("group menu must exclude direct-only command %q", btn.Action.Data)
+			}
+		}
+	}
+
+	ch.setChatKind("user-1", "direct")
+	if !ch.tryHandleMenuCommand(context.Background(), "user-1", "/menu") {
+		t.Fatal("tryHandleMenuCommand(direct) returned false")
+	}
+	if len(api.c2cMessages) != 1 {
+		t.Fatalf("c2cMessages = %d, want 1", len(api.c2cMessages))
+	}
+	directCreated, ok := api.c2cMessages[0].(*dto.MessageToCreate)
+	if !ok || directCreated.Keyboard == nil || directCreated.Keyboard.Content == nil {
+		t.Fatalf("direct keyboard payload = %#v", api.c2cMessages[0])
+	}
+	directRows := directCreated.Keyboard.Content.Rows
+	if len(directRows) != 2 || len(directRows[0].Buttons) != 3 || len(directRows[1].Buttons) != 3 {
+		t.Fatalf("direct rows = %#v, want [3, 3]", directRows)
 	}
 
 	select {

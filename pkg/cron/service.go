@@ -64,17 +64,18 @@ type CronStore struct {
 type JobHandler func(job *CronJob) (string, error)
 
 type CronService struct {
-	storePath string
-	store     *CronStore
-	onJob     JobHandler
-	mu        sync.RWMutex
-	running   bool
-	stopChan  chan struct{}
-	wakeChan  chan struct{}
-	watchStop chan struct{}
-	watchWG   sync.WaitGroup
-	runWG     sync.WaitGroup
-	jobWG     sync.WaitGroup
+	storePath   string
+	store       *CronStore
+	onJob       JobHandler
+	mu          sync.RWMutex
+	running     bool
+	runningJobs map[string]struct{}
+	stopChan    chan struct{}
+	wakeChan    chan struct{}
+	watchStop   chan struct{}
+	watchWG     sync.WaitGroup
+	runWG       sync.WaitGroup
+	jobWG       sync.WaitGroup
 
 	lastStoreModTime time.Time
 	lastStoreSize    int64
@@ -131,14 +132,64 @@ func (cs *CronService) reloadStoreForWriteLocked() error {
 
 func NewCronService(storePath string, onJob JobHandler) *CronService {
 	cs := &CronService{
-		storePath: storePath,
-		onJob:     onJob,
-		gronx:     gronx.New(),
-		wakeChan:  make(chan struct{}, 1),
+		storePath:   storePath,
+		onJob:       onJob,
+		gronx:       gronx.New(),
+		wakeChan:    make(chan struct{}, 1),
+		runningJobs: make(map[string]struct{}),
 	}
 	// Initialize and load store on creation
 	cs.loadStore()
 	return cs
+}
+
+func (cs *CronService) isJobRunningLocked(jobID string) bool {
+	if cs.runningJobs == nil {
+		return false
+	}
+	_, ok := cs.runningJobs[jobID]
+	return ok
+}
+
+func (cs *CronService) markJobRunningLocked(jobID string) {
+	if cs.runningJobs == nil {
+		cs.runningJobs = make(map[string]struct{})
+	}
+	cs.runningJobs[jobID] = struct{}{}
+}
+
+func (cs *CronService) clearJobRunningLocked(jobID string) {
+	delete(cs.runningJobs, jobID)
+}
+
+func (cs *CronService) commitStoreLocked(next *CronStore) error {
+	if err := cs.saveStoreSnapshotLocked(next); err != nil {
+		return err
+	}
+	cs.store = next
+	cs.updateStoreBaselineLocked()
+	cs.notify()
+	return nil
+}
+
+func (cs *CronService) backoffJobNextRunLocked(jobID string, retryAt int64) {
+	if cs.store == nil {
+		return
+	}
+	for i := range cs.store.Jobs {
+		if cs.store.Jobs[i].ID == jobID && cs.store.Jobs[i].Enabled && cs.store.Jobs[i].State.NextRunAtMS != nil {
+			next := retryAt
+			cs.store.Jobs[i].State.NextRunAtMS = &next
+			return
+		}
+	}
+}
+
+func formatNextRun(nextRun *int64) string {
+	if nextRun == nil {
+		return "(none)"
+	}
+	return time.UnixMilli(*nextRun).Format("2006-01-02 15:04:05")
 }
 
 func (cs *CronService) Start() error {
@@ -258,7 +309,6 @@ func (cs *CronService) runLoop(stopChan chan struct{}) {
 
 func (cs *CronService) checkJobs() {
 	cs.mu.Lock()
-
 	if !cs.running {
 		cs.mu.Unlock()
 		return
@@ -270,136 +320,137 @@ func (cs *CronService) checkJobs() {
 		cs.mu.Unlock()
 		return
 	}
-	defer lock.Release()
 	if err := cs.reloadStoreForWriteLocked(); err != nil {
 		logger.ErrorCF("cron", "Failed to reload store", map[string]any{"error": err.Error()})
+		lock.Release()
 		cs.mu.Unlock()
 		return
 	}
 
 	now := time.Now().UnixMilli()
-	var dueJobIDs []string
-
-	// Collect jobs that are due (we need to copy them to execute outside lock)
-	for i := range cs.store.Jobs {
-		job := &cs.store.Jobs[i]
-		if job.Enabled && job.State.NextRunAtMS != nil && *job.State.NextRunAtMS <= now {
-			dueJobIDs = append(dueJobIDs, job.ID)
-		}
-	}
-
-	// Reset next run for due jobs before unlocking to avoid duplicate execution.
-	dueMap := make(map[string]bool, len(dueJobIDs))
-	for _, jobID := range dueJobIDs {
-		dueMap[jobID] = true
-	}
-	for i := range cs.store.Jobs {
-		if dueMap[cs.store.Jobs[i].ID] {
-			cs.store.Jobs[i].State.NextRunAtMS = nil
-		}
-	}
-
-	if err := cs.saveStoreUnsafe(); err != nil {
-		logger.ErrorCF("cron", "Failed to save store", map[string]any{"error": err.Error()})
-		// Restore in-memory schedule so the job is retried on the next tick instead
-		// of running without persisted state.
+	var dueJobs []CronJob
+	if cs.store != nil {
 		for i := range cs.store.Jobs {
-			if dueMap[cs.store.Jobs[i].ID] {
-				next := now
-				cs.store.Jobs[i].State.NextRunAtMS = &next
+			job := &cs.store.Jobs[i]
+			if cs.isJobRunningLocked(job.ID) {
+				continue
+			}
+			if job.Enabled && job.State.NextRunAtMS != nil && *job.State.NextRunAtMS <= now {
+				cs.markJobRunningLocked(job.ID)
+				dueJobs = append(dueJobs, cloneCronJob(*job))
 			}
 		}
-		dueJobIDs = nil
 	}
 
 	lock.Release()
 	cs.mu.Unlock()
 
-	// Execute jobs asynchronously outside lock so a slow job does not block other due jobs.
-	for _, jobID := range dueJobIDs {
+	// Execute jobs asynchronously outside locks so a slow job does not block other due jobs.
+	for _, jobSnapshot := range dueJobs {
 		cs.jobWG.Add(1)
-		go func(id string) {
+		go func(snapshot CronJob) {
 			defer cs.jobWG.Done()
-			cs.executeJobByID(id)
-		}(jobID)
+			cs.executeJob(snapshot)
+		}(jobSnapshot)
 	}
 }
 
-func (cs *CronService) executeJobByID(jobID string) {
+func (cs *CronService) executeJob(snapshot CronJob) {
+	jobID := snapshot.ID
+	cleared := false
+	defer func() {
+		if cleared {
+			return
+		}
+		cs.mu.Lock()
+		cs.clearJobRunningLocked(jobID)
+		cs.notify()
+		cs.mu.Unlock()
+	}()
+
 	startTime := time.Now().UnixMilli()
 
 	cs.mu.RLock()
-	var callbackJob *CronJob
 	onJob := cs.onJob
-	for i := range cs.store.Jobs {
-		job := &cs.store.Jobs[i]
-		if job.ID == jobID {
-			jobCopy := *job
-			callbackJob = &jobCopy
-			break
-		}
-	}
 	cs.mu.RUnlock()
 
-	if callbackJob == nil {
-		logger.WarnCF("cron", "Job not found; skipping", map[string]any{"job_id": jobID})
-		return
-	}
-
 	logger.InfoCF("cron", "Executing job", map[string]any{
-		"name":     callbackJob.Name,
+		"name":     snapshot.Name,
 		"job_id":   jobID,
-		"schedule": callbackJob.Schedule.Kind,
-		"channel":  callbackJob.Payload.Channel,
+		"schedule": snapshot.Schedule.Kind,
+		"channel":  snapshot.Payload.Channel,
 	})
 
-	var err error
+	var runErr error
 	if onJob == nil {
-		err = fmt.Errorf("cron job handler is not configured")
+		runErr = fmt.Errorf("cron job handler is not configured")
 	} else {
-		_, err = onJob(callbackJob)
+		callbackJob := cloneCronJob(snapshot)
+		_, runErr = onJob(&callbackJob)
 	}
 
 	execDuration := time.Now().UnixMilli() - startTime
 
-	// Now acquire the in-process and cross-process locks to merge the result
-	// into the latest on-disk store.
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
+	cs.persistJobResultLocked(snapshot, startTime, execDuration, runErr)
+	cs.clearJobRunningLocked(jobID)
+	cleared = true
+	cs.notify()
+}
+
+func (cs *CronService) persistJobResultLocked(
+	snapshot CronJob,
+	startTime, execDuration int64,
+	runErr error,
+) {
+	jobID := snapshot.ID
+	backoff := func() {
+		cs.backoffJobNextRunLocked(jobID, time.Now().UnixMilli()+storeLockTimeout.Milliseconds())
+	}
 
 	lock, lockErr := cs.lockStore()
 	if lockErr != nil {
 		logger.ErrorCF("cron", "Failed to lock store", map[string]any{"job_id": jobID, "error": lockErr.Error()})
+		backoff()
 		return
 	}
 	defer lock.Release()
 	if reloadErr := cs.reloadStoreForWriteLocked(); reloadErr != nil {
 		logger.ErrorCF("cron", "Failed to reload store", map[string]any{"job_id": jobID, "error": reloadErr.Error()})
+		backoff()
+		return
+	}
+	if cs.store == nil {
 		return
 	}
 
-	var job *CronJob
-	for i := range cs.store.Jobs {
-		if cs.store.Jobs[i].ID == jobID {
-			job = &cs.store.Jobs[i]
+	next := cs.cloneStoreLocked()
+	idx := -1
+	for i := range next.Jobs {
+		if next.Jobs[i].ID == jobID {
+			idx = i
 			break
 		}
 	}
-	if job == nil {
+	if idx < 0 {
 		logger.WarnCF("cron", "Job disappeared before state update", map[string]any{"job_id": jobID})
 		return
 	}
 
+	now := time.Now().UnixMilli()
+	job := &next.Jobs[idx]
+	jobName := job.Name
 	job.State.LastRunAtMS = &startTime
-	job.UpdatedAtMS = time.Now().UnixMilli()
+	job.UpdatedAtMS = now
 
-	if err != nil {
+	if runErr != nil {
 		job.State.LastStatus = "error"
-		job.State.LastError = err.Error()
+		job.State.LastError = runErr.Error()
 		logger.ErrorCF("cron", "Job failed", map[string]any{
-			"name":        job.Name,
+			"name":        jobName,
 			"duration_ms": execDuration,
-			"error":       err.Error(),
+			"error":       runErr.Error(),
 		})
 	} else {
 		job.State.LastStatus = "ok"
@@ -410,34 +461,45 @@ func (cs *CronService) executeJobByID(jobID string) {
 	// failure is visible and can be retried; deleting it would hide the error.
 	var nextRunStr string
 	if job.Schedule.Kind == "at" {
-		if job.DeleteAfterRun && err == nil {
-			cs.removeJobUnsafe(job.ID)
-			nextRunStr = "(deleted)"
+		if sameSchedule(job.Schedule, snapshot.Schedule) {
+			if job.DeleteAfterRun && runErr == nil {
+				next.Jobs = append(next.Jobs[:idx], next.Jobs[idx+1:]...)
+				nextRunStr = "(deleted)"
+			} else {
+				job.Enabled = false
+				job.State.NextRunAtMS = nil
+				nextRunStr = "(disabled)"
+			}
+		} else if job.Enabled {
+			if job.State.NextRunAtMS == nil {
+				job.State.NextRunAtMS = cs.nextRunAt(&job.Schedule, now)
+			}
+			nextRunStr = formatNextRun(job.State.NextRunAtMS)
 		} else {
-			job.Enabled = false
 			job.State.NextRunAtMS = nil
 			nextRunStr = "(disabled)"
 		}
-	} else {
-		nextRun := cs.computeNextRun(&job.Schedule, time.Now().UnixMilli())
+	} else if job.Enabled {
+		nextRun := cs.computeNextRun(&job.Schedule, now)
 		job.State.NextRunAtMS = nextRun
-		if nextRun != nil {
-			nextRunStr = time.UnixMilli(*nextRun).Format("2006-01-02 15:04:05")
-		} else {
-			nextRunStr = "(none)"
-		}
+		nextRunStr = formatNextRun(nextRun)
+	} else {
+		job.State.NextRunAtMS = nil
+		nextRunStr = "(disabled)"
 	}
 
-	if err == nil {
+	if err := cs.commitStoreLocked(next); err != nil {
+		logger.ErrorCF("cron", "Failed to save store", map[string]any{"job_id": jobID, "error": err.Error()})
+		backoff()
+		return
+	}
+
+	if runErr == nil {
 		logger.InfoCF("cron", "Job completed", map[string]any{
-			"name":        job.Name,
+			"name":        jobName,
 			"duration_ms": execDuration,
 			"next_run":    nextRunStr,
 		})
-	}
-
-	if err := cs.saveStoreUnsafe(); err != nil {
-		logger.ErrorCF("cron", "Failed to save store", map[string]any{"error": err.Error()})
 	}
 }
 
@@ -512,10 +574,13 @@ func (cs *CronService) notify() {
 // that are already due. An overdue one-time job is set to now so it runs once
 // immediately after a gateway restart instead of being skipped forever.
 func (cs *CronService) ensureNextRunsLocked() {
+	if cs.store == nil {
+		return
+	}
 	now := time.Now().UnixMilli()
 	for i := range cs.store.Jobs {
 		job := &cs.store.Jobs[i]
-		if !job.Enabled || job.State.NextRunAtMS != nil {
+		if cs.isJobRunningLocked(job.ID) || !job.Enabled || job.State.NextRunAtMS != nil {
 			continue
 		}
 		job.State.NextRunAtMS = cs.nextRunAt(&job.Schedule, now)
@@ -562,6 +627,10 @@ func (cs *CronService) Reload() error {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 
+	if strings.TrimSpace(cs.storePath) == "" {
+		return nil
+	}
+
 	data, err := os.ReadFile(cs.storePath)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -599,8 +668,14 @@ func (cs *CronService) Reload() error {
 }
 
 func (cs *CronService) getNextWakeMS() *int64 {
+	if cs.store == nil {
+		return nil
+	}
 	var nextWake *int64
 	for _, job := range cs.store.Jobs {
+		if cs.isJobRunningLocked(job.ID) {
+			continue
+		}
 		if job.Enabled && job.State.NextRunAtMS != nil {
 			if nextWake == nil || *job.State.NextRunAtMS < *nextWake {
 				nextWake = job.State.NextRunAtMS
@@ -735,13 +810,9 @@ func (cs *CronService) AddJobWithPayload(
 	next := cs.cloneStoreLocked()
 	next.Jobs = append(next.Jobs, stored)
 
-	if err := cs.saveStoreSnapshotLocked(next); err != nil {
+	if err := cs.commitStoreLocked(next); err != nil {
 		return nil, err
 	}
-
-	cs.store = next
-	cs.updateStoreBaselineLocked()
-	cs.notify()
 
 	result := cloneCronJob(stored)
 	return &result, nil
@@ -823,13 +894,9 @@ func (cs *CronService) UpdateJob(job *CronJob) error {
 
 			next := cs.cloneStoreLocked()
 			next.Jobs[i] = updated
-			if err := cs.saveStoreSnapshotLocked(next); err != nil {
+			if err := cs.commitStoreLocked(next); err != nil {
 				return err
 			}
-
-			cs.store = next
-			cs.updateStoreBaselineLocked()
-			cs.notify()
 			return nil
 		}
 	}
@@ -886,29 +953,27 @@ func (cs *CronService) RemoveJob(jobID string) bool {
 		logger.ErrorCF("cron", "Failed to reload store after remove", map[string]any{"error": err.Error()})
 		return false
 	}
-	return cs.removeJobUnsafe(jobID)
-}
+	if cs.store == nil {
+		return false
+	}
 
-func (cs *CronService) removeJobUnsafe(jobID string) bool {
-	before := len(cs.store.Jobs)
-	jobs := make([]CronJob, 0, len(cs.store.Jobs))
-	for _, job := range cs.store.Jobs {
+	next := cs.cloneStoreLocked()
+	jobs := make([]CronJob, 0, len(next.Jobs))
+	for _, job := range next.Jobs {
 		if job.ID != jobID {
 			jobs = append(jobs, job)
 		}
 	}
-	cs.store.Jobs = jobs
-	removed := len(cs.store.Jobs) < before
-
-	if removed {
-		if err := cs.saveStoreUnsafe(); err != nil {
-			logger.ErrorCF("cron", "Failed to save store after remove", map[string]any{"error": err.Error()})
-		}
+	if len(jobs) == len(next.Jobs) {
+		return false
 	}
+	next.Jobs = jobs
 
-	cs.notify()
-
-	return removed
+	if err := cs.commitStoreLocked(next); err != nil {
+		logger.ErrorCF("cron", "Failed to save store after remove", map[string]any{"error": err.Error()})
+		return false
+	}
+	return true
 }
 
 func (cs *CronService) EnableJob(jobID string, enabled bool) *CronJob {
@@ -925,24 +990,28 @@ func (cs *CronService) EnableJob(jobID string, enabled bool) *CronJob {
 		logger.ErrorCF("cron", "Failed to reload store after enable", map[string]any{"error": err.Error()})
 		return nil
 	}
+	if cs.store == nil {
+		return nil
+	}
 
-	for i := range cs.store.Jobs {
-		job := &cs.store.Jobs[i]
+	next := cs.cloneStoreLocked()
+	for i := range next.Jobs {
+		job := &next.Jobs[i]
 		if job.ID == jobID {
+			now := time.Now().UnixMilli()
 			job.Enabled = enabled
-			job.UpdatedAtMS = time.Now().UnixMilli()
+			job.UpdatedAtMS = now
 
 			if enabled {
-				job.State.NextRunAtMS = cs.nextRunAt(&job.Schedule, time.Now().UnixMilli())
+				job.State.NextRunAtMS = cs.nextRunAt(&job.Schedule, now)
 			} else {
 				job.State.NextRunAtMS = nil
 			}
 
-			if err := cs.saveStoreUnsafe(); err != nil {
+			if err := cs.commitStoreLocked(next); err != nil {
 				logger.ErrorCF("cron", "Failed to save store after enable", map[string]any{"error": err.Error()})
+				return nil
 			}
-
-			cs.notify()
 
 			result := cloneCronJob(*job)
 			return &result

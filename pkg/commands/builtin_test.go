@@ -25,8 +25,10 @@ func TestBuiltinHelpHandler_ReturnsFormattedMessage(t *testing.T) {
 	}
 
 	var reply string
-	err := helpDef.Handler(context.Background(), Request{Language: "en",
-		Text: "/help",
+	err := helpDef.Handler(context.Background(), Request{
+		Language: "en",
+		ChatType: "direct",
+		Text:     "/help",
 		Reply: func(text string) error {
 			reply = text
 			return nil
@@ -53,7 +55,8 @@ func TestBuiltinHelpHandler_ReturnsFormattedMessage(t *testing.T) {
 }
 
 func TestBuiltinStop_UsesRuntimeStopper(t *testing.T) {
-	rt := &Runtime{Language: "en",
+	rt := &Runtime{
+		Language: "en",
 		StopActiveTurn: func() (StopResult, error) {
 			return StopResult{
 				Stopped:  true,
@@ -65,8 +68,9 @@ func TestBuiltinStop_UsesRuntimeStopper(t *testing.T) {
 	ex := NewExecutor(NewRegistry(defs), rt)
 
 	var reply string
-	res := ex.Execute(context.Background(), Request{Language: "en",
-		Text: "/stop",
+	res := ex.Execute(context.Background(), Request{
+		Language: "en",
+		Text:     "/stop",
 		Reply: func(text string) error {
 			reply = text
 			return nil
@@ -81,7 +85,8 @@ func TestBuiltinStop_UsesRuntimeStopper(t *testing.T) {
 }
 
 func TestBuiltinStop_NoActiveTask(t *testing.T) {
-	rt := &Runtime{Language: "en",
+	rt := &Runtime{
+		Language: "en",
 		StopActiveTurn: func() (StopResult, error) {
 			return StopResult{}, nil
 		},
@@ -90,8 +95,9 @@ func TestBuiltinStop_NoActiveTask(t *testing.T) {
 	ex := NewExecutor(NewRegistry(defs), rt)
 
 	var reply string
-	res := ex.Execute(context.Background(), Request{Language: "en",
-		Text: "/stop",
+	res := ex.Execute(context.Background(), Request{
+		Language: "en",
+		Text:     "/stop",
 		Reply: func(text string) error {
 			reply = text
 			return nil
@@ -112,9 +118,11 @@ func TestBuiltinShowChannel_PreservesUserVisibleBehavior(t *testing.T) {
 	cases := []string{"telegram", "whatsapp"}
 	for _, channel := range cases {
 		var reply string
-		res := ex.Execute(context.Background(), Request{Language: "en",
-			Channel: channel,
-			Text:    "/show channel",
+		res := ex.Execute(context.Background(), Request{
+			Language: "en",
+			Channel:  channel,
+			ChatType: "direct",
+			Text:     "/show channel",
 			Reply: func(text string) error {
 				reply = text
 				return nil
@@ -131,7 +139,8 @@ func TestBuiltinShowChannel_PreservesUserVisibleBehavior(t *testing.T) {
 }
 
 func TestBuiltinListChannels_UsesGetEnabledChannels(t *testing.T) {
-	rt := &Runtime{Language: "en",
+	rt := &Runtime{
+		Language: "en",
 		GetEnabledChannels: func() []string {
 			return []string{"telegram", "slack"}
 		},
@@ -140,8 +149,10 @@ func TestBuiltinListChannels_UsesGetEnabledChannels(t *testing.T) {
 	ex := NewExecutor(NewRegistry(defs), rt)
 
 	var reply string
-	res := ex.Execute(context.Background(), Request{Language: "en",
-		Text: "/list channels",
+	res := ex.Execute(context.Background(), Request{
+		Language: "en",
+		ChatType: "direct",
+		Text:     "/list channels",
 		Reply: func(text string) error {
 			reply = text
 			return nil
@@ -156,7 +167,8 @@ func TestBuiltinListChannels_UsesGetEnabledChannels(t *testing.T) {
 }
 
 func TestBuiltinShowAgents_RestoresOldBehavior(t *testing.T) {
-	rt := &Runtime{Language: "en",
+	rt := &Runtime{
+		Language: "en",
 		ListAgentIDs: func() []string {
 			return []string{"default", "coder"}
 		},
@@ -165,8 +177,10 @@ func TestBuiltinShowAgents_RestoresOldBehavior(t *testing.T) {
 	ex := NewExecutor(NewRegistry(defs), rt)
 
 	var reply string
-	res := ex.Execute(context.Background(), Request{Language: "en",
-		Text: "/show agents",
+	res := ex.Execute(context.Background(), Request{
+		Language: "en",
+		ChatType: "direct",
+		Text:     "/show agents",
 		Reply: func(text string) error {
 			reply = text
 			return nil
@@ -181,7 +195,8 @@ func TestBuiltinShowAgents_RestoresOldBehavior(t *testing.T) {
 }
 
 func TestBuiltinListAgents_RestoresOldBehavior(t *testing.T) {
-	rt := &Runtime{Language: "en",
+	rt := &Runtime{
+		Language: "en",
 		ListAgentIDs: func() []string {
 			return []string{"default", "coder"}
 		},
@@ -190,8 +205,10 @@ func TestBuiltinListAgents_RestoresOldBehavior(t *testing.T) {
 	ex := NewExecutor(NewRegistry(defs), rt)
 
 	var reply string
-	res := ex.Execute(context.Background(), Request{Language: "en",
-		Text: "/list agents",
+	res := ex.Execute(context.Background(), Request{
+		Language: "en",
+		ChatType: "direct",
+		Text:     "/list agents",
 		Reply: func(text string) error {
 			reply = text
 			return nil
@@ -206,7 +223,8 @@ func TestBuiltinListAgents_RestoresOldBehavior(t *testing.T) {
 }
 
 func TestBuiltinListSkills_UsesRuntimeSkillNames(t *testing.T) {
-	rt := &Runtime{Language: "en",
+	rt := &Runtime{
+		Language: "en",
 		ListSkillNames: func() []string {
 			return []string{"shell", "git"}
 		},
@@ -215,8 +233,10 @@ func TestBuiltinListSkills_UsesRuntimeSkillNames(t *testing.T) {
 	ex := NewExecutor(NewRegistry(defs), rt)
 
 	var reply string
-	res := ex.Execute(context.Background(), Request{Language: "en",
-		Text: "/list skills",
+	res := ex.Execute(context.Background(), Request{
+		Language: "en",
+		ChatType: "direct",
+		Text:     "/list skills",
 		Reply: func(text string) error {
 			reply = text
 			return nil
@@ -231,7 +251,8 @@ func TestBuiltinListSkills_UsesRuntimeSkillNames(t *testing.T) {
 }
 
 func TestBuiltinListMCP_UsesRuntimeServerStatus(t *testing.T) {
-	rt := &Runtime{Language: "en",
+	rt := &Runtime{
+		Language: "en",
 		ListMCPServers: func(context.Context) []MCPServerInfo {
 			return []MCPServerInfo{
 				{Name: "filesystem", Enabled: true, Deferred: true, Connected: false},
@@ -243,8 +264,10 @@ func TestBuiltinListMCP_UsesRuntimeServerStatus(t *testing.T) {
 	ex := NewExecutor(NewRegistry(defs), rt)
 
 	var reply string
-	res := ex.Execute(context.Background(), Request{Language: "en",
-		Text: "/list mcp",
+	res := ex.Execute(context.Background(), Request{
+		Language: "en",
+		ChatType: "direct",
+		Text:     "/list mcp",
 		Reply: func(text string) error {
 			reply = text
 			return nil
@@ -264,7 +287,8 @@ func TestBuiltinListMCP_UsesRuntimeServerStatus(t *testing.T) {
 }
 
 func TestBuiltinShowMCP_UsesRuntimeToolNames(t *testing.T) {
-	rt := &Runtime{Language: "en",
+	rt := &Runtime{
+		Language: "en",
 		ListMCPTools: func(_ context.Context, serverName string) ([]MCPToolInfo, error) {
 			if serverName != "github" {
 				t.Fatalf("serverName=%q, want github", serverName)
@@ -289,8 +313,10 @@ func TestBuiltinShowMCP_UsesRuntimeToolNames(t *testing.T) {
 	ex := NewExecutor(NewRegistry(defs), rt)
 
 	var reply string
-	res := ex.Execute(context.Background(), Request{Language: "en",
-		Text: "/show mcp github",
+	res := ex.Execute(context.Background(), Request{
+		Language: "en",
+		ChatType: "direct",
+		Text:     "/show mcp github",
 		Reply: func(text string) error {
 			reply = text
 			return nil
@@ -320,8 +346,10 @@ func TestBuiltinUseCommand_PassthroughsToAgentLogic(t *testing.T) {
 	defs := BuiltinDefinitions()
 	ex := NewExecutor(NewRegistry(defs), nil)
 
-	res := ex.Execute(context.Background(), Request{Language: "en",
-		Text: "/use shell run ls",
+	res := ex.Execute(context.Background(), Request{
+		Language: "en",
+		ChatType: "direct",
+		Text:     "/use shell run ls",
 	})
 	if res.Outcome != OutcomePassthrough {
 		t.Fatalf("/use outcome=%v, want=%v", res.Outcome, OutcomePassthrough)
@@ -332,7 +360,8 @@ func TestBuiltinUseCommand_PassthroughsToAgentLogic(t *testing.T) {
 }
 
 func TestBuiltinBtwCommand_UsesSideQuestionRuntime(t *testing.T) {
-	rt := &Runtime{Language: "en",
+	rt := &Runtime{
+		Language: "en",
 		AskSideQuestion: func(ctx context.Context, question string) (string, error) {
 			if question != "what is 2+2?" {
 				t.Fatalf("question=%q, want %q", question, "what is 2+2?")
@@ -344,8 +373,9 @@ func TestBuiltinBtwCommand_UsesSideQuestionRuntime(t *testing.T) {
 	ex := NewExecutor(NewRegistry(defs), rt)
 
 	var reply string
-	res := ex.Execute(context.Background(), Request{Language: "en",
-		Text: "/btw what is 2+2?",
+	res := ex.Execute(context.Background(), Request{
+		Language: "en",
+		Text:     "/btw what is 2+2?",
 		Reply: func(text string) error {
 			reply = text
 			return nil
@@ -361,15 +391,17 @@ func TestBuiltinBtwCommand_UsesSideQuestionRuntime(t *testing.T) {
 
 func TestBuiltinBtwCommand_MissingQuestion(t *testing.T) {
 	defs := BuiltinDefinitions()
-	ex := NewExecutor(NewRegistry(defs), &Runtime{Language: "en",
+	ex := NewExecutor(NewRegistry(defs), &Runtime{
+		Language: "en",
 		AskSideQuestion: func(context.Context, string) (string, error) {
 			return "", nil
 		},
 	})
 
 	var reply string
-	res := ex.Execute(context.Background(), Request{Language: "en",
-		Text: "/btw",
+	res := ex.Execute(context.Background(), Request{
+		Language: "en",
+		Text:     "/btw",
 		Reply: func(text string) error {
 			reply = text
 			return nil
@@ -385,7 +417,8 @@ func TestBuiltinBtwCommand_MissingQuestion(t *testing.T) {
 
 func TestBuiltinBtwCommand_PreservesQuestionWhitespace(t *testing.T) {
 	const want = "explain:\n    fmt.Println(\"hi\")"
-	rt := &Runtime{Language: "en",
+	rt := &Runtime{
+		Language: "en",
 		AskSideQuestion: func(ctx context.Context, question string) (string, error) {
 			if question != want {
 				t.Fatalf("question=%q, want %q", question, want)
@@ -396,8 +429,9 @@ func TestBuiltinBtwCommand_PreservesQuestionWhitespace(t *testing.T) {
 	defs := BuiltinDefinitions()
 	ex := NewExecutor(NewRegistry(defs), rt)
 
-	res := ex.Execute(context.Background(), Request{Language: "en",
-		Text: "/btw " + want,
+	res := ex.Execute(context.Background(), Request{
+		Language: "en",
+		Text:     "/btw " + want,
 		Reply: func(text string) error {
 			return nil
 		},

@@ -30,6 +30,17 @@ func (al *AgentLoop) handleCommand(
 		return "", false
 	}
 
+	chatType := strings.TrimSpace(msg.Context.ChatType)
+	if chatType == "" && opts != nil && opts.Dispatch.InboundContext != nil {
+		chatType = strings.TrimSpace(opts.Dispatch.InboundContext.ChatType)
+	}
+
+	if cmdName, ok := commands.CommandName(msg.Content); ok && cmdName == "use" {
+		if !bus.IsPrivateChatType(chatType) {
+			return bottext.T(al.botLanguage(), "command.direct_only"), true
+		}
+	}
+
 	if matched, handled, reply := al.applyExplicitSkillCommand(msg.Content, agent, opts); matched {
 		return reply, handled
 	}
@@ -45,6 +56,7 @@ func (al *AgentLoop) handleCommand(
 	result := executor.Execute(ctx, commands.Request{
 		Channel:  msg.Channel,
 		ChatID:   msg.ChatID,
+		ChatType: chatType,
 		SenderID: msg.SenderID,
 		Text:     msg.Content,
 		Reply: func(text string) error {
@@ -80,6 +92,10 @@ func (al *AgentLoop) applyExplicitSkillCommand(
 	}
 
 	language := al.botLanguage()
+	if opts != nil && opts.Dispatch.InboundContext != nil &&
+		!bus.IsPrivateChatType(opts.Dispatch.InboundContext.ChatType) {
+		return true, true, bottext.T(language, "command.direct_only")
+	}
 	if agent == nil || agent.ContextBuilder == nil {
 		return true, true, commandsUnavailableSkillMessage(language)
 	}

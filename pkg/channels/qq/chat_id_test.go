@@ -50,7 +50,6 @@ func TestQQSendNormalizesScopedGroupID(t *testing.T) {
 		BaseChannel: channels.NewBaseChannel("qq", nil, bus.NewMessageBus(), nil),
 		config:      &config.QQSettings{},
 		api:         api,
-		dedup:       make(map[string]time.Time),
 		done:        make(chan struct{}),
 		ctx:         context.Background(),
 	}
@@ -78,7 +77,6 @@ func TestQQSendUsesContextChatTypeForDirect(t *testing.T) {
 		BaseChannel: channels.NewBaseChannel("qq", nil, bus.NewMessageBus(), nil),
 		config:      &config.QQSettings{},
 		api:         api,
-		dedup:       make(map[string]time.Time),
 		done:        make(chan struct{}),
 		ctx:         context.Background(),
 	}
@@ -129,7 +127,6 @@ func TestHandleGroupMessageDataDropsDisallowedGroup(t *testing.T) {
 	ch := &QQChannel{
 		BaseChannel: channels.NewBaseChannel("qq", nil, messageBus, nil),
 		config:      &config.QQSettings{AllowedGroups: config.FlexibleStringSlice{"allowed-group"}},
-		dedup:       make(map[string]time.Time),
 		done:        make(chan struct{}),
 		ctx:         context.Background(),
 	}

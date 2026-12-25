@@ -409,6 +409,89 @@ func (c *BaseChannel) IsAllowedSender(sender bus.SenderInfo) bool {
 	return c.IsApprovedByPairing(sender)
 }
 
+func (c *BaseChannel) supportsGroupHistory() bool {
+	if c == nil {
+		return false
+	}
+	if c.owner != nil {
+		if _, ok := c.owner.(CapabilityProvider); ok {
+			return SupportsCapability(c.owner, CapabilityGroupHistory)
+		}
+	}
+	return grouphistory.CaptureEnabled(c.name)
+}
+
+func (c *BaseChannel) buildInboundMessage(
+	deliveryChatID, content string,
+	mediaRefs []string,
+	inboundCtx bus.InboundContext,
+	sender bus.SenderInfo,
+) bus.InboundMessage {
+	senderID := strings.TrimSpace(inboundCtx.SenderID)
+	resolvedSenderID := senderID
+	if sender.CanonicalID != "" {
+		resolvedSenderID = sender.CanonicalID
+	}
+	if resolvedSenderID == "" {
+		resolvedSenderID = senderID
+	}
+
+	inboundCtx.Channel = c.name
+	if inboundCtx.ChatID == "" {
+		inboundCtx.ChatID = deliveryChatID
+	}
+	if inboundCtx.SenderID == "" {
+		inboundCtx.SenderID = resolvedSenderID
+	}
+
+	scope := BuildMediaScope(c.name, deliveryChatID, inboundCtx.MessageID)
+	msg := bus.InboundMessage{
+		Context:    inboundCtx,
+		Sender:     sender,
+		Content:    content,
+		Media:      mediaRefs,
+		MediaScope: scope,
+	}
+	return bus.NormalizeInboundMessage(msg)
+}
+
+// PublishDirectInbound normalizes and publishes msg directly to the bus
+// without triggering group-history capture, typing, reaction, or placeholder.
+func (c *BaseChannel) PublishDirectInbound(ctx context.Context, msg bus.InboundMessage) error {
+	if c == nil || c.bus == nil {
+		return nil
+	}
+	msg = bus.NormalizeInboundMessage(msg)
+	if err := c.bus.PublishInbound(ctx, msg); err != nil {
+		logger.ErrorCF("channels", "Failed to publish direct inbound message", map[string]any{
+			"channel": c.name,
+			"chat_id": msg.ChatID,
+			"error":   err.Error(),
+		})
+		return err
+	}
+	return nil
+}
+
+// CaptureGroupHistory records a group message in the local archive without
+// publishing it to the bus or triggering typing, reaction, or placeholder.
+func (c *BaseChannel) CaptureGroupHistory(
+	deliveryChatID, content string,
+	mediaRefs []string,
+	inboundCtx bus.InboundContext,
+	senderOpts ...bus.SenderInfo,
+) {
+	if c == nil || !c.supportsGroupHistory() || grouphistory.Default() == nil {
+		return
+	}
+	var sender bus.SenderInfo
+	if len(senderOpts) > 0 {
+		sender = senderOpts[0]
+	}
+	msg := c.buildInboundMessage(deliveryChatID, content, mediaRefs, inboundCtx, sender)
+	grouphistory.CaptureInboundMessage(c.name, msg, c.mediaStore)
+}
+
 func (c *BaseChannel) HandleMessageWithContext(
 	ctx context.Context,
 	deliveryChatID, content string,
@@ -444,39 +527,14 @@ func (c *BaseChannel) HandleMessageWithContext(
 		}
 	}
 
-	// Set SenderID to canonical if available, otherwise keep the raw senderID
-	resolvedSenderID := senderID
-	if sender.CanonicalID != "" {
-		resolvedSenderID = sender.CanonicalID
-	}
-
-	if resolvedSenderID == "" {
-		resolvedSenderID = senderID
-	}
-
-	inboundCtx.Channel = c.name
-	if inboundCtx.ChatID == "" {
-		inboundCtx.ChatID = deliveryChatID
-	}
-	if inboundCtx.SenderID == "" {
-		inboundCtx.SenderID = resolvedSenderID
-	}
-
-	scope := BuildMediaScope(c.name, deliveryChatID, inboundCtx.MessageID)
-
-	msg := bus.InboundMessage{
-		Context:    inboundCtx,
-		Sender:     sender,
-		Content:    content,
-		Media:      media,
-		MediaScope: scope,
-	}
-	msg = bus.NormalizeInboundMessage(msg)
+	msg := c.buildInboundMessage(deliveryChatID, content, media, inboundCtx, sender)
 
 	// The group archive is a passive, owner-controlled local record. Recording
 	// never triggers a reply and is a no-op for private chats and channels
-	// outside the declared capture set.
-	grouphistory.CaptureInbound(c.name, msg, c.mediaStore)
+	// without group-history support.
+	if c.supportsGroupHistory() {
+		grouphistory.CaptureInboundMessage(c.name, msg, c.mediaStore)
+	}
 
 	// Auto-trigger typing indicator, message reaction, and placeholder before publishing.
 	// Each capability is independent — all three may fire for the same message.

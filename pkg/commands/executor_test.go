@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/sipeed/picoclaw/pkg/bottext"
 )
 
 func TestExecutor_RegisteredWithoutHandler_ReturnsPassthrough(t *testing.T) {
@@ -256,5 +258,207 @@ func TestExecutor_SubCommand_NilHandler_ReturnsPassthrough(t *testing.T) {
 	res := ex.Execute(context.Background(), Request{Text: "/show model"})
 	if res.Outcome != OutcomePassthrough {
 		t.Fatalf("outcome=%v, want=%v", res.Outcome, OutcomePassthrough)
+	}
+}
+
+func TestExecutor_DirectOnlyScope(t *testing.T) {
+	tests := []struct {
+		name         string
+		def          Definition
+		chatType     string
+		language     string
+		text         string
+		wantOutcome  Outcome
+		wantCalled   bool
+		wantContains string
+	}{
+		{
+			name:        "direct allows simple command",
+			def:         Definition{Name: "secret", DirectOnly: true},
+			chatType:    "direct",
+			language:    "en",
+			text:        "/secret",
+			wantOutcome: OutcomeHandled,
+			wantCalled:  true,
+		},
+		{
+			name:        "dm allows simple command",
+			def:         Definition{Name: "secret", DirectOnly: true},
+			chatType:    "dm",
+			language:    "en",
+			text:        "/secret",
+			wantOutcome: OutcomeHandled,
+			wantCalled:  true,
+		},
+		{
+			name:        "private allows simple command",
+			def:         Definition{Name: "secret", DirectOnly: true},
+			chatType:    "private",
+			language:    "en",
+			text:        "/secret",
+			wantOutcome: OutcomeHandled,
+			wantCalled:  true,
+		},
+		{
+			name:         "group blocks simple command",
+			def:          Definition{Name: "secret", DirectOnly: true},
+			chatType:     "group",
+			language:     "en",
+			text:         "/secret",
+			wantOutcome:  OutcomeHandled,
+			wantCalled:   false,
+			wantContains: bottext.T("en", "command.direct_only"),
+		},
+		{
+			name:         "empty chatType fails closed",
+			def:          Definition{Name: "secret", DirectOnly: true},
+			chatType:     "",
+			language:     "zh",
+			text:         "/secret",
+			wantOutcome:  OutcomeHandled,
+			wantCalled:   false,
+			wantContains: bottext.T("zh", "command.direct_only"),
+		},
+		{
+			name:         "unknown chatType fails closed",
+			def:          Definition{Name: "secret", DirectOnly: true},
+			chatType:     "thread",
+			language:     "en",
+			text:         "/secret",
+			wantOutcome:  OutcomeHandled,
+			wantCalled:   false,
+			wantContains: bottext.T("en", "command.direct_only"),
+		},
+		{
+			name:         "group blocks subcommand before routing",
+			def:          Definition{Name: "admin", DirectOnly: true, SubCommands: []SubCommand{{Name: "run"}}},
+			chatType:     "group",
+			language:     "en",
+			text:         "/admin",
+			wantOutcome:  OutcomeHandled,
+			wantCalled:   false,
+			wantContains: bottext.T("en", "command.direct_only"),
+		},
+		{
+			name:         "group blocks nil-handler direct-only command without passthrough",
+			def:          Definition{Name: "use", DirectOnly: true},
+			chatType:     "group",
+			language:     "en",
+			text:         "/use shell ls",
+			wantOutcome:  OutcomeHandled,
+			wantCalled:   false,
+			wantContains: bottext.T("en", "command.direct_only"),
+		},
+		{
+			name:        "direct lets nil-handler direct-only command passthrough",
+			def:         Definition{Name: "use", DirectOnly: true},
+			chatType:    "direct",
+			language:    "en",
+			text:        "/use shell ls",
+			wantOutcome: OutcomePassthrough,
+			wantCalled:  false,
+		},
+		{
+			name:        "non-direct-only command allowed in group",
+			def:         Definition{Name: "status", DirectOnly: false},
+			chatType:    "group",
+			language:    "en",
+			text:        "/status",
+			wantOutcome: OutcomeHandled,
+			wantCalled:  true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			called := false
+			def := tc.def
+			if def.Name != "use" && len(def.SubCommands) == 0 {
+				def.Handler = func(context.Context, Request, *Runtime) error {
+					called = true
+					return nil
+				}
+			}
+			if len(def.SubCommands) > 0 {
+				def.SubCommands[0].Handler = func(context.Context, Request, *Runtime) error {
+					called = true
+					return nil
+				}
+			}
+			ex := NewExecutor(NewRegistry([]Definition{def}), &Runtime{Language: tc.language})
+			var reply string
+			res := ex.Execute(context.Background(), Request{
+				ChatType: tc.chatType,
+				Language: tc.language,
+				Text:     tc.text,
+				Reply: func(text string) error {
+					reply = text
+					return nil
+				},
+			})
+			if res.Outcome != tc.wantOutcome {
+				t.Fatalf("outcome=%v, want=%v", res.Outcome, tc.wantOutcome)
+			}
+			if called != tc.wantCalled {
+				t.Fatalf("called=%v, want=%v", called, tc.wantCalled)
+			}
+			if tc.wantContains != "" && reply != tc.wantContains {
+				t.Fatalf("reply=%q, want=%q", reply, tc.wantContains)
+			}
+		})
+	}
+}
+
+func TestHelpAndMenu_FilterDirectOnlyDefinitions(t *testing.T) {
+	defs := BuiltinDefinitions()
+	rt := &Runtime{
+		Language: "en",
+		ListDefinitions: func() []Definition {
+			return defs
+		},
+	}
+	ex := NewExecutor(NewRegistry(defs), rt)
+
+	for _, cmd := range []string{"/help", "/menu"} {
+		var groupReply string
+		res := ex.Execute(context.Background(), Request{
+			ChatType: "group",
+			Language: "en",
+			Text:     cmd,
+			Reply: func(text string) error {
+				groupReply = text
+				return nil
+			},
+		})
+		if res.Outcome != OutcomeHandled || res.Err != nil {
+			t.Fatalf("%s group: res=%+v", cmd, res)
+		}
+		if strings.Contains(groupReply, "/reload") || strings.Contains(groupReply, "/switch") ||
+			strings.Contains(groupReply, "/use") || strings.Contains(groupReply, "/model") {
+			t.Fatalf("%s group reply leaked direct-only commands:\n%s", cmd, groupReply)
+		}
+		if !strings.Contains(groupReply, "/status") || !strings.Contains(groupReply, "/reasoning") {
+			t.Fatalf("%s group reply missing public commands:\n%s", cmd, groupReply)
+		}
+	}
+
+	var helpReply string
+	err := helpCommand().Handler(context.Background(), Request{
+		ChatType: "group",
+		Language: "en",
+		Text:     "/help",
+		Reply: func(text string) error {
+			helpReply = text
+			return nil
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("helpCommand nil rt error: %v", err)
+	}
+	if !strings.HasPrefix(helpReply, bottext.T("en", "help.header")) {
+		t.Fatalf("helpCommand nil rt ignored req.Language, got %q", helpReply)
+	}
+	if strings.Contains(helpReply, "/reload") {
+		t.Fatalf("helpCommand nil rt group leaked /reload:\n%s", helpReply)
 	}
 }

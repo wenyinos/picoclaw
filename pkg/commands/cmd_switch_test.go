@@ -7,7 +7,8 @@ import (
 )
 
 func TestSwitchModel_Success(t *testing.T) {
-	rt := &Runtime{Language: "en",
+	rt := &Runtime{
+		Language: "en",
 		SwitchModel: func(value string) (string, error) {
 			return "old-model", nil
 		},
@@ -16,7 +17,8 @@ func TestSwitchModel_Success(t *testing.T) {
 
 	var reply string
 	res := ex.Execute(context.Background(), Request{
-		Text: "/switch model to gpt-4",
+		ChatType: "direct",
+		Text:     "/switch model to gpt-4",
 		Reply: func(text string) error {
 			reply = text
 			return nil
@@ -32,7 +34,8 @@ func TestSwitchModel_Success(t *testing.T) {
 }
 
 func TestSwitchModel_MissingToKeyword(t *testing.T) {
-	rt := &Runtime{Language: "en",
+	rt := &Runtime{
+		Language: "en",
 		SwitchModel: func(value string) (string, error) {
 			return "old", nil
 		},
@@ -41,7 +44,8 @@ func TestSwitchModel_MissingToKeyword(t *testing.T) {
 
 	var reply string
 	res := ex.Execute(context.Background(), Request{
-		Text: "/switch model gpt-4",
+		ChatType: "direct",
+		Text:     "/switch model gpt-4",
 		Reply: func(text string) error {
 			reply = text
 			return nil
@@ -56,7 +60,8 @@ func TestSwitchModel_MissingToKeyword(t *testing.T) {
 }
 
 func TestSwitchModel_MissingValue(t *testing.T) {
-	rt := &Runtime{Language: "en",
+	rt := &Runtime{
+		Language: "en",
 		SwitchModel: func(value string) (string, error) {
 			return "old", nil
 		},
@@ -65,7 +70,8 @@ func TestSwitchModel_MissingValue(t *testing.T) {
 
 	var reply string
 	res := ex.Execute(context.Background(), Request{
-		Text: "/switch model to",
+		ChatType: "direct",
+		Text:     "/switch model to",
 		Reply: func(text string) error {
 			reply = text
 			return nil
@@ -80,7 +86,8 @@ func TestSwitchModel_MissingValue(t *testing.T) {
 }
 
 func TestSwitchModel_Error(t *testing.T) {
-	rt := &Runtime{Language: "en",
+	rt := &Runtime{
+		Language: "en",
 		SwitchModel: func(value string) (string, error) {
 			return "", fmt.Errorf("model not found")
 		},
@@ -89,7 +96,8 @@ func TestSwitchModel_Error(t *testing.T) {
 
 	var reply string
 	res := ex.Execute(context.Background(), Request{
-		Text: "/switch model to bad-model",
+		ChatType: "direct",
+		Text:     "/switch model to bad-model",
 		Reply: func(text string) error {
 			reply = text
 			return nil
@@ -108,7 +116,8 @@ func TestSwitchModel_NilDep(t *testing.T) {
 
 	var reply string
 	res := ex.Execute(context.Background(), Request{
-		Text: "/switch model to gpt-4",
+		ChatType: "direct",
+		Text:     "/switch model to gpt-4",
 		Reply: func(text string) error {
 			reply = text
 			return nil
@@ -127,7 +136,8 @@ func TestSwitchChannel_Redirect(t *testing.T) {
 
 	var reply string
 	res := ex.Execute(context.Background(), Request{
-		Text: "/switch channel to telegram",
+		ChatType: "direct",
+		Text:     "/switch channel to telegram",
 		Reply: func(text string) error {
 			reply = text
 			return nil
@@ -143,7 +153,8 @@ func TestSwitchChannel_Redirect(t *testing.T) {
 }
 
 func TestCheckChannel_Success(t *testing.T) {
-	rt := &Runtime{Language: "en",
+	rt := &Runtime{
+		Language: "en",
 		SwitchChannel: func(value string) error {
 			return nil
 		},
@@ -152,7 +163,8 @@ func TestCheckChannel_Success(t *testing.T) {
 
 	var reply string
 	res := ex.Execute(context.Background(), Request{
-		Text: "/check channel telegram",
+		ChatType: "direct",
+		Text:     "/check channel telegram",
 		Reply: func(text string) error {
 			reply = text
 			return nil
@@ -168,7 +180,8 @@ func TestCheckChannel_Success(t *testing.T) {
 }
 
 func TestCheckChannel_Error(t *testing.T) {
-	rt := &Runtime{Language: "en",
+	rt := &Runtime{
+		Language: "en",
 		SwitchChannel: func(value string) error {
 			return fmt.Errorf("channel '%s' not found", value)
 		},
@@ -177,7 +190,8 @@ func TestCheckChannel_Error(t *testing.T) {
 
 	var reply string
 	res := ex.Execute(context.Background(), Request{
-		Text: "/check channel unknown",
+		ChatType: "direct",
+		Text:     "/check channel unknown",
 		Reply: func(text string) error {
 			reply = text
 			return nil
@@ -196,7 +210,8 @@ func TestCheckChannel_NilDep(t *testing.T) {
 
 	var reply string
 	res := ex.Execute(context.Background(), Request{
-		Text: "/check channel telegram",
+		ChatType: "direct",
+		Text:     "/check channel telegram",
 		Reply: func(text string) error {
 			reply = text
 			return nil
@@ -211,7 +226,8 @@ func TestCheckChannel_NilDep(t *testing.T) {
 }
 
 func TestCheckChannel_MissingValue(t *testing.T) {
-	rt := &Runtime{Language: "en",
+	rt := &Runtime{
+		Language: "en",
 		SwitchChannel: func(value string) error {
 			return nil
 		},
@@ -220,7 +236,8 @@ func TestCheckChannel_MissingValue(t *testing.T) {
 
 	var reply string
 	res := ex.Execute(context.Background(), Request{
-		Text: "/check channel",
+		ChatType: "direct",
+		Text:     "/check channel",
 		Reply: func(text string) error {
 			reply = text
 			return nil
@@ -235,7 +252,8 @@ func TestCheckChannel_MissingValue(t *testing.T) {
 }
 
 func TestSwitch_BangPrefix(t *testing.T) {
-	rt := &Runtime{Language: "en",
+	rt := &Runtime{
+		Language: "en",
 		SwitchModel: func(value string) (string, error) {
 			return "old", nil
 		},
@@ -244,7 +262,8 @@ func TestSwitch_BangPrefix(t *testing.T) {
 
 	var reply string
 	res := ex.Execute(context.Background(), Request{
-		Text: "!switch model to gpt-4",
+		ChatType: "direct",
+		Text:     "!switch model to gpt-4",
 		Reply: func(text string) error {
 			reply = text
 			return nil
@@ -263,7 +282,8 @@ func TestSwitch_NoSubCommand(t *testing.T) {
 
 	var reply string
 	res := ex.Execute(context.Background(), Request{
-		Text: "/switch",
+		ChatType: "direct",
+		Text:     "/switch",
 		Reply: func(text string) error {
 			reply = text
 			return nil

@@ -36,6 +36,11 @@ func (m *Manager) buildChannelInstanceWithConfig(
 	if err != nil {
 		return nil, err
 	}
+	if channelName != "" {
+		if setter, ok := ch.(interface{ SetName(name string) }); ok {
+			setter.SetName(channelName)
+		}
+	}
 	if store != nil {
 		if setter, ok := ch.(mediaStoreSetter); ok {
 			setter.SetMediaStore(store)

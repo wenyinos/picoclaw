@@ -68,9 +68,8 @@ type DiscordChannel struct {
 	cancelTTS context.CancelFunc
 	ttsPlayID uint64
 
-	// approvalRequesters maps approval IDs to the requester allowed to use the
-	// Approve/Reject buttons.
-	approvalRequesters sync.Map
+	// approvals tracks approval IDs and their allowed requester with TTL cleanup.
+	approvals channels.ApprovalRequesterStore
 }
 
 func NewDiscordChannel(
@@ -117,6 +116,7 @@ func NewDiscordChannel(
 	ch.ttsVoiceFn = ch.voiceConnectionForTTS
 	ch.createThreadFn = ch.createDiscordThread
 	ch.progress = channels.NewToolFeedbackAnimator(ch.EditMessage)
+	ch.SetOwner(ch)
 	return ch, nil
 }
 
@@ -172,6 +172,7 @@ func (c *DiscordChannel) Stop(ctx context.Context) error {
 	if c.progress != nil {
 		c.progress.StopAll()
 	}
+	c.approvals.Clear()
 
 	if err := c.session.Close(); err != nil {
 		return fmt.Errorf("failed to close discord session: %w", err)
@@ -596,6 +597,11 @@ func (c *DiscordChannel) handleMessage(s *discordgo.Session, m *discordgo.Messag
 		resolvedChatID, _, isMentioned = c.resolveAutoThread(ctx, m, isMentioned)
 		respond, cleaned := c.ShouldRespondInGroup(isMentioned, content)
 		if !respond {
+			histContent := formatHistoryAttachments(content, m.Attachments)
+			if strings.TrimSpace(histContent) != "" {
+				inboundCtx := c.buildInboundContext(m, resolvedChatID, isMentioned, sender)
+				c.CaptureGroupHistory(resolvedChatID, histContent, nil, inboundCtx, sender)
+			}
 			logger.DebugCF("discord", "Group message ignored by group trigger", map[string]any{
 				"user_id": m.Author.ID,
 			})
@@ -677,13 +683,24 @@ func (c *DiscordChannel) handleMessage(s *discordgo.Session, m *discordgo.Messag
 		"preview":     utils.Truncate(content, 50),
 	})
 
+	inboundCtx := c.buildInboundContext(m, resolvedChatID, isMentioned, sender)
+
+	c.HandleInboundContext(ctx, resolvedChatID, content, mediaPaths, inboundCtx, sender)
+}
+
+func (c *DiscordChannel) buildInboundContext(
+	m *discordgo.MessageCreate,
+	resolvedChatID string,
+	isMentioned bool,
+	sender bus.SenderInfo,
+) bus.InboundContext {
 	peerKind := "channel"
 	if m.GuildID == "" {
 		peerKind = "direct"
 	}
 
 	metadata := map[string]string{
-		"user_id":           senderID,
+		"user_id":           m.Author.ID,
 		"username":          m.Author.Username,
 		"display_name":      sender.DisplayName,
 		"guild_id":          m.GuildID,
@@ -698,7 +715,7 @@ func (c *DiscordChannel) handleMessage(s *discordgo.Session, m *discordgo.Messag
 		Channel:   c.Name(),
 		ChatID:    resolvedChatID,
 		ChatType:  peerKind,
-		SenderID:  senderID,
+		SenderID:  m.Author.ID,
 		MessageID: m.ID,
 		Mentioned: isMentioned,
 		Raw:       metadata,
@@ -710,8 +727,21 @@ func (c *DiscordChannel) handleMessage(s *discordgo.Session, m *discordgo.Messag
 	if m.MessageReference != nil {
 		inboundCtx.ReplyToMessageID = m.MessageReference.MessageID
 	}
+	return inboundCtx
+}
 
-	c.HandleInboundContext(ctx, resolvedChatID, content, mediaPaths, inboundCtx, sender)
+func formatHistoryAttachments(content string, attachments []*discordgo.MessageAttachment) string {
+	for _, attachment := range attachments {
+		if attachment == nil {
+			continue
+		}
+		filename := strings.TrimSpace(attachment.Filename)
+		if filename == "" {
+			filename = "file"
+		}
+		content = appendContent(content, fmt.Sprintf("[attachment: %s]", filename))
+	}
+	return content
 }
 
 // startTyping starts a continuous typing indicator loop for the given chatID.

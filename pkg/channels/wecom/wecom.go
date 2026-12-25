@@ -135,14 +135,22 @@ func NewChannel(bc *config.Channel, cfg *config.WeComSettings, messageBus *bus.M
 		cfg.WebSocketURL = wecomDefaultWebSocketURL
 	}
 
-	base := channels.NewBaseChannel(
-		"wecom",
-		cfg,
-		messageBus,
-		bc.AllowFrom,
-		channels.WithReasoningChannelID(bc.ReasoningChannelID),
-		channels.WithBotLanguage(bc.BotLanguage),
-	)
+	name := config.ChannelWeCom
+	var allowFrom config.FlexibleStringSlice
+	var opts []channels.BaseChannelOption
+	if bc != nil {
+		if n := strings.TrimSpace(bc.Name()); n != "" {
+			name = n
+		}
+		allowFrom = bc.AllowFrom
+		opts = append(opts,
+			channels.WithGroupTrigger(bc.GroupTrigger),
+			channels.WithReasoningChannelID(bc.ReasoningChannelID),
+			channels.WithBotLanguage(bc.BotLanguage),
+		)
+	}
+
+	base := channels.NewBaseChannel(name, cfg, messageBus, allowFrom, opts...)
 
 	ch := &WeComChannel{
 		BaseChannel: base,
@@ -150,7 +158,7 @@ func NewChannel(bc *config.Channel, cfg *config.WeComSettings, messageBus *bus.M
 		pending:     make(map[string]chan wecomEnvelope),
 		turns:       make(map[string][]wecomTurn),
 		recent:      newRecentMessageSet(wecomRecentMessageMax),
-		routes:      newReqIDStore(""),
+		routes:      newReqIDStore(defaultReqIDStorePathFor(name)),
 		mediaClient: &http.Client{Timeout: wecomMediaTimeout},
 		streamers:   make(map[string]*wecomStreamer),
 		progressAt:  make(map[string]time.Time),
@@ -158,8 +166,6 @@ func NewChannel(bc *config.Channel, cfg *config.WeComSettings, messageBus *bus.M
 	ch.SetOwner(ch)
 	return ch, nil
 }
-
-func (c *WeComChannel) Name() string { return "wecom" }
 
 func (c *WeComChannel) Start(ctx context.Context) error {
 	logger.InfoC("wecom", "Starting WeCom channel...")
@@ -219,6 +225,17 @@ func (c *WeComChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]str
 	content := strings.TrimSpace(msg.Content)
 	if content == "" {
 		return nil, nil
+	}
+
+	// Approval prompts are interactive control messages: bypass progress
+	// throttling and emit a non-final stream chunk without consuming the turn.
+	if isApprovalOutbound(msg) {
+		if turn, ok := c.getTurn(msg.ChatID); ok {
+			if err := c.sendStreamChunk(turn, false, content); err != nil {
+				return nil, err
+			}
+			return nil, nil
+		}
 	}
 
 	// Tool feedback is an auxiliary event. When a stream is already active it is
@@ -561,12 +578,13 @@ func (c *WeComChannel) dispatchIncoming(reqID string, msg wecomIncomingMessage) 
 	}
 
 	var (
-		content   string
-		quoteText string
-		mediaRefs []string
-		err       error
+		content             string
+		quoteText           string
+		mediaRefs           []string
+		groupTriggerChecked bool
+		err                 error
 	)
-	scope := channels.BuildMediaScope("wecom", actualChatID, msg.MsgID)
+	scope := channels.BuildMediaScope(c.Name(), actualChatID, msg.MsgID)
 	switch msg.MsgType {
 	case "text":
 		if msg.Text != nil {
@@ -577,6 +595,12 @@ func (c *WeComChannel) dispatchIncoming(reqID string, msg wecomIncomingMessage) 
 			content = strings.TrimSpace(msg.Voice.Content)
 		}
 	case "image":
+		if peerKind == "group" {
+			if respond, _ := c.ShouldRespondInGroup(false, ""); !respond {
+				return nil
+			}
+			groupTriggerChecked = true
+		}
 		content = "[image]"
 		if msg.Image == nil {
 			return fmt.Errorf("image payload is empty")
@@ -586,6 +610,12 @@ func (c *WeComChannel) dispatchIncoming(reqID string, msg wecomIncomingMessage) 
 			aesKey: msg.Image.AESKey,
 		}, "image", ".jpg")
 	case "file":
+		if peerKind == "group" {
+			if respond, _ := c.ShouldRespondInGroup(false, ""); !respond {
+				return nil
+			}
+			groupTriggerChecked = true
+		}
 		content = "[file]"
 		if msg.File == nil {
 			return fmt.Errorf("file payload is empty")
@@ -595,6 +625,12 @@ func (c *WeComChannel) dispatchIncoming(reqID string, msg wecomIncomingMessage) 
 			aesKey: msg.File.AESKey,
 		}, "file", ".bin")
 	case "video":
+		if peerKind == "group" {
+			if respond, _ := c.ShouldRespondInGroup(false, ""); !respond {
+				return nil
+			}
+			groupTriggerChecked = true
+		}
 		content = "[video]"
 		if msg.Video == nil {
 			return fmt.Errorf("video payload is empty")
@@ -613,9 +649,21 @@ func (c *WeComChannel) dispatchIncoming(reqID string, msg wecomIncomingMessage) 
 	}
 	if msg.Quote != nil && msg.Quote.Text != nil {
 		quoteText = strings.TrimSpace(msg.Quote.Text.Content)
-		if content == "" {
-			content = quoteText
+	}
+
+	isMentioned := false
+	if peerKind == "group" && !groupTriggerChecked {
+		var cleaned string
+		isMentioned, cleaned = extractWeComMention(content)
+		respond, filtered := c.ShouldRespondInGroup(isMentioned, cleaned)
+		if !respond {
+			return nil
 		}
+		content = filtered
+	}
+
+	if content == "" && quoteText != "" {
+		content = quoteText
 	}
 	if content == "" && len(mediaRefs) == 0 {
 		return c.respondImmediate(reqID, "The WeCom message did not contain usable content.")
@@ -624,7 +672,7 @@ func (c *WeComChannel) dispatchIncoming(reqID string, msg wecomIncomingMessage) 
 	// The channel answers the command menu itself so it also works when the
 	// agent is busy or the platform cannot render template cards.
 	if isWeComMenuCommand(content) {
-		return c.respondImmediate(reqID, wecomMenuText(c.BotLanguage()))
+		return c.respondImmediate(reqID, wecomMenuText(c.BotLanguage(), peerKind))
 	}
 
 	turn := wecomTurn{
@@ -670,6 +718,7 @@ func (c *WeComChannel) dispatchIncoming(reqID string, msg wecomIncomingMessage) 
 		ChatType:  peerKind,
 		SenderID:  senderID,
 		MessageID: msg.MsgID,
+		Mentioned: isMentioned,
 		ReplyHandles: map[string]string{
 			"req_id": reqID,
 		},
@@ -1060,11 +1109,34 @@ func (c *WeComChannel) allowProgress(chatID string) bool {
 	return true
 }
 
-func isToolFeedbackOutbound(msg bus.OutboundMessage) bool {
+func outboundMessageKind(msg bus.OutboundMessage) string {
 	if len(msg.Context.Raw) == 0 {
-		return false
+		return ""
 	}
-	return strings.EqualFold(strings.TrimSpace(msg.Context.Raw["message_kind"]), "tool_feedback")
+	return strings.ToLower(strings.TrimSpace(msg.Context.Raw["message_kind"]))
+}
+
+func isApprovalOutbound(msg bus.OutboundMessage) bool {
+	return outboundMessageKind(msg) == "approval"
+}
+
+func isToolFeedbackOutbound(msg bus.OutboundMessage) bool {
+	return outboundMessageKind(msg) == "tool_feedback"
+}
+
+func extractWeComMention(content string) (bool, string) {
+	fields := strings.Fields(content)
+	if len(fields) == 0 {
+		return false, ""
+	}
+	i := 0
+	for i < len(fields) && strings.HasPrefix(fields[i], "@") && len(fields[i]) > 1 {
+		i++
+	}
+	if i == 0 {
+		return false, strings.TrimSpace(content)
+	}
+	return true, strings.Join(fields[i:], " ")
 }
 
 func isWeComMenuCommand(content string) bool {
@@ -1074,13 +1146,13 @@ func isWeComMenuCommand(content string) bool {
 
 // wecomMenuText renders the command list as plain Markdown text because the
 // WeCom template card is not available for every bot/app configuration.
-func wecomMenuText(language string) string {
+func wecomMenuText(language, peerKind string) string {
 	language = bottext.Normalize(language)
 	var b strings.Builder
 	b.WriteString("**")
 	b.WriteString(bottext.T(language, "menu.header"))
 	b.WriteString("**\n")
-	for _, def := range commands.BuiltinDefinitions() {
+	for _, def := range commands.FilterDefinitionsForChatType(commands.BuiltinDefinitions(), peerKind) {
 		if def.Name == "" {
 			continue
 		}

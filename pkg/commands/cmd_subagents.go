@@ -17,6 +17,7 @@ func subagentsCommand() Definition {
 	return Definition{
 		Name:        "subagents",
 		Description: "Show running subagents and task tree",
+		DirectOnly:  true,
 		Handler: func(ctx context.Context, req Request, rt *Runtime) error {
 			getTurnFn := rt.GetActiveTurn
 			if getTurnFn == nil {

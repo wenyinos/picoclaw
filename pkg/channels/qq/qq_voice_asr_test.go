@@ -18,7 +18,6 @@ func newVoiceASRTestChannel(t *testing.T, messageBus *bus.MessageBus) *QQChannel
 		BaseChannel: channels.NewBaseChannel("qq", nil, messageBus, nil),
 		config:      &config.QQSettings{},
 		api:         &fakeQQAPI{},
-		dedup:       make(map[string]time.Time),
 		done:        make(chan struct{}),
 		ctx:         context.Background(),
 	}

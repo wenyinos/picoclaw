@@ -83,7 +83,18 @@ type CommandRegistrarCapable interface {
 // ApprovalPrompter is implemented by channels that can render an approval
 // request with native buttons. The channel must check that only requesterID may
 // resolve the request and must return an error when the button payload cannot
-// be delivered so the host can fall back to text.
+// be delivered so the host can fall back to text. summary is a redacted,
+// bounded preview of the tool arguments and may be empty.
 type ApprovalPrompter interface {
-	SendApproval(ctx context.Context, chatID, requesterID, approvalID, tool string) (messageID string, err error)
+	SendApproval(
+		ctx context.Context,
+		chatID, requesterID, approvalID, tool, summary string,
+	) (messageID string, err error)
+}
+
+// ApprovalCleaner is optionally implemented by channels that keep per-approval
+// runtime state (such as requester mappings or interactive cards) so the host
+// can release it once an approval resolves, times out, or is canceled.
+type ApprovalCleaner interface {
+	ClearApproval(approvalID string)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -169,6 +170,47 @@ func TestWeixinOutboundQueueCap(t *testing.T) {
 	}
 }
 
+func TestWeixinOutboundQueueLRUEviction(t *testing.T) {
+	q := newWeixinOutboundQueue()
+	for i := 0; i < weixinOutboundChatsMax; i++ {
+		chatID := fmt.Sprintf("chat-%d", i)
+		q.enqueue(chatID, queuedWeixinOutbound{Text: "init"})
+		if i == 2 {
+			q.enqueue(chatID, queuedWeixinOutbound{Text: "init-2"})
+		}
+	}
+	// Refresh chat-0 as MRU so chat-1 becomes LRU.
+	q.enqueue("chat-0", queuedWeixinOutbound{Text: "refresh"})
+	// Read operations must not refresh LRU order.
+	if _, ok := q.front("chat-1"); !ok {
+		t.Fatal("chat-1 front missing before eviction")
+	}
+	if got := q.length("chat-1"); got != 1 {
+		t.Fatalf("chat-1 length = %d, want 1", got)
+	}
+
+	q.enqueue("chat-new", queuedWeixinOutbound{Text: "overflow"})
+	if got := q.length("chat-1"); got != 0 {
+		t.Fatalf("chat-1 length after overflow = %d, want 0 (evicted)", got)
+	}
+	if got := q.length("chat-0"); got != 2 {
+		t.Fatalf("chat-0 length after overflow = %d, want 2 (kept as MRU)", got)
+	}
+	if got := q.length("chat-new"); got != 1 {
+		t.Fatalf("chat-new length after overflow = %d, want 1", got)
+	}
+
+	// popFront must not refresh LRU order when items remain.
+	q.popFront("chat-2")
+	if got := q.length("chat-2"); got != 1 {
+		t.Fatalf("chat-2 length after popFront = %d, want 1", got)
+	}
+	q.enqueue("chat-new-2", queuedWeixinOutbound{Text: "overflow-2"})
+	if got := q.length("chat-2"); got != 0 {
+		t.Fatalf("chat-2 length after overflow-2 = %d, want 0 (evicted without refresh)", got)
+	}
+}
+
 func TestWeixinCapabilities(t *testing.T) {
 	ch := &WeixinChannel{}
 	got := channels.DetectCapabilities(ch)
@@ -178,11 +220,13 @@ func TestWeixinCapabilities(t *testing.T) {
 		channels.CapabilityImage,
 		channels.CapabilityVoice,
 		channels.CapabilityTyping,
-		channels.CapabilityGroupHistory,
 	} {
 		if !got[want] {
 			t.Fatalf("capability %q missing from %v", want, got)
 		}
+	}
+	if got[channels.CapabilityGroupHistory] {
+		t.Fatalf("capability %q should be false for 1v1 weixin", channels.CapabilityGroupHistory)
 	}
 }
 

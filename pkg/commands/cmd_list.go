@@ -9,6 +9,7 @@ func listCommand() Definition {
 	return Definition{
 		Name:        "list",
 		Description: "List available options",
+		DirectOnly:  true,
 		SubCommands: []SubCommand{
 			{
 				Name:        "models",

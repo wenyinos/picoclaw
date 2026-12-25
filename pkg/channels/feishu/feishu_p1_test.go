@@ -3,11 +3,14 @@
 package feishu
 
 import (
+	"context"
 	"testing"
 
-	"github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
+	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
+	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/config"
 )
 
@@ -81,11 +84,99 @@ func TestFeishuMenuPanelCommandWhitelist(t *testing.T) {
 		if !isFeishuMenuPanelCommand(command) {
 			t.Fatalf("isFeishuMenuPanelCommand(%q) = false", command)
 		}
+		if !isFeishuMenuPanelCommandForChatType(command, "direct") {
+			t.Fatalf("isFeishuMenuPanelCommandForChatType(%q, direct) = false", command)
+		}
 	}
 	for _, command := range []string{"status", "/clear", "/shell rm -rf /", ""} {
 		if isFeishuMenuPanelCommand(command) {
 			t.Fatalf("isFeishuMenuPanelCommand(%q) = true", command)
 		}
+	}
+	for _, chatType := range []string{"group", ""} {
+		for _, command := range []string{"/session", "/workspace", "/model"} {
+			if isFeishuMenuPanelCommandForChatType(command, chatType) {
+				t.Fatalf("isFeishuMenuPanelCommandForChatType(%q, %q) = true", command, chatType)
+			}
+		}
+		for _, command := range []string{"/status", "/help", "/menu", "/m"} {
+			if !isFeishuMenuPanelCommandForChatType(command, chatType) {
+				t.Fatalf("isFeishuMenuPanelCommandForChatType(%q, %q) = false", command, chatType)
+			}
+		}
+	}
+}
+
+func TestHandleCardActionTriggerInheritsChatTypeAndChannelName(t *testing.T) {
+	msgBus := bus.NewMessageBus()
+	defer msgBus.Close()
+
+	cfg := &config.FeishuSettings{NativeCommandPanel: true}
+	ch := &FeishuChannel{
+		BaseChannel: channels.NewBaseChannel("feishu", cfg, msgBus, []string{"feishu_alt:u_1"}),
+		config:      cfg,
+	}
+	ch.SetName("feishu_alt")
+	ch.lastInbound.Store("oc_group", bus.InboundContext{ChatType: "group"})
+
+	makeMenuEvent := func(chatID, command string) *callback.CardActionTriggerEvent {
+		return &callback.CardActionTriggerEvent{
+			Event: &callback.CardActionTriggerRequest{
+				Operator: &callback.Operator{
+					UserID: strPtr("u_1"),
+					OpenID: "ou_1",
+				},
+				Action: &callback.CallBackAction{
+					Value: map[string]any{"command": command},
+				},
+				Context: &callback.Context{
+					OpenChatID:    chatID,
+					OpenMessageID: "om_menu_1",
+				},
+			},
+		}
+	}
+
+	// Group chat filters DirectOnly commands on click.
+	if _, err := ch.handleCardActionTrigger(context.Background(), makeMenuEvent("oc_group", "/model")); err != nil {
+		t.Fatalf("handleCardActionTrigger(/model, group) error = %v", err)
+	}
+	// Unknown chat (missing lastInbound) fails closed for DirectOnly commands.
+	if _, err := ch.handleCardActionTrigger(context.Background(), makeMenuEvent("oc_unknown", "/model")); err != nil {
+		t.Fatalf("handleCardActionTrigger(/model, unknown) error = %v", err)
+	}
+	// Allowed command in group inherits ChatType and uses c.Name().
+	if _, err := ch.handleCardActionTrigger(context.Background(), makeMenuEvent("oc_group", "/status")); err != nil {
+		t.Fatalf("handleCardActionTrigger(/status, group) error = %v", err)
+	}
+
+	select {
+	case msg := <-msgBus.InboundChan():
+		if msg.Channel != "feishu_alt" {
+			t.Fatalf("Channel = %q, want feishu_alt", msg.Channel)
+		}
+		if msg.Context.ChatType != "group" {
+			t.Fatalf("ChatType = %q, want group", msg.Context.ChatType)
+		}
+		if msg.Sender.Platform != "feishu_alt" || msg.Sender.CanonicalID != "feishu_alt:u_1" {
+			t.Fatalf("unexpected sender: %+v", msg.Sender)
+		}
+		if msg.Content != "/status" {
+			t.Fatalf("Content = %q, want /status", msg.Content)
+		}
+	default:
+		t.Fatal("expected /status menu action to be published")
+	}
+
+	// NativeCommandPanel disabled ignores menu callbacks.
+	ch.config.NativeCommandPanel = false
+	if _, err := ch.handleCardActionTrigger(context.Background(), makeMenuEvent("oc_group", "/status")); err != nil {
+		t.Fatalf("handleCardActionTrigger(disabled) error = %v", err)
+	}
+	select {
+	case msg := <-msgBus.InboundChan():
+		t.Fatalf("unexpected message when native_command_panel is disabled: %+v", msg)
+	default:
 	}
 }
 

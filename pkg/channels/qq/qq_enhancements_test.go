@@ -52,7 +52,7 @@ func TestQQMarkdownRejectionFallsBackToPlainText(t *testing.T) {
 	api := &scriptedGroupAPI{errs: []error{errors.New("markdown not allowed")}}
 	ch.api = api
 	ch.SetRunning(true)
-	ch.chatType.Store("group-1", "group")
+	ch.setChatKind("group-1", "group")
 
 	if _, err := ch.Send(context.Background(), bus.OutboundMessage{
 		ChatID:  "group-1",
@@ -82,7 +82,7 @@ func TestQQMarkdownFallbackSplitsLongText(t *testing.T) {
 	api := &scriptedGroupAPI{errs: []error{errors.New("rejected")}}
 	ch.api = api
 	ch.SetRunning(true)
-	ch.chatType.Store("group-1", "group")
+	ch.setChatKind("group-1", "group")
 
 	if _, err := ch.Send(context.Background(), bus.OutboundMessage{
 		ChatID:  "group-1",
@@ -112,7 +112,7 @@ func TestQQToolProgressThrottle(t *testing.T) {
 	api := &scriptedGroupAPI{}
 	ch.api = api
 	ch.SetRunning(true)
-	ch.chatType.Store("group-1", "group")
+	ch.setChatKind("group-1", "group")
 
 	feedback := func() bus.OutboundMessage {
 		return bus.OutboundMessage{
@@ -156,7 +156,7 @@ func TestQQToolProgressDisabledByDefault(t *testing.T) {
 	api := &scriptedGroupAPI{}
 	ch.api = api
 	ch.SetRunning(true)
-	ch.chatType.Store("group-1", "group")
+	ch.setChatKind("group-1", "group")
 
 	if _, err := ch.Send(context.Background(), bus.OutboundMessage{
 		ChatID:  "group-1",
@@ -180,6 +180,7 @@ func TestQQCapabilities(t *testing.T) {
 		channels.CapabilityVoice,
 		channels.CapabilityGroupHistory,
 		channels.CapabilityTyping,
+		channels.CapabilityApprovalButtons,
 	} {
 		if !got[want] {
 			t.Fatalf("capability %q missing from %v", want, got)

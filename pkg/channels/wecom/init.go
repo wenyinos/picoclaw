@@ -19,7 +19,15 @@ func init() {
 			if !ok {
 				return nil, channels.ErrSendFailed
 			}
-			return NewChannel(bc, c, b)
+			ch, err := NewChannel(bc, c, b)
+			if err != nil {
+				return nil, err
+			}
+			if channelName != "" && ch.Name() != channelName {
+				ch.SetName(channelName)
+				ch.routes = newReqIDStore(defaultReqIDStorePathFor(channelName))
+			}
+			return ch, nil
 		},
 	)
 }

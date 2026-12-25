@@ -80,9 +80,13 @@ func NewWeComAppChannel(
 		return nil, err
 	}
 
+	name := config.ChannelWeComApp
 	var allowFrom []string
 	opts := []channels.BaseChannelOption{}
 	if bc != nil {
+		if bcName := strings.TrimSpace(bc.Name()); bcName != "" {
+			name = bcName
+		}
 		allowFrom = bc.AllowFrom
 		if bc.ReasoningChannelID != "" {
 			opts = append(opts, channels.WithReasoningChannelID(bc.ReasoningChannelID))
@@ -90,7 +94,7 @@ func NewWeComAppChannel(
 	}
 
 	ch := &WeComAppChannel{
-		BaseChannel: channels.NewBaseChannel("wecom_app", settings, messageBus, allowFrom, opts...),
+		BaseChannel: channels.NewBaseChannel(name, settings, messageBus, allowFrom, opts...),
 		config:      settings,
 		api:         api,
 		ctx:         context.Background(),
@@ -98,8 +102,6 @@ func NewWeComAppChannel(
 	ch.SetOwner(ch)
 	return ch, nil
 }
-
-func (c *WeComAppChannel) Name() string { return "wecom_app" }
 
 func (c *WeComAppChannel) Start(ctx context.Context) error {
 	if c.IsRunning() {

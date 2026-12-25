@@ -9,6 +9,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/grouphistory"
 )
 
 func newTestDingTalkChannel(
@@ -140,5 +141,91 @@ func TestStripLeadingAtMentions(t *testing.T) {
 				t.Fatalf("stripLeadingAtMentions(%q)=%q want=%q", tt.input, got, tt.wantOut)
 			}
 		})
+	}
+}
+
+func TestOnChatBotMessageReceived_GroupHistoryCapturedAndDisallowedSkipped(t *testing.T) {
+	store, err := grouphistory.Open(grouphistory.Options{Root: t.TempDir()})
+	if err != nil {
+		t.Fatalf("open grouphistory: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+	grouphistory.SetDefault(store)
+	t.Cleanup(func() { grouphistory.SetDefault(nil) })
+
+	bc := &config.Channel{
+		Type:         config.ChannelDingTalk,
+		Enabled:      true,
+		AllowFrom:    config.FlexibleStringSlice{"staff-allowed"},
+		GroupTrigger: config.GroupTriggerConfig{MentionOnly: true},
+	}
+	ch, msgBus := newTestDingTalkChannel(t, config.DingTalkSettings{}, bc)
+
+	// Disallowed sender must be ignored before group trigger or history capture.
+	if _, err := ch.onChatBotMessageReceived(context.Background(), &chatbot.BotCallbackDataModel{
+		MsgId:            "msg-stranger",
+		Text:             chatbot.BotCallbackDataTextModel{Content: "unauthorized note"},
+		SenderStaffId:    "staff-stranger",
+		SenderNick:       "Stranger",
+		ConversationType: "2",
+		ConversationId:   "group-hist",
+		SessionWebhook:   "https://example.com/webhook-stranger",
+	}); err != nil {
+		t.Fatalf("stranger handler error: %v", err)
+	}
+
+	// Allowed sender without mention returns early but records group history.
+	if _, err := ch.onChatBotMessageReceived(context.Background(), &chatbot.BotCallbackDataModel{
+		MsgId:            "msg-passive",
+		Text:             chatbot.BotCallbackDataTextModel{Content: "passive chat"},
+		SenderStaffId:    "staff-allowed",
+		SenderNick:       "Alice",
+		ConversationType: "2",
+		ConversationId:   "group-hist",
+		SessionWebhook:   "https://example.com/webhook-passive",
+	}); err != nil {
+		t.Fatalf("passive handler error: %v", err)
+	}
+
+	select {
+	case msg := <-msgBus.InboundChan():
+		t.Fatalf("unexpected inbound message before mention: %+v", msg)
+	default:
+	}
+	if _, ok := ch.sessionWebhooks.Load("group-hist"); ok {
+		t.Fatal("webhook must not be cached for filtered or unauthorized group messages")
+	}
+
+	res, err := store.Query("dingtalk", "", "group-hist", grouphistory.Query{Kind: "messages", Limit: 10})
+	if err != nil {
+		t.Fatalf("query grouphistory: %v", err)
+	}
+	if len(res.Messages) != 1 || res.Messages[0].Text != "passive chat" {
+		t.Fatalf("group history messages = %+v, want only passive chat", res.Messages)
+	}
+
+	// Mentioned allowed sender propagates MessageID and Channel.
+	if _, err := ch.onChatBotMessageReceived(context.Background(), &chatbot.BotCallbackDataModel{
+		MsgId:            "msg-active",
+		Text:             chatbot.BotCallbackDataTextModel{Content: "@bot ping"},
+		SenderStaffId:    "staff-allowed",
+		SenderNick:       "Alice",
+		ConversationType: "2",
+		ConversationId:   "group-hist",
+		SessionWebhook:   "https://example.com/webhook-active",
+		IsInAtList:       true,
+	}); err != nil {
+		t.Fatalf("active handler error: %v", err)
+	}
+
+	inbound := mustReceiveInbound(t, msgBus)
+	if inbound.Channel != ch.Name() {
+		t.Fatalf("inbound.Channel = %q, want %q", inbound.Channel, ch.Name())
+	}
+	if inbound.MessageID != "msg-active" {
+		t.Fatalf("inbound.MessageID = %q, want msg-active", inbound.MessageID)
+	}
+	if inbound.Content != "ping" {
+		t.Fatalf("inbound.Content = %q, want ping", inbound.Content)
 	}
 }
