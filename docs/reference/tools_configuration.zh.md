@@ -72,7 +72,7 @@ Web 工具用于网页搜索和抓取。
 
 ### DeepSeek 搜索
 
-使用 [DeepSeek 搜索 API](https://api-docs.deepseek.com/zh-cn/guides/search/)，以 Bearer Token 认证；`count` 范围为 1–50。
+使用 [DeepSeek 搜索 API](https://api-docs.deepseek.com/zh-cn/guides/search/)，以 Bearer Token 认证；`count` 范围为 1–50。它支持文本搜索以及图片搜索（`text_to_image` 以文搜图、`image_to_image` 以图搜图）；同一份 `tools.web.deepseek_search` 配置同时供 `web_search` 与 `send_image` 使用。
 
 | 配置项        | 类型   | 默认值                                      | 描述                     |
 |---------------|--------|---------------------------------------------|--------------------------|
@@ -131,7 +131,7 @@ Web 工具用于网页搜索和抓取。
 
 ### SerpAPI
 
-SerpAPI 同时支持网页搜索（Google 引擎）和图片搜索（Google Images）。配置 API Key 前默认关闭。
+SerpAPI 同时支持网页搜索（Google 引擎）和图片搜索（Google Images）。配置 API Key 前默认关闭。SerpAPI 仅用于文本图片搜索；以图搜图由 DeepSeek 搜索提供。
 
 | 配置项 | 类型 | 默认值 | 描述 |
 |--------|------|--------|------|
@@ -177,13 +177,14 @@ web:
 
 ### `send_image`
 
-`send_image` 处理明确的图片请求，例如“发个图片”“来张猫图”“发个表情包”。它在 auto 模式下搜索 Tavily 和/或 SerpAPI 图片结果，把第一张可用位图下载到 `<workspace>/media/`，登记到媒体存储，并作为当前会话的回复发送。两个 Provider 都配置时，每次请求随机决定先试哪个；先试的失败或没有可下载图片时，再回退到另一个。工具默认启用。
+`send_image` 处理明确的图片请求，例如“发个图片”“来张猫图”“发个表情包”，也支持以图搜图。它在 auto 模式下搜索 Tavily、SerpAPI 和/或 DeepSeek 搜索的图片结果，把第一张可用位图下载到 `<workspace>/media/`，登记到媒体存储，并作为当前会话的回复发送。配置多个 Provider 时，每次请求随机决定先试哪个；先试的失败或没有可下载图片时，再回退到另一个。工具默认启用。
 
 | 配置项 | 类型 | 默认值 | 描述 |
 |--------|------|--------|------|
 | `tools.send_image.enabled` | bool | `true` | 启用图片搜索/发送工具 |
 
-- 查询模式与 `web_search` 共用 `tools.web.tavily` 和 `tools.web.serpapi`，不要再配置图片专用 Key；至少启用其中一个 Provider 并填写 API Key。直接传入 `url` 时不需要搜索。
+- 查询模式与 `web_search` 共用 `tools.web.tavily`、`tools.web.serpapi` 和 `tools.web.deepseek_search`，不要再配置图片专用 Key；至少启用其中一个 Provider 并填写凭证。直接传入 `url` 时不需要搜索。
+- 以图搜图使用 `image` 参数，且仅支持 DeepSeek 搜索（`image_to_image`）。`image` 接受公网 `http(s)` 图片 URL、`media://` 引用或 workspace 内本地图片路径；本地图片以标准 Base64（不带 `data:` 前缀）提交，路径权限沿用 `load_image` 的 `restrict_to_workspace` / `allow_read_paths`（包含入站媒体临时目录）。DeepSeek 接受 JPEG、PNG、GIF、WebP，单张最大 32 MiB（同时受 agent `max_media_size` 限制），单边 10–8192 px；可选 `query` 作为辅助检索文本。`url` 与 `image` 互斥，`kind="sticker"` 不能与 `image` 同时使用。
 - `kind="sticker"` 会给查询追加表情包提示；GIF/WebP 候选排在前面，但最终以最先成功下载的图片为准。表情包仍然是普通图片文件；当前没有原生表情消息 API 或内置表情包库。
 - 最多同时下载 5 张候选图片；单张超时 10 秒，整体调用上限仍为 60 秒。
 - 只接受 JPEG、PNG、GIF、静态 WebP、BMP，拒绝 SVG 与动画 WebP（搜索下载时自动回退其他候选）。静态 WebP/BMP 解码基于 `golang.org/x/image`；BMP 送入模型前强制转码为 JPEG；默认上限为 agent 的 `max_media_size`（20 MB）。

@@ -26,6 +26,10 @@ var (
 		`(?i)(?:不要|不用|不需要|别|无需|不想)(?:再|给我|帮我)?(?:生成|画|绘制|创作|制作)?(?:个|张|一张|点|些)?(?:图片|照片|相片|插画|海报|壁纸|图)|` +
 			`(?:no|don't|do not)\s+(?:generate|draw|create|paint).{0,16}(?:images?|pictures?|photos?|drawings?)`,
 	)
+	imageSearchPositivePattern = regexp.MustCompile(
+		`(?i)(?:以图搜图|搜同款|找同款|搜相似图|找相似图|搜一下这张图|搜这张图|找这张图|` +
+			`search\s+by\s+(?:this\s+|the\s+)?image|reverse\s+image\s+search)`,
+	)
 	imageReplyNegativePattern = regexp.MustCompile(
 		`(?i)(?:不要|不用|不需要|别|无需|不想)(?:再|给我|帮我)?(?:发|来|给|整)?(?:个|张|一张|点|些)?(?:图片|照片|相片|表情包|表情|图|照)|` +
 			`(?:描述|分析|识别).{0,8}(?:图片|照片|相片|图)|` +
@@ -151,12 +155,34 @@ var imageReplyNegativePhrases = []string{
 	"what is in the image",
 }
 
+// imageSearchRequested reports whether the current message asks to search by
+// an existing image. It runs before generic negative phrases so messages such
+// as "搜一下这张图" are not mistaken for image-analysis requests.
+func imageSearchRequested(text string) bool {
+	for _, phrase := range []string{
+		"不要以图搜图",
+		"别以图搜图",
+		"不用以图搜图",
+		"不需要以图搜图",
+		"不要搜同款",
+		"别搜同款",
+	} {
+		if strings.Contains(text, phrase) {
+			return false
+		}
+	}
+	return imageSearchPositivePattern.MatchString(text)
+}
+
 // imageReplyRequested reports whether the current user message explicitly asks
 // for an image or sticker. Negative instructions win over request phrases.
 func imageReplyRequested(message string) bool {
 	text := strings.ToLower(strings.TrimSpace(message))
 	if text == "" {
 		return false
+	}
+	if imageSearchRequested(text) {
+		return true
 	}
 	for _, phrase := range imageReplyNegativePhrases {
 		if strings.Contains(text, phrase) {
@@ -184,10 +210,12 @@ func imageReplyPromptPart() PromptPart {
 			Name: "image.reply",
 		},
 		Title: "Image reply requested",
-		Content: "The user's current message asks for an image or sticker. " +
-			"Call the `send_image` tool with a short, concrete `query` describing the subject or mood, " +
+		Content: "The user's current message asks for an image, sticker, or image search. " +
+			"If the message includes an image path tag such as [image:/path] and asks to find the same, similar, or source image (以图搜图/搜同款), " +
+			"call `send_image` with that path in `image`; `query` may add a short description. " +
+			"Otherwise call `send_image` with a short, concrete `query` describing the subject or mood, " +
 			"and set `kind` to \"sticker\" for 表情包, meme, or sticker requests. " +
-			"The tool searches the web and downloads the image before sending it. " +
+			"The tool searches or uses the image and downloads the result before sending it. " +
 			"The image is the reply: do not call `send_file` and do not send a separate text reply. " +
 			"If `send_image` fails, explain briefly in text instead.",
 		Stable: false,

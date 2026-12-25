@@ -339,6 +339,16 @@ func registerSharedTools(
 					cfg.Tools.Web.SerpAPI.MaxResults,
 					cfg.Tools.Web.Enabled && cfg.Tools.Web.SerpAPI.Enabled,
 				)
+				sendImageTool.SetDeepSeekSearch(
+					cfg.Tools.Web.DeepSeekSearch.APIKey.String(),
+					cfg.Tools.Web.DeepSeekSearch.BaseURL,
+					cfg.Tools.Web.DeepSeekSearch.MaxResults,
+					cfg.Tools.Web.Enabled && cfg.Tools.Web.DeepSeekSearch.Enabled,
+				)
+				sendImageTool.SetReadPathPolicy(
+					cfg.Agents.Defaults.RestrictToWorkspace,
+					allowReadPaths,
+				)
 				sendImageTool.SetChannelGate(al.imageChannelGate)
 				agent.Tools.Register(sendImageTool)
 			}

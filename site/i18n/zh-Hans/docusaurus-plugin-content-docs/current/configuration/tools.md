@@ -64,7 +64,7 @@ title: 工具配置
 
 ### DeepSeek 搜索
 
-DeepSeek 搜索使用 [DeepSeek 搜索 API](https://api-docs.deepseek.com/zh-cn/guides/search/)，以 Bearer API Key 认证；`count` 范围为 1–50。
+DeepSeek 搜索使用 [DeepSeek 搜索 API](https://api-docs.deepseek.com/zh-cn/guides/search/)，以 Bearer API Key 认证；`count` 范围为 1–50。它支持文本搜索以及图片搜索（`text_to_image` 以文搜图、`image_to_image` 以图搜图）；同一份 `tools.web.deepseek_search` 配置同时供 `web_search` 与 `send_image` 使用。
 
 | 配置项 | 类型 | 默认值 | 说明 |
 |--------|------|--------|------|
@@ -123,7 +123,7 @@ DeepSeek 搜索使用 [DeepSeek 搜索 API](https://api-docs.deepseek.com/zh-cn/
 
 ### SerpAPI
 
-SerpAPI 同时支持网页搜索（Google 引擎）和图片搜索（Google Images），需要 SerpAPI Key。
+SerpAPI 同时支持网页搜索（Google 引擎）和图片搜索（Google Images），需要 SerpAPI Key。SerpAPI 仅用于文本图片搜索；以图搜图由 DeepSeek 搜索提供。
 
 | 配置项 | 类型 | 默认值 | 说明 |
 |--------|------|--------|------|
@@ -666,7 +666,7 @@ MCP 工具以 `mcp_<服务器名>_<工具名>` 的命名格式注册，与内置
 
 ### 发送图片（send_image）
 
-`send_image` 工具处理明确的图片或表情包请求，例如“发个图片”“发个表情包”。在 auto 模式下，它会搜索 Tavily 和/或 SerpAPI 图片结果，把第一张可用图片下载到 `<workspace>/media/`，并发送到当前聊天。两个 Provider 都配置时，每次请求随机决定先试哪个，失败后回退到另一个。
+`send_image` 工具处理明确的图片或表情包请求，例如“发个图片”“发个表情包”，也支持以图搜图。在 auto 模式下，它会搜索 Tavily、SerpAPI 和/或 DeepSeek 搜索的图片结果，把第一张可用图片下载到 `<workspace>/media/`，并发送到当前聊天。配置多个 Provider 时，每次请求随机决定先试哪个，失败后回退到其他 Provider。
 
 | 配置项 | 类型 | 默认值 | 说明 |
 |--------|------|--------|------|
@@ -682,7 +682,7 @@ MCP 工具以 `mcp_<服务器名>_<工具名>` 的命名格式注册，与内置
 }
 ```
 
-查询模式与 `web_search` 共用 `tools.web.tavily` 和 `tools.web.serpapi`，不要再配置图片专用 Key；至少启用其中一个 Provider 并填写 API Key。直接传入 `url` 时不需要搜索。`kind="sticker"` 会追加表情包提示并把 GIF/WebP 候选排在前面，但最终以最先成功下载的图片为准。最多同时下载 5 张候选图，单张超时 10 秒。只接受 JPEG、PNG、GIF、静态 WebP、BMP，拒绝 SVG 与动画 WebP（搜索下载时自动回退其他候选）。下载的 `send-image-*` 文件保存在 workspace，由 `tools.media_cleanup` 定时任务清理（默认最大保留 30 分钟，每 5 分钟扫描一次）。
+查询模式与 `web_search` 共用 `tools.web.tavily`、`tools.web.serpapi` 和 `tools.web.deepseek_search`，不要再配置图片专用 Key；至少启用其中一个 Provider 并填写凭证。直接传入 `url` 时不需要搜索。以图搜图使用 `image` 参数，且仅支持 DeepSeek 搜索（`image_to_image`）；`image` 接受公网 `http(s)` URL、`media://` 引用或 workspace 内本地图片路径，本地图片以 Base64 提交，路径权限沿用 `load_image` 的 `restrict_to_workspace` / `allow_read_paths`（包含入站媒体临时目录）。DeepSeek 接受 JPEG、PNG、GIF、WebP，单张最大 32 MiB（同时受 agent `max_media_size` 限制），单边 10–8192 px；`query` 为可选辅助文本。`url` 与 `image` 互斥，`kind="sticker"` 不能与 `image` 同时使用。`kind="sticker"` 会追加表情包提示并把 GIF/WebP 候选排在前面，但最终以最先成功下载的图片为准。最多同时下载 5 张候选图，单张超时 10 秒。只接受 JPEG、PNG、GIF、静态 WebP、BMP，拒绝 SVG 与动画 WebP（搜索下载时自动回退其他候选）。下载的 `send-image-*` 文件保存在 workspace，由 `tools.media_cleanup` 定时任务清理（默认最大保留 30 分钟，每 5 分钟扫描一次）。
 
 ### 搜索文件（search_files）
 

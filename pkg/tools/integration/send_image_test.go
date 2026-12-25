@@ -3,6 +3,7 @@ package integrationtools
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -22,7 +23,12 @@ import (
 
 func encodeTestImage(t *testing.T, format string) []byte {
 	t.Helper()
-	img := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	return encodeTestImageSize(t, format, 2, 2)
+}
+
+func encodeTestImageSize(t *testing.T, format string, width, height int) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, width, height))
 	var buf bytes.Buffer
 	var err error
 	switch format {
@@ -535,5 +541,244 @@ func TestStickerSearchQuery(t *testing.T) {
 	}
 	if got := stickerSearchQuery("happy cat"); got != "happy cat sticker" {
 		t.Fatalf("stickerSearchQuery() = %q", got)
+	}
+}
+
+func TestSendImageToolDeepSeekTextToImage(t *testing.T) {
+	t.Parallel()
+	workspace := t.TempDir()
+	pngData := encodeTestImage(t, "png")
+
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/result.png" {
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(pngData)
+			return
+		}
+		if r.Method != http.MethodPost {
+			t.Errorf("method = %s, want POST", r.Method)
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer deepseek-key" {
+			t.Errorf("Authorization = %q", got)
+		}
+		var payload map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Errorf("decode payload: %v", err)
+			return
+		}
+		if payload["type"] != "text_to_image" {
+			t.Errorf("type = %v, want text_to_image", payload["type"])
+		}
+		if payload["query"] != "cat" {
+			t.Errorf("query = %v, want cat", payload["query"])
+		}
+		fmt.Fprintf(
+			w,
+			`{"type":"text_to_image","results":[{"image":{"url":"%s/result.png"},"rerank_score":2.1}]}`,
+			server.URL,
+		)
+	}))
+	defer server.Close()
+
+	tool, _ := newSendImageTestTool(t, workspace, 1<<20)
+	tool.client = server.Client()
+	tool.SetDeepSeekSearch("deepseek-key", server.URL, 10, true)
+
+	result := tool.Execute(
+		WithToolContext(context.Background(), "telegram", "chat-1"),
+		map[string]any{"query": "cat"},
+	)
+	if result.IsError {
+		t.Fatalf("Execute() error = %v", result.Err)
+	}
+	if len(result.Media) != 1 {
+		t.Fatalf("media refs = %#v, want 1", result.Media)
+	}
+}
+
+func TestSendImageToolDeepSeekReverseLocalImage(t *testing.T) {
+	t.Parallel()
+	workspace := t.TempDir()
+	pngData := encodeTestImage(t, "png")
+	inputData := encodeTestImageSize(t, "png", 16, 16)
+	inputPath := filepath.Join(workspace, "input.png")
+	if err := os.WriteFile(inputPath, inputData, 0o600); err != nil {
+		t.Fatalf("write input image: %v", err)
+	}
+
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/result.png" {
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(pngData)
+			return
+		}
+		var payload map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Errorf("decode payload: %v", err)
+			return
+		}
+		if payload["type"] != "image_to_image" {
+			t.Errorf("type = %v, want image_to_image", payload["type"])
+		}
+		imagePayload, ok := payload["image"].(map[string]any)
+		if !ok {
+			t.Errorf("image payload = %#v", payload["image"])
+			return
+		}
+		encoded, _ := imagePayload["base64"].(string)
+		if encoded == "" {
+			t.Errorf("image.base64 is empty")
+			return
+		}
+		if _, ok := imagePayload["url"]; ok {
+			t.Errorf("image.url should not be set for a local image")
+		}
+		decoded, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil {
+			t.Errorf("decode base64: %v", err)
+		} else if detectImageMIME(decoded) != "image/png" {
+			t.Errorf("decoded image MIME = %q, want image/png", detectImageMIME(decoded))
+		}
+		fmt.Fprintf(
+			w,
+			`{"type":"image_to_image","results":[{"image":{"url":"%s/result.png"},"rerank_score":2.2}]}`,
+			server.URL,
+		)
+	}))
+	defer server.Close()
+
+	tool, _ := newSendImageTestTool(t, workspace, 1<<20)
+	tool.client = server.Client()
+	tool.SetDeepSeekSearch("deepseek-key", server.URL, 10, true)
+
+	result := tool.Execute(
+		WithToolContext(context.Background(), "telegram", "chat-1"),
+		map[string]any{"image": inputPath, "query": "similar cat"},
+	)
+	if result.IsError {
+		t.Fatalf("Execute() error = %v", result.Err)
+	}
+	if len(result.Media) != 1 {
+		t.Fatalf("media refs = %#v, want 1", result.Media)
+	}
+}
+
+func TestSendImageToolDeepSeekReverseImageURL(t *testing.T) {
+	t.Parallel()
+	workspace := t.TempDir()
+	pngData := encodeTestImage(t, "png")
+
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/result.png" {
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(pngData)
+			return
+		}
+		var payload map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Errorf("decode payload: %v", err)
+			return
+		}
+		if payload["type"] != "image_to_image" {
+			t.Errorf("type = %v, want image_to_image", payload["type"])
+		}
+		imagePayload, ok := payload["image"].(map[string]any)
+		if !ok {
+			t.Errorf("image payload = %#v", payload["image"])
+			return
+		}
+		if imagePayload["url"] != "https://example.com/query.png" {
+			t.Errorf("image.url = %v", imagePayload["url"])
+		}
+		fmt.Fprintf(
+			w,
+			`{"type":"image_to_image","results":[{"image":{"url":"%s/result.png"},"rerank_score":2.3}]}`,
+			server.URL,
+		)
+	}))
+	defer server.Close()
+
+	tool, _ := newSendImageTestTool(t, workspace, 1<<20)
+	tool.client = server.Client()
+	tool.SetDeepSeekSearch("deepseek-key", server.URL, 10, true)
+
+	result := tool.Execute(
+		WithToolContext(context.Background(), "telegram", "chat-1"),
+		map[string]any{"image": "https://example.com/query.png", "query": "similar"},
+	)
+	if result.IsError {
+		t.Fatalf("Execute() error = %v", result.Err)
+	}
+	if len(result.Media) != 1 {
+		t.Fatalf("media refs = %#v, want 1", result.Media)
+	}
+}
+
+func TestSendImageToolReverseImageRequiresDeepSeek(t *testing.T) {
+	t.Parallel()
+	tool, _ := newSendImageTestTool(t, t.TempDir(), 1<<20)
+
+	result := tool.Execute(
+		WithToolContext(context.Background(), "telegram", "chat-1"),
+		map[string]any{"image": "https://example.com/query.png"},
+	)
+	if !result.IsError || !strings.Contains(result.ForLLM, "DeepSeek") {
+		t.Fatalf("result = %#v, want DeepSeek requirement error", result)
+	}
+}
+
+func TestSendImageToolRejectsURLAndImage(t *testing.T) {
+	t.Parallel()
+	tool, _ := newSendImageTestTool(t, t.TempDir(), 1<<20)
+
+	result := tool.Execute(
+		WithToolContext(context.Background(), "telegram", "chat-1"),
+		map[string]any{
+			"url":   "https://example.com/a.png",
+			"image": "https://example.com/b.png",
+		},
+	)
+	if !result.IsError || !strings.Contains(result.ForLLM, "mutually exclusive") {
+		t.Fatalf("result = %#v, want mutual exclusion error", result)
+	}
+}
+
+func TestSendImageToolRejectsStickerWithReverseImage(t *testing.T) {
+	t.Parallel()
+	tool, _ := newSendImageTestTool(t, t.TempDir(), 1<<20)
+	tool.SetDeepSeekSearch("deepseek-key", "https://example.com", 10, true)
+
+	result := tool.Execute(
+		WithToolContext(context.Background(), "telegram", "chat-1"),
+		map[string]any{"image": "https://example.com/query.png", "kind": "sticker"},
+	)
+	if !result.IsError || !strings.Contains(result.ForLLM, "kind=sticker") {
+		t.Fatalf("result = %#v, want sticker rejection", result)
+	}
+}
+
+func TestSendImageToolDeepSeekReverseRejectsOutsidePath(t *testing.T) {
+	t.Parallel()
+	workspace := t.TempDir()
+	outside := t.TempDir()
+	pngData := encodeTestImage(t, "png")
+	outsidePath := filepath.Join(outside, "outside.png")
+	if err := os.WriteFile(outsidePath, pngData, 0o600); err != nil {
+		t.Fatalf("write outside image: %v", err)
+	}
+
+	tool, _ := newSendImageTestTool(t, workspace, 1<<20)
+	tool.SetDeepSeekSearch("deepseek-key", "https://example.com", 10, true)
+	tool.SetReadPathPolicy(true, nil)
+
+	result := tool.Execute(
+		WithToolContext(context.Background(), "telegram", "chat-1"),
+		map[string]any{"image": outsidePath},
+	)
+	if !result.IsError || !strings.Contains(result.ForLLM, "invalid image path") {
+		t.Fatalf("result = %#v, want invalid image path error", result)
 	}
 }

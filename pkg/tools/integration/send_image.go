@@ -3,6 +3,7 @@ package integrationtools
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,18 +25,24 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/media"
+	fstools "github.com/sipeed/picoclaw/pkg/tools/fs"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
 const (
-	tavilyImageSearchEndpoint  = "https://api.tavily.com/search"
-	serpAPIImageSearchEndpoint = "https://serpapi.com/search.json"
-	imageSearchTimeout         = 20 * time.Second
-	imageDownloadTimeout       = 10 * time.Second
-	imageSendTimeout           = 60 * time.Second
-	imageSearchMaxBytes        = 2 << 20
-	imageSearchMaxResults      = 20
-	imageDownloadAttempts      = 5
+	tavilyImageSearchEndpoint   = "https://api.tavily.com/search"
+	serpAPIImageSearchEndpoint  = "https://serpapi.com/search.json"
+	deepSeekImageSearchEndpoint = "https://api.deepseek.com/v1/tools/search"
+	imageSearchTimeout          = 20 * time.Second
+	deepSeekImageSearchTimeout  = 45 * time.Second
+	imageDownloadTimeout        = 10 * time.Second
+	imageSendTimeout            = 60 * time.Second
+	imageSearchMaxBytes         = 2 << 20
+	imageSearchMaxResults       = 20
+	imageDownloadAttempts       = 5
+	deepSeekMaxImageBytes       = 32 << 20
+	deepSeekMaxImageDimension   = 8192
+	deepSeekMinImageDimension   = 10
 )
 
 var reUnsafeImageName = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
@@ -44,20 +51,26 @@ var reUnsafeImageName = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 // cache, and sends it to the active chat. It owns all downloaded files through
 // the MediaStore cleanup policy so the periodic media cleaner can remove them.
 type SendImageTool struct {
-	workspace         string
-	maxFileSize       int
-	mediaStore        media.MediaStore
-	channelGate       func(channel string) error
-	client            *http.Client
-	tavilyEndpoint    string
-	tavilyKeys        []string
-	tavilyKeyPool     *APIKeyPool
-	tavilyEnabled     bool
-	serpAPIEndpoint   string
-	serpAPIKey        string
-	serpAPIMaxResults int
-	serpAPIEnabled    bool
-	allowPrivate      bool
+	workspace           string
+	maxFileSize         int
+	mediaStore          media.MediaStore
+	channelGate         func(channel string) error
+	client              *http.Client
+	tavilyEndpoint      string
+	tavilyKeys          []string
+	tavilyKeyPool       *APIKeyPool
+	tavilyEnabled       bool
+	serpAPIEndpoint     string
+	serpAPIKey          string
+	serpAPIMaxResults   int
+	serpAPIEnabled      bool
+	deepSeekEndpoint    string
+	deepSeekAPIKey      string
+	deepSeekMaxResults  int
+	deepSeekEnabled     bool
+	restrictToWorkspace bool
+	allowReadPaths      []*regexp.Regexp
+	allowPrivate        bool
 }
 
 type imageSearchProvider struct {
@@ -85,12 +98,14 @@ func NewSendImageTool(
 		return nil, fmt.Errorf("send_image: create HTTP client: %w", err)
 	}
 	return &SendImageTool{
-		workspace:       workspace,
-		maxFileSize:     maxFileSize,
-		mediaStore:      store,
-		client:          client,
-		tavilyEndpoint:  tavilyImageSearchEndpoint,
-		serpAPIEndpoint: serpAPIImageSearchEndpoint,
+		workspace:           workspace,
+		maxFileSize:         maxFileSize,
+		mediaStore:          store,
+		client:              client,
+		tavilyEndpoint:      tavilyImageSearchEndpoint,
+		serpAPIEndpoint:     serpAPIImageSearchEndpoint,
+		deepSeekEndpoint:    deepSeekImageSearchEndpoint,
+		restrictToWorkspace: true,
 	}, nil
 }
 
@@ -98,12 +113,16 @@ func (t *SendImageTool) Name() string { return "send_image" }
 
 func (t *SendImageTool) Description() string {
 	return "Search for an image and send it as the reply. " +
-		"Use this tool when the user asks you to send a picture, photo, meme, or sticker (表情包). " +
-		"Provide a short, concrete search query; set kind to \"sticker\" for 表情包/meme requests. " +
+		"Use this tool when the user asks you to send a picture, photo, meme, or sticker (表情包), " +
+		"or asks to search by an image (以图搜图/搜同款). " +
+		"Provide a short, concrete search query for a text image search; set kind to \"sticker\" for 表情包/meme requests. " +
+		"To search by an existing image, pass its public http(s) URL, media:// reference, or local image path in image; " +
+		"query may be used as optional auxiliary text. " +
 		"The tool searches the web, downloads the image into the workspace media cache, and sends it to the active chat. " +
 		"The image is the entire reply; do not also send a separate text reply. " +
-		"Image search automatically uses Tavily and/or SerpAPI when configured; any image source is acceptable. " +
-		"If the user gives a direct image URL, pass it in url instead of query."
+		"Text image search automatically uses Tavily, SerpAPI, and/or DeepSeek Search when configured; " +
+		"reverse image search requires DeepSeek Search. " +
+		"If the user gives a direct image URL to send as-is, pass it in url instead of query or image."
 }
 
 func (t *SendImageTool) Parameters() map[string]any {
@@ -112,16 +131,20 @@ func (t *SendImageTool) Parameters() map[string]any {
 		"properties": map[string]any{
 			"query": map[string]any{
 				"type":        "string",
-				"description": "Short image search query describing the desired subject and style, for example '橘猫 窗边' or '开心 表情包'. Required unless url is provided.",
+				"description": "Short image search query describing the desired subject and style, for example '橘猫 窗边' or '开心 表情包'. Required for text search unless image or url is provided. In reverse image search, optional auxiliary text.",
+			},
+			"image": map[string]any{
+				"type":        "string",
+				"description": "Optional image URL (http/https), media:// reference, or workspace-local image file path used to search by image (reverse image search / 以图搜图). Requires DeepSeek Search. Do not combine with url.",
 			},
 			"kind": map[string]any{
 				"type":        "string",
 				"enum":        []string{"image", "sticker"},
-				"description": "Use \"sticker\" for 表情包/meme/sticker requests; defaults to \"image\".",
+				"description": "Use \"sticker\" for 表情包/meme/sticker text searches; defaults to \"image\". Not used with image.",
 			},
 			"url": map[string]any{
 				"type":        "string",
-				"description": "Optional direct http(s) image URL. When set, search is skipped and query is ignored.",
+				"description": "Optional direct http(s) image URL. When set, the image is downloaded and sent as-is; search is skipped. Do not combine with image.",
 			},
 			"filename": map[string]any{
 				"type":        "string",
@@ -164,6 +187,28 @@ func (t *SendImageTool) SetSerpAPISearch(key, endpoint string, maxResults int, e
 	t.serpAPIEnabled = enabled && t.serpAPIKey != ""
 }
 
+// SetDeepSeekSearch configures the DeepSeek Search provider for text image
+// search (text_to_image) and reverse image search (image_to_image).
+func (t *SendImageTool) SetDeepSeekSearch(apiKey, endpoint string, maxResults int, enabled bool) {
+	t.deepSeekAPIKey = strings.TrimSpace(apiKey)
+	t.deepSeekEndpoint = strings.TrimSpace(endpoint)
+	if t.deepSeekEndpoint == "" {
+		t.deepSeekEndpoint = deepSeekImageSearchEndpoint
+	}
+	t.deepSeekMaxResults = maxResults
+	t.deepSeekEnabled = enabled && t.deepSeekAPIKey != ""
+}
+
+// SetReadPathPolicy configures local image access for reverse image search.
+// It mirrors load_image: relative paths resolve from workspace and, when
+// restrict is true, paths outside the workspace are rejected unless covered
+// by allowPaths (the inbound media temp directory is always included by the
+// agent).
+func (t *SendImageTool) SetReadPathPolicy(restrict bool, allowPaths []*regexp.Regexp) {
+	t.restrictToWorkspace = restrict
+	t.allowReadPaths = allowPaths
+}
+
 func (t *SendImageTool) Execute(ctx context.Context, args map[string]any) *ToolResult {
 	if t.mediaStore == nil {
 		return ErrorResult("media store not configured")
@@ -188,6 +233,7 @@ func (t *SendImageTool) Execute(ctx context.Context, args map[string]any) *ToolR
 
 	query := strings.TrimSpace(stringArg(args, "query"))
 	directURL := strings.TrimSpace(stringArg(args, "url"))
+	imageInput := strings.TrimSpace(stringArg(args, "image"))
 	kind := strings.ToLower(strings.TrimSpace(stringArg(args, "kind")))
 	if kind == "" {
 		kind = "image"
@@ -195,8 +241,14 @@ func (t *SendImageTool) Execute(ctx context.Context, args map[string]any) *ToolR
 	if kind != "image" && kind != "sticker" {
 		return ErrorResult("kind must be image or sticker")
 	}
-	if query == "" && directURL == "" {
-		return ErrorResult("query or url is required")
+	if directURL != "" && imageInput != "" {
+		return ErrorResult("url and image are mutually exclusive")
+	}
+	if imageInput != "" && kind == "sticker" {
+		return ErrorResult("kind=sticker cannot be used with image (reverse image search)")
+	}
+	if query == "" && directURL == "" && imageInput == "" {
+		return ErrorResult("query, image, or url is required")
 	}
 
 	dir := media.WorkspaceMediaDir(t.workspace)
@@ -217,6 +269,18 @@ func (t *SendImageTool) Execute(ctx context.Context, args map[string]any) *ToolR
 			return result
 		}
 		lastErr = err
+	} else if imageInput != "" {
+		results, err := t.searchDeepSeekReverseImage(sendCtx, imageInput, query, imageSearchMaxResults)
+		if err != nil {
+			return ErrorResult("failed to search by image: " + err.Error()).WithError(err)
+		}
+		result, err := t.downloadAndSend(
+			sendCtx, results, dir, filename, channel, chatID,
+		)
+		if result != nil {
+			return result
+		}
+		lastErr = err
 	} else {
 		if kind == "sticker" {
 			query = stickerSearchQuery(query)
@@ -224,7 +288,7 @@ func (t *SendImageTool) Execute(ctx context.Context, args map[string]any) *ToolR
 		providers := randomizeImageSearchProviders(t.imageSearchProviders())
 		if len(providers) == 0 {
 			return ErrorResult(
-				"image search is disabled; enable Tavily or SerpAPI or pass a direct image url",
+				"image search is disabled; enable Tavily, SerpAPI, or DeepSeek Search or pass a direct image url",
 			)
 		}
 		for _, provider := range providers {
@@ -257,7 +321,7 @@ func (t *SendImageTool) Execute(ctx context.Context, args map[string]any) *ToolR
 }
 
 func (t *SendImageTool) imageSearchProviders() []imageSearchProvider {
-	providers := make([]imageSearchProvider, 0, 3)
+	providers := make([]imageSearchProvider, 0, 4)
 	if t.tavilyEnabled && len(t.tavilyKeys) > 0 {
 		providers = append(providers, imageSearchProvider{
 			name:   "tavily",
@@ -268,6 +332,12 @@ func (t *SendImageTool) imageSearchProviders() []imageSearchProvider {
 		providers = append(providers, imageSearchProvider{
 			name:   "serpapi",
 			search: t.searchSerpAPIImages,
+		})
+	}
+	if t.deepSeekEnabled && t.deepSeekAPIKey != "" {
+		providers = append(providers, imageSearchProvider{
+			name:   "deepseek_search",
+			search: t.searchDeepSeekImages,
 		})
 	}
 	return providers
@@ -570,6 +640,292 @@ func (t *SendImageTool) searchTavilyImages(ctx context.Context, query string, co
 		lastErr = errors.New("no Tavily API key provided")
 	}
 	return nil, fmt.Errorf("all Tavily API keys failed, last error: %w", lastErr)
+}
+
+type deepSeekImageSearchResponse struct {
+	Type    string `json:"type"`
+	Results []struct {
+		Image struct {
+			OriginURL    string `json:"originurl"`
+			ImageAlt     string `json:"image_alt"`
+			URL          string `json:"url"`
+			ThumbnailURL string `json:"thumbnail_url"`
+		} `json:"image"`
+		RerankScore float64 `json:"rerank_score"`
+		Title       string  `json:"title"`
+		URL         string  `json:"url"`
+		Content     []struct {
+			Type   string `json:"type"`
+			Text   string `json:"text"`
+			ImgURL string `json:"img_url"`
+			ImgAlt string `json:"img_alt"`
+		} `json:"content"`
+	} `json:"results"`
+}
+
+func (t *SendImageTool) searchDeepSeekImages(ctx context.Context, query string, count int) ([]string, error) {
+	if !t.deepSeekEnabled || strings.TrimSpace(t.deepSeekAPIKey) == "" {
+		return nil, errors.New("DeepSeek image search is not configured")
+	}
+	query, count = normalizeImageSearchQuery(query, count)
+	if query == "" {
+		return nil, errors.New("image search query is empty")
+	}
+	count = t.deepSeekImageCount(count)
+	return t.doDeepSeekImageSearch(ctx, map[string]any{
+		"type":  "text_to_image",
+		"query": query,
+		"count": count,
+	}, count)
+}
+
+func (t *SendImageTool) searchDeepSeekReverseImage(
+	ctx context.Context,
+	imageInput, query string,
+	count int,
+) ([]string, error) {
+	if !t.deepSeekEnabled || strings.TrimSpace(t.deepSeekAPIKey) == "" {
+		return nil, errors.New(
+			"reverse image search requires DeepSeek Search; enable tools.web.deepseek_search and set its API key",
+		)
+	}
+	imagePayload, err := t.deepSeekImagePayload(imageInput)
+	if err != nil {
+		return nil, err
+	}
+	count = t.deepSeekImageCount(count)
+	payload := map[string]any{
+		"type":  "image_to_image",
+		"image": imagePayload,
+		"count": count,
+	}
+	if q := strings.TrimSpace(query); q != "" {
+		if runes := []rune(q); len(runes) > 10000 {
+			q = string(runes[:10000])
+		}
+		payload["query"] = q
+	}
+	return t.doDeepSeekImageSearch(ctx, payload, count)
+}
+
+func (t *SendImageTool) doDeepSeekImageSearch(
+	ctx context.Context,
+	payload map[string]any,
+	count int,
+) ([]string, error) {
+	bodyBytes, err := json.Marshal(payload)
+	if err != nil {
+		return nil, fmt.Errorf("marshal DeepSeek image search payload: %w", err)
+	}
+	endpoint := strings.TrimSpace(t.deepSeekEndpoint)
+	if endpoint == "" {
+		endpoint = deepSeekImageSearchEndpoint
+	}
+
+	searchCtx, cancel := context.WithTimeout(ctx, deepSeekImageSearchTimeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(searchCtx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return nil, fmt.Errorf("create DeepSeek image search request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+t.deepSeekAPIKey)
+	req.Header.Set("User-Agent", userAgent)
+	utils.AllowConfiguredProxyFirstHop(req, t.client.Transport)
+
+	resp, err := t.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("DeepSeek image search request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, imageSearchMaxBytes))
+	if err != nil {
+		return nil, fmt.Errorf("read DeepSeek image search response: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf(
+			"DeepSeek image search error (status %d): %s",
+			resp.StatusCode,
+			string(body),
+		)
+	}
+
+	var searchResp deepSeekImageSearchResponse
+	if err := json.Unmarshal(body, &searchResp); err != nil {
+		return nil, fmt.Errorf("parse DeepSeek image search response: %w", err)
+	}
+	urls := collectDeepSeekImageURLs(searchResp)
+	if len(urls) == 0 {
+		return nil, errors.New("DeepSeek image search returned no image results")
+	}
+	if len(urls) > count {
+		urls = urls[:count]
+	}
+	return urls, nil
+}
+
+func (t *SendImageTool) deepSeekImageCount(count int) int {
+	if count <= 0 {
+		count = 10
+	}
+	if t.deepSeekMaxResults > 0 && count > t.deepSeekMaxResults {
+		count = t.deepSeekMaxResults
+	}
+	if count > 50 {
+		count = 50
+	}
+	if count > imageSearchMaxResults {
+		count = imageSearchMaxResults
+	}
+	if count < 1 {
+		count = 1
+	}
+	return count
+}
+
+func (t *SendImageTool) deepSeekImagePayload(imageInput string) (map[string]any, error) {
+	imageInput = strings.TrimSpace(imageInput)
+	if imageInput == "" {
+		return nil, errors.New("image is required for reverse image search")
+	}
+
+	lower := strings.ToLower(imageInput)
+	if strings.HasPrefix(lower, "media://") {
+		if t.mediaStore == nil {
+			return nil, errors.New("media store is not configured")
+		}
+		localPath, _, err := t.mediaStore.ResolveWithMeta(imageInput)
+		if err != nil {
+			return nil, fmt.Errorf("resolve media reference: %w", err)
+		}
+		encoded, err := t.readDeepSeekImageFile(localPath)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"base64": encoded}, nil
+	}
+
+	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+		if len(imageInput) > 8192 {
+			return nil, errors.New("image URL exceeds 8192 characters")
+		}
+		parsed, err := url.Parse(imageInput)
+		if err != nil {
+			return nil, fmt.Errorf("invalid image URL: %w", err)
+		}
+		if parsed.Scheme != "http" && parsed.Scheme != "https" {
+			return nil, errors.New("image URL must use http or https")
+		}
+		if parsed.Host == "" {
+			return nil, errors.New("image URL is missing a host")
+		}
+		if parsed.User != nil {
+			return nil, errors.New("image URL must not contain credentials")
+		}
+		return map[string]any{"url": imageInput}, nil
+	}
+	if strings.Contains(imageInput, "://") {
+		return nil, fmt.Errorf("unsupported image URL scheme in %q", imageInput)
+	}
+
+	encoded, err := t.readDeepSeekImageFile(imageInput)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"base64": encoded}, nil
+}
+
+func (t *SendImageTool) readDeepSeekImageFile(rawPath string) (string, error) {
+	resolved, err := fstools.ValidatePathWithAllowPaths(
+		rawPath,
+		t.workspace,
+		t.restrictToWorkspace,
+		t.allowReadPaths,
+	)
+	if err != nil {
+		return "", fmt.Errorf("invalid image path: %w", err)
+	}
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return "", fmt.Errorf("image file not found: %w", err)
+	}
+	if info.IsDir() || !info.Mode().IsRegular() {
+		return "", errors.New("image path is not a regular file")
+	}
+
+	limit := int64(t.maxFileSize)
+	if limit <= 0 {
+		limit = config.DefaultMaxMediaSize
+	}
+	if limit > deepSeekMaxImageBytes {
+		limit = deepSeekMaxImageBytes
+	}
+	if info.Size() > limit {
+		return "", fmt.Errorf("image file too large: %d bytes (max %d bytes)", info.Size(), limit)
+	}
+
+	data, err := os.ReadFile(resolved)
+	if err != nil {
+		return "", fmt.Errorf("read image file: %w", err)
+	}
+	mime := detectImageMIME(data)
+	if !isDeepSeekInputImageMIME(mime) {
+		return "", fmt.Errorf(
+			"unsupported image format %q; DeepSeek accepts JPEG, PNG, GIF, and WebP",
+			mime,
+		)
+	}
+	dims, err := media.InspectImageBytes(data)
+	if err != nil {
+		return "", fmt.Errorf("invalid image: %w", err)
+	}
+	if dims.Width < deepSeekMinImageDimension || dims.Height < deepSeekMinImageDimension {
+		return "", fmt.Errorf(
+			"image dimensions %dx%d are below DeepSeek minimum %d",
+			dims.Width,
+			dims.Height,
+			deepSeekMinImageDimension,
+		)
+	}
+	if dims.Width > deepSeekMaxImageDimension || dims.Height > deepSeekMaxImageDimension {
+		return "", fmt.Errorf(
+			"image dimensions %dx%d exceed DeepSeek maximum %d",
+			dims.Width,
+			dims.Height,
+			deepSeekMaxImageDimension,
+		)
+	}
+	if err := media.ValidateImageDimensions(dims, media.MaxImagePixels); err != nil {
+		return "", fmt.Errorf("rejected image: %w", err)
+	}
+	return base64.StdEncoding.EncodeToString(data), nil
+}
+
+func collectDeepSeekImageURLs(resp deepSeekImageSearchResponse) []string {
+	urls := make([]string, 0, len(resp.Results)*2)
+	seen := make(map[string]struct{}, len(resp.Results)*2)
+	for _, item := range resp.Results {
+		urls = appendImageURL(urls, seen, item.Image.URL)
+		urls = appendImageURL(urls, seen, item.Image.ThumbnailURL)
+		urls = appendImageURL(urls, seen, item.Image.OriginURL)
+		for _, segment := range item.Content {
+			if strings.EqualFold(segment.Type, "image") {
+				urls = appendImageURL(urls, seen, segment.ImgURL)
+			}
+		}
+	}
+	return urls
+}
+
+func isDeepSeekInputImageMIME(mimeType string) bool {
+	switch normalizeImageMIME(mimeType) {
+	case "image/jpeg", "image/png", "image/gif", "image/webp":
+		return true
+	default:
+		return false
+	}
 }
 
 func decodeTavilyImageURLs(items []json.RawMessage) []string {

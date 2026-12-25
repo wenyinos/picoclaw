@@ -70,7 +70,7 @@ In config schema `3`, `tavily` uses `api_keys` (an array). A singular `api_key` 
 
 ### DeepSeek Search
 
-DeepSeek Search uses the [DeepSeek Search API](https://api-docs.deepseek.com/zh-cn/guides/search/). The key is sent as a Bearer token; `count` is limited to 1–50.
+DeepSeek Search uses the [DeepSeek Search API](https://api-docs.deepseek.com/zh-cn/guides/search/). The key is sent as a Bearer token; `count` is limited to 1–50. It supports text search plus image search through `text_to_image` (text-to-image) and `image_to_image` (reverse image search). The same `tools.web.deepseek_search` settings power both `web_search` and `send_image`.
 
 | Config        | Type   | Default                                  | Description                    |
 |---------------|--------|------------------------------------------|--------------------------------|
@@ -130,7 +130,8 @@ Zhihu Search uses the [Zhihu global search API](https://developer.zhihu.com/docs
 ### SerpAPI
 
 SerpAPI powers both web search (Google engine) and image search (Google Images).
-It is disabled by default until an API key is configured.
+It is disabled by default until an API key is configured. SerpAPI is used for
+text image search only; reverse image search is provided by DeepSeek Search.
 
 | Config | Type | Default | Description |
 |--------|------|---------|-------------|
@@ -199,20 +200,31 @@ Before an inbound image is fully decoded, PicoClaw reads its header dimensions a
 ### `send_image`
 
 `send_image` handles explicit requests such as "发个图片", "来张猫图", or
-"发个表情包". It searches Tavily and/or SerpAPI image results in auto mode, downloads the
-first usable raster image into `<workspace>/media/`, registers it in the media
-store, and sends it to the active chat as the reply. With both providers
-configured it randomizes which one is tried first and falls back to the next if
-that provider fails or returns no downloadable image. The tool is enabled by default.
+"发个表情包". It searches Tavily, SerpAPI, and/or DeepSeek Search image results
+in auto mode, downloads the first usable raster image into `<workspace>/media/`,
+registers it in the media store, and sends it to the active chat as the reply.
+When multiple providers are configured it randomizes which one is tried first
+and falls back to the next if that provider fails or returns no downloadable
+image. The tool is enabled by default.
 
 | Config | Type | Default | Description |
 |--------|------|---------|-------------|
 | `tools.send_image.enabled` | bool | `true` | Enable the image search/send tool |
 
-- Query mode uses the same `tools.web.tavily` and `tools.web.serpapi` providers
-  as `web_search`; do not configure separate image-search keys. At least one
-  provider must be enabled with its API key. A direct `url` argument works
-  without search.
+- Query mode uses the same `tools.web.tavily`, `tools.web.serpapi`, and
+  `tools.web.deepseek_search` providers as `web_search`; do not configure
+  separate image-search keys. At least one provider must be enabled with its
+  API key. A direct `url` argument works without search.
+- Reverse image search uses the `image` argument and is supported only by
+  DeepSeek Search (`image_to_image`). `image` accepts a public `http(s)` image
+  URL, a `media://` reference, or a workspace-local image path. Local images are
+  submitted as standard Base64 without a `data:` prefix; path access follows
+  `load_image` rules (`restrict_to_workspace` / `allow_read_paths`, including
+  inbound media temp files). DeepSeek accepts JPEG, PNG, GIF, and WebP up to
+  32 MiB (also bounded by the agent `max_media_size`) with a single-edge limit
+  of 10–8192 px. The optional `query` acts as
+  auxiliary retrieval text. `url` and `image` are mutually exclusive, and
+  `kind="sticker"` cannot be combined with `image`.
 - `kind="sticker"` appends a sticker hint to the query; GIF/WebP candidates are
   placed first, but the first successfully downloaded image wins. Stickers are
   still ordinary image files; there is no native sticker message API or built-in

@@ -64,7 +64,7 @@ General settings for fetching and processing webpage content.
 
 ### DeepSeek Search
 
-DeepSeek Search uses the [DeepSeek Search API](https://api-docs.deepseek.com/zh-cn/guides/search/) with a Bearer API key. `count` is limited to 1–50.
+DeepSeek Search uses the [DeepSeek Search API](https://api-docs.deepseek.com/zh-cn/guides/search/) with a Bearer API key. `count` is limited to 1–50. It supports text search plus image search through `text_to_image` (text-to-image) and `image_to_image` (reverse image search). The same `tools.web.deepseek_search` settings power both `web_search` and `send_image`.
 
 | Config | Type | Default | Description |
 |--------|------|---------|-------------|
@@ -123,7 +123,7 @@ Zhihu Search uses the [Zhihu global search API](https://developer.zhihu.com/docs
 
 ### SerpAPI
 
-SerpAPI powers both web search (Google engine) and image search (Google Images). It requires a SerpAPI key.
+SerpAPI powers both web search (Google engine) and image search (Google Images). It requires a SerpAPI key. SerpAPI is used for text image search only; reverse image search is provided by DeepSeek Search.
 
 | Config | Type | Default | Description |
 |--------|------|---------|-------------|
@@ -670,7 +670,7 @@ Before an image reaches the model, `tools.image_input` enforces source bytes (de
 
 ### Send Image
 
-The `send_image` tool handles explicit picture or sticker requests such as “发个图片” or “发个表情包”. In auto mode it searches Tavily and/or SerpAPI image results, downloads the first usable image into `<workspace>/media/`, and sends it to the current chat. When both providers are configured, the order is randomized per request and the other provider is used as a fallback.
+The `send_image` tool handles explicit picture or sticker requests such as “发个图片” or “发个表情包”, and supports reverse image search. In auto mode it searches Tavily, SerpAPI, and/or DeepSeek Search image results, downloads the first usable image into `<workspace>/media/`, and sends it to the current chat. When multiple providers are configured, the order is randomized per request and the other providers are used as fallbacks.
 
 | Config | Type | Default | Description |
 |--------|------|---------|-------------|
@@ -686,7 +686,7 @@ The `send_image` tool handles explicit picture or sticker requests such as “�
 }
 ```
 
-Query mode uses the same `tools.web.tavily` and `tools.web.serpapi` providers as `web_search`; do not configure separate image-search keys. At least one provider must be enabled with its API key. A direct `url` argument works without search. `kind="sticker"` adds a sticker hint and places GIF/WebP candidates first, but the first successful download wins. Up to five candidates download concurrently, each with a 10-second timeout. Only JPEG, PNG, GIF, static WebP and BMP are accepted; SVG and animated WebP are rejected (falling back to other candidates). Downloaded `send-image-*` files live in the workspace and are removed by the `tools.media_cleanup` schedule (30-minute maximum age, 5-minute scan by default).
+Query mode uses the same `tools.web.tavily`, `tools.web.serpapi`, and `tools.web.deepseek_search` providers as `web_search`; do not configure separate image-search keys. At least one provider must be enabled with its credentials. A direct `url` argument works without search. Reverse image search uses the `image` argument and is supported only by DeepSeek Search (`image_to_image`); `image` accepts a public `http(s)` URL, a `media://` reference, or a workspace-local path, with local images submitted as Base64. Path access follows `load_image` rules (`restrict_to_workspace` / `allow_read_paths`, including inbound media temp files). DeepSeek accepts JPEG, PNG, GIF and WebP up to 32 MiB (also bounded by the agent `max_media_size`) with a single-edge limit of 10–8192 px; `query` is optional auxiliary text. `url` and `image` are mutually exclusive, and `kind="sticker"` cannot be used with `image`. `kind="sticker"` adds a sticker hint and places GIF/WebP candidates first, but the first successful download wins. Up to five candidates download concurrently, each with a 10-second timeout. Only JPEG, PNG, GIF, static WebP and BMP are accepted; SVG and animated WebP are rejected (falling back to other candidates). Downloaded `send-image-*` files live in the workspace and are removed by the `tools.media_cleanup` schedule (30-minute maximum age, 5-minute scan by default).
 
 ### Search Files
 

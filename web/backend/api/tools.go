@@ -192,7 +192,7 @@ var toolCatalog = []toolCatalogEntry{
 	},
 	{
 		Name:        "send_image",
-		Description: "Search for an image or sticker, download it into the workspace cache, and send it to the active chat.",
+		Description: "Search for an image or sticker (including reverse image search through DeepSeek), download it into the workspace cache, and send it to the active chat.",
 		Category:    "communication",
 		ConfigKey:   "send_image",
 	},
