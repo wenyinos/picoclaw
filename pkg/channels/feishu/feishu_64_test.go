@@ -524,7 +524,7 @@ func TestHandleMessageReceiveCapturesGroupHistoryOnEarlyReturn(t *testing.T) {
 	if got.ReplyTo != "om_parent" {
 		t.Fatalf("archived ReplyTo = %q, want om_parent", got.ReplyTo)
 	}
-	if got.SenderID != "feishu_team:u_alice" {
-		t.Fatalf("archived SenderID = %q, want feishu_team:u_alice", got.SenderID)
+	if got.SenderID != "u_alice" {
+		t.Fatalf("archived SenderID = %q, want u_alice", got.SenderID)
 	}
 }

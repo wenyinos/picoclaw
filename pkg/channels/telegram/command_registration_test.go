@@ -135,7 +135,7 @@ func TestRegisterCommands_RegistersByScope(t *testing.T) {
 
 	ch := newTestChannel(t, caller)
 	defs := []commands.Definition{
-		{Name: "help", Description: "Show help"},
+		{Name: "ping", Description: "Ping bot"},
 		{Name: "secret", Description: "Direct only command", DirectOnly: true},
 	}
 
@@ -149,18 +149,18 @@ func TestRegisterCommands_RegistersByScope(t *testing.T) {
 	require.Len(t, gotSets, 3)
 	assert.Equal(t, telego.ScopeTypeAllPrivateChats, gotSets[0].Scope.Type)
 	assert.Equal(t, []telego.BotCommand{
-		{Command: "help", Description: "Show help"},
+		{Command: "ping", Description: "Ping bot"},
 		{Command: "secret", Description: "Direct only command"},
 	}, gotSets[0].Commands)
 
 	assert.Equal(t, telego.ScopeTypeAllGroupChats, gotSets[1].Scope.Type)
 	assert.Equal(t, []telego.BotCommand{
-		{Command: "help", Description: "Show help"},
+		{Command: "ping", Description: "Ping bot"},
 	}, gotSets[1].Commands)
 
 	assert.Equal(t, telego.ScopeTypeDefault, gotSets[2].Scope.Type)
 	assert.Equal(t, []telego.BotCommand{
-		{Command: "help", Description: "Show help"},
+		{Command: "ping", Description: "Ping bot"},
 	}, gotSets[2].Commands)
 }
 
@@ -179,7 +179,7 @@ func TestRegisterCommands_SkipsUnchangedScope(t *testing.T) {
 				require.NoError(t, json.Unmarshal(data.BodyRaw, &req))
 				if req.Scope.Type == telego.ScopeTypeAllPrivateChats {
 					existing, err := json.Marshal([]telego.BotCommand{
-						{Command: "help", Description: "Show help"},
+						{Command: "ping", Description: "Ping bot"},
 						{Command: "secret", Description: "Direct only command"},
 					})
 					require.NoError(t, err)
@@ -204,7 +204,7 @@ func TestRegisterCommands_SkipsUnchangedScope(t *testing.T) {
 
 	ch := newTestChannel(t, caller)
 	defs := []commands.Definition{
-		{Name: "help", Description: "Show help"},
+		{Name: "ping", Description: "Ping bot"},
 		{Name: "secret", Description: "Direct only command", DirectOnly: true},
 	}
 
