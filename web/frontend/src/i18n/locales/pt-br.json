@@ -834,7 +834,7 @@
           "title": "Histórico de grupo",
           "description": "Arquiva opcionalmente mensagens e arquivos de grupo localmente. O arquivo e a injeção no prompt ficam desligados por padrão.",
           "enabled": "Ativar arquivo",
-          "enabled_hint": "Somente grupos de Telegram, Discord, Slack, Feishu, QQ e WhatsApp são capturados.",
+          "enabled_hint": "Captura grupos do Telegram, Discord, Slack, Feishu, QQ, DingTalk e WhatsApp nativo (incluindo múltiplas instâncias de bot).",
           "file_tool": "Ativar group_file",
           "file_tool_hint": "Permite que o agente copie um arquivo arquivado para o workspace.",
           "retention": "Dias de retenção",
@@ -891,7 +891,7 @@
         "approval": {
           "tab": "Aprovações",
           "title": "Aprovação de ferramentas",
-          "description": "Peça ao chat ativo para aprovar ferramentas selecionadas. Discord mostra botões Aprovar/Rejeitar; outros canais usam texto.",
+          "description": "Peça ao chat ativo para aprovar ferramentas selecionadas com resumo mascarado de parâmetros. Discord, Telegram, Feishu e QQ exibem botões nativos Aprovar/Rejeitar; outros canais usam texto.",
           "enabled": "Ativar aprovações",
           "enabled_hint": "Somente o solicitante pode decidir. Tempo esgotado nega o pedido.",
           "tools": "Ferramentas (separadas por vírgula)",

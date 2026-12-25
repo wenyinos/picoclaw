@@ -11,6 +11,8 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
+import { showSaveSuccessOrRestartToast } from "@/lib/restart-required"
+import { refreshGatewayState } from "@/store/gateway"
 
 const defaults: ApprovalSettings = {
   enabled: false,
@@ -66,6 +68,13 @@ export function ApprovalTab() {
       setDraft(payload)
       setInitial(payload)
       setSaved(true)
+      const gateway = await refreshGatewayState({ force: true })
+      showSaveSuccessOrRestartToast(
+        t,
+        t("pages.agent.tools.approval.saved", "Saved."),
+        t("pages.agent.tools.approval.title", "Tool approvals"),
+        gateway?.restartRequired === true,
+      )
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -92,7 +101,7 @@ export function ApprovalTab() {
             <p className="text-muted-foreground text-sm">
               {t(
                 "pages.agent.tools.approval.description",
-                "Ask the active chat to approve selected tools. Discord shows Approve/Reject buttons; other channels fall back to text.",
+                "Ask the active chat to approve selected tools with a redacted parameter summary. Discord, Telegram, Feishu and QQ show native Approve/Reject buttons; other channels fall back to text.",
               )}
             </p>
           </div>

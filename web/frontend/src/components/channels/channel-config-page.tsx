@@ -153,7 +153,10 @@ function buildSavePayload(
   editConfig: ChannelConfig,
   enabled: boolean,
 ): ChannelConfig {
-  const payload: ChannelConfig = { enabled, type: channel.config_key }
+  const payload: ChannelConfig = {
+    enabled,
+    type: channel.type || channel.config_key,
+  }
   const settings: ChannelConfig = {}
 
   for (const [key, value] of Object.entries(editConfig)) {

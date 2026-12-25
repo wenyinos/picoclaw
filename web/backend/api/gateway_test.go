@@ -2578,6 +2578,77 @@ func TestComputeConfigSignature_SendTTSAndSerialToggleWithoutChatScopeChange(t *
 	}
 }
 
+func TestComputeConfigSignature_DMPolicyAndApprovalChanges(t *testing.T) {
+	base := config.DefaultConfig()
+	base.Channels = config.ChannelsConfig{
+		"telegram": {
+			Type:    "telegram",
+			Enabled: true,
+		},
+	}
+	baseSig := computeConfigSignature(base)
+
+	explicitPairing := config.DefaultConfig()
+	explicitPairing.Channels = config.ChannelsConfig{
+		"telegram": {
+			Type:     "telegram",
+			Enabled:  true,
+			DMPolicy: config.DMPolicyPairing,
+		},
+	}
+	if got := computeConfigSignature(explicitPairing); got != baseSig {
+		t.Fatal("default empty dm_policy and explicit pairing must produce identical config signatures")
+	}
+
+	for _, policy := range []string{config.DMPolicyAllowlist, config.DMPolicyOpen} {
+		changed := config.DefaultConfig()
+		changed.Channels = config.ChannelsConfig{
+			"telegram": {
+				Type:     "telegram",
+				Enabled:  true,
+				DMPolicy: policy,
+			},
+		}
+		if computeConfigSignature(changed) == baseSig {
+			t.Fatalf("changing dm_policy to %q must change computeConfigSignature", policy)
+		}
+	}
+
+	approvalEnabled := config.DefaultConfig()
+	approvalEnabled.Channels = base.Channels
+	approvalEnabled.Tools.Approval = config.ApprovalConfig{
+		Enabled:        true,
+		Tools:          []string{"exec"},
+		TimeoutSeconds: 60,
+	}
+	approvalSig := computeConfigSignature(approvalEnabled)
+	if approvalSig == baseSig {
+		t.Fatal("enabling Tools.Approval must change computeConfigSignature")
+	}
+
+	approvalToolsChanged := config.DefaultConfig()
+	approvalToolsChanged.Channels = base.Channels
+	approvalToolsChanged.Tools.Approval = config.ApprovalConfig{
+		Enabled:        true,
+		Tools:          []string{"exec", "write_file"},
+		TimeoutSeconds: 60,
+	}
+	if computeConfigSignature(approvalToolsChanged) == approvalSig {
+		t.Fatal("changing Tools.Approval.Tools must change computeConfigSignature")
+	}
+
+	approvalTimeoutChanged := config.DefaultConfig()
+	approvalTimeoutChanged.Channels = base.Channels
+	approvalTimeoutChanged.Tools.Approval = config.ApprovalConfig{
+		Enabled:        true,
+		Tools:          []string{"exec"},
+		TimeoutSeconds: 120,
+	}
+	if computeConfigSignature(approvalTimeoutChanged) == approvalSig {
+		t.Fatal("changing Tools.Approval.TimeoutSeconds must change computeConfigSignature")
+	}
+}
+
 func TestStartGatewayLocked_WaitsForPipesAndClosesDone(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("sh script differs on Windows")

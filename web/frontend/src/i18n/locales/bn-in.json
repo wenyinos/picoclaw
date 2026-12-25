@@ -834,7 +834,7 @@
           "title": "গ্রুপ ইতিহাস",
           "description": "ঐচ্ছিকভাবে গ্রুপ বার্তা ও ফাইল স্থানীয়ভাবে সংরক্ষণ করুন। সংরক্ষণ ও প্রম্পট ইনজেকশন ডিফল্টে বন্ধ।",
           "enabled": "সংরক্ষণ চালু",
-          "enabled_hint": "শুধু Telegram, Discord, Slack, Feishu, QQ ও WhatsApp গ্রুপ সংরক্ষিত হয়।",
+          "enabled_hint": "Telegram, Discord, Slack, Feishu, QQ, DingTalk ও WhatsApp native গ্রুপ (একাধিক বট ইনস্ট্যান্সসহ) সংরক্ষণ করে।",
           "file_tool": "group_file চালু",
           "file_tool_hint": "এজেন্ট একটি সংরক্ষিত ফাইল ওয়ার্কস্পেসে কপি করতে পারবে।",
           "retention": "সংরক্ষণ দিন",
@@ -891,7 +891,7 @@
         "approval": {
           "tab": "অনুমোদন",
           "title": "টুল অনুমোদন",
-          "description": "নির্বাচিত টুলের জন্য সক্রিয় চ্যাটে অনুমোদন চান। Discord-এ Approve/Reject বোতাম, অন্য চ্যানেলে টেক্সট।",
+          "description": "মাস্ক করা প্যারামিটার সারাংশসহ নির্বাচিত টুলের অনুমোদন চান। Discord, Telegram, Feishu ও QQ-এ নেটিভ Approve/Reject বোতাম দেখায়; অন্য চ্যানেলে টেক্সট।",
           "enabled": "অনুমোদন চালু",
           "enabled_hint": "শুধু অনুরোধকারী সিদ্ধান্ত নিতে পারবে; সময় শেষে প্রত্যাখ্যান।",
           "tools": "টুল (কমা separated)",

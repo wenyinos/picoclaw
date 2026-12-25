@@ -931,7 +931,7 @@
           "title": "Group history",
           "description": "Optionally archive group messages and files locally. Both the archive and prompt injection are off by default.",
           "enabled": "Enable archive",
-          "enabled_hint": "Only Telegram, Discord, Slack, Feishu, QQ and WhatsApp groups are captured.",
+          "enabled_hint": "Captures Telegram, Discord, Slack, Feishu, QQ, DingTalk and WhatsApp native groups (including multi-bot instances).",
           "file_tool": "Enable group_file",
           "file_tool_hint": "Allow the agent to copy one archived file into the workspace for reading.",
           "retention": "Retention days",
@@ -988,7 +988,7 @@
         "approval": {
           "tab": "Approvals",
           "title": "Tool approvals",
-          "description": "Ask the active chat to approve selected tools. Discord shows Approve/Reject buttons; other channels fall back to text.",
+          "description": "Ask the active chat to approve selected tools with a redacted parameter summary. Discord, Telegram, Feishu and QQ show native Approve/Reject buttons; other channels fall back to text.",
           "enabled": "Enable approvals",
           "enabled_hint": "Only the requester may approve or reject. Timed-out requests are denied.",
           "tools": "Tools (comma separated)",

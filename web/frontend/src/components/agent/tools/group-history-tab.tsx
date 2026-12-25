@@ -144,7 +144,7 @@ export function GroupHistoryTab() {
             )}
             hint={t(
               "pages.agent.tools.group_history.enabled_hint",
-              "Only Telegram, Discord, Slack, Feishu, QQ and WhatsApp groups are captured.",
+              "Captures Telegram, Discord, Slack, Feishu, QQ, DingTalk and WhatsApp native groups (including multi-bot instances).",
             )}
           >
             <Switch

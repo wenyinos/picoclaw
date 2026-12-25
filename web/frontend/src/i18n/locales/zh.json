@@ -931,7 +931,7 @@
           "title": "群聊历史",
           "description": "可选地在本地归档群消息与文件。归档与上下文注入默认关闭。",
           "enabled": "启用归档",
-          "enabled_hint": "仅采集 Telegram、Discord、Slack、飞书、QQ、WhatsApp 群聊。",
+          "enabled_hint": "采集 Telegram、Discord、Slack、飞书、QQ、钉钉与 WhatsApp 原生群聊（含多 Bot 实例）。",
           "file_tool": "启用 group_file",
           "file_tool_hint": "允许 Agent 把某个归档文件复制到工作区读取。",
           "retention": "保留天数",
@@ -988,7 +988,7 @@
         "approval": {
           "tab": "工具审批",
           "title": "工具审批",
-          "description": "让当前聊天审批指定工具。Discord 显示批准/拒绝按钮，其他渠道回退为文字。",
+          "description": "让当前聊天审批指定工具并附带脱敏参数摘要。Discord、Telegram、飞书与 QQ 显示原生批准/拒绝按钮，其他渠道回退为文字。",
           "enabled": "启用审批",
           "enabled_hint": "仅发起人可批准或拒绝；超时会自动拒绝。",
           "tools": "工具（逗号分隔）",

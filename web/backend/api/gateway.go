@@ -358,6 +358,22 @@ func computeConfigSignature(cfg *config.Config) string {
 		}
 		toolSignatures = append(toolSignatures, sig)
 	}
+	if cfg.Tools.Approval.Enabled {
+		sig := "approval"
+		approvalSnapshot := struct {
+			Enabled        bool     `json:"enabled"`
+			Tools          []string `json:"tools,omitempty"`
+			TimeoutSeconds int      `json:"timeout_seconds"`
+		}{
+			Enabled:        cfg.Tools.Approval.Enabled,
+			Tools:          cfg.Tools.Approval.Tools,
+			TimeoutSeconds: cfg.Tools.Approval.EffectiveTimeoutSeconds(),
+		}
+		if approvalConfig, err := json.Marshal(approvalSnapshot); err == nil {
+			sig += ":" + string(approvalConfig)
+		}
+		toolSignatures = append(toolSignatures, sig)
+	}
 	if cfg.Tools.GroupFile.Enabled {
 		toolSignatures = append(toolSignatures, "group_file")
 	}
@@ -624,6 +640,7 @@ func computeChannelSignatures(channels config.ChannelsConfig) []string {
 			Enabled            bool                       `json:"enabled"`
 			Type               string                     `json:"type"`
 			AllowFrom          config.FlexibleStringSlice `json:"allow_from,omitempty"`
+			DMPolicy           string                     `json:"dm_policy,omitempty"`
 			ReasoningChannelID string                     `json:"reasoning_channel_id,omitempty"`
 			GroupTrigger       config.GroupTriggerConfig  `json:"group_trigger,omitempty"`
 			Typing             config.TypingConfig        `json:"typing,omitempty"`
@@ -633,6 +650,7 @@ func computeChannelSignatures(channels config.ChannelsConfig) []string {
 			Enabled:            channel.Enabled,
 			Type:               channel.Type,
 			AllowFrom:          channel.AllowFrom,
+			DMPolicy:           channel.EffectiveDMPolicy(),
 			ReasoningChannelID: channel.ReasoningChannelID,
 			GroupTrigger:       channel.GroupTrigger,
 			Typing:             channel.Typing,

@@ -834,7 +834,7 @@
           "title": "Historie skupin",
           "description": "Volitelně archivovat zprávy a soubory skupin lokálně. Archiv i vkládání do promptu jsou ve výchozím stavu vypnuté.",
           "enabled": "Zapnout archiv",
-          "enabled_hint": "Zachytávají se pouze skupiny Telegram, Discord, Slack, Feishu, QQ a WhatsApp.",
+          "enabled_hint": "Zachycuje skupiny Telegram, Discord, Slack, Feishu, QQ, DingTalk a nativní WhatsApp (včetně více instancí botů).",
           "file_tool": "Zapnout group_file",
           "file_tool_hint": "Agent může zkopírovat archivovaný soubor do pracovního prostoru.",
           "retention": "Dny uchování",
@@ -891,7 +891,7 @@
         "approval": {
           "tab": "Schválení",
           "title": "Schvalování nástrojů",
-          "description": "Požádejte aktivní chat o schválení vybraných nástrojů. Discord zobrazí tlačítka, ostatní kanály text.",
+          "description": "Požádejte aktivní chat o schválení vybraných nástrojů s maskovaným souhrnem parametrů. Discord, Telegram, Feishu a QQ zobrazují nativní tlačítka Schválit/Zamítnout; ostatní kanály používají text.",
           "enabled": "Zapnout schvalování",
           "enabled_hint": "Rozhodnout může jen žadatel; timeout žádost zamítne.",
           "tools": "Nástroje (oddělené čárkou)",
