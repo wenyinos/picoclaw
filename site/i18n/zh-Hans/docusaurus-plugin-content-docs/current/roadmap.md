@@ -5,7 +5,16 @@ title: 路线图与边界
 
 # 路线图与边界
 
-本页区分 1.2.7 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 起的记忆能力全部为 opt-in、默认关闭。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；其 5.13.0 渠道能力面是对齐目标，不是运行时依赖。
+本页区分 1.3.0 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 起的记忆能力全部为 opt-in、默认关闭。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；其 5.13.0 渠道能力面是对齐目标，不是运行时依赖。
+
+## 1.3.0 已交付
+
+- **按渠道 DM 配对码**：新增可选 `dm_policy`（默认 `pairing`，可选 `allowlist`/`open`；豁免 `pico`、`pico_client`、`maixcam`、`mqtt`、`slack_webhook`、`teams_webhook`），状态存 `PICOCLAW_HOME/state/pairing.json`（`0600`），5 语言引导文案与 Dashboard 审批。
+- **命令作用域保护**：14 个 `DirectOnly` 命令群聊/公开会话 fail-closed 拦截（保留 `/status`、`/reasoning`），Telegram 分作用域注册，飞书/QQ/钉钉/企微群菜单自动隐藏。
+- **审批去盲批与原生按钮**：白名单脱敏参数摘要、per-chat FIFO 队列、上下文/placeholder/企微/Discord 泄漏修复，以及 Telegram、飞书、QQ 原生批准/拒绝按钮（与 Discord 并列，Pico Web 拆至 Wave 3.4）。
+- **群历史、企微隔离与并发收口**：6 渠道 + `whatsapp_native` 早退前旁路归档群历史、支持钉钉与多 Bot、撤掉 `weixin` 误声明、`wecom`/`wecom_app` 实例隔离，并收口审计遗留 `C-2`、`C-4`、`G-4`、`G-5`、`G-10`。
+- **图片解码与提示词回发**：`golang.org/x/image v0.49.0` 静态 WebP/BMP 解码（BMP 发模型转 JPEG，动画 WebP 回退），`generate_image` 生成前先回发润色后的提示词。
+- 主库 Schema v4、配置 Schema v3 不变，无需迁移。
 
 ## 1.2.7 已交付
 
@@ -193,7 +202,7 @@ title: 路线图与边界
 - Matrix 加密 UX：设备验证、密钥备份/SSSS 与交叉签名 UI。1.1.0 已覆盖
   text、notice 与媒体事件。
 - 上述渠道的真实账号验收；当前测试均使用 mock 传输。
-- Discord 之外渠道的原生审批按钮；其他渠道使用文字回退。
+- Discord/Telegram/飞书/QQ 之外渠道的原生审批按钮（Pico Web 按钮拆至后续 Wave 3.4；其他渠道使用文字回退）。
 - Office Connector 明确不在范围内：它是 AI Office 云端连接器，不是 IM 渠道。
 
 ## 已预留但未接线

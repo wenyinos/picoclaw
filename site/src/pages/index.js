@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '1.2.7',
+    value: '1.3.0',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -35,30 +35,30 @@ const releaseHighlights = [
   {
     number: '01',
     titleId: 'release.backup-verified.title',
-    title: 'Agnes image provider',
+    title: 'Per-channel DM pairing',
     bodyId: 'release.backup-verified.body',
-    body: 'generate_image can switch between TeleAI Xing-Image2.0 and Agnes Image 2.5 Flash (POST apihub.agnes-ai.cn/v1/images/generations, size tiers 1K-4K, default 2K). Provider, size, paths, model and timeouts stay editable on the dashboard Image Generation page.',
+    body: 'New dm_policy defaults to pairing on 19 IM channels (exempting pico, maixcam, mqtt and webhooks). Unknown DM senders receive a 5-language pairing prompt instead of reaching the agent; approve, reject or revoke requests in the Dashboard channel page.',
   },
   {
     number: '02',
     titleId: 'release.full-migration.title',
-    title: 'Prompt refinement',
+    title: 'Command scope protection',
     bodyId: 'release.full-migration.body',
-    body: 'Before generation, generate_image asks the current agent text model for a fast tool-free rewrite that resolves entities such as a pelican or Qin Shi Huang into concrete visual detail, scene, lighting and style. Failures fall back to the original prompt.',
+    body: '14 sensitive or cross-session commands are marked DirectOnly and blocked fail-closed in group/public chats with a 5-language prompt. Telegram registers scoped menus and Feishu/QQ/DingTalk/WeCom hide DirectOnly commands from group menus.',
   },
   {
     number: '03',
     titleId: 'release.restore-safety.title',
-    title: 'Image cache & speech',
+    title: 'Safer approvals & buttons',
     bodyId: 'release.restore-safety.body',
-    body: 'Generated images use a separate generate-image-* cache removable from Tools > Image Generation (files older than one minute, leaving send-image-* and TTS untouched). transcribe_audio uses TeleAI short ASR 2202011 or selectable MiMo ASR (mimo-v2.5-asr) on the Voice page.',
+    body: 'Tool approval prompts include redacted parameter summaries and use per-chat FIFO queues to prevent blind approvals. Native Approve/Reject buttons now ship on Discord, Telegram, Feishu and QQ (Pico Web buttons are deferred to Wave 3.4).',
   },
   {
     number: '04',
     titleId: 'release.backup-policy.title',
-    title: 'Audit remediation & chat UI',
+    title: 'Group history, WebP/BMP & prompts',
     bodyId: 'release.backup-policy.body',
-    body: 'Security and reliability fixes include pinned_core realm/layer guards, fail-closed reload and boundary supersede, authenticated-only health PID, strict config validation, non-root Docker and CI gates. The chat list is virtualized with @tanstack/react-virtual.',
+    body: 'Pre-trigger group-history archiving, multi-bot/DingTalk support, WeCom instance isolation, concurrency audit fixes (C-2/C-4/G-4/G-5/G-10), static WebP/BMP decoding via golang.org/x/image v0.49.0 (BMP to JPEG), and refined image-prompt previews.',
   },
 ];
 
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 1.2.7: Agnes Image 2.5 Flash and TeleAI image providers, LLM prompt refinement before generation, separate generate-image cache cleanup, TeleAI short ASR and MiMo ASR, code-audit remediation and a virtualized chat list. Schema v4 and config schema v3 unchanged."
+      description="PicoClaw 1.3.0: per-channel DM pairing (dm_policy), DirectOnly command scope protection, redacted tool approvals with Telegram/Feishu/QQ native buttons, pre-trigger group history, WeCom instance isolation, concurrency audit fixes, WebP/BMP decoding and refined image-prompt previews. Schema v4 and config schema v3 unchanged."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v1.2.7 · Current stable</Translate>
+            <Translate id="homepage.badge">v1.3.0 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,15 +251,16 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 1.2.7</Translate>
+                <Translate id="release.title">New in 1.3.0</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  1.2.7 adds the Agnes Image 2.5 Flash image provider, LLM prompt
-                  refinement before generation, separate image cache cleanup,
-                  TeleAI short ASR and MiMo ASR, code-audit remediation and a
-                  virtualized chat list. Memory schema v4 and config schema v3
-                  are unchanged; no migration is required.
+                  1.3.0 completes Wave 1: per-channel DM pairing, DirectOnly
+                  command scopes, safer tool approvals with Telegram/Feishu/QQ
+                  native buttons, pre-trigger group history, WeCom isolation,
+                  concurrency audit fixes, WebP/BMP decoding and image-prompt
+                  previews. Memory schema v4 and config schema v3 are unchanged;
+                  no migration is required.
                 </Translate>
               </p>
             </div>
@@ -366,7 +367,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 1.2.7 release. The upstream project is sipeed/picoclaw.
+                the 1.3.0 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

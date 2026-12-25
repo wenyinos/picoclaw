@@ -41,7 +41,8 @@ picoclaw gateway
 | --- | --- |
 | `enabled` | gateway 启动时是否启用该通道 |
 | `type` | 下表中的通道类型 |
-| `allow_from` | 发送者白名单；空数组允许所有人，也接受 `["*"]` |
+| `allow_from` | 发送者白名单；留空时私聊由 `dm_policy` 决定（默认 `pairing`），`["*"]` 显式允许所有人 |
+| `dm_policy` | 按渠道私聊接入策略：`pairing`（默认）、`allowlist` 或 `open`；豁免 `pico`、`pico_client`、`maixcam`、`mqtt`、`slack_webhook`、`teams_webhook` |
 | `reasoning_channel_id` | 把思考过程输出到单独会话 |
 | `group_trigger` | 群聊行为：`mention_only`、`prefixes` |
 | `typing` | 正在输入状态配置 |
@@ -51,6 +52,13 @@ picoclaw gateway
 | `settings` | token、endpoint 等渠道专属字段 |
 
 旧版顶层 `channels` 与平铺通道结构会在加载版本 2 配置时迁移为 `channel_list` + `settings`。新配置应直接使用当前结构。
+
+## 1.3.0 新增
+
+- **按渠道 DM 配对码**：19 个 IM 渠道默认 `dm_policy: "pairing"`（豁免 `pico`、`pico_client`、`maixcam`、`mqtt`、`slack_webhook`、`teams_webhook`）。陌生私聊在下载附件和写会话前前置拦截并返回 5 语言引导文案；仅在 Dashboard 渠道页批准/拒绝/撤销（`PICOCLAW_HOME/state/pairing.json`，`0600`）。
+- **命令作用域保护**：14 个高危/跨会话命令在群聊/公开会话 fail-closed 拦截（保留 `/status`、`/reasoning`）；Telegram 分作用域注册命令，飞书/QQ/钉钉/企微群聊菜单自动隐藏。
+- **审批摘要与原生按钮**：工具审批附带白名单脱敏参数摘要并使用 per-chat FIFO 队列；除 Discord 外新增 Telegram、飞书、QQ 原生批准/拒绝按钮（Pico Web 按钮拆至 Wave 3.4）。
+- **群历史与企微隔离**：6 渠道 + `whatsapp_native` 在群触发早退前旁路归档群历史（支持钉钉与多 Bot，撤掉 `weixin` 误声明），并修复 `wecom`/`wecom_app` 实例隔离与群触发过滤。
 
 ## 1.1.0 新增
 
@@ -95,7 +103,7 @@ Webhook 类通道共享 gateway HTTP 服务（`gateway.host`、`gateway.port`，
 
 ## 访问控制与隐私
 
-`allow_from` 限制谁可以与机器人对话。空数组允许所有发送者；`["*"]` 是显式允许全部，并在启动时记录警告。
+受控 IM 渠道的 `dm_policy` 默认为 `"pairing"`：已在 `allow_from` 白名单内的发送者直接放行；陌生私聊会收到配对码提示，需在 Dashboard 渠道页批准后才进入 Agent。设为 `"allowlist"` 则直接拒绝未授权私聊而不发配对码，设为 `"open"` 才允许所有私聊。`allow_from` 中的 `["*"]` 是显式允许全部，并在启动时记录警告。
 
 通道可见性与访问控制是两件事：
 

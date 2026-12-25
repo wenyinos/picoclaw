@@ -214,7 +214,7 @@ The `generate_image` and `transcribe_audio` tools are disabled by default and de
 
 Credentials (`api_key`, optional `app_id`) belong in `.security.yml`, never in `config.json`. Two profiles are pre-configured: `teleai` (asynchronous Xing-Image2.0) and `agnes` (`agnes-image-2.5-flash`, synchronous `POST https://apihub.agnes-ai.cn/v1/images/generations`). Generated images use the `generate-image-*` cache prefix; **Tools → Image Generation → Image cache → Clean image cache** (`POST /api/tools/image-cache/clean`) removes regular `generate-image-*` image files older than one minute without touching `send-image-*` or `tts-*.mp3`.
 
-Before calling the image provider, `generate_image` asks the agent's text model for a fast, tool-free prompt refinement that resolves unfamiliar entities and expands a brief request into visual detail (20s timeout, 600-token cap, normalized and capped at 2000 characters, falling back to the original prompt on failure). The active model is the agent's current text model; no extra configuration is required.
+Before calling the image provider, `generate_image` asks the agent's text model for a fast, tool-free prompt refinement that resolves unfamiliar entities and expands a brief request into visual detail (20s timeout, 600-token cap, normalized and capped at 2000 characters, falling back to the original prompt on failure). Right before invoking the provider, the effective prompt is sent back to the originating chat (10s timeout; delivery failures log a warning and do not block generation). The active model is the agent's current text model; no extra configuration is required.
 
 ### Speech recognition (`transcribe_audio`)
 
@@ -648,7 +648,7 @@ In `"bytes"` mode the agent specifies byte offsets; in `"lines"` mode it specifi
 
 ### Load Image
 
-The `load_image` tool loads a local image file into the agent's context so vision-capable models can analyze it. Supported formats: JPEG, PNG, GIF, WebP, BMP.
+The `load_image` tool loads a local image file into the agent's context so vision-capable models can analyze it. Supported formats: JPEG, PNG, GIF, static WebP, and BMP (decoded with `golang.org/x/image`; BMP is transcoded to JPEG before model input; animated WebP is rejected).
 
 | Config | Type | Default | Description |
 |--------|------|---------|-------------|
@@ -686,7 +686,7 @@ The `send_image` tool handles explicit picture or sticker requests such as “�
 }
 ```
 
-Query mode uses the same `tools.web.tavily` and `tools.web.serpapi` providers as `web_search`; do not configure separate image-search keys. At least one provider must be enabled with its API key. A direct `url` argument works without search. `kind="sticker"` adds a sticker hint and places GIF/WebP candidates first, but the first successful download wins. Up to five candidates download concurrently, each with a 10-second timeout. Only JPEG, PNG, GIF, WebP and BMP are accepted; SVG is rejected. Downloaded `send-image-*` files live in the workspace and are removed by the `tools.media_cleanup` schedule (30-minute maximum age, 5-minute scan by default).
+Query mode uses the same `tools.web.tavily` and `tools.web.serpapi` providers as `web_search`; do not configure separate image-search keys. At least one provider must be enabled with its API key. A direct `url` argument works without search. `kind="sticker"` adds a sticker hint and places GIF/WebP candidates first, but the first successful download wins. Up to five candidates download concurrently, each with a 10-second timeout. Only JPEG, PNG, GIF, static WebP and BMP are accepted; SVG and animated WebP are rejected (falling back to other candidates). Downloaded `send-image-*` files live in the workspace and are removed by the `tools.media_cleanup` schedule (30-minute maximum age, 5-minute scan by default).
 
 ### Search Files
 

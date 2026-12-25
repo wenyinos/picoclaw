@@ -214,7 +214,7 @@ SerpAPI 同时支持网页搜索（Google 引擎）和图片搜索（Google Imag
 
 凭据（`api_key`、可选 `app_id`）应保存在 `.security.yml`，不得写入 `config.json`。默认预置 `teleai`（异步 Xing-Image2.0）与 `agnes`（`agnes-image-2.5-flash`，同步 `POST https://apihub.agnes-ai.cn/v1/images/generations`）两个 Profile。生成图片使用 `generate-image-*` 缓存前缀；「工具 → 图片生成 → 图片缓存 → 清理图片缓存」（`POST /api/tools/image-cache/clean`）仅删除超过一分钟的普通 `generate-image-*` 图片文件，不影响 `send-image-*` 与 `tts-*.mp3`。
 
-`generate_image` 在调用图片 Provider 前会请求当前 Agent 文本模型做一次无工具快速润色：识别并展开简短需求中的实体为具体视觉特征（20 秒超时、600 tokens 上限、归一化并截断至 2000 字符），失败自动回退原始提示词；无需额外配置。
+`generate_image` 在调用图片 Provider 前会请求当前 Agent 文本模型做一次无工具快速润色：识别并展开简短需求中的实体为具体视觉特征（20 秒超时、600 tokens 上限、归一化并截断至 2000 字符），失败自动回退原始提示词；发起生图前会先把最终提示词回复到原渠道（10 秒超时，发送失败仅记警告、不阻断生图）。无需额外配置。
 
 ### 语音识别（`transcribe_audio`）
 
@@ -644,7 +644,7 @@ MCP 工具以 `mcp_<服务器名>_<工具名>` 的命名格式注册，与内置
 
 ### 加载图片（load_image）
 
-`load_image` 工具将本地图片文件加载到 Agent 上下文中，使支持视觉的模型能够分析本地图片。支持格式：JPEG、PNG、GIF、WebP、BMP。
+`load_image` 工具将本地图片文件加载到 Agent 上下文中，使支持视觉的模型能够分析本地图片。支持格式：JPEG、PNG、GIF、静态 WebP、BMP（静态 WebP/BMP 解码基于 `golang.org/x/image`；BMP 送入模型前强制转码 JPEG；动画 WebP 不支持）。
 
 | 配置项 | 类型 | 默认值 | 说明 |
 |--------|------|--------|------|
@@ -682,7 +682,7 @@ MCP 工具以 `mcp_<服务器名>_<工具名>` 的命名格式注册，与内置
 }
 ```
 
-查询模式与 `web_search` 共用 `tools.web.tavily` 和 `tools.web.serpapi`，不要再配置图片专用 Key；至少启用其中一个 Provider 并填写 API Key。直接传入 `url` 时不需要搜索。`kind="sticker"` 会追加表情包提示并把 GIF/WebP 候选排在前面，但最终以最先成功下载的图片为准。最多同时下载 5 张候选图，单张超时 10 秒。只接受 JPEG、PNG、GIF、WebP、BMP，拒绝 SVG。下载的 `send-image-*` 文件保存在 workspace，由 `tools.media_cleanup` 定时任务清理（默认最大保留 30 分钟，每 5 分钟扫描一次）。
+查询模式与 `web_search` 共用 `tools.web.tavily` 和 `tools.web.serpapi`，不要再配置图片专用 Key；至少启用其中一个 Provider 并填写 API Key。直接传入 `url` 时不需要搜索。`kind="sticker"` 会追加表情包提示并把 GIF/WebP 候选排在前面，但最终以最先成功下载的图片为准。最多同时下载 5 张候选图，单张超时 10 秒。只接受 JPEG、PNG、GIF、静态 WebP、BMP，拒绝 SVG 与动画 WebP（搜索下载时自动回退其他候选）。下载的 `send-image-*` 文件保存在 workspace，由 `tools.media_cleanup` 定时任务清理（默认最大保留 30 分钟，每 5 分钟扫描一次）。
 
 ### 搜索文件（search_files）
 

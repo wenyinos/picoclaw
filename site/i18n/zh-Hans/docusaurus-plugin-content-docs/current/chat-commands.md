@@ -162,4 +162,13 @@ CLI 命令的详细文档请参阅 [CLI 命令与参数](/docs/configuration/cli
 | `/batch`、`/send`、`/cancel` | 在私聊中收集最多 10 条文本并提交或丢弃。 |
 | `/menu` | 显示命令菜单（QQ 开启后使用原生键盘）。 |
 | `/delivery bind <bot_id> <target_id>` | 把当前会话绑定到主动投递目标。 |
-| `/approval &lt;id&gt; approve / reject` | 处理待审批请求（通常由 Discord 按钮触发）。 |
+| `/approval &lt;id&gt; approve / reject` | 处理待审批请求（Discord、Telegram、飞书、QQ 支持原生按钮，其他渠道文字回退）。 |
+
+## 私聊专属命令作用域（1.3.0）
+
+14 个高危或跨会话命令标记为 `DirectOnly`，在群聊与公开会话中 fail-closed 拦截并返回 5 语言提示：
+
+`reload` · `model` · `switch` · `workspace` · `delivery` · `session` · `subagents` · `list` · `show` · `check` · `use` · `batch` · `send` · `cancel`
+
+- `/status` 与 `/reasoning` 保留在群聊中可用。
+- Telegram 按私聊、群聊与默认作用域分别注册命令；飞书、QQ、钉钉与企业微信群聊菜单自动隐藏 `DirectOnly` 命令。

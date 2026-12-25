@@ -5,11 +5,20 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 1.2.7 from what is explicitly not wired. A
+This page separates what is shipped in 1.3.0 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
 capability added since 0.9.15 is opt-in and off by default. `dsh-im` is the IM channel
 plugin for DeepSeek Harness (DSH), an external project; its 5.13.0 channel surface is
 the parity target, not a runtime dependency.
+
+## Shipped in 1.3.0
+
+- **Per-channel DM pairing**: optional `dm_policy` (default `pairing`, also `allowlist`/`open`; exempts `pico`, `pico_client`, `maixcam`, `mqtt`, `slack_webhook`, `teams_webhook`) with `PICOCLAW_HOME/state/pairing.json` (`0600`), 5-language prompt and Dashboard approval.
+- **Command scope protection**: 14 `DirectOnly` commands blocked fail-closed in group/public chats (`/status` and `/reasoning` stay allowed), Telegram scoped menus, and group-menu filtering on Feishu/QQ/DingTalk/WeCom.
+- **Safer approvals & IM native buttons**: redacted parameter summaries, per-chat FIFO queues, context/placeholder/WeCom/Discord leak fixes, and native Approve/Reject buttons on Telegram, Feishu and QQ alongside Discord (Pico Web deferred to Wave 3.4).
+- **Group history, WeCom isolation & concurrency fixes**: pre-trigger archiving across 6 channels + `whatsapp_native`, DingTalk/multi-bot support, `weixin` claim removed, `wecom`/`wecom_app` isolation, and audit fixes `C-2`, `C-4`, `G-4`, `G-5`, `G-10`.
+- **Media decoding & prompt preview**: `golang.org/x/image v0.49.0` static WebP/BMP decoding (BMP to JPEG; animated WebP falls back) and refined image-prompt previews sent back before generation.
+- Schema v4 and config schema v3 unchanged; no migration.
 
 ## Shipped in 1.2.7
 
@@ -310,7 +319,7 @@ Deferred:
   UI. 1.1.0 covers encrypted text, notice and media events.
 - Real-account acceptance for the channels above; current tests use mock
   transports.
-- Native approval buttons beyond Discord; other channels use text fallback.
+- Native approval buttons beyond Discord/Telegram/Feishu/QQ (Pico Web buttons are planned for Wave 3.4; other channels use text fallback).
 - Office Connector is explicitly out of scope: it is an AI Office cloud
   connector, not an IM channel.
 

@@ -5,7 +5,17 @@ title: Changelog
 
 # Changelog
 
-## 1.2.7 — current stable
+## 1.3.0 — current stable
+
+1.3.0 completes Wave 1 (1.0–1.4) and adds refined image-prompt previews sent back to the originating chat before generation. Memory schema stays **v4**, config schema stays **v3**, existing `config.json` files load directly, and no published JSON config fields were removed or renamed. One optional channel field (`dm_policy`, default `pairing`) and one official Go dependency (`golang.org/x/image v0.49.0`) are added; no new frontend dependencies.
+
+- **Per-channel DM pairing**: optional `dm_policy` (`pairing`, `allowlist`, `open`; default `pairing`; exempts `pico`, `pico_client`, `maixcam`, `mqtt`, `slack_webhook`, `teams_webhook`). Unknown DM senders are intercepted before attachment download or session writes and receive a 5-language pairing prompt; approve, reject or revoke in the Dashboard channel page (`PICOCLAW_HOME/state/pairing.json`, `0600`).
+- **Command scope protection**: 14 sensitive/cross-session commands (`reload`, `model`, `switch`, `workspace`, `delivery`, `session`, `subagents`, `list`, `show`, `check`, `use`, `batch`, `send`, `cancel`) are marked `DirectOnly` and blocked fail-closed in group/public chats (`/status` and `/reasoning` remain available). Telegram registers scoped menus; Feishu, QQ, DingTalk and WeCom hide `DirectOnly` commands in group menus.
+- **Safer approvals & native buttons**: `ApprovalPrompter.SendApproval` carries redacted parameter summaries and per-chat FIFO queues prevent blind approvals. Fixes lost `InboundContext`, swallowed placeholders, premature WeCom turn completion and Discord requester leaks; adds native Approve/Reject buttons on Telegram, Feishu and QQ alongside Discord (Pico Web buttons deferred to Wave 3.4).
+- **Group history, WeCom isolation & concurrency fixes**: 6 channels + `whatsapp_native` archive group history before `ShouldRespondInGroup` early returns; removes the 7-channel hard-coded limit (supports DingTalk and multi-bot instances) and drops the unsupported `weixin` claim; fixes `wecom`/`wecom_app` instance naming, group trigger filtering and `reqid_store` isolation; closes audit items `C-2`, `C-4`, `G-4`, `G-5` and `G-10`.
+- **WebP/BMP decoding & image-prompt previews**: `golang.org/x/image v0.49.0` enables static WebP/BMP decoding (BMP transcoded to JPEG before model input; animated WebP unsupported and falls back), and `generate_image` sends the refined prompt back to the originating chat before calling the provider (10s timeout, non-blocking warning on failure).
+
+## 1.2.7 — previous stable
 
 1.2.7 adds the Agnes Image 2.5 Flash provider, LLM prompt refinement before image generation, a separate generated-image cache with manual cleanup, TeleAI short ASR plus MiMo ASR, code-audit remediation and virtualized chat rendering. Memory schema stays **v4**, config schema stays **v3**, existing `config.json` files load directly, and the only new dependency is the frontend `@tanstack/react-virtual@^3.15.4`.
 

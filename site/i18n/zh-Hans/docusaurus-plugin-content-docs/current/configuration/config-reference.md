@@ -430,7 +430,8 @@ Dashboard 会把没有匹配预设的自定义 `dimensions` 视为“自定义�
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `enabled` | bool | 启用/禁用该渠道 |
-| `allow_from` | array | 允许使用机器人的用户 ID（空数组 = 允许所有人） |
+| `allow_from` | array | 允许使用机器人的用户 ID（留空时私聊由 `dm_policy` 决定） |
+| `dm_policy` | string | 按渠道私聊接入策略：`pairing`（默认）、`allowlist` 或 `open`；仅作用于受控 IM 渠道，豁免 `pico`、`pico_client`、`maixcam`、`mqtt`、`slack_webhook`、`teams_webhook` |
 | `reasoning_channel_id` | string | 专用于输出推理过程的频道/群组 ID |
 | `group_trigger` | object | 群聊触发设置（见下方） |
 | `placeholder` | object | 占位消息设置（见下方） |

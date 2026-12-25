@@ -162,4 +162,13 @@ These commands are available from an IM chat when the runtime supports them.
 | `/batch`, `/send`, `/cancel` | Collect up to 10 private-chat texts, submit or discard them. |
 | `/menu` | Show the command menu (native keyboard on QQ when enabled). |
 | `/delivery bind <bot_id> <target_id>` | Bind this session to a proactive delivery target. |
-| `/approval &lt;id&gt; approve / reject` | Resolve a pending tool approval (usually triggered by a Discord button). |
+| `/approval &lt;id&gt; approve / reject` | Resolve a pending tool approval (native buttons on Discord, Telegram, Feishu and QQ; text fallback elsewhere). |
+
+## Direct-only command scope (1.3.0)
+
+14 sensitive or cross-session commands are marked `DirectOnly` and rejected fail-closed in group/public chats with a localized prompt:
+
+`reload` · `model` · `switch` · `workspace` · `delivery` · `session` · `subagents` · `list` · `show` · `check` · `use` · `batch` · `send` · `cancel`
+
+- `/status` and `/reasoning` stay available in group chats.
+- Telegram registers separate private, group and default command scopes; Feishu, QQ, DingTalk and WeCom hide `DirectOnly` commands from group menus.

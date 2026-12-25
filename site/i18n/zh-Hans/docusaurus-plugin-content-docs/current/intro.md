@@ -9,8 +9,8 @@ slug: /
 
 PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记本、家庭服务器或小板上，接入你常用的聊天应用，执行工具，并维护一个属于你的 workspace。
 
-本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.2.7** 版本。上游项目为
-[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。本 fork 的 0.7–1.2.7
+本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.3.0** 版本。上游项目为
+[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。本 fork 的 0.7–1.3.0
 版本号属于独立发布线，与上游 tag 不对应；上游最新 release 为 v0.3.1。
 
 `dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目。1.0.0 以其
@@ -18,7 +18,7 @@ PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记
 
 ## 这个分支的重点
 
-0.7–1.2.7 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统，并补齐 dsh-im 的
+0.7–1.3.0 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统，并补齐 dsh-im 的
 IM 能力面：
 
 | 领域 | 能力 |
@@ -31,6 +31,16 @@ IM 能力面：
 | 🖥️ **陪伴控制台** | `/memory` 提供总览、搜索、复核、关系/人设编辑、设置、数据库维护以及 0.7.26 升级向导。 |
 | 📦 **可迁移 workspace** | 相对路径、成对迁移 `memory.db` + `forget-ledger.db`，不写入机器相关绝对路径。 |
 | 💾 **备份与迁移** | 经过校验的记忆/整机归档，排队还原、回滚副本与恢复后健康检查。 |
+
+## 1.3.0 新特性
+
+1.3.0 完成 Wave 1（1.0–1.4）全部能力以及生图前润色提示词回发原渠道（主库 Schema **v4**、配置 Schema **v3**，无需迁移，旧 `config.json` 可直接加载）。
+
+- **按渠道 DM 配对码**：新增可选字段 `dm_policy`（默认 `pairing`，可选 `allowlist` / `open`；豁免 `pico`、`pico_client`、`maixcam`、`mqtt`、`slack_webhook`、`teams_webhook`）。陌生私聊在渠道入口前置拦截并返回 5 语言引导文案，仅在 Dashboard 渠道页批准/拒绝/撤销（`PICOCLAW_HOME/state/pairing.json`，`0600`）。
+- **命令作用域保护**：14 个高危/跨会话命令标为 `DirectOnly`，在群聊/公开会话 fail-closed 拦截（保留 `/status`、`/reasoning`）；Telegram 分作用域注册命令，飞书/QQ/钉钉/企微群聊菜单自动隐藏。
+- **审批去盲批与原生按钮**：审批提示附带白名单脱敏参数摘要并使用 per-chat FIFO 队列；除 Discord 外新增 Telegram、飞书、QQ 原生批准/拒绝按钮（Pico Web 按钮拆至 Wave 3.4）。
+- **群历史、企微隔离与并发收口**：6 渠道 + `whatsapp_native` 在群触发早退前旁路归档群历史（支持钉钉与多 Bot，撤掉 `weixin` 误声明），修复企微/企微应用实例隔离，并收口审计遗留 `C-2`、`C-4`、`G-4`、`G-5`、`G-10`。
+- **图片解码与提示词回发**：引入 `golang.org/x/image v0.49.0` 打通静态 WebP/BMP 解码（BMP 发模型前强制转 JPEG，动画 WebP 自动回退）；`generate_image` 生成前先把润色后的提示词回复到原渠道。
 
 ## 1.2.7 新特性
 

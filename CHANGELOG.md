@@ -1,5 +1,40 @@
 # 变更日志
 
+## v1.3.0
+
+1.3.0 完成 Wave 1（1.0–1.4）全部安全入口、命令作用域、工具审批原生按钮、群历史与企微多实例修复、5 项并发审计遗留收口，以及 WebP/BMP 解码修复和生图润色提示词回发原渠道。主库 Schema 保持 v4、配置 Schema 保持 v3，无需数据库迁移；旧 `config.json` 可直接加载，未删除或重命名任何已发布 JSON 配置字段；新增 1 个可选字段 `dm_policy`（默认 `pairing`）与 1 个官方 Go 依赖 `golang.org/x/image v0.49.0`，无新增前端依赖。完整说明见 [1.3.0 发布说明](docs/releases/v1.3.0.md)。
+
+### 安全入口与命令作用域
+
+- **按渠道独立 DM 配对码**：新增可选渠道字段 `dm_policy`（默认 `"pairing"`，可选 `"pairing"` / `"allowlist"` / `"open"`；豁免 `pico`、`pico_client`、`maixcam`、`mqtt`、`slack_webhook`、`teams_webhook`），状态存 `PICOCLAW_HOME/state/pairing.json`（`0600` + `resourcelock` + `mtime` 热重载），19 个 IM 渠道入口前置拦截陌生私聊并返回 5 语言引导文案，仅在 Dashboard 渠道页批准/拒绝/撤销。后台配置签名纳入 `dm_policy` 与 `tools.approval`（保存变更自动提示重启 Gateway），修复多 Bot 实例后台保存保留真实 `type`，并同步五语言工具审批与群历史提示文案。
+- **命令作用域保护**：14 个高危/跨会话命令标为 `DirectOnly: true`（保留 `/status`、`/reasoning` 群聊可用），`Executor` 前置 fail-closed + 5 语言 `"command.direct_only"` 提示；封堵 `/use` 与空 `ChatType` 旁路并补齐飞书卡片回调 `ChatType`；Telegram 分作用域注册命令，飞书/QQ/钉钉/企微群聊菜单自动隐藏 `DirectOnly` 命令。
+
+### 工具审批与原生按钮
+
+- 扩展 `ApprovalPrompter.SendApproval(..., summary string)` + `ApprovalCleaner`，附带白名单参数键脱敏摘要，并发审批改为 `byChat` FIFO 队列拒绝盲批；修复文本回退丢 `InboundContext`、误吞 placeholder、企微提前终结流轮次、Discord 超时泄漏（共享 `ApprovalRequesterStore`）及能力自动推导。
+- 新增 **Telegram**、**飞书**、**QQ** 原生审批按钮（统一经 `BaseChannel.PublishDirectInbound` 投递）；Pico Web 原生审批按钮留待后续 Wave 3.4。
+
+### 群历史、企微多实例与并发可靠性
+
+- Telegram/Discord/Slack/飞书/QQ/钉钉 + `whatsapp_native` 在 `ShouldRespondInGroup` 早退前旁路归档群历史；解除 `pkg/grouphistory/store.go` 7 通道硬编码（支持钉钉与多 Bot 实例），撤掉 `weixin` 群历史误声明。
+- 修复 `wecom` / `wecomapp` 硬编码 `Name()`、`manager_lifecycle.go` 统一 `SetName`，补齐 `wecom` 群触发过滤与 `reqid_store` 按实例隔离。
+- 收口审计遗留 **C-2**（`resourcelock` `ReleaseErr`）、**C-4**（`cron` `runningJobs` + `commitStoreLocked` 单一所有权）及 **G-4 / G-5 / G-10**（共享 `BoundedCache`）。
+
+### 图片解码与生成体验
+
+- 引入 `golang.org/x/image v0.49.0`（`webp`/`bmp` 子包）打通静态 WebP / BMP 解码与入站校验；`PrepareModelImage` 对 BMP 强制转码 JPEG（修复 `maxBytes <= 0` 与编码失败 fail-closed）；动画 WebP 仍返回不支持并自动回退 GIF/PNG/JPG。
+- `generate_image` 调用图片生成 Provider 前先将润色后的最终提示词回发至原渠道（10 秒超时，失败仅记警告不阻断生图）。
+
+### 升级
+
+- 主库 Schema v4、配置 Schema v3 不变，无需数据库迁移；既有 `config.json` 可直接加载。
+- 升级后，未显式配置 `dm_policy` 的受控 IM 渠道会对陌生私聊默认返回配对码提示（已在 `allow_from` 白名单内的用户不受影响）；可在 Dashboard 渠道页批准配对，或按需设为 `allowlist` / `open`。
+
+### 验证
+
+- GitHub Actions（提交 `8d49f527`）：PR 完整 CI run `51707906606`（6/6 Job 全绿：全量 `go test` + 核心包 `-race`、`golangci-lint`、`govulncheck`、集成测试、Web & docs、Docker 核心与 Launcher 镜像构建）与 `build` CI run `51707863244`（2/2 Job 全绿）全部通过。
+- 本地静态检查：`gofmt -e`、`golangci-lint run --build-tags=stdjson,goolm --new-from-rev=v1.2.7` 及严格规则集合均为 `0 issues.`；前端离线 `prettier`、`eslint`（0 error）、`check:i18n`（5 语言 1,545 keys）、`tsc --noEmit` 与原生单测 `36/36` 通过；`./scripts/lint-docs.sh` 与 `cd site && npm run build` 通过（未在本机执行 Go 编译/单测）。
+
 ## v1.2.7
 
 1.2.7 新增 Agnes Image 2.5 Flash 图片渠道与 LLM 提示词润色、图片缓存独立清理，语音识别切换为 TeleAI 短语音 2202011 并新增 MiMo ASR，同时合入代码审计整改与聊天列表虚拟化。主库 Schema 保持 v4、配置 Schema 保持 v3，无需数据库迁移；旧 `config.json` 可直接加载，未删除或重命名任何已发布 JSON 配置字段；前端新增 `@tanstack/react-virtual`。完整说明见 [1.2.7 发布说明](docs/releases/v1.2.7.md)。

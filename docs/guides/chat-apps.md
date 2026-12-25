@@ -36,13 +36,13 @@ These features are optional and default to the previous behavior.
 
 | Feature | Where | Default |
 | --- | --- | --- |
-| Group archive + `group_history` / `group_file` tools | `tools.group_history.enabled`, `tools.group_file.enabled`; Telegram, Discord, Slack, Feishu, QQ, WhatsApp groups only | Off |
+| Group archive + `group_history` / `group_file` tools | `tools.group_history.enabled`, `tools.group_file.enabled`; Telegram, Discord, Slack, Feishu, QQ, DingTalk, `whatsapp_native` (including multi-bot instances, archived before group-trigger early return) | Off |
 | Bulk group-context injection | `tools.group_history.inject_into_context` (bounded by `inject_recent_messages` / `inject_max_chars`) | Off |
 | Queue vs steer | Per-channel `message_mode`: `steer` (inject at the next step) or `queue` (run after the current task) | Steer |
 | Context enhancement | Per-channel `context_enhancement.group` / `.private` with field selection and guidance text | Off |
 | Proactive delivery | `proactive_delivery.enabled`; stable `bot_id` + `target_id` send API (`/api/proactive/send`) and dashboard target management | Off |
 | Inbound image policy | `tools.image_input`: source size, count per message, model-copy size and total budget | On with safe limits |
-| Tool approvals | `tools.approval` enables chat approval for selected tools; Discord shows Approve/Reject buttons, other channels use text | Off |
+| Tool approvals | `tools.approval` enables chat approval for selected tools with redacted parameter summaries and FIFO queuing; Discord, Telegram, Feishu and QQ show native Approve/Reject buttons, other channels use text fallback | Off |
 | Bot commands | `/new`, `/status`, `/version`, `/model`, `/reasoning`, `/compact`, `/session`, `/workspace`, `/history`, `/steer`, `/batch`, `/send`, `/cancel`, `/menu`, `/delivery` | Available where the runtime supports them |
 
 Group history is never read automatically unless `inject_into_context` is enabled. Archived text is treated as untrusted reference data, and the model cannot choose another group's identity.
@@ -60,6 +60,15 @@ Group history is never read automatically unless `inject_into_context` is enable
 | WhatsApp LID self-chat | No new configuration | Automatic | Detects `@lid` self-chat, disables message edits and sends the complete answer as a new message |
 | Raw tool-call guard | No configuration | On | Final replies, streaming updates and the message tool strip `<run_code>`, `<function_calls>`, `antml:` and similar protocol markup |
 | Outbound failure outbox | No configuration | On | Final-send failures are written to `<workspace>/state/outbound-failed.json` (0600); up to 4 entries per chat, at most 3 retries. Only a confirmed delivery removes an entry; `unknown` and `partial` results stay recorded and are not replayed automatically |
+
+## New IM capabilities in 1.3.0
+
+| Feature | Configuration | Default | Notes |
+| --- | --- | --- | --- |
+| Per-channel DM pairing | Channel `dm_policy` | `pairing` | Options: `pairing`, `allowlist`, `open`. Exempts `pico`, `pico_client`, `maixcam`, `mqtt`, `slack_webhook` and `teams_webhook`. Unknown DM senders are stopped at the channel entry (no attachment download, no session write) and receive a 5-language pairing prompt; approve, reject or revoke requests in the Dashboard channel page (`PICOCLAW_HOME/state/pairing.json`, 0600) |
+| Direct-only command scope | Built-in | On | 14 sensitive/cross-session commands (`reload`, `model`, `switch`, `workspace`, `delivery`, `session`, `subagents`, `list`, `show`, `check`, `use`, `batch`, `send`, `cancel`) are blocked fail-closed in group/public chats with a 5-language prompt; `/status` and `/reasoning` stay available in groups; Telegram registers scoped menus and Feishu/QQ/DingTalk/WeCom hide `DirectOnly` commands in group menus |
+| Safer approvals & native buttons | `tools.approval` | Off | Approval prompts include redacted parameter summaries and use per-chat FIFO queues to prevent blind approvals. Native Approve/Reject buttons are supported on Discord, Telegram, Feishu and QQ (Pico Web buttons are planned for Wave 3.4) |
+| Pre-trigger group history & multi-bot fixes | `tools.group_history.enabled` | Off | Telegram, Discord, Slack, Feishu, QQ, DingTalk and `whatsapp_native` archive group messages before `ShouldRespondInGroup` early returns; multi-bot instance names are preserved, `weixin` removes unsupported group-history capability claims, and `wecom`/`wecom_app` isolate instance state and group triggers |
 
 ## Delivery outcomes and channel safety
 

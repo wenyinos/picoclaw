@@ -186,7 +186,7 @@ web:
 - 查询模式与 `web_search` 共用 `tools.web.tavily` 和 `tools.web.serpapi`，不要再配置图片专用 Key；至少启用其中一个 Provider 并填写 API Key。直接传入 `url` 时不需要搜索。
 - `kind="sticker"` 会给查询追加表情包提示；GIF/WebP 候选排在前面，但最终以最先成功下载的图片为准。表情包仍然是普通图片文件；当前没有原生表情消息 API 或内置表情包库。
 - 最多同时下载 5 张候选图片；单张超时 10 秒，整体调用上限仍为 60 秒。
-- 只接受 JPEG、PNG、GIF、WebP、BMP，拒绝 SVG；默认上限为 agent 的 `max_media_size`（20 MB）。
+- 只接受 JPEG、PNG、GIF、静态 WebP、BMP，拒绝 SVG 与动画 WebP（搜索下载时自动回退其他候选）。静态 WebP/BMP 解码基于 `golang.org/x/image`；BMP 送入模型前强制转码为 JPEG；默认上限为 agent 的 `max_media_size`（20 MB）。
 - 生成图片使用 `generate-image-*` 缓存前缀，可在「工具 → 图片生成 → 图片缓存 → 清理图片缓存」手动清理（`POST /api/tools/image-cache/clean`），仅删除超过一分钟的普通 `generate-image-*` 图片文件，不影响 `send-image-*` 与 `tts-*.mp3` 缓存。
 - 下载文件使用 `send-image-*` 缓存前缀。现有的 `tools.media_cleanup` 定时任务会删除过期注册文件和残留的 `send-image-*` 孤儿文件；默认最大保留 30 分钟，每 5 分钟扫描一次。
 - 当前渠道必须实现媒体发送。LINE 不声明真实出站媒体能力；工具会在下载图片前返回明确错误，而不是发送文本占位。
@@ -228,7 +228,7 @@ Provider 配置字段（`tools.generate_image.providers.<id>`）：
 
 默认预置两个 Provider：`teleai`（异步 Xing-Image2.0，提交 + 轮询 + 文件前缀）与 `agnes`（`agnes-image-2.5-flash`，同步 `POST https://apihub.agnes-ai.cn/v1/images/generations`，使用 `size` + `ratio` 与 `extra_body.response_format`），通过 `active_provider` 切换。
 
-调用图片 Provider 前，Agent 运行时会先用当前 Agent 文本模型执行一次快速、无工具的提示词润色：识别简短需求中提到的实体（例如鹈鹕、秦始皇）并展开为具体的外形特征、场景、构图、光线与风格，同时保留用户原始意图。该调用限定 20 秒 / 600 tokens，结果会归一化并截断至 2000 字符，失败时自动回退原始提示词；无需额外配置。
+调用图片 Provider 前，Agent 运行时会先用当前 Agent 文本模型执行一次快速、无工具的提示词润色：识别简短需求中提到的实体（例如鹈鹕、秦始皇）并展开为具体的外形特征、场景、构图、光线与风格，同时保留用户原始意图。该调用限定 20 秒 / 600 tokens，结果会归一化并截断至 2000 字符，失败时自动回退原始提示词；在发起生图请求前，运行时会先把最终提示词回复到原渠道（10 秒超时，发送失败仅记录警告，不阻断生图）。无需额外配置。
 
 凭据（`api_key`、可选 `app_id`）不会写入 `config.json`，而是保存到 `.security.yml`（0600）。由于 `tools` 在配置结构中是 YAML inline，安全文件使用顶层工具键而非嵌套的 `tools:`：
 

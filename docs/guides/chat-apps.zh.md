@@ -38,13 +38,13 @@ PicoClaw 支持多种聊天平台，使您的 Agent 能够连接到任何地方�
 
 | 能力 | 配置入口 | 默认 |
 | --- | --- | --- |
-| 群历史归档 + `group_history` / `group_file` 工具 | `tools.group_history.enabled`、`tools.group_file.enabled`；仅 Telegram、Discord、Slack、飞书、QQ、WhatsApp 群聊 | 关闭 |
+| 群历史归档 + `group_history` / `group_file` 工具 | `tools.group_history.enabled`、`tools.group_file.enabled`；支持 Telegram、Discord、Slack、飞书、QQ、钉钉、`whatsapp_native`（含多 Bot 实例，群触发早退前旁路归档） | 关闭 |
 | 群历史批量注入上下文 | `tools.group_history.inject_into_context`（受 `inject_recent_messages` / `inject_max_chars` 限制） | 关闭 |
 | 排队 / 插话 | 每个渠道的 `message_mode`：`steer`（下一步注入）或 `queue`（当前任务结束后执行） | 插话 |
 | 上下文增强 | 每个渠道的 `context_enhancement.group` / `.private`，可选字段与增强提示词 | 关闭 |
 | 主动投递 | `proactive_delivery.enabled`；稳定的 `bot_id` + `target_id` 发送接口与控制台目标管理 | 关闭 |
 | 入站图片策略 | `tools.image_input`：原图大小、单条数量、模型副本大小与总量 | 开启（安全上限） |
-| 工具审批 | `tools.approval` 为指定工具启用聊天内审批；Discord 使用批准/拒绝按钮，其他渠道文字回退 | 关闭 |
+| 工具审批 | `tools.approval` 为指定工具启用带脱敏参数摘要与 FIFO 队列的聊天内审批；Discord、Telegram、飞书、QQ 提供原生批准/拒绝按钮，其他渠道文字回退 | 关闭 |
 | 机器人命令 | `/new`、`/status`、`/version`、`/model`、`/reasoning`、`/compact`、`/session`、`/workspace`、`/history`、`/steer`、`/batch`、`/send`、`/cancel`、`/menu`、`/delivery` | 按运行时能力提供 |
 
 群历史只有在启用 `inject_into_context` 时才会自动注入；归档正文按不可信引用数据处理，模型不能选择其他群的群标识。
@@ -62,6 +62,15 @@ PicoClaw 支持多种聊天平台，使您的 Agent 能够连接到任何地方�
 | WhatsApp LID 自聊 | 无需新配置 | 自动 | 识别 `@lid` 自聊并禁用消息编辑，改为发送新的完整回答 |
 | 工具调用原文防护 | 无需配置 | 开启 | 最终回复、流式更新与 message 工具都会拦截 `<run_code>`、`<function_calls>`、`antml:` 等工具协议原文 |
 | 出站失败补发 | 无需配置 | 开启 | 最终发送失败写入 `<workspace>/state/outbound-failed.json`（0600）；每聊天最多 4 条、最多重试 3 次。只有确认成功才删除记录；`unknown` 与 `partial` 结果会保留，不自动重放 |
+
+### 1.3.0 新增 IM 能力
+
+| 能力 | 配置 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| 按渠道独立 DM 配对码 | 渠道 `dm_policy` | `pairing` | 可选 `pairing`、`allowlist`、`open`；豁免 `pico`、`pico_client`、`maixcam`、`mqtt`、`slack_webhook`、`teams_webhook`。陌生私聊在渠道入口前置拦截（不下载附件、不写持久会话）并返回 5 语言引导文案；仅在 Dashboard 渠道页批准/拒绝/撤销（状态存 `PICOCLAW_HOME/state/pairing.json`，权限 `0600`） |
+| 命令作用域保护 | 内建 | 开启 | 14 个高危/跨会话命令（`reload`、`model`、`switch`、`workspace`、`delivery`、`session`、`subagents`、`list`、`show`、`check`、`use`、`batch`、`send`、`cancel`）在群聊/公开会话 fail-closed 拦截并返回 5 语言提示，保留 `/status`、`/reasoning` 群聊可用；Telegram 分作用域注册命令，飞书/QQ/钉钉/企微群聊菜单自动隐藏 |
+| 工具审批去盲批与原生按钮 | `tools.approval` | 关闭 | 审批提示附带白名单参数键脱敏摘要，并发审批改用 `byChat` FIFO 队列拒绝盲批；除 Discord 外新增 Telegram、飞书、QQ 原生批准/拒绝按钮（Pico Web 按钮拆至 Wave 3.4） |
+| 群历史早退归档与企微多实例隔离 | `tools.group_history.enabled` | 关闭 | Telegram、Discord、Slack、飞书、QQ、钉钉与 `whatsapp_native` 在群触发早退前旁路落库群历史；支持钉钉与多 Bot 实例，撤掉 `weixin` 误声明；修复 `wecom`/`wecom_app` 实例命名、群触发过滤与 `reqid_store` 路径隔离 |
 
 ### 投递终态与渠道安全
 

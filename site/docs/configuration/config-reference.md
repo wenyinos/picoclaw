@@ -430,7 +430,8 @@ All channels support these fields:
 | Field | Type | Description |
 | --- | --- | --- |
 | `enabled` | bool | Enable/disable the channel |
-| `allow_from` | array | User IDs allowed to use the bot (empty = allow all) |
+| `allow_from` | array | User IDs allowed to use the bot (empty delegates DM access to `dm_policy`) |
+| `dm_policy` | string | Per-channel DM policy: `pairing` (default), `allowlist` or `open`. Applies to controlled IM channels; exempts `pico`, `pico_client`, `maixcam`, `mqtt`, `slack_webhook` and `teams_webhook` |
 | `reasoning_channel_id` | string | Dedicated channel/chat ID for routing reasoning output |
 | `group_trigger` | object | Group chat trigger settings (see below) |
 | `placeholder` | object | Placeholder message settings (see below) |

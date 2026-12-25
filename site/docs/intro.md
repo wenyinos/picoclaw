@@ -11,9 +11,9 @@ PicoClaw is a self-hosted personal AI assistant written in Go. It runs on a lapt
 home server or a small board, connects to the chat apps you already use, executes
 tools, and keeps a workspace you own.
 
-This documentation follows the **`wenyinos/picoclaw` fork** at release **1.2.7**. The
+This documentation follows the **`wenyinos/picoclaw` fork** at release **1.3.0**. The
 upstream project is [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw). The fork's
-0.7–1.2.7 version numbers are an independent release line and do not correspond to
+0.7–1.3.0 version numbers are an independent release line and do not correspond to
 upstream tags; upstream's latest release is v0.3.1.
 
 `dsh-im` refers to the IM channel plugin for DeepSeek Harness (DSH), an external
@@ -22,7 +22,7 @@ target; dsh-im is not a PicoClaw runtime dependency.
 
 ## Why this fork
 
-The 0.7–1.2.7 lines turn the memory V4 foundation into a governed, fail-closed memory
+The 0.7–1.3.0 lines turn the memory V4 foundation into a governed, fail-closed memory
 system and add the dsh-im IM capability surface:
 
 | Area | What you get |
@@ -35,6 +35,16 @@ system and add the dsh-im IM capability surface:
 | 🖥️ **Companion dashboard** | `/memory` provides overview, search, review, relationship/persona editing, settings, Database maintenance and the 0.7.26 upgrade wizard. |
 | 📦 **Portable workspace** | Relative paths, `memory.db` + `forget-ledger.db` as a pair, no machine-specific absolute paths. |
 | 💾 **Backup and migration** | Verified memory archives and full-installation archives with queued restores, rollback copies and post-restore health. |
+
+## What's new in 1.3.0
+
+1.3.0 ships Wave 1 (1.0–1.4) along with refined image-prompt previews before generation (memory schema **v4**, config schema **v3**, no migration, existing `config.json` loads directly).
+
+- **Per-channel DM pairing** — new optional `dm_policy` (default `pairing`, also `allowlist` / `open`; exempts `pico`, `pico_client`, `maixcam`, `mqtt`, `slack_webhook`, `teams_webhook`). Unknown DM senders receive a 5-language pairing prompt instead of reaching the agent; approve, reject or revoke requests in the Dashboard channel page (`PICOCLAW_HOME/state/pairing.json`, `0600`).
+- **Command scope protection** — 14 sensitive/cross-session commands are marked `DirectOnly` and blocked fail-closed in group/public chats (`/status` and `/reasoning` stay available). Telegram registers scoped menus; Feishu, QQ, DingTalk and WeCom hide `DirectOnly` commands from group menus.
+- **Safer approvals & native buttons** — approval prompts include redacted parameter summaries and use per-chat FIFO queues to prevent blind approvals. Native Approve/Reject buttons now cover Discord, Telegram, Feishu and QQ (Pico Web buttons are deferred to Wave 3.4).
+- **Group history, WeCom isolation & concurrency fixes** — pre-trigger group-history archiving across 6 channels + `whatsapp_native` (with DingTalk and multi-bot support; unsupported `weixin` claim removed), WeCom/WeComApp instance isolation, and audit fixes `C-2`, `C-4`, `G-4`, `G-5`, `G-10`.
+- **Media decoding & prompt previews** — `golang.org/x/image v0.49.0` enables static WebP/BMP decoding (BMP forced to JPEG before model input; animated WebP falls back), and `generate_image` sends the refined prompt back to the originating chat before calling the provider.
 
 ## What's new in 1.2.7
 

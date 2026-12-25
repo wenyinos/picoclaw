@@ -5,7 +5,17 @@ title: 更新日志
 
 # 更新日志
 
-## 1.2.7（当前稳定版）
+## 1.3.0（当前稳定版）
+
+1.3.0 完成 Wave 1（1.0–1.4）全部能力，并新增生图前把润色后的提示词回复到原渠道。主库 Schema 保持 **v4**、配置 Schema 保持 **v3**，旧 `config.json` 可直接加载，未删除或重命名任何已发布 JSON 配置字段。新增 1 个可选渠道字段 `dm_policy`（默认 `pairing`）与 1 个官方 Go 依赖 `golang.org/x/image v0.49.0`，无新增前端依赖。
+
+- **按渠道 DM 配对码**：新增可选 `dm_policy`（`pairing`、`allowlist`、`open`，默认 `pairing`；豁免 `pico`、`pico_client`、`maixcam`、`mqtt`、`slack_webhook`、`teams_webhook`）。陌生私聊在下载附件和写会话前前置拦截并返回 5 语言引导文案，仅在 Dashboard 渠道页批准/拒绝/撤销（`PICOCLAW_HOME/state/pairing.json`，`0600`）。
+- **命令作用域保护**：14 个高危/跨会话命令（`reload`、`model`、`switch`、`workspace`、`delivery`、`session`、`subagents`、`list`、`show`、`check`、`use`、`batch`、`send`、`cancel`）标为 `DirectOnly`，群聊/公开会话 fail-closed 拦截（保留 `/status`、`/reasoning`）；Telegram 分作用域注册命令，飞书/QQ/钉钉/企微群聊菜单自动隐藏。
+- **审批去盲批与原生按钮**：`ApprovalPrompter.SendApproval` 附带白名单脱敏参数摘要并使用 per-chat FIFO 队列防盲批；修复上下文丢失、误吞 placeholder、企微提前终结流轮次及 Discord 超时泄漏；新增 Telegram、飞书、QQ 原生批准/拒绝按钮（与 Discord 并列，Pico Web 按钮拆至 Wave 3.4）。
+- **群历史、企微隔离与并发收口**：6 渠道 + `whatsapp_native` 在群触发早退前旁路归档群历史；解除 7 通道硬编码（支持钉钉与多 Bot）并撤掉 `weixin` 误声明；修复 `wecom`/`wecom_app` 实例命名、群触发过滤与 `reqid_store` 隔离；收口审计遗留 `C-2`、`C-4`、`G-4`、`G-5`、`G-10`。
+- **WebP/BMP 解码与提示词回发**：引入 `golang.org/x/image v0.49.0` 打通静态 WebP/BMP 解码（BMP 发模型前强制转 JPEG，动画 WebP 不支持并回退）；`generate_image` 调用生图 Provider 前先将润色后的提示词回复到原渠道（10 秒超时，失败仅记警告不阻断）。
+
+## 1.2.7（上一稳定版）
 
 1.2.7 新增 Agnes Image 2.5 Flash 图片渠道、生成前 LLM 提示词润色、独立图片缓存与手动清理、TeleAI 短语音 ASR + MiMo ASR、代码审计整改与聊天列表虚拟化。主库 Schema 保持 **v4**、配置 Schema 保持 **v3**，旧 `config.json` 可直接加载；唯一新增依赖是前端 `@tanstack/react-virtual@^3.15.4`。
 

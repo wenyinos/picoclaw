@@ -42,7 +42,8 @@ Common fields stay at the channel entry level:
 | --- | --- |
 | `enabled` | Start the channel when the gateway starts |
 | `type` | Channel type from the table below |
-| `allow_from` | Sender allowlist; empty allows all, `["*"]` is also accepted |
+| `allow_from` | Sender allowlist; empty lets `dm_policy` decide for DMs (`pairing` by default), `["*"]` allows all explicitly |
+| `dm_policy` | Per-channel DM access policy: `pairing` (default), `allowlist` or `open`. Exempts `pico`, `pico_client`, `maixcam`, `mqtt`, `slack_webhook` and `teams_webhook` |
 | `agent_id` | Bind this bot to an existing agent; a chat-level `/workspace` override still wins |
 | `alias` | Console-only display name; routing keeps the config key |
 | `reasoning_channel_id` | Route reasoning output to a separate chat |
@@ -56,6 +57,13 @@ Common fields stay at the channel entry level:
 The legacy top-level `channels` key and the flat channel layout are migrated to
 `channel_list` + `settings` when a version 2 config is loaded. New configs should use
 the current shape directly.
+
+## New in 1.3.0
+
+- **Per-channel DM pairing** — `dm_policy` defaults to `pairing` across 19 IM channels (exempting `pico`, `pico_client`, `maixcam`, `mqtt`, `slack_webhook` and `teams_webhook`). Unknown DM senders receive a 5-language pairing prompt before attachment download or session writes; approve, reject or revoke requests in the Dashboard channel page (`PICOCLAW_HOME/state/pairing.json`, `0600`).
+- **Command scope protection** — 14 sensitive/cross-session commands are blocked fail-closed in group/public chats (`/status` and `/reasoning` stay available); Telegram registers scoped menus and Feishu/QQ/DingTalk/WeCom hide `DirectOnly` commands in group menus.
+- **Approval summaries & native buttons** — tool approvals carry redacted parameter summaries and per-chat FIFO queues; native Approve/Reject buttons now support Discord, Telegram, Feishu and QQ (Pico Web buttons deferred to Wave 3.4).
+- **Group history & WeCom isolation** — pre-trigger group-history archiving across 6 channels + `whatsapp_native` (with DingTalk and multi-bot support; unsupported `weixin` claim removed), plus `wecom`/`wecom_app` instance isolation and group-trigger fixes.
 
 ## New in 1.1.0
 
@@ -109,8 +117,7 @@ WeCom, IRC, MQTT and Delta Chat manage their own connections.
 
 ## Access control and privacy
 
-`allow_from` restricts who may talk to the bot. An empty list allows all senders;
-`["*"]` is an explicit allow-all and logs a warning at startup.
+`dm_policy` defaults to `"pairing"` on controlled IM channels: senders already listed in `allow_from` are admitted directly, while unknown DM senders receive a pairing code prompt until approved in the Dashboard channel page. Set `dm_policy` to `"allowlist"` to reject unlisted senders without issuing a pairing prompt, or `"open"` to allow all DMs. `["*"]` in `allow_from` is an explicit allow-all and logs a warning at startup.
 
 Channel visibility is separate from access control:
 
