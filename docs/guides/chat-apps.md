@@ -61,6 +61,12 @@ Group history is never read automatically unless `inject_into_context` is enable
 | Raw tool-call guard | No configuration | On | Final replies, streaming updates and the message tool strip `<run_code>`, `<function_calls>`, `antml:` and similar protocol markup |
 | Outbound failure outbox | No configuration | On | Final-send failures are written to `<workspace>/state/outbound-failed.json` (0600); up to 4 entries per chat, at most 3 retries. Only a confirmed delivery removes an entry; `unknown` and `partial` results stay recorded and are not replayed automatically |
 
+## New IM capabilities in 1.3.1
+
+| Feature | Configuration | Default | Notes |
+| --- | --- | --- | --- |
+| Unified quoted-message context | No configuration | On for supported channels | QQ native (group/C2C), WeCom AI Bot, Weixin, WhatsApp Native, Telegram, Discord and Feishu attach a one-level quoted-message snapshot to the current turn. The model receives an `<im_reply_to>` block with quoted text/author; quoted images are downloaded into MediaStore and processed through the normal image limits, while quoted files/audio/video are represented only by kind and filename. Quoted content never participates in command, approval, question or batch-input decisions. Slack, OneBot, Matrix, DingTalk, WeCom App, Email and LINE are not yet supported; see `docs/design/im-reply-reference-followup.zh.md`. |
+
 ## New IM capabilities in 1.3.0
 
 | Feature | Configuration | Default | Notes |

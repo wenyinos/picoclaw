@@ -114,7 +114,7 @@ docker compose -f docker/docker-compose.yml --profile gateway up -d
 
 ## Innovative Low-Cost Hardware
 
-PicoClaw runs on almost any Linux device. For MaixCam/MaixCam2, see [Deploy on MaixCam](./installation/maixcam.md); the MaixVision installer installs `v1.3.0` by default (`--version` overrides), verifies the release SHA-256 against `checksums.txt`, stages/atomically switches with rollback on failure, and no longer requires `picoclaw-launcher-tui`.
+PicoClaw runs on almost any Linux device. For MaixCam/MaixCam2, see [Deploy on MaixCam](./installation/maixcam.md); the MaixVision installer installs `v1.3.1` by default (`--version` overrides), verifies the release SHA-256 against `checksums.txt`, stages/atomically switches with rollback on failure, and no longer requires `picoclaw-launcher-tui`.
 
 | Device | Price | Use Case |
 | --- | --- | --- |

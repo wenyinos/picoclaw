@@ -58,6 +58,11 @@ The legacy top-level `channels` key and the flat channel layout are migrated to
 `channel_list` + `settings` when a version 2 config is loaded. New configs should use
 the current shape directly.
 
+## New in 1.3.1
+
+- **Quoted-message context** — QQ native (group/C2C), WeCom AI Bot, Weixin, WhatsApp Native, Telegram, Discord and Feishu attach a one-level quoted-message snapshot to the current turn. Quoted text and author enter an `<im_reply_to>` prompt block; quoted images are downloaded and processed through the normal image limits, while quoted files/audio/video stay type/name summaries.
+- **Command-safe design** — quoted content never enters `msg.Content` and never participates in command, approval, question-answer or batch-input decisions. Slack, OneBot, Matrix, DingTalk, WeCom App, Email and LINE remain unsupported; see `docs/design/im-reply-reference-followup.zh.md`.
+
 ## New in 1.3.0
 
 - **Per-channel DM pairing** — `dm_policy` defaults to `pairing` across 19 IM channels (exempting `pico`, `pico_client`, `maixcam`, `mqtt`, `slack_webhook` and `teams_webhook`). Unknown DM senders receive a 5-language pairing prompt before attachment download or session writes; approve, reject or revoke requests in the Dashboard channel page (`PICOCLAW_HOME/state/pairing.json`, `0600`).

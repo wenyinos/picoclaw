@@ -1,5 +1,20 @@
 # 变更日志
 
+## v1.3.1
+
+1.3.1 新增 `send_image` 的 DeepSeek 图片搜索与以图搜图模式，并把 QQ、企业微信、微信个人号、WhatsApp Native、Telegram、Discord、飞书的入站引用消息统一接入 Agent Prompt。主库 Schema 保持 v4、配置 Schema 保持 v3，无需数据库迁移；未删除或重命名任何已发布 JSON 配置字段，未新增依赖。完整说明见 [1.3.1 发布说明](docs/releases/v1.3.1.md)。
+
+### 图片搜索与以图搜图
+
+- `send_image` 新增 DeepSeek Search 的 `text_to_image` 和 `image_to_image`，复用 `tools.web.deepseek_search` 配置；新增 `image` 参数，支持公网 URL、`media://` 引用和 workspace 本地图片路径，本地图片以 Base64 提交。
+- 以图搜图仅使用 DeepSeek；Tavily 不支持，SerpAPI 以图搜图未接入；引用图片按现有 MediaStore 和图片输入限制处理。
+
+### IM 引用消息
+
+- 新增统一 `ReplyReference` 和 `<im_reply_to>` Prompt 块；引用内容不进入 `msg.Content`，不影响命令、审批、问题回答和批量输入。
+- 已接入 QQ 原生、企业微信 AI Bot、微信个人号、WhatsApp Native、Telegram、Discord、飞书；引用图片下载，文件/语音/视频只保留类型和名称摘要。
+- Slack、OneBot、Matrix、钉钉、企业微信自建应用、Email、LINE 暂不支持引用消息，后续计划见 `docs/design/im-reply-reference-followup.zh.md`。
+
 ## v1.3.0
 
 1.3.0 完成 Wave 1（1.0–1.4）全部安全入口、命令作用域、工具审批原生按钮、群历史与企微多实例修复、5 项并发审计遗留收口，以及 WebP/BMP 解码修复和生图润色提示词回发原渠道。主库 Schema 保持 v4、配置 Schema 保持 v3，无需数据库迁移；旧 `config.json` 可直接加载，未删除或重命名任何已发布 JSON 配置字段；新增 1 个可选字段 `dm_policy`（默认 `pairing`）与 1 个官方 Go 依赖 `golang.org/x/image v0.49.0`，无新增前端依赖。完整说明见 [1.3.0 发布说明](docs/releases/v1.3.0.md)。

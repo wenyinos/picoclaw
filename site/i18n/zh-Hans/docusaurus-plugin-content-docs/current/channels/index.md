@@ -53,6 +53,11 @@ picoclaw gateway
 
 旧版顶层 `channels` 与平铺通道结构会在加载版本 2 配置时迁移为 `channel_list` + `settings`。新配置应直接使用当前结构。
 
+## 1.3.1 新增
+
+- **引用消息上下文**：QQ 原生（群聊/C2C）、企业微信 AI Bot、微信个人号、WhatsApp Native、Telegram、Discord、飞书把一层引用快照附加到当前 turn；引用文字/作者进入 `<im_reply_to>` Prompt 块，引用图片下载并沿用现有图片限制，引用文件/语音/视频只保留类型和名称摘要。
+- **命令安全**：引用内容不进入 `msg.Content`，不参与命令、审批、问题回答或批量输入判定。Slack、OneBot、Matrix、钉钉、企业微信自建应用、Email、LINE 暂不支持，见 `docs/design/im-reply-reference-followup.zh.md`。
+
 ## 1.3.0 新增
 
 - **按渠道 DM 配对码**：19 个 IM 渠道默认 `dm_policy: "pairing"`（豁免 `pico`、`pico_client`、`maixcam`、`mqtt`、`slack_webhook`、`teams_webhook`）。陌生私聊在下载附件和写会话前前置拦截并返回 5 语言引导文案；仅在 Dashboard 渠道页批准/拒绝/撤销（`PICOCLAW_HOME/state/pairing.json`，`0600`）。

@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '1.3.0',
+    value: '1.3.1',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -35,30 +35,30 @@ const releaseHighlights = [
   {
     number: '01',
     titleId: 'release.backup-verified.title',
-    title: 'Per-channel DM pairing',
+    title: 'DeepSeek image search',
     bodyId: 'release.backup-verified.body',
-    body: 'New dm_policy defaults to pairing on 19 IM channels (exempting pico, maixcam, mqtt and webhooks). Unknown DM senders receive a 5-language pairing prompt instead of reaching the agent; approve, reject or revoke requests in the Dashboard channel page.',
+    body: 'send_image gains DeepSeek text_to_image and image_to_image through the existing tools.web.deepseek_search settings. The image argument accepts a public URL, media:// reference or workspace path; local images are submitted as Base64. Reverse image search uses DeepSeek only.',
   },
   {
     number: '02',
     titleId: 'release.full-migration.title',
-    title: 'Command scope protection',
+    title: 'Unified quoted messages',
     bodyId: 'release.full-migration.body',
-    body: '14 sensitive or cross-session commands are marked DirectOnly and blocked fail-closed in group/public chats with a 5-language prompt. Telegram registers scoped menus and Feishu/QQ/DingTalk/WeCom hide DirectOnly commands from group menus.',
+    body: 'QQ native, WeCom AI Bot, Weixin, WhatsApp Native, Telegram, Discord and Feishu attach a one-level quoted-message snapshot to the current turn. Quoted text and author enter a command-safe <im_reply_to> prompt block; quoted images are downloaded and processed through the normal image limits.',
   },
   {
     number: '03',
     titleId: 'release.restore-safety.title',
-    title: 'Safer approvals & buttons',
+    title: 'Images read, files summarized',
     bodyId: 'release.restore-safety.body',
-    body: 'Tool approval prompts include redacted parameter summaries and use per-chat FIFO queues to prevent blind approvals. Native Approve/Reject buttons now ship on Discord, Telegram, Feishu and QQ (Pico Web buttons are deferred to Wave 3.4).',
+    body: 'Quoted images are downloaded into MediaStore and follow the current message image pipeline. Quoted files, audio and video stay type/name summaries and are not downloaded. Quoted content never participates in command, approval, question-answer or batch-input decisions.',
   },
   {
     number: '04',
     titleId: 'release.backup-policy.title',
-    title: 'Group history, WebP/BMP & prompts',
+    title: 'Same schema, no new deps',
     bodyId: 'release.backup-policy.body',
-    body: 'Pre-trigger group-history archiving, multi-bot/DingTalk support, WeCom instance isolation, concurrency audit fixes (C-2/C-4/G-4/G-5/G-10), static WebP/BMP decoding via golang.org/x/image v0.49.0 (BMP to JPEG), and refined image-prompt previews.',
+    body: 'Memory schema v4 and config schema v3 are unchanged; existing config.json loads directly, no migration or new JSON config fields are required. Slack, OneBot, Matrix, DingTalk, WeCom App, Email and LINE quoted-message support remains in the follow-up plan.',
   },
 ];
 
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 1.3.0: per-channel DM pairing (dm_policy), DirectOnly command scope protection, redacted tool approvals with Telegram/Feishu/QQ native buttons, pre-trigger group history, WeCom instance isolation, concurrency audit fixes, WebP/BMP decoding and refined image-prompt previews. Schema v4 and config schema v3 unchanged."
+      description="PicoClaw 1.3.1: DeepSeek image search and reverse image search in send_image, unified quoted-message context across QQ native, WeCom AI Bot, Weixin, WhatsApp Native, Telegram, Discord and Feishu, quoted images read and files summarized. Schema v4 and config schema v3 unchanged."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v1.3.0 · Current stable</Translate>
+            <Translate id="homepage.badge">v1.3.1 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,11 +251,11 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 1.3.0</Translate>
+                <Translate id="release.title">New in 1.3.1</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  1.3.0 completes Wave 1: per-channel DM pairing, DirectOnly
+                  1.3.1 adds DeepSeek image search/reverse image search and unified quoted-message context; 1.3.0 completed Wave 1: per-channel DM pairing, DirectOnly
                   command scopes, safer tool approvals with Telegram/Feishu/QQ
                   native buttons, pre-trigger group history, WeCom isolation,
                   concurrency audit fixes, WebP/BMP decoding and image-prompt
@@ -367,7 +367,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 1.3.0 release. The upstream project is sipeed/picoclaw.
+                the 1.3.1 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

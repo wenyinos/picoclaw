@@ -9,8 +9,8 @@ slug: /
 
 PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记本、家庭服务器或小板上，接入你常用的聊天应用，执行工具，并维护一个属于你的 workspace。
 
-本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.3.0** 版本。上游项目为
-[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。本 fork 的 0.7–1.3.0
+本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.3.1** 版本。上游项目为
+[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。本 fork 的 0.7–1.3.1
 版本号属于独立发布线，与上游 tag 不对应；上游最新 release 为 v0.3.1。
 
 `dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目。1.0.0 以其
@@ -18,7 +18,7 @@ PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记
 
 ## 这个分支的重点
 
-0.7–1.3.0 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统，并补齐 dsh-im 的
+0.7–1.3.1 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统，并补齐 dsh-im 的
 IM 能力面：
 
 | 领域 | 能力 |
@@ -31,6 +31,14 @@ IM 能力面：
 | 🖥️ **陪伴控制台** | `/memory` 提供总览、搜索、复核、关系/人设编辑、设置、数据库维护以及 0.7.26 升级向导。 |
 | 📦 **可迁移 workspace** | 相对路径、成对迁移 `memory.db` + `forget-ledger.db`，不写入机器相关绝对路径。 |
 | 💾 **备份与迁移** | 经过校验的记忆/整机归档，排队还原、回滚副本与恢复后健康检查。 |
+
+## 1.3.1 新特性
+
+1.3.1 为 `send_image` 新增 DeepSeek 图片搜索与以图搜图，并把 QQ 原生、企业微信 AI Bot、微信个人号、WhatsApp Native、Telegram、Discord、飞书的入站引用消息统一接入 Agent Prompt（主库 Schema **v4**、配置 Schema **v3**，无需迁移，旧 `config.json` 可直接加载）。
+
+- **DeepSeek 图片搜索 / 以图搜图**：`send_image` 通过现有 `tools.web.deepseek_search` 配置接入 `text_to_image` 与 `image_to_image`；新增 `image` 参数，支持公网 URL、`media://` 引用或 workspace 本地路径，本地图片以 Base64 提交。文本搜图支持 Tavily、SerpAPI 与 DeepSeek，以图搜图仅使用 DeepSeek。
+- **统一引用消息上下文**：QQ 原生（群聊/C2C）、企业微信 AI Bot、微信个人号、WhatsApp Native、Telegram、Discord、飞书把一层引用快照附加到当前 turn；引用文字/作者进入 `<im_reply_to>` Prompt 块，引用图片下载并沿用现有图片限制，引用文件/语音/视频只保留类型和名称摘要。
+- **命令安全**：引用内容不进入 `msg.Content`，不参与命令、审批、问题回答或批量输入判定。Slack、OneBot、Matrix、钉钉、企业微信自建应用、Email、LINE 暂不支持，见 `docs/design/im-reply-reference-followup.zh.md`。
 
 ## 1.3.0 新特性
 

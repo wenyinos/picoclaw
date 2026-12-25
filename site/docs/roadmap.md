@@ -5,11 +5,18 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 1.3.0 from what is explicitly not wired. A
+This page separates what is shipped in 1.3.1 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
 capability added since 0.9.15 is opt-in and off by default. `dsh-im` is the IM channel
 plugin for DeepSeek Harness (DSH), an external project; its 5.13.0 channel surface is
 the parity target, not a runtime dependency.
+
+## Shipped in 1.3.1
+
+- **DeepSeek image search / reverse image search**: `send_image` adds `text_to_image` and `image_to_image` through `tools.web.deepseek_search`; the new `image` argument accepts a public URL, `media://` reference or workspace-local path (local images as Base64). Text image search supports Tavily, SerpAPI and DeepSeek; reverse image search uses DeepSeek only.
+- **Unified quoted-message context**: QQ native (group/C2C), WeCom AI Bot, Weixin, WhatsApp Native, Telegram, Discord and Feishu attach a one-level quoted snapshot to the current turn. Quoted images are downloaded and processed through normal image limits; quoted files/audio/video are type/name summaries and are not downloaded.
+- **Command-safe prompt**: quoted content stays in a separate `<im_reply_to>` block and never enters `msg.Content`; it cannot affect command, approval, question-answer or batch-input decisions. Slack, OneBot, Matrix, DingTalk, WeCom App, Email and LINE remain unsupported (see `docs/design/im-reply-reference-followup.zh.md`).
+- Schema v4 and config schema v3 unchanged; no migration, no new JSON config fields and no new dependencies.
 
 ## Shipped in 1.3.0
 

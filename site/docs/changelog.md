@@ -5,7 +5,14 @@ title: Changelog
 
 # Changelog
 
-## 1.3.0 — current stable
+## 1.3.1 — current stable
+
+1.3.1 adds DeepSeek image search and reverse image search to `send_image` and a unified quoted-message context across QQ native, WeCom AI Bot, Weixin, WhatsApp Native, Telegram, Discord and Feishu. Memory schema stays **v4**, config schema stays **v3**, existing `config.json` files load directly, and no published JSON config fields or dependencies changed.
+
+- **DeepSeek image search / reverse image search**: `send_image` uses `tools.web.deepseek_search` for `text_to_image` and `image_to_image`; the new `image` argument accepts a public URL, `media://` reference or workspace-local path, with local images submitted as Base64. Tavily and SerpAPI remain text image-search providers; Tavily has no reverse search and SerpAPI reverse search is not wired.
+- **Unified quoted-message context**: one-level quoted snapshots are converted into a command-safe `<im_reply_to>` prompt block. Quoted images are downloaded and processed through the normal image limits; quoted files/audio/video remain type/name summaries. Slack, OneBot, Matrix, DingTalk, WeCom App, Email and LINE remain unsupported; see `docs/design/im-reply-reference-followup.zh.md`.
+
+## 1.3.0 — previous stable
 
 1.3.0 completes Wave 1 (1.0–1.4) and adds refined image-prompt previews sent back to the originating chat before generation. Memory schema stays **v4**, config schema stays **v3**, existing `config.json` files load directly, and no published JSON config fields were removed or renamed. One optional channel field (`dm_policy`, default `pairing`) and one official Go dependency (`golang.org/x/image v0.49.0`) are added; no new frontend dependencies.
 

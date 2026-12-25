@@ -11,9 +11,9 @@ PicoClaw is a self-hosted personal AI assistant written in Go. It runs on a lapt
 home server or a small board, connects to the chat apps you already use, executes
 tools, and keeps a workspace you own.
 
-This documentation follows the **`wenyinos/picoclaw` fork** at release **1.3.0**. The
+This documentation follows the **`wenyinos/picoclaw` fork** at release **1.3.1**. The
 upstream project is [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw). The fork's
-0.7–1.3.0 version numbers are an independent release line and do not correspond to
+0.7–1.3.1 version numbers are an independent release line and do not correspond to
 upstream tags; upstream's latest release is v0.3.1.
 
 `dsh-im` refers to the IM channel plugin for DeepSeek Harness (DSH), an external
@@ -22,7 +22,7 @@ target; dsh-im is not a PicoClaw runtime dependency.
 
 ## Why this fork
 
-The 0.7–1.3.0 lines turn the memory V4 foundation into a governed, fail-closed memory
+The 0.7–1.3.1 lines turn the memory V4 foundation into a governed, fail-closed memory
 system and add the dsh-im IM capability surface:
 
 | Area | What you get |
@@ -35,6 +35,14 @@ system and add the dsh-im IM capability surface:
 | 🖥️ **Companion dashboard** | `/memory` provides overview, search, review, relationship/persona editing, settings, Database maintenance and the 0.7.26 upgrade wizard. |
 | 📦 **Portable workspace** | Relative paths, `memory.db` + `forget-ledger.db` as a pair, no machine-specific absolute paths. |
 | 💾 **Backup and migration** | Verified memory archives and full-installation archives with queued restores, rollback copies and post-restore health. |
+
+## What's new in 1.3.1
+
+1.3.1 adds DeepSeek image search and reverse image search to `send_image`, plus a unified quoted-message context across QQ native, WeCom AI Bot, Weixin, WhatsApp Native, Telegram, Discord and Feishu (memory schema **v4**, config schema **v3**, no migration, existing `config.json` loads directly).
+
+- **DeepSeek image search / reverse image search** — `send_image` gains `text_to_image` and `image_to_image` through the existing `tools.web.deepseek_search` settings. The new `image` argument accepts a public URL, a `media://` reference or a workspace-local path; local images are submitted as Base64. Text image search supports Tavily, SerpAPI and DeepSeek; reverse image search uses DeepSeek only.
+- **Unified quoted-message context** — QQ native (group/C2C), WeCom AI Bot, Weixin, WhatsApp Native, Telegram, Discord and Feishu attach a one-level quoted-message snapshot to the current turn. Quoted text and author enter an `<im_reply_to>` prompt block; quoted images are downloaded and processed through the normal image limits, while quoted files/audio/video stay type/name summaries.
+- **Command-safe by design** — quoted content never enters `msg.Content` and never participates in command, approval, question-answer or batch-input decisions. Slack, OneBot, Matrix, DingTalk, WeCom App, Email and LINE remain unsupported and are tracked in `docs/design/im-reply-reference-followup.zh.md`.
 
 ## What's new in 1.3.0
 

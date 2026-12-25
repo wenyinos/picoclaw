@@ -23,7 +23,7 @@
 
 > **Fork 声明：** 本仓库是 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)
 > 的 `wenyinos/picoclaw` fork。Fork 创建于 2026 年 9 月，基线是上游 `main` 分支，
-> 当时上游最新 tag 为 v0.3.1。本仓库的版本号（0.7 到 1.3.0）属于 fork 自己的发布线，
+> 当时上游最新 tag 为 v0.3.1。本仓库的版本号（0.7 到 1.3.1）属于 fork 自己的发布线，
 > 与上游 tag 不对应。Fork 保留上游 Go module 路径（`github.com/sipeed/picoclaw`）
 > 以兼容既有 import，因此不支持 `go install github.com/wenyinos/picoclaw/...@<版本>`；
 > 请使用 release 二进制，或在仓库内执行 `make build`。
@@ -32,7 +32,7 @@
 
 PicoClaw 是一个可以运行在笔记本、家庭服务器或十美元开发板上的自托管 AI 助手。它接入你现有的聊天应用和模型服务，能执行工具，并把数据保存在你自己的 workspace 里。
 
-**1.3.0 是当前稳定版本。** 本版本完成 Wave 1（1.0–1.4）全部能力：按渠道独立 DM 配对码（`dm_policy` 默认 `pairing`，Dashboard 审批与 5 语言引导文案）、14 个高危/跨会话命令 `DirectOnly` 作用域保护与群菜单自动隐藏、工具审批去盲批脱敏摘要与 Telegram/飞书/QQ 原生按钮（与 Discord 并列）、群历史早退前旁路归档（支持钉钉与多 Bot 实例）与企微多实例隔离、5 项并发审计遗留收口（C-2/C-4/G-4/G-5/G-10）、静态 WebP/BMP 解码（`golang.org/x/image v0.49.0`，BMP 发模型强制转 JPEG，动画 WebP 自动回退），以及 `generate_image` 生成前先将润色后的提示词回复到原渠道。主库 Schema 仍为 v4，配置 Schema 仍为 v3；旧 `config.json` 可直接加载，未删除/重命名任何已发布 JSON 配置字段。升级说明见 [1.3.0 发布说明](../releases/v1.3.0.md)、[1.2.7 发布说明](../releases/v1.2.7.md) 及更早版本发布说明。
+**1.3.1 是当前稳定版本。** 本版本新增 `send_image` 的 DeepSeek 图片搜索与以图搜图，并把 QQ 原生、企业微信 AI Bot、微信个人号、WhatsApp Native、Telegram、Discord、飞书的入站引用消息统一接入 Agent Prompt；引用图片下载并按现有图片流程处理，引用文件/语音/视频只保留类型与名称摘要。同时保留 1.3.0 的 Wave 1（1.0–1.4）全部能力：按渠道独立 DM 配对码（`dm_policy` 默认 `pairing`，Dashboard 审批与 5 语言引导文案）、14 个高危/跨会话命令 `DirectOnly` 作用域保护与群菜单自动隐藏、工具审批去盲批脱敏摘要与 Telegram/飞书/QQ 原生按钮（与 Discord 并列）、群历史早退前旁路归档（支持钉钉与多 Bot 实例）与企微多实例隔离、5 项并发审计遗留收口（C-2/C-4/G-4/G-5/G-10）、静态 WebP/BMP 解码（`golang.org/x/image v0.49.0`，BMP 发模型强制转 JPEG，动画 WebP 自动回退），以及 `generate_image` 生成前先将润色后的提示词回复到原渠道。主库 Schema 仍为 v4，配置 Schema 仍为 v3；旧 `config.json` 可直接加载，未删除/重命名任何已发布 JSON 配置字段。升级说明见 [1.3.1 发布说明](../releases/v1.3.1.md)、[1.3.0 发布说明](../releases/v1.3.0.md)、[1.2.7 发布说明](../releases/v1.2.7.md) 及更早版本发布说明。
 
 ### 版本进度
 
@@ -41,7 +41,8 @@ PicoClaw 是一个可以运行在笔记本、家庭服务器或十美元开发�
 
 | 版本 | 状态 | 主要内容 |
 |---|---|---|
-| 1.3.0 | 当前稳定版 | 按渠道 DM 配对码（`dm_policy` 默认 `pairing`）、14 个 `DirectOnly` 命令作用域与群菜单隐藏、脱敏审批摘要 + Telegram/飞书/QQ 原生按钮、群历史早退归档/钉钉与多 Bot/企微隔离 + 审计修复（C-2/C-4/G-4/G-5/G-10）、WebP/BMP 解码（`golang.org/x/image v0.49.0`）、生图润色提示词先回发原渠道 |
+| 1.3.1 | 当前稳定版 | `send_image` 接入 DeepSeek 图片搜索与以图搜图（`image` 支持 URL、`media://` 或 workspace 路径，本地 Base64，DeepSeek `text_to_image`/`image_to_image`）；QQ 原生、企业微信 AI Bot、微信个人号、WhatsApp Native、Telegram、Discord、飞书统一引用消息，图片下载、文件/语音/视频仅摘要；Schema/配置不变、无新依赖 |
+| 1.3.0 | 上一稳定版 | 按渠道 DM 配对码（`dm_policy` 默认 `pairing`）、14 个 `DirectOnly` 命令作用域与群菜单隐藏、脱敏审批摘要 + Telegram/飞书/QQ 原生按钮、群历史早退归档/钉钉与多 Bot/企微隔离 + 审计修复（C-2/C-4/G-4/G-5/G-10）、WebP/BMP 解码（`golang.org/x/image v0.49.0`）、生图润色提示词先回发原渠道 |
 | 1.2.7 | 上一稳定版 | Agnes Image 2.5 Flash 图片渠道（`apihub.agnes-ai.cn`，与 TeleAI 切换）、`generate_image` 提示词 LLM 润色、独立 `generate-image-*` 图片缓存与手动清理、TeleAI 短语音 ASR + MiMo ASR、代码审计整改、聊天列表虚拟化（`@tanstack/react-virtual`）、五语言文案与文档/站点同步 |
 | 1.2.6 | 上一稳定版 | 可选 `generate_image`（TeleAI Xing-Image2.0）与 `transcribe_audio`（TeleAI Xing-Audio4.0）工具，默认禁用且仅私聊：后台「媒体与语音」可编辑 Provider 配置、`.security.yml` 存凭据且 GET 脱敏、默认总超时 600 秒、本地音频 ffmpeg 解码与 60 秒切片、五语言文案与文档/站点同步 |
 | 1.2.5 | 上一稳定版 | 可选 `bilibili` / `xiaohongshu` CLI 工具（默认禁用，需 `uv tool install bilibili-cli` / `xiaohongshu-cli`，`audio` 默认切分可选装 `bilibili-cli[audio]` 的 `av`）：群聊只读、私聊登录/写入、删除需 `confirm`、workspace 路径限制、二维码 PNG + 后台轮询固定通知、Cookie 登录写入 CLI 凭证文件、后台卡片/状态/签名与五语言文案 |
@@ -88,7 +89,7 @@ PicoClaw 是一个可以运行在笔记本、家庭服务器或十美元开发�
 
 </details>
 
-v4 之后没有主库 Schema 变更。1.3.0 新增按渠道 DM 配对码（`dm_policy`）、14 个 `DirectOnly` 命令作用域、脱敏审批摘要与 Telegram/飞书/QQ 原生按钮、群历史早退归档与多 Bot 支持、企微多实例隔离、5 项并发审计收口（C-2/C-4/G-4/G-5/G-10）、WebP/BMP 解码及生图润色提示词先回发且不改主库/配置 Schema；1.2.7 新增 Agnes 图片渠道、提示词润色、图片缓存清理、短语音 ASR/MiMo ASR、审计整改与聊天虚拟化且不改主库/配置 Schema；1.2.6 新增可选图片生成与语音识别工具（`generate_image`、`transcribe_audio`）且不改主库/配置 Schema；1.2.5 新增可选本机 CLI 工具（`bilibili`、`xiaohongshu`）且不改主库/配置 Schema；1.2.0 完成 Phase 1–5 安全、并发、性能、重构与 CI 门禁全面整改，1.1.7 增加 boundary 提案审批，1.1.6 修复配置/Cron 跨进程并发，1.1.5 完成安全与可靠性整改，1.1.3 增加备份/整机迁移，1.1.2 删除 SILK 出站，1.0.1 新增 Matrix E2EE 加密媒体（AES-256-CTR、SHA-256 校验、拒绝明文媒体）。1.0.0 在不改动主库 Schema 的前提下补齐 IM 能力：企业微信应用、邮件、Matrix（goolm 文本 E2EE）、iMessage 附件、群历史与 `group_history`/`group_file` 工具、可选群上下文注入、排队/插话持久化与重启提示、主动投递与 `/delivery` 会话同步、上下文增强、入站图片限制、工具审批（Discord/Telegram/飞书/QQ 原生按钮）、多实例控制台，以及飞书/钉钉/QQ/Slack/Discord/WhatsApp/微信原生能力。保留 0.9.35 的检索证据门槛与 0.9.33 的分块语义索引、查询分流、MMR 与 realm/profile 配额。与 schema 相邻的新增仍是可选表 `entry_embeddings`、`entry_embedding_chunks`（显式 migrate 或设置页按钮创建，缺表不阻塞启动）与 required 修复列 `personas.domain_id`（旧 v4 库缺列时 fail-closed，显式迁移补列，旧行回填 `legacy_unassigned`）。
+v4 之后没有主库 Schema 变更。1.3.1 新增 `send_image` DeepSeek 图片搜索/以图搜图与统一引用消息（QQ 原生、企业微信 AI Bot、微信个人号、WhatsApp Native、Telegram、Discord、飞书；图片下载、文件/语音/视频仅摘要）；1.3.0 新增按渠道 DM 配对码（`dm_policy`）、14 个 `DirectOnly` 命令作用域、脱敏审批摘要与 Telegram/飞书/QQ 原生按钮、群历史早退归档与多 Bot 支持、企微多实例隔离、5 项并发审计收口（C-2/C-4/G-4/G-5/G-10）、WebP/BMP 解码及生图润色提示词先回发且不改主库/配置 Schema；1.2.7 新增 Agnes 图片渠道、提示词润色、图片缓存清理、短语音 ASR/MiMo ASR、审计整改与聊天虚拟化且不改主库/配置 Schema；1.2.6 新增可选图片生成与语音识别工具（`generate_image`、`transcribe_audio`）且不改主库/配置 Schema；1.2.5 新增可选本机 CLI 工具（`bilibili`、`xiaohongshu`）且不改主库/配置 Schema；1.2.0 完成 Phase 1–5 安全、并发、性能、重构与 CI 门禁全面整改，1.1.7 增加 boundary 提案审批，1.1.6 修复配置/Cron 跨进程并发，1.1.5 完成安全与可靠性整改，1.1.3 增加备份/整机迁移，1.1.2 删除 SILK 出站，1.0.1 新增 Matrix E2EE 加密媒体（AES-256-CTR、SHA-256 校验、拒绝明文媒体）。1.0.0 在不改动主库 Schema 的前提下补齐 IM 能力：企业微信应用、邮件、Matrix（goolm 文本 E2EE）、iMessage 附件、群历史与 `group_history`/`group_file` 工具、可选群上下文注入、排队/插话持久化与重启提示、主动投递与 `/delivery` 会话同步、上下文增强、入站图片限制、工具审批（Discord/Telegram/飞书/QQ 原生按钮）、多实例控制台，以及飞书/钉钉/QQ/Slack/Discord/WhatsApp/微信原生能力。保留 0.9.35 的检索证据门槛与 0.9.33 的分块语义索引、查询分流、MMR 与 realm/profile 配额。与 schema 相邻的新增仍是可选表 `entry_embeddings`、`entry_embedding_chunks`（显式 migrate 或设置页按钮创建，缺表不阻塞启动）与 required 修复列 `personas.domain_id`（旧 v4 库缺列时 fail-closed，显式迁移补列，旧行回填 `legacy_unassigned`）。
 
 明确边界：
 
@@ -280,9 +281,9 @@ picoclaw memory render
 
 ---
 
-## 迁移到 1.3.0
+## 迁移到 1.3.1
 
-1.3.0 与 1.2.7、1.2.6、1.2.5、1.2.0、1.1.7、1.1.6、1.1.5、1.1.3 保持相同的主库 Schema（v4）和配置 Schema（v3）：当前 v4 数据库和旧 `config.json` 都可以直接加载，无需数据库迁移。**行为变更提示**：未显式设置 `dm_policy` 的受控 IM 渠道升级后默认按 `"pairing"` 保护，陌生私聊会收到配对码提示（已在 `allow_from` 白名单内的用户不受影响）；可在 Dashboard 渠道页批准配对，或按需改为 `"allowlist"` / `"open"`。`generate_image` 会在调用图片生成 Provider 前先把润色后的提示词回发至原渠道。从 1.1.3 或更早版本升级时，渠道与首次 setup token 的配置变化请查看 [1.1.5 发布说明](../releases/v1.1.5.md)、[1.1.7 发布说明](../releases/v1.1.7.md) 的 boundary 提案控制，以及 [1.2.0 发布说明](../releases/v1.2.0.md) 的整改详情。下面的步骤是 **0.7 系列引入的一次性 v3 → v4 记忆迁移**，只适用于尚未升级到 v4 的 workspace，或缺少 required `personas.domain_id` 列的旧 v4 库。若 `picoclaw memory stats` 已显示 schema v4 且该列存在，可直接跳到第 5 步。
+1.3.1 与 1.3.0、1.2.7、1.2.6、1.2.5、1.2.0、1.1.7、1.1.6、1.1.5、1.1.3 保持相同的主库 Schema（v4）和配置 Schema（v3）：当前 v4 数据库和旧 `config.json` 都可以直接加载，无需数据库迁移。**行为变更提示**：未显式设置 `dm_policy` 的受控 IM 渠道升级后默认按 `"pairing"` 保护，陌生私聊会收到配对码提示（已在 `allow_from` 白名单内的用户不受影响）；可在 Dashboard 渠道页批准配对，或按需改为 `"allowlist"` / `"open"`。`generate_image` 会在调用图片生成 Provider 前先把润色后的提示词回发至原渠道。从 1.1.3 或更早版本升级时，渠道与首次 setup token 的配置变化请查看 [1.1.5 发布说明](../releases/v1.1.5.md)、[1.1.7 发布说明](../releases/v1.1.7.md) 的 boundary 提案控制，以及 [1.2.0 发布说明](../releases/v1.2.0.md) 的整改详情。下面的步骤是 **0.7 系列引入的一次性 v3 → v4 记忆迁移**，只适用于尚未升级到 v4 的 workspace，或缺少 required `personas.domain_id` 列的旧 v4 库。若 `picoclaw memory stats` 已显示 schema v4 且该列存在，可直接跳到第 5 步。
 
 记忆库仍是 `workspace/memory/memory.db`。**0.7.2 起不再在启动时自动迁移**。已有
 v3 数据库（或缺对象的 v4 库）以故障关闭模式打开，普通读写返回 `schema migration
@@ -302,7 +303,7 @@ required`，直到运行 `picoclaw memory migrate` 或使用 `/memory` → “�
    cp -a ~/.picoclaw/workspace ~/.picoclaw/workspace.backup-$(date +%F)
    ```
 
-3. **启动 1.3.0，必要时执行记忆迁移**
+3. **启动 1.3.1，必要时执行记忆迁移**
 
    如果数据库仍是 v3，记忆读写会保持关闭，直到显式迁移完成。
 
@@ -316,7 +317,7 @@ required`，直到运行 `picoclaw memory migrate` 或使用 `/memory` → “�
    picoclaw memory migrate
    ```
 
-   1.3.0 主库 Schema 仍为 v4。早于 `personas.domain_id` 的旧 v4 库会以故障关闭模式打开，直到显式迁移补上 required 列；当前 v4 库可直接启动。同一次迁移还会创建语义检索使用的可选表 `entry_embeddings` 与 `entry_embedding_chunks`（迁移页与记忆设置页都会提示待创建状态，设置页还提供「创建索引」手动回填），迁移幂等且先备份。
+   1.3.1 主库 Schema 仍为 v4。早于 `personas.domain_id` 的旧 v4 库会以故障关闭模式打开，直到显式迁移补上 required 列；当前 v4 库可直接启动。同一次迁移还会创建语义检索使用的可选表 `entry_embeddings` 与 `entry_embedding_chunks`（迁移页与记忆设置页都会提示待创建状态，设置页还提供「创建索引」手动回填），迁移幂等且先备份。
 
    迁移是幂等的。执行时会新增 v4 治理列与表、逐字段重建 `sources`、建立隔离域 `legacy_unassigned`、把精确指纹索引改为域内唯一、缺失时重建 FTS，并在 `memory/backups/` 轮转生成 `memory.db.bak-*` 与 `forget-ledger.db.bak-*` 快照（各保留最新 2 份）。已删除的 v1 → v2 → v3 修复不会重放。
 
@@ -334,7 +335,7 @@ required`，直到运行 `picoclaw memory migrate` 或使用 `/memory` → “�
 
 说明：
 
-- v0.4.6 tag 仍然保留；安装 1.3.0 才能获得按渠道 DM 配对码（`dm_policy`）、`DirectOnly` 命令作用域、脱敏审批摘要与 Discord/Telegram/飞书/QQ 原生按钮、群历史早退归档、企微多实例隔离、WebP/BMP 解码及生图润色提示词回发，以及 1.2.7 及更早全部能力（Agnes/TeleAI `generate_image`、TeleAI 短语音/MiMo `transcribe_audio`、`bilibili`/`xiaohongshu` CLI 工具、Phase 1–5 整改、owner 审批 Web boundary 提案、跨进程配置/Cron 修复、经过校验的记忆/整机备份、MP3 语音投递、五语言文案、受治理记忆链路、证据门槛检索、伴侣状态、知乎工具、工具私聊/群聊双开关与 Voice Studio）。
+- v0.4.6 tag 仍然保留；安装 1.3.1 才能获得 DeepSeek `send_image` 图片搜索/以图搜图、统一引用消息、按渠道 DM 配对码（`dm_policy`）、`DirectOnly` 命令作用域、脱敏审批摘要与 Discord/Telegram/飞书/QQ 原生按钮、群历史早退归档、企微多实例隔离、WebP/BMP 解码及生图润色提示词回发，以及 1.2.7 及更早全部能力（Agnes/TeleAI `generate_image`、TeleAI 短语音/MiMo `transcribe_audio`、`bilibili`/`xiaohongshu` CLI 工具、Phase 1–5 整改、owner 审批 Web boundary 提案、跨进程配置/Cron 修复、经过校验的记忆/整机备份、MP3 语音投递、五语言文案、受治理记忆链路、证据门槛检索、伴侣状态、知乎工具、工具私聊/群聊双开关与 Voice Studio）。
 - 恢复数据库备份后，先用 `picoclaw memory ledger-verify --backup <账本快照>` 校验主库与账本身份，再重放遗忘；重新启用长期记忆前运行 `picoclaw memory recovery-status`。
 - 升级后若出现 `default_domain_missing`、`entries_without_domain` 或历史 `cancelled_cleanup_jobs`，打开 `/memory` →「数据库维护 → 修复」→「一次性升级向导」。它会预览、强制备份、恢复默认域、把无法验证的历史清理义务结案为 `legacy_closed`，并重新检查 readiness；`legacy_closed` 不等于已验证删除。
 - 历史 0.3.x → 0.4.0 迁移文档：[migration/0.4.0.zh.md](../migration/0.4.0.zh.md)。
@@ -357,6 +358,7 @@ PicoClaw 支持 OpenAI 兼容接口，以及 Anthropic、Gemini、Bedrock、Azur
 ## 文档
 
 - [在线文档](https://wenyinos.github.io/picoclaw/)
+- [1.3.1 发布说明](../releases/v1.3.1.md)
 - [1.3.0 发布说明](../releases/v1.3.0.md)
 - [1.2.7 发布说明](../releases/v1.2.7.md)
 - [1.2.6 发布说明](../releases/v1.2.6.md)

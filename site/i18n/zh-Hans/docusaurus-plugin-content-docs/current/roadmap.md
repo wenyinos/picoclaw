@@ -5,7 +5,14 @@ title: 路线图与边界
 
 # 路线图与边界
 
-本页区分 1.3.0 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 起的记忆能力全部为 opt-in、默认关闭。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；其 5.13.0 渠道能力面是对齐目标，不是运行时依赖。
+本页区分 1.3.1 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 起的记忆能力全部为 opt-in、默认关闭。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；其 5.13.0 渠道能力面是对齐目标，不是运行时依赖。
+
+## 1.3.1 已交付
+
+- **DeepSeek 图片搜索/以图搜图**：`send_image` 通过现有 `tools.web.deepseek_search` 接入 `text_to_image` 与 `image_to_image`；新增 `image` 参数，支持公网 URL、`media://` 引用或 workspace 本地路径，本地图片以 Base64 提交。文本搜图支持 Tavily、SerpAPI、DeepSeek，以图搜图仅使用 DeepSeek。
+- **统一引用消息上下文**：QQ 原生（群聊/C2C）、企业微信 AI Bot、微信个人号、WhatsApp Native、Telegram、Discord、飞书把一层引用快照附加到当前 turn；引用图片下载并按现有图片限制处理，引用文件/语音/视频只保留类型和名称摘要且不下载实体。
+- **命令安全 Prompt**：引用内容位于独立 `<im_reply_to>` 块，不进入 `msg.Content`，不影响命令、审批、问题回答或批量输入。Slack、OneBot、Matrix、钉钉、企业微信自建应用、Email、LINE 暂不支持（见 `docs/design/im-reply-reference-followup.zh.md`）。
+- 主库 Schema v4、配置 Schema v3 不变，无需迁移，无新增 JSON 配置字段与依赖。
 
 ## 1.3.0 已交付
 

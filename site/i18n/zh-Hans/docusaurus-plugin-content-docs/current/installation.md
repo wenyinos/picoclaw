@@ -111,7 +111,7 @@ docker compose -f docker/docker-compose.yml --profile gateway up -d
 
 ## 低成本硬件部署
 
-PicoClaw 可以运行在几乎任何 Linux 设备上。MaixCam/MaixCam2 部署见[在 MaixCam / MaixCam2 上部署](./installation/maixcam.md)；MaixVision 安装器默认安装 `v1.3.0`（可用 `--version` 覆盖），用 `checksums.txt` 校验制品 SHA-256，暂存校验后原子切换并在失败时恢复旧安装，不再要求 `picoclaw-launcher-tui`。
+PicoClaw 可以运行在几乎任何 Linux 设备上。MaixCam/MaixCam2 部署见[在 MaixCam / MaixCam2 上部署](./installation/maixcam.md)；MaixVision 安装器默认安装 `v1.3.1`（可用 `--version` 覆盖），用 `checksums.txt` 校验制品 SHA-256，暂存校验后原子切换并在失败时恢复旧安装，不再要求 `picoclaw-launcher-tui`。
 
 | 设备 | 价格 | 用途 |
 | --- | --- | --- |
