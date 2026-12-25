@@ -11,6 +11,10 @@ import (
 	"io"
 	"math"
 	"os"
+	"strings"
+
+	_ "golang.org/x/image/bmp"
+	_ "golang.org/x/image/webp"
 )
 
 const (
@@ -109,8 +113,9 @@ func ValidateImageDimensions(dims ImageDimensions, maxPixels int64) error {
 // copy fits the configured byte budget. The original file is never modified.
 // Dimensions and pixel budget are validated from the header before any full
 // decode; oversized or unrecognized images are rejected rather than passed
-// through. When the source already fits, the original bytes and MIME are
-// returned.
+// through. BMP images are always re-encoded to JPEG because vision model APIs
+// generally reject image/bmp. When another source format already fits, the
+// original bytes and MIME are returned.
 func PrepareModelImage(data []byte, mime string, maxBytes int64) ([]byte, string, bool) {
 	dims, err := InspectImageBytes(data)
 	if err != nil {
@@ -125,21 +130,31 @@ func PrepareModelImage(data []byte, mime string, maxBytes int64) ([]byte, string
 	if err != nil {
 		return nil, "", false
 	}
-	if maxBytes <= 0 || int64(len(data)) <= maxBytes {
+	trimmedMIME := strings.TrimSpace(mime)
+	forceJPEG := dims.Format == "bmp" ||
+		strings.EqualFold(trimmedMIME, "image/bmp") ||
+		strings.EqualFold(trimmedMIME, "image/x-ms-bmp")
+	if !forceJPEG && (maxBytes <= 0 || int64(len(data)) <= maxBytes) {
 		return data, mime, true
 	}
 	for _, maxDim := range []int{2048, 1600, 1280, 1024, 768, 512} {
 		dst, scaleErr := scaleImageOverWhite(img, maxDim)
 		if scaleErr != nil {
+			if forceJPEG {
+				return nil, "", false
+			}
 			return data, mime, true
 		}
 		for _, quality := range []int{82, 72, 60} {
 			var buf bytes.Buffer
 			if encErr := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: quality}); encErr != nil {
+				if forceJPEG {
+					return nil, "", false
+				}
 				return data, mime, true
 			}
 			out := buf.Bytes()
-			if int64(len(out)) <= maxBytes {
+			if maxBytes <= 0 || int64(len(out)) <= maxBytes {
 				return out, "image/jpeg", true
 			}
 		}

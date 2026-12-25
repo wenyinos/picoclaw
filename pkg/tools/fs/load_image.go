@@ -59,7 +59,7 @@ func (t *LoadImageTool) Name() string { return "load_image" }
 
 func (t *LoadImageTool) Description() string {
 	return "Load a local image file so you can analyze its contents with vision. " +
-		"Supported formats: JPEG, PNG, GIF. " +
+		"Supported formats: JPEG, PNG, GIF, WebP, BMP. " +
 		"After calling this tool, describe or analyze the image in your next response."
 }
 
