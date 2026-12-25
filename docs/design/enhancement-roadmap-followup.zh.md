@@ -1,14 +1,14 @@
 # PicoClaw 增强路线图与后续执行方案
 
-> 文档状态：Wave 1（1.0–1.4）已全部实施（1.1–1.4 待 CI 验收），Wave 2–4 留待后续单独立项
-> 代码基线：`v1.2.7` 之后的 `main` 分支（Wave 1.0 提交 `89c15a17`、`2a277998` 已通过完整 PR CI）
+> 文档状态：Wave 1（1.0–1.4）已全部完成并随 v1.3.0 发布（PR CI 51704355217 6/6 与 build CI 51704334244 2/2 全绿），Wave 2–4 留待后续单独立项
+> 代码基线：`v1.3.0`（Wave 1 全部提交 `89c15a17`、`2a277998`、`8e5183ff`、`ac14d1d7`、`5ff21293` 均已通过完整 PR CI 与 build CI）
 > Schema 约束：主库 Schema v4、配置 Schema v3 不变（无迁移链）
 > 关联文档：[code-audit-remediation-followup.zh.md](./code-audit-remediation-followup.zh.md)
 > 适用对象：开发、评审与发布人员
 
 ## 0. 结论与全局硬约束
 
-本轮范围已锁定为 **Wave 1**（**1.0 DM 配对码模式已通过完整 PR CI**，**1.1–1.4 已实施待 CI 验收**）。**Wave 2、Wave 3、Wave 4 均为后续执行方案，本文不代表相关功能已实现。**
+本轮范围已锁定为 **Wave 1**（**1.0–1.4 已全部完成并随 `v1.3.0` 发布，PR CI `51704355217` 6/6 与 build CI `51704334244` 2/2 全绿**）。**Wave 2、Wave 3、Wave 4 均为后续执行方案，本文不代表相关功能已实现。**
 
 全局硬约束（所有波次共同遵守）：
 
@@ -43,12 +43,12 @@
 | 子项 | 状态 | 范围与核心要点 | 关键源码锚点 | 配置 / 依赖 / Schema |
 |---|---|---|---|---|
 | **1.0 按渠道独立 DM 配对码** | **已完成（PR CI 全绿）** | 提交 `89c15a17`、`2a277998`（run `51697861272` 全绿）。新增 `dm_policy`（默认 `pairing`，豁免 `pico`/`pico_client`/`maixcam`/`mqtt`/`slack_webhook`/`teams_webhook`）、`PICOCLAW_HOME/state/pairing.json`（`0600` + `resourcelock` + `mtime` 热重载）、5 语言 `pairing.dm_prompt` 引导文案、19 个 IM 渠道入口前置拦截（不下载附件、不写持久会话表）、Dashboard 渠道页批准/拒绝/撤销。 | `pkg/config/config_channel.go`、`pkg/bottext/bottext.go`、`pkg/channels/pairing.go`、`pkg/channels/base.go`、`web/backend/api/channel_pairing.go`、`web/frontend/src/components/channels/channel-pairing-panel.tsx` | +1 可选字段 `dm_policy` / **0 依赖** / **0 Schema** |
-| **1.1 命令作用域保护** | **已完成（待 CI 验收）** | 内建 `DirectOnly bool` 拦截 14 个高危/跨会话命令（`reload`/`model`/`switch`/`workspace`/`delivery`/`session`/`subagents`/`list`/`show`/`check`/`use`/`batch`/`send`/`cancel`）；封堵 `applyExplicitSkillCommand` `/use` 绕过与 `batch_input.go` 空 `ChatType` fail-open；补齐飞书卡片回调 `ChatType`；Telegram 分作用域注册命令，飞书/QQ/钉钉/企微群聊菜单隐藏 `DirectOnly` 命令。 | `pkg/commands/definition.go`、`pkg/commands/request.go`、`pkg/commands/executor.go`、`pkg/commands/cmd_session.go`、`pkg/agent/agent_command.go`、`pkg/agent/batch_input.go`、`pkg/channels/feishu/menu.go`、`pkg/channels/qq/menu.go`、`pkg/channels/telegram/command_registration.go` | **0 配置** / **0 依赖** / **0 Schema** |
-| **1.2 工具审批去盲批 + 缺陷修复 + IM 原生按钮** | **已完成（待 CI 验收）** | 扩展 `ApprovalPrompter.SendApproval(..., summary string)`（白名单参数键摘要 + 敏感键掩码 + URL query/userinfo 脱敏 + `FilterSensitiveData` + 截断）；修复文本回退丢 `InboundContext`（防 WeCom 提前终结轮次）、Discord `approvalRequesters` 超时泄漏（共享 `ApprovalRequesterStore`）、并发 `byChat` 覆盖与 `DetectCapabilities` 自动推导；补齐 Telegram（`CallbackQuery` + 分域只读校验）、飞书（无条件注册卡片回调 + `UserID > OpenID` 对齐 + 原地更新卡）、QQ（`dto.TextMsg` + `PermissionTypeSpecifyUserIDs` + `ClickLimit: 1` + 自动降级）原生按钮（统一经 `PublishDirectInbound` 绕过 `HandleInboundContext`）。 | `pkg/agent/approval.go`、`pkg/channels/approval_store.go`、`pkg/channels/capabilities.go`、`pkg/channels/discord/approval.go`、`pkg/channels/telegram/approval.go`、`pkg/channels/feishu/approval.go`、`pkg/channels/qq/approval.go` | **0 配置** / **0 依赖** / **0 Schema** |
-| **1.3 群历史 / 企微多实例 / 审计并发收口** | **已完成（待 CI 验收）** | 6 个渠道 + `whatsapp_native` 在 `ShouldRespondInGroup` 早退前旁路落库群历史；解除 `grouphistory/store.go` 7 通道硬编码（修钉钉与多 Bot 别名），撤掉 `weixin` 误声明；修复 `wecom`/`wecomapp` 硬编码 `Name()` 与 `wecom` 跳群触发及实例 `reqid_store` 隔离；收口 5 项审计遗留（C-2 `resourcelock` `ReleaseErr`、C-4 `cron` `runningJobs` 单一所有权、G-4/G-5/G-10 共享 `BoundedCache`）。 | `pkg/grouphistory/store.go`、`pkg/channels/bounded_cache.go`、`pkg/channels/wecom/wecom.go`、`pkg/channels/wecomapp/wecomapp.go`、`pkg/resourcelock/lock.go`、`pkg/cron/service.go`、`pkg/channels/qq/qq.go`、`pkg/channels/weixin/quota.go` | **0 配置** / **0 依赖** / **0 Schema** |
-| **1.4 WebP / BMP 解码修复** | **已完成（待 CI 验收）** | 引入官方 `golang.org/x/image v0.49.0`（仅使用 `webp` 与 `bmp` 子包）注册解码，打通 `send_image`/`generate_image`/`load_image` 与入站图像素头校验；`PrepareModelImage` 对 `image/bmp` 强制转码 JPEG（同步修复 `maxBytes <= 0` 与编码失败 fail-closed）；更新 `load_image.go` 文案与 `image_policy_test.go`（动画 WebP 仍返回不支持并自动回退 GIF/PNG/JPG）。 | `go.mod`、`go.sum`、`pkg/media/image_policy.go`、`pkg/media/image_policy_test.go`、`pkg/tools/fs/load_image.go` | **0 配置** / **+1 官方依赖 `golang.org/x/image`** / **0 Schema** |
+| **1.1 命令作用域保护** | **已完成（CI 全绿）** | 提交 `8e5183ff`、`5ff21293`（PR CI `51704355217` 全绿）。内建 `DirectOnly bool` 拦截 14 个高危/跨会话命令（`reload`/`model`/`switch`/`workspace`/`delivery`/`session`/`subagents`/`list`/`show`/`check`/`use`/`batch`/`send`/`cancel`）；封堵 `applyExplicitSkillCommand` `/use` 绕过与 `batch_input.go` 空 `ChatType` fail-open；补齐飞书卡片回调 `ChatType`；Telegram 分作用域注册命令，飞书/QQ/钉钉/企微群聊菜单隐藏 `DirectOnly` 命令。 | `pkg/commands/definition.go`、`pkg/commands/request.go`、`pkg/commands/executor.go`、`pkg/commands/cmd_session.go`、`pkg/agent/agent_command.go`、`pkg/agent/batch_input.go`、`pkg/channels/feishu/menu.go`、`pkg/channels/qq/menu.go`、`pkg/channels/telegram/command_registration.go` | **0 配置** / **0 依赖** / **0 Schema** |
+| **1.2 工具审批去盲批 + 缺陷修复 + IM 原生按钮** | **已完成（CI 全绿）** | 提交 `8e5183ff`（PR CI `51704355217` 全绿）。扩展 `ApprovalPrompter.SendApproval(..., summary string)`（白名单参数键摘要 + 敏感键掩码 + URL query/userinfo 脱敏 + `FilterSensitiveData` + 截断）；修复文本回退丢 `InboundContext`（防 WeCom 提前终结轮次）、Discord `approvalRequesters` 超时泄漏（共享 `ApprovalRequesterStore`）、并发 `byChat` 覆盖与 `DetectCapabilities` 自动推导；补齐 Telegram（`CallbackQuery` + 分域只读校验）、飞书（无条件注册卡片回调 + `UserID > OpenID` 对齐 + 原地更新卡）、QQ（`dto.TextMsg` + `PermissionTypeSpecifyUserIDs` + `ClickLimit: 1` + 自动降级）原生按钮（统一经 `PublishDirectInbound` 绕过 `HandleInboundContext`）。 | `pkg/agent/approval.go`、`pkg/channels/approval_store.go`、`pkg/channels/capabilities.go`、`pkg/channels/discord/approval.go`、`pkg/channels/telegram/approval.go`、`pkg/channels/feishu/approval.go`、`pkg/channels/qq/approval.go` | **0 配置** / **0 依赖** / **0 Schema** |
+| **1.3 群历史 / 企微多实例 / 审计并发收口** | **已完成（CI 全绿）** | 提交 `8e5183ff`、`5ff21293`（PR CI `51704355217` 全绿）。6 个渠道 + `whatsapp_native` 在 `ShouldRespondInGroup` 早退前旁路落库群历史；解除 `grouphistory/store.go` 7 通道硬编码（修钉钉与多 Bot 别名），撤掉 `weixin` 误声明；修复 `wecom`/`wecomapp` 硬编码 `Name()` 与 `wecom` 跳群触发及实例 `reqid_store` 隔离；收口 5 项审计遗留（C-2 `resourcelock` `ReleaseErr`、C-4 `cron` `runningJobs` 单一所有权、G-4/G-5/G-10 共享 `BoundedCache`）。 | `pkg/grouphistory/store.go`、`pkg/channels/bounded_cache.go`、`pkg/channels/wecom/wecom.go`、`pkg/channels/wecomapp/wecomapp.go`、`pkg/resourcelock/lock.go`、`pkg/cron/service.go`、`pkg/channels/qq/qq.go`、`pkg/channels/weixin/quota.go` | **0 配置** / **0 依赖** / **0 Schema** |
+| **1.4 WebP / BMP 解码修复** | **已完成（CI 全绿）** | 提交 `ac14d1d7`（PR CI `51704355217` 全绿）。引入官方 `golang.org/x/image v0.49.0`（仅使用 `webp` 与 `bmp` 子包）注册解码，打通 `send_image`/`generate_image`/`load_image` 与入站图像素头校验；`PrepareModelImage` 对 `image/bmp` 强制转码 JPEG（同步修复 `maxBytes <= 0` 与编码失败 fail-closed）；更新 `load_image.go` 文案与 `image_policy_test.go`（动画 WebP 仍返回不支持并自动回退 GIF/PNG/JPG）。 | `go.mod`、`go.sum`、`pkg/media/image_policy.go`、`pkg/media/image_policy_test.go`、`pkg/tools/fs/load_image.go` | **0 配置** / **+1 官方依赖 `golang.org/x/image`** / **0 Schema** |
 
-> 备注：Wave 1.4 引入新依赖 `golang.org/x/image`，正式动工前须先提交 RISK AUDIT 报告并取得确认；1.2 涉及 `ApprovalPrompter` 公共接口签名变化，同需先确认影响面。Pico Web 原生审批按钮因涉及前后端约 16 个文件且须处理 `typing.stop` 副作用，拆至 **Wave 3.4** 独立落地。
+> 备注：Wave 1.2（`ApprovalPrompter` 公共接口签名变化）与 Wave 1.4（引入 `golang.org/x/image v0.49.0`）的 RISK AUDIT 均已获批并随 `v1.3.0` 完成；Pico Web 原生审批按钮因涉及前后端约 16 个文件且须处理 `typing.stop` 副作用，仍拆至 **Wave 3.4** 独立落地。
 
 ---
 
@@ -215,11 +215,11 @@ Wave 4 涉及新增产品配置、独立子系统或可选外部依赖，不建�
 
 | 波次 | 子项 | 状态 | 配置增量 | 依赖增量 | 主库 Schema | 事前审批重点 |
 |---|---|---|---|---|---|---|
-| **Wave 1** | 1.0 DM 配对码 | **已完成（PR CI 全绿）**（`89c15a17`、`2a277998`） | +1 `dm_policy` | 0 | v4 不变 | 已获批完成 |
-| **Wave 1** | 1.1 命令 `DirectOnly` | **已完成（待 CI 验收）** | 0 | 0 | v4 不变 | 已获批完成 |
-| **Wave 1** | 1.2 审批去盲批 + IM 按钮 | **已完成（待 CI 验收）** | 0 | 0 | v4 不变 | 已获批完成 |
-| **Wave 1** | 1.3 群历史 / 企微 / 审计收口 | **已完成（待 CI 验收）** | 0 | 0 | v4 不变 | 已获批完成 |
-| **Wave 1** | 1.4 WebP / BMP 解码 | **已完成（待 CI 验收）** | 0 | +`golang.org/x/image` | v4 不变 | 已获批完成 |
+| **Wave 1** | 1.0 DM 配对码 | **已完成（CI 全绿）**（`89c15a17`、`2a277998`） | +1 `dm_policy` | 0 | v4 不变 | 已获批完成 |
+| **Wave 1** | 1.1 命令 `DirectOnly` | **已完成（CI 全绿）**（`8e5183ff`、`5ff21293`） | 0 | 0 | v4 不变 | 已获批完成 |
+| **Wave 1** | 1.2 审批去盲批 + IM 按钮 | **已完成（CI 全绿）**（`8e5183ff`） | 0 | 0 | v4 不变 | 已获批完成 |
+| **Wave 1** | 1.3 群历史 / 企微 / 审计收口 | **已完成（CI 全绿）**（`8e5183ff`、`5ff21293`） | 0 | 0 | v4 不变 | 已获批完成 |
+| **Wave 1** | 1.4 WebP / BMP 解码 | **已完成（CI 全绿）**（`ac14d1d7`） | 0 | +`golang.org/x/image` | v4 不变 | 已获批完成 |
 | **Wave 2** | 2.1–2.4 | 后续方案 | 极低（仅 2.1 可选兼容开关） | 0 | v4 不变 | 流式回退与 `IdentityLinks` 鉴权路径确认 |
 | **Wave 3** | 3.1–3.4 | 后续方案 | 仅 3.3 预算配置 | 0 | v4 不变（3.3 独立账本库） | 跨进程 SSE 代理鉴权与 Pico 协议变更确认 |
 | **Wave 4** | 4.1–4.3 | 后续扩展池 | 按子项立项 | 按子项评估 | v4 不变 | 每项单独立项评估 |
@@ -227,5 +227,5 @@ Wave 4 涉及新增产品配置、独立子系统或可选外部依赖，不建�
 ### 统一验收门槛
 
 每个切片完成后均须执行：
-1. 本地纯静态检查：`gofmt -e`、`golangci-lint fmt`、`golangci-lint run --build-tags=stdjson,goolm --new-from-rev=v1.2.7`、`golangci-lint run --no-config --build-tags=stdjson,goolm --default=none --enable=rowserrcheck,ineffassign,wastedassign,unused,nosprintfhostport,unconvert,musttag --new-from-rev=v1.2.7`；涉及前端时执行离线 `prettier --check`、`eslint` 与 `tsc --noEmit`；涉及文档时执行 `./scripts/lint-docs.sh`。
+1. 本地纯静态检查：`gofmt -e`、`golangci-lint fmt`、`golangci-lint run --build-tags=stdjson,goolm --new-from-rev=v1.3.0`、`golangci-lint run --no-config --build-tags=stdjson,goolm --default=none --enable=rowserrcheck,ineffassign,wastedassign,unused,nosprintfhostport,unconvert,musttag --new-from-rev=v1.3.0`；涉及前端时执行离线 `prettier --check`、`eslint` 与 `tsc --noEmit`；涉及文档时执行 `./scripts/lint-docs.sh`。
 2. 远端 GitHub Actions 验收：推送触发 `build.yml`（集成测试 + 全平台核心编译）；并在完成完整波次或涉及核心包/前端改动后手动触发 `pr.yml`（全量 `go test` + 核心包 `-race` + 前端检查构建 + Docker/Launcher 镜像构建 + `govulncheck`）。

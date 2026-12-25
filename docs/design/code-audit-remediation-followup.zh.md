@@ -1,8 +1,8 @@
 # PicoClaw 代码审计整改后续计划
 
-> 文档状态：后续计划（1.2.7 整改完成后整理）
+> 文档状态：后续计划（1.2.7 整改完成后整理；1.3.0 Wave 1.3 已额外收口 C-2、C-4、G-4、G-5、G-10）
 > 审计基线：`/home/zemi/文档/picoclaw-code-audit-report.md`（2026-12-24，HEAD `3c9556ef`）
-> 代码基线：`v1.2.6` 之后的本地整改提交，主库 Schema v4、配置 Schema v3 不变
+> 代码基线：`v1.3.0`（含 `v1.2.7` 整改与 Wave 1.3 提交 `8e5183ff`），主库 Schema v4、配置 Schema v3 不变
 > 适用对象：开发、评审与发布人员
 
 ## 0. 结论
@@ -35,6 +35,9 @@ M-4/M-5 经复核为非问题；M-6/M-7 为已知权衡且失败会返回错误�
 | F-1 至 F-4 | `f9c6c150` |
 | F-5 聊天列表虚拟化 | `@tanstack/react-virtual` + `features/chat/virtualize.ts` |
 | I-12 `/health` PID 暴露 | 方案 A：仅携带有效 Bearer token 的请求返回 PID，未认证探测只返回状态与运行时长 |
+| C-2 | `8e5183ff`（v1.3.0）：`pkg/resourcelock/lock.go` 新增 `ReleaseErr` 保留首个错误，`Release` 记录告警日志 |
+| C-4 | `8e5183ff`（v1.3.0）：`pkg/cron/service.go` 引入 `runningJobs` 与 `commitStoreLocked` 收口任务运行态与持久化单一所有权 |
+| G-4、G-5、G-10 | `8e5183ff`（v1.3.0）：新增 `pkg/channels/bounded_cache.go` 共享有界缓存，接入 `pkg/channels/qq/qq.go` 与 `pkg/channels/weixin/quota.go` |
 
 G-8 经代码核实为不实条目：微信 context token 与 state 已通过 `fileutil.WriteFileAtomic` 写入（0600），无需修复。
 
@@ -52,19 +55,14 @@ G-8 经代码核实为不实条目：微信 context token 与 state 已通过 `f
 
 | 条目 | 位置 | 当前状态与原因 | 后续方向 |
 |------|------|----------------|----------|
-| C-2 | `pkg/resourcelock/lock.go` | `Handle.Release()` 释放锁/关闭文件失败时被忽略；调用方无恢复动作 | 可改为记录告警日志并保留首个错误，需确认所有调用方签名 |
 | C-3 | `pkg/state/state.go` | Manager 持锁期间执行文件 I/O，锁粒度偏粗；当前调用频率低 | 改为锁内拷贝状态、锁外原子写，需保证并发更新顺序 |
-| C-4 | `pkg/cron/service.go` | `checkJobs` 解锁后异步执行任务，执行期间状态可能与后续 tick 不一致；保存失败路径已恢复 schedule | 需要明确任务运行态与持久化的单一所有权，属于调度器设计调整 |
 | C-5 | `pkg/cron/service.go` | `generateID` 仅在 `crypto/rand` 失败时回退时间戳，理论冲突概率低 | 回退路径可加入进程内计数器或随机后缀 |
 
 ### 2.3 渠道与网关
 
 | 条目 | 位置 | 当前状态与原因 | 后续方向 |
 |------|------|----------------|----------|
-| G-4 | `pkg/channels/qq/qq.go` | 去重映射满容量时 O(n) 扫描驱逐最旧项 | 改用带过期时间的环形/时间轮结构，注意并发与内存上限 |
-| G-5 | `pkg/channels/qq/qq.go` | `recordChatState` 满容量时同样 O(n) 驱逐 | 与 G-4 共用有界缓存实现 |
 | G-6 | `pkg/channels/matrix/matrix.go` | `sentEvents` 达 2048 时整体清空，仅影响 `bot-only` 快速路径，回退会查询 homeserver | 如需平滑淘汰可改 LRU，收益有限 |
-| G-10 | `pkg/channels/weixin/quota.go` | 出站队列满时随机删除一个 chat 的队列，不是 LRU | 记录最近入队时间并驱逐最旧 chat |
 
 ### 2.4 Agent 与可观测性
 
