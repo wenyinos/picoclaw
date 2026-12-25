@@ -1372,6 +1372,13 @@ func (c *TelegramChannel) handleMessages(ctx context.Context, messages []*telego
 			message.ReplyToMessage,
 			storeMedia,
 		)
+	} else if message.Quote != nil {
+		content := strings.TrimSpace(message.Quote.Text)
+		ref := &bus.ReplyReference{MessageID: messageID, Content: content}
+		if content == "" {
+			ref.UnavailableReason = "not-delivered"
+		}
+		inboundCtx.ReplyReference = ref
 	}
 
 	logger.DebugCF("telegram", "Received message", map[string]any{

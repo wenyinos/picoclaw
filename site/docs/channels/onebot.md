@@ -57,3 +57,7 @@ picoclaw gateway
 :::note
 Full OneBot documentation is available in Chinese in the repository at `docs/channels/onebot/README.zh.md`.
 :::
+
+## Quoted messages
+
+Quoted-message context is not yet forwarded to the model for this channel. The current turn contains only the user's reply text; the skipped channel is tracked in `docs/design/im-reply-reference-followup.zh.md`.

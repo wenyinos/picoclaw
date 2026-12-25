@@ -58,3 +58,7 @@ picoclaw gateway
 :::note
 完整的 OneBot 文档（中文）在仓库中的 `docs/channels/onebot/README.zh.md`。
 :::
+
+## 引用消息
+
+本渠道暂不支持把引用原文传给模型；当前 turn 只能看到用户本次回复的正文。后续接入条件见 `docs/design/im-reply-reference-followup.zh.md`。

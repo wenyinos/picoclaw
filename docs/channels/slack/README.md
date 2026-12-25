@@ -34,3 +34,7 @@ Slack is a leading enterprise instant messaging platform. PicoClaw uses Slack's 
 3. Add Bot Token Scopes (e.g. `chat:write`, `im:history`, etc.)
 4. Install the app to your workspace and obtain the Bot User OAuth Token
 5. Fill in the Bot Token and App Token in the configuration file
+
+## Quoted messages
+
+Quoted-message context is not yet forwarded to the model for this channel. The current turn contains only the user's reply text; the skipped channel is tracked in `docs/design/im-reply-reference-followup.zh.md`.

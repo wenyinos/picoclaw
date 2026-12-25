@@ -61,3 +61,7 @@ the `goolm` tag.
   A plaintext media event is rejected before encryption, so an attachment is
   never sent unencrypted.
 - Device verification, key backup, SSSS and cross-signing UI are not provided.
+
+## Quoted messages
+
+Quoted-message context is not yet forwarded to the model for this channel. The current turn contains only the user's reply text; the skipped channel is tracked in `docs/design/im-reply-reference-followup.zh.md`.

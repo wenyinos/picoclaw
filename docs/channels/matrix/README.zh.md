@@ -52,3 +52,7 @@ Matrix 渠道使用 Client-Server API 长轮询，支持文本、HTML 格式、�
 - 1.1.0 的加密房间支持 text、notice、image、file、audio、video 事件。媒体使用 AES-256-CTR 加密后上传为密文，事件携带 `file` 对象而不是
   明文 `url`；明文媒体事件会在加密前被拒绝，保证附件不会以明文发出。
 - 不提供设备验证、密钥备份、SSSS 或交叉签名 UI。
+
+## 引用消息
+
+本渠道暂不支持把引用原文传给模型；当前 turn 只能看到用户本次回复的正文。后续接入条件见 `docs/design/im-reply-reference-followup.zh.md`。

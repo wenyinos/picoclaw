@@ -124,3 +124,7 @@ Socket Mode 从 PicoClaw 向 Slack 服务器建立 WebSocket 连接：
 
 - 最大消息长度：40,000 字符
 - 超长回复会自动分割为多条消息
+
+## 引用消息
+
+本渠道暂不支持把引用原文传给模型；当前 turn 只能看到用户本次回复的正文。后续接入条件见 `docs/design/im-reply-reference-followup.zh.md`。

@@ -32,3 +32,7 @@ OneBot 是一个面向 QQ 机器人的开放协议标准，为多种 QQ 机器�
 1. 部署一个 OneBot 兼容的实现(例如napcat)
 2. 配置 OneBot 实现以启用 WebSocket 服务并设置访问令牌(如果需要)
 3. 将 WebSocket URL 和访问令牌填入配置文件中
+
+## 引用消息
+
+本渠道暂不支持把引用原文传给模型；当前 turn 只能看到用户本次回复的正文。后续接入条件见 `docs/design/im-reply-reference-followup.zh.md`。

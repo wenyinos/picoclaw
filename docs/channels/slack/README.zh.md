@@ -34,3 +34,7 @@ Slack 是全球领先的企业级即时通讯平台。PicoClaw 采用 Slack 的 
 3. 添加 Bot Token Scopes(例如`chat:write`、`im:history`等)
 4. 安装应用到工作区并获取 Bot User OAuth Token
 5. 将 Bot Token 和 App Token 填入配置文件中
+
+## 引用消息
+
+本渠道暂不支持把引用原文传给模型；当前 turn 只能看到用户本次回复的正文。后续接入条件见 `docs/design/im-reply-reference-followup.zh.md`。

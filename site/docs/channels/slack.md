@@ -124,3 +124,7 @@ The bot reacts with a 👀 emoji to acknowledge receipt of a message.
 
 - Maximum message length: 40,000 characters
 - Longer responses are automatically split across multiple messages
+
+## Quoted messages
+
+Quoted-message context is not yet forwarded to the model for this channel. The current turn contains only the user's reply text; the skipped channel is tracked in `docs/design/im-reply-reference-followup.zh.md`.

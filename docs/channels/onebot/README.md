@@ -32,3 +32,7 @@ OneBot is an open protocol standard for QQ bots, providing a unified interface f
 1. Deploy a OneBot-compatible implementation (e.g. napcat)
 2. Configure the OneBot implementation to enable the WebSocket service and set an access token (if needed)
 3. Fill in the WebSocket URL and access token in the configuration file
+
+## Quoted messages
+
+Quoted-message context is not yet forwarded to the model for this channel. The current turn contains only the user's reply text; the skipped channel is tracked in `docs/design/im-reply-reference-followup.zh.md`.

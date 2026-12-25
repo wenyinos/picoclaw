@@ -104,3 +104,7 @@ When the bot is @-mentioned in a group chat, PicoClaw automatically strips leadi
 
 - `reply_format`: `card` (default, Markdown) or `text` (plain text only).
 - `card_menu`: renders `/menu` as an AI Card when `card_template_id` and `robot_code` are configured; failures fall back to the text menu.
+
+## Quoted messages
+
+Quoted-message context is not yet forwarded to the model for this channel. The current turn contains only the user's reply text; the skipped channel is tracked in `docs/design/im-reply-reference-followup.zh.md`.
