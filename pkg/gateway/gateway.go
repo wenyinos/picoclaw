@@ -772,9 +772,11 @@ func setupAndStartServices(
 		cfg.Heartbeat.Enabled,
 	)
 	runningServices.HeartbeatService.SetBus(msgBus)
+	runningServices.HeartbeatService.SetQuietHours(cfg.Heartbeat.QuietHours)
 	runningServices.HeartbeatService.SetMetaHandler(createHeartbeatHandler(agentLoop))
 	runningServices.HeartbeatService.SetResponseSender(createHeartbeatResponseSender(runningServices.ChannelManager))
 	runningServices.HeartbeatService.SetProactiveProvider(agentLoop.ProactiveRecallProvider())
+	runningServices.HeartbeatService.SetProactiveDestProvider(agentLoop.ProactiveRecallForDestProvider())
 	if err = runningServices.HeartbeatService.Start(); err != nil {
 		return nil, fmt.Errorf("error starting heartbeat service: %w", err)
 	}
@@ -786,6 +788,7 @@ func setupAndStartServices(
 		})
 	} else {
 		runningServices.Proactive = service
+		runningServices.HeartbeatService.SetProactiveTargetProvider(proactivePrivateTargetProvider(service.Registry()))
 		agentLoop.SetProactiveSync(proactive.NewSessionSyncFromConfig(service, cfg.ProactiveDelivery))
 	}
 
@@ -1035,9 +1038,11 @@ func prepareReloadCandidate(
 		cfg.Heartbeat.Enabled,
 	)
 	hb.SetBus(msgBus)
+	hb.SetQuietHours(cfg.Heartbeat.QuietHours)
 	hb.SetMetaHandler(createHeartbeatHandler(al))
 	hb.SetResponseSender(createHeartbeatResponseSender(runningServices.ChannelManager))
 	hb.SetProactiveProvider(al.ProactiveRecallProvider())
+	hb.SetProactiveDestProvider(al.ProactiveRecallForDestProvider())
 	cand.heartbeatService = hb
 
 	cand.mediaStore = media.NewFileMediaStoreWithCleanup(media.MediaCleanerConfig{
@@ -1065,9 +1070,31 @@ func prepareReloadCandidate(
 			return nil, fmt.Errorf("error building proactive service: %w", svcErr)
 		}
 		svc.SetEnabled(cfg.ProactiveDelivery.Enabled)
+		hb.SetProactiveTargetProvider(proactivePrivateTargetProvider(svc.Registry()))
 		cand.proactiveService = svc
 	}
 	return cand, nil
+}
+
+func proactivePrivateTargetProvider(reg *proactive.Registry) heartbeat.ProactiveTargetProvider {
+	if reg == nil {
+		return nil
+	}
+	return func(_ context.Context) []heartbeat.Destination {
+		targets := reg.List()
+		out := make([]heartbeat.Destination, 0, len(targets))
+		for _, t := range targets {
+			if !bus.IsPrivateChatType(t.ChatType) {
+				continue
+			}
+			out = append(out, heartbeat.Destination{
+				Channel:  t.Channel,
+				ChatID:   t.ChatID,
+				ChatType: t.ChatType,
+			})
+		}
+		return out
+	}
 }
 
 func (c *reloadCandidate) start(ctx context.Context) error {

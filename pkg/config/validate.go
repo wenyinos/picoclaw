@@ -52,6 +52,10 @@ func ValidateAll(cfg *Config) []string {
 		errs = append(errs, fmt.Sprintf("gateway.port %d is out of valid range (1-65535)", cfg.Gateway.Port))
 	}
 
+	if err := cfg.Heartbeat.QuietHours.Validate(); err != nil {
+		errs = append(errs, err.Error())
+	}
+
 	if !bottext.IsSupported(cfg.Agents.Defaults.BotLanguage) {
 		errs = append(errs, fmt.Sprintf(
 			"agents.defaults.bot_language %q is not supported (want zh, en, pt-BR, bn-IN or cs)",

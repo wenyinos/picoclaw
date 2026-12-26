@@ -1112,6 +1112,40 @@ func (svc *MemoryService) CreateCommitment(ctx context.Context, mc MemoryContext
 	return svc.store.CreateCommitment(svc.auditContext(ctx, mc), c)
 }
 
+// ProposeCommitment lets a private chat turn propose a commitment for owner
+// review. The status is always forced to CommitmentProposed and scoped to the
+// caller's domain so a model cannot self-confirm or close a promise.
+func (svc *MemoryService) ProposeCommitment(ctx context.Context, mc MemoryContext, c Commitment) (*Commitment, error) {
+	if strings.TrimSpace(c.Text) == "" {
+		return nil, fmt.Errorf("memstore: commitment text is required")
+	}
+	sensitivity := SensitivityForText(c.Text)
+	if sensitivity == SensitivitySecret {
+		return nil, fmt.Errorf("memstore: credentials and secrets are never stored in long-term memory")
+	}
+	mc, err := svc.authorizeWrite(ctx, mc, sensitivity)
+	if err != nil {
+		return nil, err
+	}
+	c.DomainID = mc.DomainID
+	c.Status = CommitmentProposed
+	c.FulfilledBy = ""
+	return svc.store.CreateCommitment(svc.auditContext(ctx, mc), c)
+}
+
+// ListCommitments returns commitments visible within the caller's domain.
+func (svc *MemoryService) ListCommitments(
+	ctx context.Context,
+	mc MemoryContext,
+	includeClosed bool,
+) ([]Commitment, error) {
+	mc, err := svc.authorizeRead(ctx, mc)
+	if err != nil {
+		return nil, err
+	}
+	return svc.store.ListCommitments(ctx, mc.DomainID, includeClosed)
+}
+
 // UpdateCommitmentStatus transitions a commitment status through the owner-only governed path.
 func (svc *MemoryService) UpdateCommitmentStatus(
 	ctx context.Context,

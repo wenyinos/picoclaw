@@ -414,8 +414,9 @@ type SlackWebhookTarget struct {
 }
 
 type HeartbeatConfig struct {
-	Enabled  bool `json:"enabled"  env:"PICOCLAW_HEARTBEAT_ENABLED"`
-	Interval int  `json:"interval" env:"PICOCLAW_HEARTBEAT_INTERVAL"` // minutes, min 5
+	Enabled    bool              `json:"enabled"               env:"PICOCLAW_HEARTBEAT_ENABLED"`
+	Interval   int               `json:"interval"              env:"PICOCLAW_HEARTBEAT_INTERVAL"` // minutes, min 5
+	QuietHours *QuietHoursConfig `json:"quiet_hours,omitempty"                                   yaml:"-"`
 }
 
 type DevicesConfig struct {

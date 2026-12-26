@@ -381,3 +381,63 @@ func TestMemoryToolTemporalArgs(t *testing.T) {
 		t.Fatalf("expected error for invalid event_at, got %s", badRes.ForLLM)
 	}
 }
+
+func TestMemoryToolCommitmentsProposeAndList(t *testing.T) {
+	workspace := t.TempDir()
+	store, err := memstore.Open(filepath.Join(workspace, "memory", "memory.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	tool := NewMemoryTool(workspace, "memory/memory.db", false)
+	privateCtx := toolshared.WithToolDomainContext(
+		toolshared.WithToolChatKind(
+			toolshared.WithToolContext(context.Background(), "pico", "chat-a"), "private"),
+		"dom-a",
+	)
+	otherDomainCtx := toolshared.WithToolDomainContext(
+		toolshared.WithToolChatKind(
+			toolshared.WithToolContext(context.Background(), "pico", "chat-b"), "private"),
+		"dom-b",
+	)
+	incognitoCtx := toolshared.WithToolIncognito(privateCtx, true)
+
+	if res := tool.Execute(incognitoCtx, map[string]any{
+		"action": "propose_commitment",
+		"text":   "下周提醒我复查",
+	}); !res.IsError {
+		t.Fatalf("incognito session must block propose_commitment, got %s", res.ForLLM)
+	}
+
+	proposeArgs := map[string]any{
+		"action":       "propose_commitment",
+		"text":         "下周提醒我复查",
+		"due_at":       "2026-12-30",
+		"due_timezone": "Asia/Shanghai",
+	}
+	if err := validateToolArgs(tool.Parameters(), proposeArgs); err != nil {
+		t.Fatalf("validateToolArgs(propose_commitment): %v", err)
+	}
+	res := tool.Execute(privateCtx, proposeArgs)
+	if res.IsError || !strings.Contains(res.ForLLM, "status: proposed") {
+		t.Fatalf("propose_commitment = (%v, %s)", res.IsError, res.ForLLM)
+	}
+
+	listRes := tool.Execute(privateCtx, map[string]any{"action": "list_commitments"})
+	if listRes.IsError || !strings.Contains(listRes.ForLLM, "[proposed] 下周提醒我复查") {
+		t.Fatalf("list_commitments(dom-a) = (%v, %s)", listRes.IsError, listRes.ForLLM)
+	}
+	otherRes := tool.Execute(otherDomainCtx, map[string]any{"action": "list_commitments"})
+	if otherRes.IsError || strings.Contains(otherRes.ForLLM, "下周提醒我复查") {
+		t.Fatalf("list_commitments(dom-b) leaked dom-a commitment: %s", otherRes.ForLLM)
+	}
+
+	// Verify model cannot propose secrets.
+	if secRes := tool.Execute(privateCtx, map[string]any{
+		"action": "propose_commitment",
+		"text":   "记住我的密码是 abc123",
+	}); !secRes.IsError {
+		t.Fatalf("secret commitment must be rejected, got %s", secRes.ForLLM)
+	}
+}

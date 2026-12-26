@@ -148,6 +148,7 @@ func seedState(t *testing.T, al *AgentLoop, workspace, lastChannel, chatType str
 	}
 	al.state = state.NewManager(workspace)
 }
+
 func TestProactiveRecallProvider_DueCommitment(t *testing.T) {
 	al, cfg, _, _, cleanup := newTestAgentLoop(t)
 	defer cleanup()
@@ -425,5 +426,125 @@ func TestProactiveRecallFailedDeliveryBacksOff(t *testing.T) {
 	retrySettle(heartbeat.ProactiveFailed)
 	if blocked, _ := provider(context.Background()); blocked != "" {
 		t.Fatalf("retry fired before backoff elapsed: %q", blocked)
+	}
+}
+
+func TestNextAnniversaryDistanceAndParsing(t *testing.T) {
+	loc := time.UTC
+	now := time.Date(2026, 12, 30, 10, 0, 0, 0, loc)
+	year, days := nextAnniversaryDistance(now, time.January, 1)
+	if year != 2027 || days != 2 {
+		t.Fatalf("cross-year = (%d, %d), want (2027, 2)", year, days)
+	}
+
+	eCN := memstore.Entry{Predicate: "日期", Text: "好朋友的生日是 1月1日"}
+	if !isAnniversaryEntry(eCN) {
+		t.Fatal("expected Chinese birthday entry to match")
+	}
+	m, d, ok := parseAnniversaryMonthDay(eCN, loc)
+	if !ok || m != time.January || d != 1 {
+		t.Fatalf("parse CN = (%v, %d, %v), want (Jan, 1, true)", m, d, ok)
+	}
+
+	eMD := memstore.Entry{Predicate: "anniversary", Value: "05-20"}
+	if !isAnniversaryEntry(eMD) {
+		t.Fatal("expected anniversary predicate to match")
+	}
+	m, d, ok = parseAnniversaryMonthDay(eMD, loc)
+	if !ok || m != time.May || d != 20 {
+		t.Fatalf("parse MM-DD = (%v, %d, %v), want (May, 20, true)", m, d, ok)
+	}
+}
+
+func TestAnniversaryProactiveTriggersWithinWindowAndDedupsByYear(t *testing.T) {
+	workspace := t.TempDir()
+	store, err := memstore.OpenForWorkspace(workspace, memstore.Config{Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
+	if _, err := store.Add(context.Background(), memstore.AddInput{
+		Text:      "小明的生日是 1995-01-01",
+		Realm:     memstore.RealmReal,
+		Layer:     memstore.LayerProfile,
+		Audience:  "private",
+		Predicate: "birthday",
+		Value:     "1995-01-01",
+		DomainID:  memstore.DomainLegacyUnassigned,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	recalls, err := store.ListRecalls(context.Background(), memstore.DomainLegacyUnassigned, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	section, settle := anniversaryProactive(
+		context.Background(), store, memstore.DomainLegacyUnassigned, recalls, now, 3, 3)
+	if section == "" || settle == nil {
+		t.Fatal("expected anniversary reminder inside 3-day cross-year window")
+	}
+	if !strings.Contains(section, "in 2 day(s)") {
+		t.Fatalf("section = %q, want 'in 2 day(s)'", section)
+	}
+	settle(heartbeat.ProactiveSent)
+
+	recalls, _ = store.ListRecalls(context.Background(), memstore.DomainLegacyUnassigned, 20)
+	if len(recalls) != 1 || recalls[0].DedupKey == "" || !strings.HasSuffix(recalls[0].DedupKey, ":2027") {
+		t.Fatalf("recalls = %+v, want :2027 dedup key", recalls)
+	}
+	if dup, _ := anniversaryProactive(
+		context.Background(), store, memstore.DomainLegacyUnassigned, recalls, now, 3, 3); dup != "" {
+		t.Fatalf("duplicate anniversary reminder fired: %q", dup)
+	}
+}
+
+func TestProactiveRecallForDestProvider_RespectsQuietHoursAndDomainIsolation(t *testing.T) {
+	al, cfg, _, _, cleanup := newTestAgentLoop(t)
+	defer cleanup()
+	cfg.Memory = config.MemoryConfig{
+		Enabled:                true,
+		ProactiveRecallEnabled: true,
+		ProactiveSilenceHours:  72,
+		DomainRoutes: []config.DomainRoute{
+			{Channel: "telegram", ChatID: "1", DomainID: "dom-a"},
+			{Channel: "discord", ChatID: "2", DomainID: "dom-b"},
+		},
+	}
+	store, err := memstore.OpenForWorkspace(cfg.Agents.Defaults.Workspace, memstore.Config{Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	due := time.Now().Add(-time.Hour).UnixMilli()
+	if _, err := store.CreateCommitment(context.Background(), memstore.Commitment{
+		DomainID: "dom-a",
+		Text:     "域A承诺",
+		Status:   memstore.CommitmentConfirmed,
+		DueAt:    &due,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Quiet hours covering all day must block direct calls too.
+	cfg.Heartbeat.QuietHours = &config.QuietHoursConfig{Enabled: true, Start: "00:00", End: "23:59", Timezone: "UTC"}
+	if s, _ := al.ProactiveRecallForDestProvider()(context.Background(), heartbeat.Destination{
+		Channel: "telegram", ChatID: "1", ChatType: "direct",
+	}); s != "" {
+		t.Fatalf("quiet hours did not block proactive recall: %q", s)
+	}
+	cfg.Heartbeat.QuietHours = nil
+
+	// dom-b must not see dom-a's commitment.
+	if s, _ := al.ProactiveRecallForDestProvider()(context.Background(), heartbeat.Destination{
+		Channel: "discord", ChatID: "2", ChatType: "direct",
+	}); s != "" {
+		t.Fatalf("dom-b leaked dom-a commitment: %q", s)
+	}
+	// dom-a must see its own commitment.
+	s, settle := al.ProactiveRecallForDestProvider()(context.Background(), heartbeat.Destination{
+		Channel: "telegram", ChatID: "1", ChatType: "direct",
+	})
+	if s == "" || settle == nil || !strings.Contains(s, "域A承诺") {
+		t.Fatalf("dom-a section = %q, want 域A承诺", s)
 	}
 }

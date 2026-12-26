@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/tools"
 )
 
@@ -447,5 +448,101 @@ func TestExecuteHeartbeatSilentDoesNotSend(t *testing.T) {
 	}
 	if settled == nil || *settled != ProactiveSilent {
 		t.Fatalf("settled = %v, want silent", settled)
+	}
+}
+
+func TestExecuteHeartbeatSkipsDuringQuietHours(t *testing.T) {
+	tmpDir := t.TempDir()
+	hs := NewHeartbeatService(tmpDir, 30, true)
+	hs.stopChan = make(chan struct{})
+	hs.SetQuietHours(&config.QuietHoursConfig{
+		Enabled:  true,
+		Start:    "23:00",
+		End:      "07:00",
+		Timezone: "UTC",
+	})
+	hs.nowFunc = func() time.Time {
+		return time.Date(2026, 6, 15, 2, 30, 0, 0, time.UTC)
+	}
+	if err := hs.state.SetLastChannel("telegram:42"); err != nil {
+		t.Fatal(err)
+	}
+	if err := hs.state.SetLastChatType("direct"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "HEARTBEAT.md"), []byte("Test task"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	called := false
+	hs.SetMetaHandler(func(prompt string, dest Destination) *tools.ToolResult {
+		called = true
+		return &tools.ToolResult{ForUser: "should not send"}
+	})
+	hs.executeHeartbeat()
+	if called {
+		t.Fatal("heartbeat must not run during quiet hours")
+	}
+}
+
+func TestExecuteHeartbeatMultiTargetFiltersGroupsAndRunsOne(t *testing.T) {
+	tmpDir := t.TempDir()
+	hs := NewHeartbeatService(tmpDir, 30, true)
+	hs.stopChan = make(chan struct{})
+	if err := hs.state.SetLastChannel("telegram:100"); err != nil {
+		t.Fatal(err)
+	}
+	if err := hs.state.SetLastChatType("direct"); err != nil {
+		t.Fatal(err)
+	}
+
+	hs.SetProactiveTargetProvider(func(ctx context.Context) []Destination {
+		return []Destination{
+			{Channel: "telegram", ChatID: "100", ChatType: "direct"},    // duplicate of last
+			{Channel: "telegram", ChatID: "group-1", ChatType: "group"}, // must be filtered
+			{Channel: "discord", ChatID: "200", ChatType: "direct"},     // first with content
+			{Channel: "slack", ChatID: "300", ChatType: "private"},      // must not run same tick
+		}
+	})
+
+	var evaluated []string
+	var settled *ProactiveOutcome
+	hs.SetProactiveDestProvider(func(ctx context.Context, dest Destination) (string, func(ProactiveOutcome)) {
+		evaluated = append(evaluated, dest.Channel+":"+dest.ChatID)
+		if dest.Channel == "discord" && dest.ChatID == "200" {
+			return "discord proactive section", func(o ProactiveOutcome) { v := o; settled = &v }
+		}
+		if dest.Channel == "slack" && dest.ChatID == "300" {
+			return "slack proactive section", nil
+		}
+		return "", nil
+	})
+
+	var gotDest Destination
+	handlerCalls := 0
+	hs.SetMetaHandler(func(prompt string, dest Destination) *tools.ToolResult {
+		handlerCalls++
+		gotDest = dest
+		return &tools.ToolResult{ForUser: "hello discord"}
+	})
+	hs.SetResponseSender(func(ctx context.Context, dest Destination, content string) ProactiveOutcome {
+		if dest.Channel != "discord" || dest.ChatID != "200" {
+			t.Errorf("unexpected response dest: %+v", dest)
+		}
+		return ProactiveSent
+	})
+
+	hs.executeHeartbeat()
+
+	if handlerCalls != 1 {
+		t.Fatalf("handlerCalls = %d, want 1", handlerCalls)
+	}
+	if gotDest.Channel != "discord" || gotDest.ChatID != "200" {
+		t.Fatalf("gotDest = %+v, want discord:200", gotDest)
+	}
+	if len(evaluated) != 2 || evaluated[0] != "telegram:100" || evaluated[1] != "discord:200" {
+		t.Fatalf("evaluated = %v, want [telegram:100 discord:200]", evaluated)
+	}
+	if settled == nil || *settled != ProactiveSent {
+		t.Fatalf("settled = %v, want sent", settled)
 	}
 }

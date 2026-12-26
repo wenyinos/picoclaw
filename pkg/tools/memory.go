@@ -75,6 +75,7 @@ func (t *MemoryTool) Description() string {
 		"action=search (query, optional limit/realm/layer/predicate/facet/status), action=inspect (id), " +
 		"action=correct (id + text, non-core only), action=forget (id, preview only), " +
 		"action=load_capsule (preset=t0|t0_compact or cluster_id), " +
+		"action=propose_commitment (text, optional due_at/due_timezone), action=list_commitments (optional include_closed), " +
 		"action=backup (private chat only), action=list_backups, action=restore_backup (preview only). " +
 		"Boundary add/correct from an allowed web chat creates a pending proposal; approve it in the dashboard. " +
 		"Confirmation, archive/restore, backup restore and relationship state updates require owner approval in the dashboard."
@@ -88,6 +89,7 @@ func (t *MemoryTool) Parameters() map[string]any {
 				"type": "string",
 				"enum": []string{
 					"add", "search", "inspect", "correct", "forget", "load_capsule",
+					"propose_commitment", "list_commitments",
 					"backup", "list_backups", "restore_backup",
 				},
 				"description": "Operation to perform",
@@ -183,6 +185,18 @@ func (t *MemoryTool) Parameters() map[string]any {
 			"event_timezone": map[string]any{
 				"type":        "string",
 				"description": "Optional IANA timezone for interpreting date-only event times (e.g. Asia/Shanghai)",
+			},
+			"due_at": map[string]any{
+				"type":        "string",
+				"description": "Optional commitment due time in ISO-8601 format (RFC3339 or YYYY-MM-DD)",
+			},
+			"due_timezone": map[string]any{
+				"type":        "string",
+				"description": "Optional IANA timezone for commitment due_at (e.g. Asia/Shanghai)",
+			},
+			"include_closed": map[string]any{
+				"type":        "boolean",
+				"description": "Include fulfilled and canceled commitments for action=list_commitments",
 			},
 			"dry_run": map[string]any{
 				"type":        "boolean",
@@ -308,7 +322,12 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 		}
 		proposalTargetID := ""
 		if strings.TrimSpace(supersedesID) != "" {
-			if target, getErr := svc.Get(ctx, mc, supersedesID); getErr == nil && target.Layer == memstore.LayerBoundary {
+			if target, getErr := svc.Get(
+				ctx,
+				mc,
+				supersedesID,
+			); getErr == nil &&
+				target.Layer == memstore.LayerBoundary {
 				proposalTargetID = supersedesID
 			}
 		}
@@ -488,7 +507,12 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 		return SilentResult(fmt.Sprintf(
 			"forget preview only: %s would remove %d source(s), %d relation(s), %d summary(ies), relationship keys=%v. "+
 				"Permanent erase needs owner approval in the memory dashboard.",
-			id, preview.Sources, preview.Relations, preview.Summaries, preview.RelationshipKeys))
+			id,
+			preview.Sources,
+			preview.Relations,
+			preview.Summaries,
+			preview.RelationshipKeys,
+		))
 
 	case "load_capsule":
 		clusterID, _ := args["cluster_id"].(string)
@@ -568,7 +592,9 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 		}
 		message := fmt.Sprintf(
 			"backup %s is fully verified (schema v%d). Restoring replaces the live memory database and requires owner confirmation in the memory dashboard; restart PicoClaw afterwards to apply it.",
-			name, info.SchemaVersion)
+			name,
+			info.SchemaVersion,
+		)
 		if info.SchemaVersion == 3 {
 			message += " This archive is schema v3 and needs the migrate option during restore."
 		}
@@ -576,6 +602,71 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 			message += " warning: " + info.Warning
 		}
 		return ErrorResult(message)
+
+	case "propose_commitment":
+		if toolshared.ToolIncognito(ctx) {
+			return ErrorResult("commitment proposal is disabled in incognito session")
+		}
+		text, _ := args["text"].(string)
+		if strings.TrimSpace(text) == "" {
+			return ErrorResult("text is required for action=propose_commitment")
+		}
+		dueTZ, _ := args["due_timezone"].(string)
+		dueTZ = strings.TrimSpace(dueTZ)
+		var dueAt *int64
+		if rawDue, _ := args["due_at"].(string); strings.TrimSpace(rawDue) != "" {
+			ms, _, parseErr := memstore.ParseEventTimeISO(rawDue, dueTZ)
+			if parseErr != nil {
+				return ErrorResult(fmt.Sprintf("invalid due_at: %v", parseErr))
+			}
+			dueAt = &ms
+		}
+		originID, originErr := recordOrigin("propose_commitment", text)
+		if originErr != nil {
+			return ErrorResult(fmt.Sprintf("memory source unavailable: %v", originErr))
+		}
+		created, propErr := svc.ProposeCommitment(ctx, mc, memstore.Commitment{
+			Text:          text,
+			DueAt:         dueAt,
+			DueTimezone:   dueTZ,
+			SourceEventID: originID,
+		})
+		if propErr != nil {
+			return ErrorResult(fmt.Sprintf("commitment proposal failed: %v", propErr))
+		}
+		return SilentResult(fmt.Sprintf(
+			"commitment proposed (id: %s, status: %s); owner confirmation in the dashboard is required before due reminders run.",
+			created.ID,
+			created.Status,
+		))
+
+	case "list_commitments":
+		if strings.TrimSpace(toolshared.ToolChannel(ctx)) == "" {
+			return ErrorResult("memory list_commitments needs a trusted channel context")
+		}
+		includeClosed, _ := args["include_closed"].(bool)
+		items, listErr := svc.ListCommitments(ctx, mc, includeClosed)
+		if listErr != nil {
+			return ErrorResult(fmt.Sprintf("list commitments failed: %v", listErr))
+		}
+		if len(items) == 0 {
+			return SilentResult("No commitments.")
+		}
+		var b strings.Builder
+		for _, c := range items {
+			fmt.Fprintf(&b, "- [%s] %s (id: %s", c.Status, c.Text, c.ID)
+			if c.DueAt != nil {
+				loc := time.Local
+				if c.DueTimezone != "" {
+					if loaded, loadErr := time.LoadLocation(c.DueTimezone); loadErr == nil {
+						loc = loaded
+					}
+				}
+				fmt.Fprintf(&b, ", due: %s", time.UnixMilli(*c.DueAt).In(loc).Format("2006-01-02"))
+			}
+			b.WriteString(")\n")
+		}
+		return SilentResult(b.String())
 
 	case "update_state":
 		return ErrorResult("memory update_state requires owner approval in the dashboard or CLI")

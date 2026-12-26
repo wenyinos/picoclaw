@@ -5,6 +5,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -20,82 +21,122 @@ import (
 // evaluates the opt-in triggers in priority order:
 //
 //  1. a confirmed commitment whose due date passed;
-//  2. a scheduled recall candidate (scheduled_at <= now);
-//  3. a mood check noted by LLM extraction;
-//  4. the silence greeting.
+//  2. an upcoming birthday or anniversary within the advance window;
+//  3. a scheduled recall candidate (scheduled_at <= now);
+//  4. a mood check noted by LLM extraction;
+//  5. the silence greeting.
 //
 // At most one candidate is injected per heartbeat, and a per-day cap plus a
 // per-topic cooldown apply across all triggers. Every decision is recorded in
 // memory_recalls so restarts cannot double-send.
 func (al *AgentLoop) ProactiveRecallProvider() heartbeat.ProactiveProvider {
 	return func(ctx context.Context) (string, func(heartbeat.ProactiveOutcome)) {
-		cfg := al.GetConfig()
-		if cfg == nil || !cfg.Memory.Enabled || !cfg.Memory.ProactiveRecallEnabled {
+		if al.state == nil {
 			return "", nil
 		}
-		// Shared/unknown conversations and missing destinations fail closed.
-		lastChannel := ""
-		chatType := ""
-		if al.state != nil {
-			lastChannel, _, chatType = al.state.LastSnapshot()
-		}
-		if lastChannel == "" || !proactiveChatAllowed(chatType) {
+		lastChannel, _, chatType := al.state.LastSnapshot()
+		channel, chatID, ok := strings.Cut(lastChannel, ":")
+		if !ok || channel == "" || chatID == "" {
 			return "", nil
 		}
-		workspace := strings.TrimSpace(al.cfg.Agents.Defaults.Workspace)
-		if workspace == "" {
-			return "", nil
-		}
-		store, err := memstore.OpenForWorkspace(workspace, memstoreConfigFrom(cfg.Memory))
-		if err != nil {
-			logger.DebugCF("memory", "proactive recall skipped: store unavailable", map[string]any{
-				"error": err.Error(),
-			})
-			return "", nil
-		}
-		// Proactive recall follows the same owner-configured domain routing as
-		// chat memory: the last active channel decides the domain.
-		domainID := memstore.DomainLegacyUnassigned
-		if channel, chatID, ok := strings.Cut(lastChannel, ":"); ok {
-			domainID = resolveDomainRoute(cfg.Memory.DomainRoutes, channel, chatID)
-		}
-		gate := resolveProactiveGate(ctx, cfg, store, domainID)
-		now := time.Now()
-		recalls, err := store.ListRecalls(ctx, domainID, 200)
-		if err != nil {
-			return "", nil
-		}
-		dailyLimit := cfg.Memory.ProactiveDailyLimit
-		if gate.Enabled && gate.MaxDailyProactive > 0 &&
-			(dailyLimit <= 0 || dailyLimit > gate.MaxDailyProactive) {
-			dailyLimit = gate.MaxDailyProactive
-		}
-		if proactiveDailyBudgetExhausted(recalls, now, dailyLimit) {
-			return "", nil
-		}
-		cooldown := cfg.Memory.ProactiveTopicCooldownDays
-		if cooldown <= 0 {
-			cooldown = 3
-		}
-		if gate.Enabled && gate.MinCooldownDays > cooldown {
-			cooldown = gate.MinCooldownDays
-		}
-
-		// 1. Due commitments (confirmed, due, not yet recalled).
-		if section, settle := dueCommitmentProactive(ctx, store, domainID, recalls, now, cooldown); section != "" {
-			return section, settle
-		}
-		// 2. Scheduled recall candidates.
-		if section, settle := scheduledProactive(ctx, store, recalls, now, cooldown); section != "" {
-			return section, settle
-		}
-		// 3. Mood checks noted during extraction.
-		if section, settle := moodProactive(ctx, store, recalls, now, cooldown); section != "" {
-			return section, settle
-		}
-		// 4. Silence greeting (lowest priority).
-		return al.silenceProactive(ctx, store, cfg, lastChannel, domainID, now, recalls, cooldown, gate.MinSilenceHours)
+		return al.evaluateProactiveForDest(ctx, heartbeat.Destination{
+			Channel:  channel,
+			ChatID:   chatID,
+			ChatType: chatType,
+		})
 	}
+}
+
+// ProactiveRecallForDestProvider returns a destination-aware proactive provider
+// so HeartbeatService can evaluate multiple private destinations with per-domain
+// routing, budgets, and cooldowns.
+func (al *AgentLoop) ProactiveRecallForDestProvider() heartbeat.ProactiveDestProvider {
+	return func(ctx context.Context, dest heartbeat.Destination) (string, func(heartbeat.ProactiveOutcome)) {
+		return al.evaluateProactiveForDest(ctx, dest)
+	}
+}
+
+func (al *AgentLoop) evaluateProactiveForDest(
+	ctx context.Context,
+	dest heartbeat.Destination,
+) (string, func(heartbeat.ProactiveOutcome)) {
+	cfg := al.GetConfig()
+	if cfg == nil || !cfg.Memory.Enabled || !cfg.Memory.ProactiveRecallEnabled {
+		return "", nil
+	}
+	now := time.Now()
+	if cfg.Heartbeat.QuietHours.InQuietHours(now) {
+		return "", nil
+	}
+	// Shared/unknown conversations and missing destinations fail closed.
+	channel := strings.TrimSpace(dest.Channel)
+	chatID := strings.TrimSpace(dest.ChatID)
+	if channel == "" || chatID == "" || !proactiveChatAllowed(dest.ChatType) {
+		return "", nil
+	}
+	lastChannel := channel + ":" + chatID
+	workspace := strings.TrimSpace(al.cfg.Agents.Defaults.Workspace)
+	if workspace == "" {
+		return "", nil
+	}
+	store, err := memstore.OpenForWorkspace(workspace, memstoreConfigFrom(cfg.Memory))
+	if err != nil {
+		logger.DebugCF("memory", "proactive recall skipped: store unavailable", map[string]any{
+			"error": err.Error(),
+		})
+		return "", nil
+	}
+	// Proactive recall follows the same owner-configured domain routing as
+	// chat memory: the destination channel and chat ID decide the domain.
+	domainID := resolveDomainRoute(cfg.Memory.DomainRoutes, channel, chatID)
+	gate := resolveProactiveGate(ctx, cfg, store, domainID)
+	recalls, err := store.ListRecalls(ctx, domainID, 200)
+	if err != nil {
+		return "", nil
+	}
+	dailyLimit := cfg.Memory.ProactiveDailyLimit
+	if gate.Enabled && gate.MaxDailyProactive > 0 &&
+		(dailyLimit <= 0 || dailyLimit > gate.MaxDailyProactive) {
+		dailyLimit = gate.MaxDailyProactive
+	}
+	if proactiveDailyBudgetExhausted(recalls, now, dailyLimit) {
+		return "", nil
+	}
+	cooldown := cfg.Memory.ProactiveTopicCooldownDays
+	if cooldown <= 0 {
+		cooldown = 3
+	}
+	if gate.Enabled && gate.MinCooldownDays > cooldown {
+		cooldown = gate.MinCooldownDays
+	}
+
+	// 1. Due commitments (confirmed, due, not yet recalled).
+	if section, settle := dueCommitmentProactive(ctx, store, domainID, recalls, now, cooldown); section != "" {
+		return section, settle
+	}
+	// 2. Upcoming birthdays and anniversaries.
+	advanceDays := cfg.Memory.EffectiveProactiveAnniversaryAdvanceDays()
+	if section, settle := anniversaryProactive(
+		ctx,
+		store,
+		domainID,
+		recalls,
+		now,
+		cooldown,
+		advanceDays,
+	); section != "" {
+		return section, settle
+	}
+	// 3. Scheduled recall candidates.
+	if section, settle := scheduledProactive(ctx, store, recalls, now, cooldown); section != "" {
+		return section, settle
+	}
+	// 4. Mood checks noted during extraction.
+	if section, settle := moodProactive(ctx, store, recalls, now, cooldown); section != "" {
+		return section, settle
+	}
+	// 5. Silence greeting (lowest priority).
+	return al.silenceProactive(ctx, store, cfg, lastChannel, domainID, now, recalls, cooldown, gate.MinSilenceHours)
 }
 
 // dueCommitmentProactive turns the first due, confirmed commitment into a
@@ -160,6 +201,186 @@ If nothing feels right, respond ONLY with: HEARTBEAT_OK`, c.Text)
 	return "", nil
 }
 
+var (
+	anniversaryFullDateRe = regexp.MustCompile(`(?:\b|\D)(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})(?:日|号|\b|\D|$)`)
+	anniversaryMonthDayRe = regexp.MustCompile(`(?:\b|\D)(\d{1,2})[-/](\d{1,2})(?:\b|\D|$)`)
+	anniversaryCNMonthDay = regexp.MustCompile(`(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]?`)
+)
+
+// anniversaryProactive scans active private real memories for birthday or
+// anniversary predicates and triggers a gentle reminder when the next yearly
+// occurrence falls within [0, advanceDays].
+func anniversaryProactive(
+	ctx context.Context,
+	store *memstore.Store,
+	domainID string,
+	recalls []memstore.Recall,
+	now time.Time,
+	cooldownDays int,
+	advanceDays int,
+) (string, func(heartbeat.ProactiveOutcome)) {
+	if advanceDays < 0 {
+		advanceDays = 0
+	}
+	entries, err := store.List(ctx, memstore.SearchOptions{
+		DomainID: domainID,
+		Status:   memstore.StatusActive,
+		Realm:    memstore.RealmReal,
+		Audience: "private",
+		Limit:    500,
+	})
+	if err != nil {
+		return "", nil
+	}
+	for _, e := range entries {
+		if !isAnniversaryEntry(e) {
+			continue
+		}
+		loc := now.Location()
+		if tz := strings.TrimSpace(e.EventTimezone); tz != "" {
+			if loaded, loadErr := time.LoadLocation(tz); loadErr == nil {
+				loc = loaded
+			}
+		}
+		month, day, ok := parseAnniversaryMonthDay(e, loc)
+		if !ok {
+			continue
+		}
+		targetYear, daysUntil := nextAnniversaryDistance(now.In(loc), month, day)
+		if daysUntil < 0 || daysUntil > advanceDays {
+			continue
+		}
+		topic := commitmentTopic(e.Text)
+		if topic == "" {
+			topic = strings.TrimSpace(e.Predicate)
+		}
+		if topicCoolingDown(recalls, topic, now, cooldownDays) {
+			continue
+		}
+		dedupKey := fmt.Sprintf("anniversary:%s:%d", e.ID, targetYear)
+		existing := findRecallByDedup(recalls, dedupKey)
+		var recallID string
+		if existing != nil {
+			if existing.Status != memstore.RecallFailed && existing.Status != memstore.RecallUnknown {
+				continue
+			}
+			attempt, retryOK := prepareRecallRetry(ctx, store, *existing, now)
+			if !retryOK {
+				continue
+			}
+			logger.DebugCF("memory", "retrying failed anniversary recall", map[string]any{
+				"recall_id": existing.ID, "attempt": attempt,
+			})
+			recallID = existing.ID
+		} else {
+			scheduledAt := time.Date(targetYear, month, safeDayForYear(targetYear, month, day), 0, 0, 0, 0, loc).
+				UnixMilli()
+			recall, createErr := store.CreateRecall(ctx, memstore.Recall{
+				DomainID:    domainID,
+				Topic:       topic,
+				DedupKey:    dedupKey,
+				TriggerKind: "anniversary",
+				ScheduledAt: &scheduledAt,
+			})
+			if createErr != nil {
+				continue
+			}
+			recallID = recall.ID
+		}
+		timing := "today"
+		if daysUntil > 0 {
+			timing = fmt.Sprintf("in %d day(s)", daysUntil)
+		}
+		section := fmt.Sprintf(`## Proactive check: upcoming birthday/anniversary
+
+A remembered date is coming up %s (%02d-%02d): %q.
+Consider one short, warm, low-pressure message if it feels natural.
+Do not mention that this came from a reminder scan.
+If nothing feels right, respond ONLY with: HEARTBEAT_OK`, timing, month, day, e.Text)
+		return section, recallSettler(store, recallID)
+	}
+	return "", nil
+}
+
+func isAnniversaryEntry(e memstore.Entry) bool {
+	pred := strings.ToLower(strings.TrimSpace(e.Predicate))
+	switch pred {
+	case "birthday", "anniversary", "生日", "纪念日":
+		return true
+	case "日期", "date":
+		combined := strings.ToLower(e.Facet + " " + e.Text)
+		return strings.Contains(combined, "生日") ||
+			strings.Contains(combined, "纪念日") ||
+			strings.Contains(combined, "birthday") ||
+			strings.Contains(combined, "anniversary")
+	default:
+		return false
+	}
+}
+
+func parseAnniversaryMonthDay(e memstore.Entry, loc *time.Location) (time.Month, int, bool) {
+	if e.EventAt != nil {
+		t := time.UnixMilli(*e.EventAt).In(loc)
+		return t.Month(), t.Day(), true
+	}
+	for _, raw := range []string{e.Value, e.Text} {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		if m := anniversaryFullDateRe.FindStringSubmatch(raw); len(m) == 4 {
+			if month, day, ok := validMonthDay(m[2], m[3]); ok {
+				return month, day, true
+			}
+		}
+		if m := anniversaryCNMonthDay.FindStringSubmatch(raw); len(m) == 3 {
+			if month, day, ok := validMonthDay(m[1], m[2]); ok {
+				return month, day, true
+			}
+		}
+		if m := anniversaryMonthDayRe.FindStringSubmatch(raw); len(m) == 3 {
+			if month, day, ok := validMonthDay(m[1], m[2]); ok {
+				return month, day, true
+			}
+		}
+	}
+	return 0, 0, false
+}
+
+func validMonthDay(mStr, dStr string) (time.Month, int, bool) {
+	m, err1 := strconv.Atoi(mStr)
+	d, err2 := strconv.Atoi(dStr)
+	if err1 != nil || err2 != nil || m < 1 || m > 12 || d < 1 || d > 31 {
+		return 0, 0, false
+	}
+	// Reject impossible calendar dates like Feb 30 or Apr 31 (allow Feb 29).
+	if time.Date(2024, time.Month(m), d, 0, 0, 0, 0, time.UTC).Month() != time.Month(m) {
+		return 0, 0, false
+	}
+	return time.Month(m), d, true
+}
+
+func safeDayForYear(year int, month time.Month, day int) int {
+	if month == time.February && day == 29 {
+		if time.Date(year, time.February, 29, 0, 0, 0, 0, time.UTC).Month() != time.February {
+			return 28
+		}
+	}
+	return day
+}
+
+func nextAnniversaryDistance(now time.Time, month time.Month, day int) (targetYear int, daysUntil int) {
+	loc := now.Location()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	candYear := now.Year()
+	cand := time.Date(candYear, month, safeDayForYear(candYear, month, day), 0, 0, 0, 0, loc)
+	if cand.Before(today) {
+		candYear++
+		cand = time.Date(candYear, month, safeDayForYear(candYear, month, day), 0, 0, 0, 0, loc)
+	}
+	return candYear, int(cand.Sub(today).Hours() / 24)
+}
+
 // scheduledProactive injects the first scheduled recall candidate that is due.
 func scheduledProactive(
 	ctx context.Context,
@@ -169,7 +390,7 @@ func scheduledProactive(
 	cooldownDays int,
 ) (string, func(heartbeat.ProactiveOutcome)) {
 	for _, r := range recalls {
-		if r.TriggerKind == "silence" || r.TriggerKind == "mood_check" {
+		if r.TriggerKind == "silence" || r.TriggerKind == "mood_check" || r.TriggerKind == "anniversary" {
 			continue
 		}
 		switch r.Status {
@@ -450,7 +671,12 @@ type proactiveGate struct {
 	MinCooldownDays   int
 }
 
-func resolveProactiveGate(ctx context.Context, cfg *config.Config, store *memstore.Store, domainID string) proactiveGate {
+func resolveProactiveGate(
+	ctx context.Context,
+	cfg *config.Config,
+	store *memstore.Store,
+	domainID string,
+) proactiveGate {
 	if cfg == nil || !cfg.Memory.RelationshipStageEnabled || store == nil {
 		return proactiveGate{}
 	}

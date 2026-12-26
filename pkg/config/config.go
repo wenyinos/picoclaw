@@ -120,16 +120,17 @@ type MemoryConfig struct {
 	// V4 (schema 4) policy switches. All are opt-in: a missing field keeps the
 	// safe default, so an old config file never silently enables external
 	// processing or proactive delivery.
-	SensitivityCapture         string `json:"sensitivity_capture,omitempty"` // off|explicit_only|on
-	LedgerPath                 string `json:"ledger_path,omitempty"`
-	SummaryEnabled             bool   `json:"summary_enabled,omitempty"`
-	LLMExtractionEnabled       bool   `json:"llm_extraction_enabled,omitempty"`
-	SemanticRetrievalEnabled   bool   `json:"semantic_retrieval_enabled,omitempty"`
-	ProactiveRecallEnabled     bool   `json:"proactive_recall_enabled,omitempty"`
-	ProactiveDailyLimit        int    `json:"proactive_daily_limit,omitempty"`
-	ProactiveTopicCooldownDays int    `json:"proactive_topic_cooldown_days,omitempty"`
-	ProactiveSilenceHours      int    `json:"proactive_silence_hours,omitempty"`
-	EmbeddingModel             string `json:"embedding_model,omitempty"`
+	SensitivityCapture              string `json:"sensitivity_capture,omitempty"` // off|explicit_only|on
+	LedgerPath                      string `json:"ledger_path,omitempty"`
+	SummaryEnabled                  bool   `json:"summary_enabled,omitempty"`
+	LLMExtractionEnabled            bool   `json:"llm_extraction_enabled,omitempty"`
+	SemanticRetrievalEnabled        bool   `json:"semantic_retrieval_enabled,omitempty"`
+	ProactiveRecallEnabled          bool   `json:"proactive_recall_enabled,omitempty"`
+	ProactiveDailyLimit             int    `json:"proactive_daily_limit,omitempty"`
+	ProactiveTopicCooldownDays      int    `json:"proactive_topic_cooldown_days,omitempty"`
+	ProactiveSilenceHours           int    `json:"proactive_silence_hours,omitempty"`
+	ProactiveAnniversaryAdvanceDays int    `json:"proactive_anniversary_advance_days,omitempty"`
+	EmbeddingModel                  string `json:"embedding_model,omitempty"`
 	// Retrieval guardrails for the optional hybrid. Values are clamped to
 	// [0,1]; zero keeps the built-in defaults.
 	SemanticMinSimilarity float64       `json:"semantic_min_similarity,omitempty"`
@@ -225,6 +226,22 @@ func (c MemoryConfig) EffectiveProactiveSilenceHours() int {
 		return 72
 	}
 	return c.ProactiveSilenceHours
+}
+
+// EffectiveProactiveAnniversaryAdvanceDays returns the reminder window in days
+// before a birthday or anniversary. Zero means unset (default 3 days), negative
+// values disable advance warning (0), and values above 30 are capped at 30.
+func (c MemoryConfig) EffectiveProactiveAnniversaryAdvanceDays() int {
+	if c.ProactiveAnniversaryAdvanceDays == 0 {
+		return 3
+	}
+	if c.ProactiveAnniversaryAdvanceDays < 0 {
+		return 0
+	}
+	if c.ProactiveAnniversaryAdvanceDays > 30 {
+		return 30
+	}
+	return c.ProactiveAnniversaryAdvanceDays
 }
 
 // EffectiveBoundaryProposalChannels resolves the configured web-chat allow-list.

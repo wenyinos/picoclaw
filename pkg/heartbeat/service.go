@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/constants"
 	"github.com/sipeed/picoclaw/pkg/fileutil"
 	"github.com/sipeed/picoclaw/pkg/logger"
@@ -70,21 +71,33 @@ const (
 // context allows.
 type ProactiveProvider func(ctx context.Context) (section string, settle func(ProactiveOutcome))
 
+// ProactiveDestProvider builds the proactive prompt section for a specific
+// validated private destination.
+type ProactiveDestProvider func(ctx context.Context, dest Destination) (section string, settle func(ProactiveOutcome))
+
+// ProactiveTargetProvider returns candidate destinations for multi-target
+// proactive outreach. Non-private entries are ignored by HeartbeatService.
+type ProactiveTargetProvider func(ctx context.Context) []Destination
+
 // HeartbeatService manages periodic heartbeat checks
 type HeartbeatService struct {
-	workspace      string
-	bus            *bus.MessageBus
-	state          *state.Manager
-	handler        HeartbeatHandler
-	metaHandler    HeartbeatMetaHandler
-	responseSender ResponseSender
-	proactive      ProactiveProvider
-	interval       time.Duration
-	enabled        bool
-	mu             sync.RWMutex
-	stopChan       chan struct{}
-	wg             sync.WaitGroup
-	executing      atomic.Bool
+	workspace        string
+	bus              *bus.MessageBus
+	state            *state.Manager
+	handler          HeartbeatHandler
+	metaHandler      HeartbeatMetaHandler
+	responseSender   ResponseSender
+	proactive        ProactiveProvider
+	proactiveDest    ProactiveDestProvider
+	proactiveTargets ProactiveTargetProvider
+	quietHours       *config.QuietHoursConfig
+	nowFunc          func() time.Time
+	interval         time.Duration
+	enabled          bool
+	mu               sync.RWMutex
+	stopChan         chan struct{}
+	wg               sync.WaitGroup
+	executing        atomic.Bool
 }
 
 // NewHeartbeatService creates a new heartbeat service
@@ -103,6 +116,7 @@ func NewHeartbeatService(workspace string, intervalMinutes int, enabled bool) *H
 		interval:  time.Duration(intervalMinutes) * time.Minute,
 		enabled:   enabled,
 		state:     state.NewManager(workspace),
+		nowFunc:   time.Now,
 	}
 }
 
@@ -141,6 +155,44 @@ func (hs *HeartbeatService) SetProactiveProvider(provider ProactiveProvider) {
 	hs.mu.Lock()
 	defer hs.mu.Unlock()
 	hs.proactive = provider
+}
+
+// SetProactiveDestProvider sets the destination-aware proactive provider for
+// multi-target private outreach.
+func (hs *HeartbeatService) SetProactiveDestProvider(provider ProactiveDestProvider) {
+	hs.mu.Lock()
+	defer hs.mu.Unlock()
+	hs.proactiveDest = provider
+}
+
+// SetProactiveTargetProvider sets the optional registry of candidate private
+// destinations evaluated when the last active destination has no due proactive
+// prompt.
+func (hs *HeartbeatService) SetProactiveTargetProvider(provider ProactiveTargetProvider) {
+	hs.mu.Lock()
+	defer hs.mu.Unlock()
+	hs.proactiveTargets = provider
+}
+
+// SetQuietHours installs the quiet-hours window checked before every heartbeat.
+func (hs *HeartbeatService) SetQuietHours(qh *config.QuietHoursConfig) {
+	hs.mu.Lock()
+	defer hs.mu.Unlock()
+	hs.quietHours = qh
+}
+
+func (hs *HeartbeatService) inQuietHours() bool {
+	hs.mu.RLock()
+	qh := hs.quietHours
+	nowFn := hs.nowFunc
+	hs.mu.RUnlock()
+	if qh == nil {
+		return false
+	}
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	return qh.InQuietHours(nowFn())
 }
 
 // Start begins the heartbeat service
@@ -228,6 +280,8 @@ func (hs *HeartbeatService) executeHeartbeat() {
 	metaHandler := hs.metaHandler
 	responseSender := hs.responseSender
 	proactive := hs.proactive
+	proactiveDest := hs.proactiveDest
+	proactiveTargets := hs.proactiveTargets
 	if !hs.enabled || hs.stopChan == nil {
 		hs.mu.RUnlock()
 		return
@@ -238,6 +292,11 @@ func (hs *HeartbeatService) executeHeartbeat() {
 		return
 	}
 
+	if hs.inQuietHours() {
+		hs.logInfof("Skipping heartbeat during quiet hours")
+		return
+	}
+
 	logger.DebugC("heartbeat", "Executing heartbeat")
 
 	// Resolve the destination and chat type from one state snapshot. A real
@@ -245,15 +304,22 @@ func (hs *HeartbeatService) executeHeartbeat() {
 	// turn or proactive candidate can be created.
 	lastChannel, _, chatType := hs.state.LastSnapshot()
 	var dest Destination
+	hasLastPrivate := false
 	if lastChannel != "" {
 		platform, userID := hs.parseLastChannel(lastChannel)
 		if platform == "" || userID == "" || !bus.IsPrivateChatType(chatType) {
-			hs.logInfof("Skipping heartbeat for non-private or unknown destination (chat_type=%q)", chatType)
-			return
-		}
-		dest = Destination{
-			Channel: platform, ChatID: userID,
-			ChatType: strings.ToLower(strings.TrimSpace(chatType)),
+			if proactiveDest == nil || proactiveTargets == nil {
+				hs.logInfof("Skipping heartbeat for non-private or unknown destination (chat_type=%q)", chatType)
+				return
+			}
+			hs.logInfof("Skipping non-private last destination (chat_type=%q); checking registered private targets",
+				chatType)
+		} else {
+			dest = Destination{
+				Channel: platform, ChatID: userID,
+				ChatType: strings.ToLower(strings.TrimSpace(chatType)),
+			}
+			hasLastPrivate = true
 		}
 	}
 
@@ -261,13 +327,66 @@ func (hs *HeartbeatService) executeHeartbeat() {
 	// proactive greeting must work even when the user has no heartbeat tasks.
 	var section string
 	var settle func(ProactiveOutcome)
-	if proactive != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		section, settle = proactive(ctx)
+	var prompt string
+
+	if proactiveDest != nil {
+		evalCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		candidates := hs.collectPrivateDestinations(evalCtx, dest, hasLastPrivate, proactiveTargets)
 		cancel()
+
+		if len(candidates) == 0 {
+			if !hasLastPrivate && lastChannel != "" {
+				hs.logInfof("No private proactive targets available")
+				return
+			}
+			prompt = hs.buildPrompt()
+		} else {
+			first := candidates[0]
+			if hasLastPrivate && first.Channel == dest.Channel && first.ChatID == dest.ChatID {
+				ctx, cCancel := context.WithTimeout(context.Background(), 5*time.Second)
+				section, settle = proactiveDest(ctx, first)
+				cCancel()
+				prompt = hs.buildPrompt()
+				if prompt != "" || section != "" {
+					dest = first
+				} else {
+					for _, cand := range candidates[1:] {
+						rCtx, rCancel := context.WithTimeout(context.Background(), 5*time.Second)
+						s, st := proactiveDest(rCtx, cand)
+						rCancel()
+						if s != "" {
+							dest = cand
+							section = s
+							settle = st
+							prompt = ""
+							break
+						}
+					}
+				}
+			} else {
+				for _, cand := range candidates {
+					rCtx, rCancel := context.WithTimeout(context.Background(), 5*time.Second)
+					s, st := proactiveDest(rCtx, cand)
+					rCancel()
+					if s != "" {
+						dest = cand
+						section = s
+						settle = st
+						prompt = ""
+						break
+					}
+				}
+			}
+		}
+	} else {
+		if proactive != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			section, settle = proactive(ctx)
+			cancel()
+		}
+		prompt = hs.buildPrompt()
 	}
 
-	prompt := hs.buildPrompt()
 	if prompt == "" && section == "" {
 		logger.InfoC("heartbeat", "No heartbeat prompt (HEARTBEAT.md empty or missing)")
 		return
@@ -344,6 +463,42 @@ func (hs *HeartbeatService) executeHeartbeat() {
 	}
 
 	hs.logInfof("Heartbeat completed: %s", result.ForLLM)
+}
+
+// collectPrivateDestinations merges the last private destination (first) with
+// any registered targets, filtering strictly to private, non-internal chats and
+// deduplicating by channel|chatID.
+func (hs *HeartbeatService) collectPrivateDestinations(
+	ctx context.Context,
+	lastDest Destination,
+	hasLastPrivate bool,
+	provider ProactiveTargetProvider,
+) []Destination {
+	seen := make(map[string]struct{})
+	var out []Destination
+	add := func(d Destination) {
+		ch := strings.TrimSpace(d.Channel)
+		id := strings.TrimSpace(d.ChatID)
+		ct := strings.ToLower(strings.TrimSpace(d.ChatType))
+		if ch == "" || id == "" || constants.IsInternalChannel(ch) || !bus.IsPrivateChatType(ct) {
+			return
+		}
+		key := ch + "|" + id
+		if _, exists := seen[key]; exists {
+			return
+		}
+		seen[key] = struct{}{}
+		out = append(out, Destination{Channel: ch, ChatID: id, ChatType: ct})
+	}
+	if hasLastPrivate {
+		add(lastDest)
+	}
+	if provider != nil {
+		for _, d := range provider(ctx) {
+			add(d)
+		}
+	}
+	return out
 }
 
 // combineHeartbeatPrompt merges the regular heartbeat prompt with a proactive
