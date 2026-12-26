@@ -6,7 +6,10 @@ import {
 } from "@/features/chat/assistant-message-state"
 import { normalizeUnixTimestamp } from "@/features/chat/state"
 import {
+  type ChatApprovalState,
+  type ChatApprovalStatus,
   type ChatAttachment,
+  type ChatTurnUsage,
   type ContextUsage,
   updateChatStore,
 } from "@/store/chat"
@@ -97,6 +100,66 @@ function parseModelName(payload: Record<string, unknown>): string | undefined {
   return modelName || undefined
 }
 
+function parseTurnUsage(
+  payload: Record<string, unknown>,
+): ChatTurnUsage | undefined {
+  const raw = payload.usage
+  if (!raw || typeof raw !== "object") return undefined
+  const obj = raw as Record<string, unknown>
+  const inputTokens = Number(obj.input_tokens)
+  const outputTokens = Number(obj.output_tokens)
+  const totalTokens = Number(obj.total_tokens)
+  if (!Number.isFinite(inputTokens) || !Number.isFinite(outputTokens)) {
+    return undefined
+  }
+  const resolvedTotal = Number.isFinite(totalTokens)
+    ? totalTokens
+    : inputTokens + outputTokens
+  if (inputTokens <= 0 && outputTokens <= 0 && resolvedTotal <= 0) {
+    return undefined
+  }
+  return {
+    input_tokens: Math.max(0, inputTokens),
+    output_tokens: Math.max(0, outputTokens),
+    total_tokens: Math.max(0, resolvedTotal),
+  }
+}
+
+function parseApprovalState(
+  payload: Record<string, unknown>,
+): ChatApprovalState | undefined {
+  const kind =
+    typeof payload.kind === "string" ? payload.kind.trim().toLowerCase() : ""
+  if (kind !== "approval") return undefined
+  const approvalId =
+    typeof payload.approval_id === "string" ? payload.approval_id.trim() : ""
+  if (!approvalId) return undefined
+  const rawStatus =
+    typeof payload.status === "string"
+      ? payload.status.trim().toLowerCase()
+      : "pending"
+  const status: ChatApprovalStatus =
+    rawStatus === "approved" ||
+    rawStatus === "rejected" ||
+    rawStatus === "expired"
+      ? rawStatus
+      : "pending"
+  const tool =
+    typeof payload.tool === "string" && payload.tool.trim()
+      ? payload.tool.trim()
+      : "tool"
+  const summary =
+    typeof payload.summary === "string" && payload.summary.trim()
+      ? payload.summary.trim()
+      : undefined
+  return {
+    approvalId,
+    tool,
+    ...(summary ? { summary } : {}),
+    status,
+  }
+}
+
 export function handlePicoMessage(
   message: PicoMessage,
   expectedSessionId: string,
@@ -115,6 +178,8 @@ export function handlePicoMessage(
         parseAssistantMessageCreateState(payload)
       const attachments = parseAttachments(payload)
       const contextUsage = parseContextUsage(payload)
+      const usage = parseTurnUsage(payload)
+      const approval = parseApprovalState(payload)
       const isPlaceholder = payload.placeholder === true
       const modelName = parseModelName(payload)
       const timestamp =
@@ -133,6 +198,8 @@ export function handlePicoMessage(
             kind,
             ...(modelName ? { modelName } : {}),
             ...(toolCalls ? { toolCalls } : {}),
+            ...(usage ? { usage } : {}),
+            ...(approval ? { approval } : {}),
             attachments,
             timestamp,
           },
@@ -153,6 +220,8 @@ export function handlePicoMessage(
       const messageId = payload.message_id as string
       const attachments = parseAttachments(payload)
       const contextUsage = parseContextUsage(payload)
+      const usage = parseTurnUsage(payload)
+      const approval = parseApprovalState(payload)
       const modelName = parseModelName(payload)
       const timestamp =
         message.timestamp !== undefined &&
@@ -181,6 +250,8 @@ export function handlePicoMessage(
               toolCalls,
               ...(modelName ? { modelName } : {}),
               ...(attachments ? { attachments } : {}),
+              ...(usage ? { usage } : {}),
+              ...(approval ? { approval } : {}),
             }
           })
           if (found) {
@@ -200,6 +271,8 @@ export function handlePicoMessage(
               toolCalls,
               ...(modelName ? { modelName } : {}),
               ...(attachments ? { attachments } : {}),
+              ...(usage ? { usage } : {}),
+              ...(approval ? { approval } : {}),
               timestamp,
             },
           ]

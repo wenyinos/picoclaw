@@ -18,6 +18,22 @@ export interface ChatAttachment {
   url: string
   filename?: string
   contentType?: string
+  ref?: string
+}
+
+export interface ChatTurnUsage {
+  input_tokens: number
+  output_tokens: number
+  total_tokens: number
+}
+
+export type ChatApprovalStatus = "pending" | "approved" | "rejected" | "expired"
+
+export interface ChatApprovalState {
+  approvalId: string
+  tool: string
+  summary?: string
+  status: ChatApprovalStatus
 }
 
 export interface ChatToolCallFunction {
@@ -36,7 +52,8 @@ export interface ChatToolCall {
   extraContent?: ChatToolCallExtraContent
 }
 
-export type AssistantMessageKind = "normal" | "thought" | "tool_calls"
+export type AssistantMessageKind =
+  "normal" | "thought" | "tool_calls" | "approval"
 
 export interface ChatMessage {
   id: string
@@ -47,6 +64,8 @@ export interface ChatMessage {
   modelName?: string
   attachments?: ChatAttachment[]
   toolCalls?: ChatToolCall[]
+  usage?: ChatTurnUsage
+  approval?: ChatApprovalState
 }
 
 export interface ContextUsage {

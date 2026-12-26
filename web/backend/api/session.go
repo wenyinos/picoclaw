@@ -24,12 +24,17 @@ import (
 func (h *Handler) registerSessionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/sessions", h.handleListSessions)
 	mux.HandleFunc("GET /api/sessions/{id}", h.handleGetSession)
+	mux.HandleFunc("PATCH /api/sessions/{id}", h.handleRenameSession)
 	mux.HandleFunc("DELETE /api/sessions/{id}", h.handleDeleteSession)
+	mux.HandleFunc("GET /api/sessions/{id}/export", h.handleExportSession)
+	mux.HandleFunc("POST /api/sessions/{id}/fork", h.handleForkSession)
+	mux.HandleFunc("POST /api/sessions/{id}/truncate", h.handleTruncateSession)
 }
 
 // sessionFile mirrors the on-disk session JSON structure from pkg/session.
 type sessionFile struct {
 	Key      string              `json:"key"`
+	Title    string              `json:"title,omitempty"`
 	Messages []providers.Message `json:"messages"`
 	Summary  string              `json:"summary,omitempty"`
 	Created  time.Time           `json:"created"`
@@ -202,6 +207,7 @@ func (h *Handler) readJSONLSession(dir, sessionKey string) (sessionFile, error) 
 
 	return sessionFile{
 		Key:      meta.Key,
+		Title:    meta.Title,
 		Messages: messages,
 		Summary:  meta.Summary,
 		Created:  created,
@@ -433,7 +439,10 @@ func buildSessionListItem(sessionID string, sess sessionFile, toolFeedbackMaxArg
 	if preview == "" {
 		preview = "(empty)"
 	}
-	title := preview
+	title := strings.TrimSpace(sess.Title)
+	if title == "" {
+		title = preview
+	}
 
 	return sessionListItem{
 		ID:           sessionID,
@@ -837,14 +846,20 @@ func (h *Handler) handleListSessions(w http.ResponseWriter, r *http.Request) {
 	items := []sessionListItem{}
 	seen := make(map[string]struct{})
 
+	query := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+
 	if refs, findErr := h.findPicoJSONLSessions(dir); findErr == nil {
 		for _, ref := range refs {
 			sess, loadErr := h.readJSONLSession(dir, ref.Key)
 			if loadErr != nil || isEmptySession(sess) {
 				continue
 			}
+			item := buildSessionListItem(ref.ID, sess, toolFeedbackMaxArgsLength)
+			if !sessionMatchesQuery(item, sess, query) {
+				continue
+			}
 			seen[ref.ID] = struct{}{}
-			items = append(items, buildSessionListItem(ref.ID, sess, toolFeedbackMaxArgsLength))
+			items = append(items, item)
 		}
 	}
 
@@ -857,8 +872,12 @@ func (h *Handler) handleListSessions(w http.ResponseWriter, r *http.Request) {
 			if loadErr != nil || isEmptySession(sess) {
 				continue
 			}
+			item := buildSessionListItem(ref.ID, sess, toolFeedbackMaxArgsLength)
+			if !sessionMatchesQuery(item, sess, query) {
+				continue
+			}
 			seen[ref.ID] = struct{}{}
-			items = append(items, buildSessionListItem(ref.ID, sess, toolFeedbackMaxArgsLength))
+			items = append(items, item)
 		}
 	}
 

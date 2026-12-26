@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
-import { type SessionSummary, deleteSession, getSessions } from "@/api/sessions"
+import {
+  type SessionSummary,
+  deleteSession,
+  getSessions,
+  renameSession,
+} from "@/api/sessions"
 
 const LIMIT = 20
 
@@ -23,6 +28,7 @@ export function useSessionHistory({
   const [hasMore, setHasMore] = useState(true)
   const [isLoadingMore, setIsLoadingMore] = useState(false)
   const [loadError, setLoadError] = useState(false)
+  const [searchQuery, setSearchQuery] = useState("")
 
   useEffect(() => {
     mountedRef.current = true
@@ -32,8 +38,10 @@ export function useSessionHistory({
   }, [])
 
   const loadSessions = useCallback(
-    async (reset = true) => {
+    async (reset = true, queryOverride?: string) => {
       const seq = ++requestSeqRef.current
+      const activeQuery =
+        queryOverride !== undefined ? queryOverride : searchQuery
       const isCurrent = () =>
         mountedRef.current && seq === requestSeqRef.current
 
@@ -45,7 +53,7 @@ export function useSessionHistory({
           setOffset(0)
         }
 
-        const data = await getSessions(currentOffset, LIMIT)
+        const data = await getSessions(currentOffset, LIMIT, activeQuery)
         if (!isCurrent()) return
         setLoadError(false)
 
@@ -77,7 +85,7 @@ export function useSessionHistory({
         }
       }
     },
-    [offset],
+    [offset, searchQuery],
   )
 
   useEffect(() => {
@@ -124,13 +132,30 @@ export function useSessionHistory({
     [activeSessionId, onDeletedActiveSession, sessions],
   )
 
+  const handleRenameSession = useCallback(async (id: string, title: string) => {
+    const trimmed = title.trim()
+    if (!trimmed) return
+    try {
+      const result = await renameSession(id, trimmed)
+      if (!mountedRef.current) return
+      setSessions((prev) =>
+        prev.map((s) => (s.id === id ? { ...s, title: result.title } : s)),
+      )
+    } catch (err) {
+      console.error("Failed to rename session:", err)
+    }
+  }, [])
+
   return {
     sessions,
     hasMore,
     loadError,
     loadErrorMessage: t("chat.historyLoadFailed"),
     observerRef,
+    searchQuery,
+    setSearchQuery,
     loadSessions,
     handleDeleteSession,
+    handleRenameSession,
   }
 }

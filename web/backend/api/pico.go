@@ -26,6 +26,9 @@ func (h *Handler) registerPicoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /pico/ws", h.handleWebSocketProxy())
 	mux.HandleFunc("GET /pico/media/{id}", h.handlePicoMediaProxy())
 	mux.HandleFunc("HEAD /pico/media/{id}", h.handlePicoMediaProxy())
+	mux.HandleFunc("POST /pico/media", h.handlePicoMediaProxy())
+	mux.HandleFunc("POST /pico/media/upload", h.handlePicoMediaProxy())
+	mux.HandleFunc("POST /pico/approval", h.handlePicoMediaProxy())
 }
 
 // createWsProxy creates a reverse proxy to the current gateway WebSocket endpoint.

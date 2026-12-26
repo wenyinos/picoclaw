@@ -126,7 +126,9 @@ type PicoChannel struct {
 	progress           *channels.ToolFeedbackAnimator
 	deleteMessageFn    func(context.Context, string, string) error
 	// broadcastFn lets tests intercept outbound broadcasts. nil → broadcastToSession.
-	broadcastFn func(chatID string, msg PicoMessage) error
+	broadcastFn      func(chatID string, msg PicoMessage) error
+	approvalsMu      sync.RWMutex
+	pendingApprovals map[string]*picoPendingApproval
 }
 
 // NewPicoChannel creates a new Pico Protocol channel.
@@ -167,6 +169,7 @@ func NewPicoChannel(
 		},
 		connections:        make(map[string]*picoConn),
 		sessionConnections: make(map[string]map[string]*picoConn),
+		pendingApprovals:   make(map[string]*picoPendingApproval),
 	}
 	ch.progress = channels.NewToolFeedbackAnimator(ch.EditMessage)
 	ch.deleteMessageFn = ch.DeleteMessage
@@ -321,6 +324,10 @@ func (c *PicoChannel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch path {
 	case "/ws", "/ws/":
 		c.handleWebSocket(w, r)
+	case "/approval", "/approval/":
+		c.handleApprovalHTTP(w, r)
+	case "/media", "/media/upload":
+		c.handleMediaUpload(w, r)
 	default:
 		if strings.HasPrefix(path, "/media/") {
 			c.handleMediaDownload(w, r)
@@ -1098,6 +1105,8 @@ func (c *PicoChannel) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		"session_id": sessionID,
 	})
 
+	c.replayPendingApprovals(pc)
+
 	go c.readLoop(pc)
 }
 
@@ -1215,7 +1224,7 @@ func (c *PicoChannel) readLoop(pc *picoConn) {
 		var msg PicoMessage
 		if err := json.Unmarshal(rawMsg, &msg); err != nil {
 			errMsg := newError("invalid_message", "failed to parse message")
-			pc.writeJSON(errMsg)
+			_ = pc.writeJSON(errMsg)
 			continue
 		}
 
@@ -1264,9 +1273,12 @@ func (c *PicoChannel) handleMessage(pc *picoConn, msg PicoMessage) {
 	case TypeMediaSend:
 		c.handleMessageSend(pc, msg)
 
+	case TypeApprovalResolve:
+		c.handleApprovalResolveWS(pc, msg)
+
 	default:
 		errMsg := newError("unknown_type", fmt.Sprintf("unknown message type: %s", msg.Type))
-		pc.writeJSON(errMsg)
+		_ = pc.writeJSON(errMsg)
 	}
 }
 
@@ -1315,21 +1327,40 @@ func (c *PicoChannel) handleMessageSend(pc *picoConn, msg PicoMessage) {
 		errMsg := newErrorWithPayload("invalid_media", err.Error(), map[string]any{
 			"request_id": msg.ID,
 		})
-		pc.writeJSON(errMsg)
-		return
-	}
-
-	if strings.TrimSpace(content) == "" && len(media) == 0 {
-		errMsg := newErrorWithPayload("empty_content", "message content is empty", map[string]any{
-			"request_id": msg.ID,
-		})
-		pc.writeJSON(errMsg)
+		_ = pc.writeJSON(errMsg)
 		return
 	}
 
 	sessionID := msg.SessionID
 	if sessionID == "" {
 		sessionID = pc.sessionID
+	}
+
+	fileMedia, fileNotes, err := c.parseInboundFileAttachments(msg.Payload, sessionID)
+	if err != nil {
+		errMsg := newErrorWithPayload("invalid_attachment", err.Error(), map[string]any{
+			"request_id": msg.ID,
+		})
+		_ = pc.writeJSON(errMsg)
+		return
+	}
+	media = append(media, fileMedia...)
+
+	if strings.TrimSpace(content) == "" && len(media) == 0 && len(fileNotes) == 0 {
+		errMsg := newErrorWithPayload("empty_content", "message content is empty", map[string]any{
+			"request_id": msg.ID,
+		})
+		_ = pc.writeJSON(errMsg)
+		return
+	}
+
+	if len(fileNotes) > 0 {
+		noteBlock := strings.Join(fileNotes, "\n")
+		if strings.TrimSpace(content) == "" {
+			content = noteBlock
+		} else {
+			content = content + "\n\n" + noteBlock
+		}
 	}
 
 	chatID := "pico:" + sessionID

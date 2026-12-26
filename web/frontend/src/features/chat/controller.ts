@@ -356,8 +356,14 @@ export function sendChatMessage({
 
   const normalizedContent = content.trim()
   const normalizedAttachments = attachments
-    .filter((attachment) => attachment.type === "image" && attachment.url)
+    .filter((attachment) => Boolean(attachment.url || attachment.ref))
     .map((attachment) => ({ ...attachment }))
+  const imageAttachments = normalizedAttachments.filter(
+    (attachment) => attachment.type === "image" && attachment.url,
+  )
+  const fileAttachments = normalizedAttachments.filter(
+    (attachment) => attachment.type !== "image",
+  )
 
   if (!normalizedContent && normalizedAttachments.length === 0) {
     return false
@@ -384,7 +390,22 @@ export function sendChatMessage({
   try {
     const payload: Record<string, unknown> = {
       content: normalizedContent,
-      media: normalizedAttachments.map((attachment) => attachment.url),
+      ...(imageAttachments.length > 0
+        ? { media: imageAttachments.map((attachment) => attachment.url) }
+        : {}),
+      ...(fileAttachments.length > 0
+        ? {
+            attachments: fileAttachments.map((attachment) => ({
+              type: attachment.type,
+              url: attachment.url,
+              ...(attachment.ref ? { ref: attachment.ref } : {}),
+              ...(attachment.filename ? { filename: attachment.filename } : {}),
+              ...(attachment.contentType
+                ? { content_type: attachment.contentType }
+                : {}),
+            })),
+          }
+        : {}),
     }
 
     socket.send(

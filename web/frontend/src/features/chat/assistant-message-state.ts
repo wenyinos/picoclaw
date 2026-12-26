@@ -34,6 +34,9 @@ function parseAssistantMessageKind(
   toolCalls?: AssistantToolCalls,
 ): AssistantMessageKind {
   const kind = normalizeAssistantMessageKind(payload)
+  if (kind === "approval") {
+    return "approval"
+  }
   if (kind === "thought") {
     return "thought"
   }

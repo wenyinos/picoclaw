@@ -5,11 +5,13 @@ import {
   IconCopy,
   IconDownload,
   IconFileText,
+  IconGitFork,
   IconTool,
 } from "@tabler/icons-react"
 import { memo, useDeferredValue, useState } from "react"
 import { useTranslation } from "react-i18next"
 
+import { ApprovalCard } from "@/components/chat/approval-card"
 import { MessageCodeBlock } from "@/components/chat/message-code-block"
 import { SafeMarkdown } from "@/components/chat/safe-markdown"
 import { Button } from "@/components/ui/button"
@@ -19,8 +21,10 @@ import { toSafeAttachmentUrl } from "@/lib/safe-url"
 import { cn } from "@/lib/utils"
 import {
   type AssistantMessageKind,
+  type ChatApprovalState,
   type ChatAttachment,
   type ChatToolCall,
+  type ChatTurnUsage,
 } from "@/store/chat"
 
 interface AssistantMessageProps {
@@ -30,6 +34,10 @@ interface AssistantMessageProps {
   modelName?: string
   toolCalls?: ChatToolCall[]
   timestamp?: string | number
+  usage?: ChatTurnUsage
+  approval?: ChatApprovalState
+  sessionId?: string
+  onFork?: () => void
 }
 
 // Props are referentially stable for untouched messages, so an explicit
@@ -44,7 +52,11 @@ function assistantMessagePropsEqual(
     prev.kind === next.kind &&
     prev.modelName === next.modelName &&
     prev.toolCalls === next.toolCalls &&
-    prev.timestamp === next.timestamp
+    prev.timestamp === next.timestamp &&
+    prev.usage === next.usage &&
+    prev.approval === next.approval &&
+    prev.sessionId === next.sessionId &&
+    prev.onFork === next.onFork
   )
 }
 
@@ -55,9 +67,14 @@ export const AssistantMessage = memo(function AssistantMessage({
   modelName,
   toolCalls = [],
   timestamp = "",
+  usage,
+  approval,
+  sessionId = "",
+  onFork,
 }: AssistantMessageProps) {
   const { t } = useTranslation()
   const { copy, isCopied } = useCopyToClipboard()
+  const isApproval = kind === "approval" && approval !== undefined
   const isThought = kind === "thought"
   const isToolCalls = kind === "tool_calls"
   const isCollapsedBlock = isThought || isToolCalls
@@ -83,11 +100,28 @@ export const AssistantMessage = memo(function AssistantMessage({
     : t("chat.copyMessage")
   const trimmedModelName = modelName?.trim() ?? ""
 
+  if (isApproval && approval) {
+    return (
+      <div className="group flex w-full flex-col gap-1.5">
+        <div className="text-muted-foreground/60 flex items-center gap-2 px-1 text-xs opacity-70">
+          <span>PicoClaw</span>
+          {formattedTimestamp && (
+            <>
+              <span className="opacity-50">•</span>
+              <span>{formattedTimestamp}</span>
+            </>
+          )}
+        </div>
+        <ApprovalCard approval={approval} sessionId={sessionId} />
+      </div>
+    )
+  }
+
   return (
     <div className="group flex w-full flex-col gap-1.5">
       {!isCollapsedBlock && (
         <div className="text-muted-foreground/60 flex items-center justify-between gap-2 px-1 text-xs opacity-70">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span>PicoClaw</span>
             {trimmedModelName && (
               <>
@@ -101,7 +135,38 @@ export const AssistantMessage = memo(function AssistantMessage({
                 <span>{formattedTimestamp}</span>
               </>
             )}
+            {usage && (
+              <>
+                <span className="opacity-50">•</span>
+                <span
+                  className="font-mono text-[11px]"
+                  title={t("chat.tokenUsageTooltip", {
+                    input: usage.input_tokens,
+                    output: usage.output_tokens,
+                    total: usage.total_tokens,
+                  })}
+                >
+                  {t("chat.tokenUsageShort", {
+                    input: usage.input_tokens,
+                    output: usage.output_tokens,
+                  })}
+                </span>
+              </>
+            )}
           </div>
+          {onFork && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-6 w-6 opacity-0 transition-opacity group-hover:opacity-100"
+              onClick={onFork}
+              aria-label={t("chat.forkFromHere")}
+              title={t("chat.forkFromHere")}
+            >
+              <IconGitFork className="size-3.5" />
+            </Button>
+          )}
         </div>
       )}
 

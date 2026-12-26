@@ -8,10 +8,11 @@ import (
 // Protocol message types.
 const (
 	// TypeMessageSend is sent from client to server.
-	TypeMessageSend = "message.send"
-	TypeMediaSend   = "media.send"
-	TypeMessageStop = "message.stop"
-	TypePing        = "ping"
+	TypeMessageSend     = "message.send"
+	TypeMediaSend       = "media.send"
+	TypeMessageStop     = "message.stop"
+	TypeApprovalResolve = "approval.resolve"
+	TypePing            = "ping"
 
 	// TypeMessageCreate is sent from server to client.
 	TypeMessageCreate = "message.create"
@@ -23,16 +24,28 @@ const (
 	TypeError         = "error"
 	TypePong          = "pong"
 
-	PayloadKeyContent     = "content"
-	PayloadKeyThought     = "thought"
-	PayloadKeyKind        = "kind"
-	PayloadKeyPlaceholder = "placeholder"
-	PayloadKeyToolCalls   = "tool_calls"
-	PayloadKeyModelName   = "model_name"
-	PayloadKeyUsage       = "usage"
+	PayloadKeyContent        = "content"
+	PayloadKeyThought        = "thought"
+	PayloadKeyKind           = "kind"
+	PayloadKeyPlaceholder    = "placeholder"
+	PayloadKeyToolCalls      = "tool_calls"
+	PayloadKeyModelName      = "model_name"
+	PayloadKeyUsage          = "usage"
+	PayloadKeyApprovalID     = "approval_id"
+	PayloadKeyApprovalStatus = "status"
+	PayloadKeyTool           = "tool"
+	PayloadKeySummary        = "summary"
+	PayloadKeyAction         = "action"
+	PayloadKeyActions        = "actions"
 
 	MessageKindThought   = "thought"
 	MessageKindToolCalls = "tool_calls"
+	MessageKindApproval  = "approval"
+
+	ApprovalStatusPending  = "pending"
+	ApprovalStatusApproved = "approved"
+	ApprovalStatusRejected = "rejected"
+	ApprovalStatusExpired  = "expired"
 )
 
 // PicoMessage is the wire format for all Pico Protocol messages.

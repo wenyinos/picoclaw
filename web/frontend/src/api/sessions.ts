@@ -46,14 +46,88 @@ export interface SessionDetail {
 export async function getSessions(
   offset: number = 0,
   limit: number = 20,
+  query: string = "",
 ): Promise<SessionSummary[]> {
   const params = new URLSearchParams({
     offset: offset.toString(),
     limit: limit.toString(),
   })
+  const trimmedQuery = query.trim()
+  if (trimmedQuery) {
+    params.set("q", trimmedQuery)
+  }
 
   return requestJson<SessionSummary[]>(`/api/sessions?${params.toString()}`, {
     formatError: (res) => `Failed to fetch sessions: ${res.status}`,
+  })
+}
+
+export async function renameSession(
+  id: string,
+  title: string,
+): Promise<{ ok: boolean; id: string; title: string }> {
+  return requestJson<{ ok: boolean; id: string; title: string }>(
+    `/api/sessions/${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ title }),
+      formatError: (res) => `Failed to rename session ${id}: ${res.status}`,
+    },
+  )
+}
+
+export function getSessionExportUrl(
+  id: string,
+  format: "md" | "json" = "md",
+): string {
+  return `/api/sessions/${encodeURIComponent(id)}/export?format=${format}`
+}
+
+export async function forkSession(
+  id: string,
+  messageIndex?: number,
+  title?: string,
+): Promise<{
+  ok: boolean
+  id: string
+  key: string
+  title: string
+  message_count: number
+}> {
+  return requestJson<{
+    ok: boolean
+    id: string
+    key: string
+    title: string
+    message_count: number
+  }>(`/api/sessions/${encodeURIComponent(id)}/fork`, {
+    method: "POST",
+    body: JSON.stringify({
+      ...(messageIndex !== undefined ? { message_index: messageIndex } : {}),
+      ...(title ? { title } : {}),
+    }),
+    formatError: (res) => `Failed to fork session ${id}: ${res.status}`,
+  })
+}
+
+export async function truncateSession(
+  id: string,
+  messageIndex: number,
+): Promise<{
+  ok: boolean
+  id: string
+  kept_messages: number
+  gateway_synced: boolean
+}> {
+  return requestJson<{
+    ok: boolean
+    id: string
+    kept_messages: number
+    gateway_synced: boolean
+  }>(`/api/sessions/${encodeURIComponent(id)}/truncate`, {
+    method: "POST",
+    body: JSON.stringify({ message_index: messageIndex }),
+    formatError: (res) => `Failed to truncate session ${id}: ${res.status}`,
   })
 }
 

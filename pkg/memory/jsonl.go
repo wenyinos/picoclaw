@@ -48,6 +48,7 @@ type pendingWrites struct {
 // higher-level session package while still preserving structured scope data.
 type SessionMeta struct {
 	Key       string          `json:"key"`
+	Title     string          `json:"title,omitempty"`
 	Summary   string          `json:"summary"`
 	Skip      int             `json:"skip"`
 	Count     int             `json:"count"`
@@ -227,6 +228,56 @@ func (s *JSONLStore) ListSessions() []string {
 		return true
 	})
 	return keys
+}
+
+// SetTitle updates the human-readable title in the session's .meta.json file
+// atomically while preserving all other metadata fields.
+func (s *JSONLStore) SetTitle(key, title string) error {
+	if s == nil {
+		return fmt.Errorf("memory: store is nil")
+	}
+	trimmedKey := strings.TrimSpace(key)
+	if trimmedKey == "" {
+		return fmt.Errorf("memory: session key is empty")
+	}
+
+	mu := s.sessionLock(trimmedKey)
+	mu.Lock()
+	defer mu.Unlock()
+
+	metaPath := s.metaPath(trimmedKey)
+	var meta SessionMeta
+	data, err := os.ReadFile(metaPath)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			return fmt.Errorf("memory: read session meta: %w", err)
+		}
+		meta = SessionMeta{
+			Key:       trimmedKey,
+			CreatedAt: time.Now().UTC(),
+		}
+	} else if err := json.Unmarshal(data, &meta); err != nil {
+		return fmt.Errorf("memory: parse session meta: %w", err)
+	}
+	if meta.Key == "" {
+		meta.Key = trimmedKey
+	}
+	meta.Title = strings.TrimSpace(title)
+	meta.UpdatedAt = time.Now().UTC()
+
+	encoded, err := json.Marshal(meta)
+	if err != nil {
+		return fmt.Errorf("memory: encode session meta: %w", err)
+	}
+	tmpPath := metaPath + ".tmp"
+	if err := os.WriteFile(tmpPath, encoded, 0o600); err != nil {
+		return fmt.Errorf("memory: write temp session meta: %w", err)
+	}
+	if err := os.Rename(tmpPath, metaPath); err != nil {
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("memory: replace session meta: %w", err)
+	}
+	return nil
 }
 
 // Close stops the flush worker and writes every queued message to disk.

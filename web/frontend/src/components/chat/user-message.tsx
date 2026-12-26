@@ -1,4 +1,10 @@
-import { IconCheck, IconCopy } from "@tabler/icons-react"
+import {
+  IconCheck,
+  IconCopy,
+  IconEdit,
+  IconFileText,
+  IconGitFork,
+} from "@tabler/icons-react"
 import { memo } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -12,12 +18,16 @@ interface UserMessageProps {
   content: string
   attachments?: ChatAttachment[]
   timestamp?: string | number
+  onEditResend?: () => void
+  onFork?: () => void
 }
 
 export const UserMessage = memo(function UserMessage({
   content,
   attachments = [],
   timestamp = "",
+  onEditResend,
+  onFork,
 }: UserMessageProps) {
   const { t } = useTranslation()
   const { copy, isCopied } = useCopyToClipboard()
@@ -25,6 +35,9 @@ export const UserMessage = memo(function UserMessage({
   const isCommand = content.trim().startsWith("/")
   const imageAttachments = attachments.filter(
     (attachment) => attachment.type === "image",
+  )
+  const fileAttachments = attachments.filter(
+    (attachment) => attachment.type !== "image",
   )
   const copyMessageLabel = isCopied
     ? t("chat.copiedLabel")
@@ -43,6 +56,22 @@ export const UserMessage = memo(function UserMessage({
               alt={attachment.filename || t("chat.uploadedImage")}
               className="max-h-72 max-w-full object-cover"
             />
+          ))}
+        </div>
+      )}
+
+      {fileAttachments.length > 0 && (
+        <div className="flex max-w-[70%] flex-wrap justify-end gap-2">
+          {fileAttachments.map((attachment, index) => (
+            <div
+              key={`${attachment.url || attachment.ref}-${index}`}
+              className="border-border/60 bg-card flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs"
+            >
+              <IconFileText className="text-primary size-4 shrink-0" />
+              <span className="max-w-[200px] truncate">
+                {attachment.filename || t("chat.fileLabel")}
+              </span>
+            </div>
           ))}
         </div>
       )}
@@ -91,11 +120,43 @@ export const UserMessage = memo(function UserMessage({
         </div>
       )}
 
-      {formattedTimestamp && (
-        <span className="px-1 text-[12px] text-zinc-400">
-          {formattedTimestamp}
-        </span>
-      )}
+      <div className="flex items-center gap-1.5 px-1">
+        {(onEditResend || onFork) && (
+          <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+            {onEditResend && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-6 w-6"
+                onClick={onEditResend}
+                aria-label={t("chat.editAndResend")}
+                title={t("chat.editAndResend")}
+              >
+                <IconEdit className="size-3.5" />
+              </Button>
+            )}
+            {onFork && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-6 w-6"
+                onClick={onFork}
+                aria-label={t("chat.forkFromHere")}
+                title={t("chat.forkFromHere")}
+              >
+                <IconGitFork className="size-3.5" />
+              </Button>
+            )}
+          </div>
+        )}
+        {formattedTimestamp && (
+          <span className="text-[12px] text-zinc-400">
+            {formattedTimestamp}
+          </span>
+        )}
+      </div>
     </div>
   )
 })

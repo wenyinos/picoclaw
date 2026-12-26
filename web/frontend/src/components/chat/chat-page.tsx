@@ -13,6 +13,8 @@ import {
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
+import { uploadPicoFile } from "@/api/pico"
+import { forkSession, truncateSession } from "@/api/sessions"
 import { AssistantMessage } from "@/components/chat/assistant-message"
 import {
   ChatComposer,
@@ -111,6 +113,7 @@ export function ChatPage() {
   const { t } = useTranslation()
   const scrollRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const docFileInputRef = useRef<HTMLInputElement>(null)
   const dragDepthRef = useRef(0)
   const [isAtBottom, setIsAtBottom] = useState(true)
   const [hasScrolled, setHasScrolled] = useState(false)
@@ -203,8 +206,11 @@ export function ChatPage() {
     loadError,
     loadErrorMessage,
     observerRef,
+    searchQuery,
+    setSearchQuery,
     loadSessions,
     handleDeleteSession,
+    handleRenameSession,
   } = useSessionHistory({
     activeSessionId,
     onDeletedActiveSession: newChat,
@@ -286,6 +292,70 @@ export function ChatPage() {
   const handleAddImages = () => {
     if (!canInput) return
     fileInputRef.current?.click()
+  }
+
+  const handleAddFiles = () => {
+    if (!canInput) return
+    docFileInputRef.current?.click()
+  }
+
+  const handleDocFileSelection = async (
+    event: ChangeEvent<HTMLInputElement>,
+  ) => {
+    const files = Array.from(event.target.files ?? [])
+    event.target.value = ""
+    if (!canInput || files.length === 0) {
+      return
+    }
+    for (const file of files) {
+      try {
+        const uploaded = await uploadPicoFile(file, activeSessionId)
+        setAttachments((prev) => [
+          ...prev,
+          {
+            type: uploaded.type,
+            url: uploaded.url,
+            ref: uploaded.ref,
+            filename: uploaded.filename,
+            contentType: uploaded.content_type,
+          },
+        ])
+      } catch (err) {
+        toast.error(
+          err instanceof Error ? err.message : t("chat.fileUploadFailed"),
+        )
+      }
+    }
+  }
+
+  const handleForkMessage = async (messageId: string) => {
+    const idx = messages.findIndex((m) => m.id === messageId)
+    if (idx < 0) return
+    try {
+      const forked = await forkSession(activeSessionId, idx)
+      toast.success(t("chat.sessionForked"))
+      await switchSession(forked.id)
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : t("chat.sessionForkFailed"),
+      )
+    }
+  }
+
+  const handleEditResend = async (messageId: string, content: string) => {
+    const idx = messages.findIndex((m) => m.id === messageId)
+    if (idx < 0) return
+    const edited = window.prompt(t("chat.editAndResend"), content)
+    if (edited === null || !edited.trim()) return
+    try {
+      await truncateSession(activeSessionId, idx)
+      await switchSession(activeSessionId)
+      sendMessage({ content: edited.trim(), attachments: [] })
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : t("chat.editResendFailed"),
+      )
+    }
   }
 
   const handleRemoveAttachment = (index: number) => {
@@ -449,6 +519,11 @@ export function ChatPage() {
           loadError={loadError}
           loadErrorMessage={loadErrorMessage}
           observerRef={observerRef}
+          searchQuery={searchQuery}
+          onSearchChange={(q) => {
+            setSearchQuery(q)
+            void loadSessions(true, q)
+          }}
           onOpenChange={(open) => {
             if (open) {
               void loadSessions(true)
@@ -456,6 +531,9 @@ export function ChatPage() {
           }}
           onSwitchSession={switchSession}
           onDeleteSession={handleDeleteSession}
+          onRenameSession={(id, title) => {
+            void handleRenameSession(id, title)
+          }}
         />
       </PageHeader>
 
@@ -504,12 +582,26 @@ export function ChatPage() {
                         modelName={msg.modelName}
                         toolCalls={msg.toolCalls}
                         timestamp={msg.timestamp}
+                        usage={msg.usage}
+                        approval={msg.approval}
+                        sessionId={activeSessionId}
+                        onFork={
+                          msg.kind === "approval"
+                            ? undefined
+                            : () => void handleForkMessage(msg.id)
+                        }
                       />
                     ) : (
                       <UserMessage
                         content={msg.content}
                         attachments={msg.attachments}
                         timestamp={msg.timestamp}
+                        onEditResend={
+                          canInput
+                            ? () => void handleEditResend(msg.id, msg.content)
+                            : undefined
+                        }
+                        onFork={() => void handleForkMessage(msg.id)}
                       />
                     )}
                   </div>
@@ -530,10 +622,18 @@ export function ChatPage() {
         className="hidden"
         onChange={handleImageSelection}
       />
+      <input
+        ref={docFileInputRef}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={handleDocFileSelection}
+      />
 
       <ChatComposer
         attachments={attachments}
         onAddImages={handleAddImages}
+        onAddFiles={handleAddFiles}
         onPaste={handleComposerPaste}
         onDragEnter={handleComposerDragEnter}
         onDragLeave={handleComposerDragLeave}

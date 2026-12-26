@@ -1,5 +1,7 @@
 import {
   IconArrowUp,
+  IconFileText,
+  IconPaperclip,
   IconPhotoPlus,
   IconPlayerStop,
   IconX,
@@ -34,6 +36,7 @@ export type ChatInputDisabledReason =
 interface ChatComposerProps {
   attachments: ChatAttachment[]
   onAddImages: () => void
+  onAddFiles?: () => void
   onPaste: (event: ReactClipboardEvent<HTMLTextAreaElement>) => void
   onDragEnter: (event: ReactDragEvent<HTMLDivElement>) => void
   onDragLeave: (event: ReactDragEvent<HTMLDivElement>) => void
@@ -52,6 +55,7 @@ interface ChatComposerProps {
 export function ChatComposer({
   attachments,
   onAddImages,
+  onAddFiles,
   onPaste,
   onDragEnter,
   onDragLeave,
@@ -136,27 +140,48 @@ export function ChatComposer({
 
           {attachments.length > 0 && (
             <div className="mb-3 flex flex-wrap gap-2 px-2">
-              {attachments.map((attachment, index) => (
-                <div
-                  key={`${attachment.url}-${index}`}
-                  className="bg-background relative h-20 w-20 overflow-hidden rounded-xl border"
-                >
-                  <img
-                    src={attachment.url}
-                    alt={attachment.filename || t("chat.uploadedImage")}
-                    className="h-full w-full object-cover"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => onRemoveAttachment(index)}
-                    className="bg-background/85 text-foreground hover:bg-muted absolute top-1 right-1 inline-flex h-6 w-6 items-center justify-center rounded-full border shadow-sm transition"
-                    aria-label={t("chat.removeImage")}
-                    title={t("chat.removeImage")}
+              {attachments.map((attachment, index) =>
+                attachment.type === "image" ? (
+                  <div
+                    key={`${attachment.url}-${index}`}
+                    className="bg-background relative h-20 w-20 overflow-hidden rounded-xl border"
                   >
-                    <IconX className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              ))}
+                    <img
+                      src={attachment.url}
+                      alt={attachment.filename || t("chat.uploadedImage")}
+                      className="h-full w-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => onRemoveAttachment(index)}
+                      className="bg-background/85 text-foreground hover:bg-muted absolute top-1 right-1 inline-flex h-6 w-6 items-center justify-center rounded-full border shadow-sm transition"
+                      aria-label={t("chat.removeImage")}
+                      title={t("chat.removeImage")}
+                    >
+                      <IconX className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <div
+                    key={`${attachment.url || attachment.ref}-${index}`}
+                    className="bg-background relative flex h-12 max-w-[240px] items-center gap-2 rounded-xl border px-3 pr-8 text-xs"
+                  >
+                    <IconFileText className="text-primary size-4 shrink-0" />
+                    <span className="truncate">
+                      {attachment.filename || t("chat.fileLabel")}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onRemoveAttachment(index)}
+                      className="bg-background/85 text-foreground hover:bg-muted absolute top-1/2 right-1.5 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full border shadow-sm transition"
+                      aria-label={t("chat.removeFile")}
+                      title={t("chat.removeFile")}
+                    >
+                      <IconX className="h-3 w-3" />
+                    </button>
+                  </div>
+                ),
+              )}
             </div>
           )}
 
@@ -196,6 +221,20 @@ export function ChatComposer({
               >
                 <IconPhotoPlus className="size-4" />
               </Button>
+              {onAddFiles && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="text-muted-foreground hover:text-foreground h-8 w-8 rounded-full"
+                  onClick={onAddFiles}
+                  disabled={!canInput}
+                  aria-label={t("chat.attachFile")}
+                  title={t("chat.attachFile")}
+                >
+                  <IconPaperclip className="size-4" />
+                </Button>
+              )}
             </div>
 
             <div className="flex items-center gap-1.5">

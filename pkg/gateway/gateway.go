@@ -578,6 +578,69 @@ func proactiveAuthorize(token string) proactive.Authorize {
 	}
 }
 
+func newInternalSessionResetHandler(agentLoop *agent.AgentLoop, authToken string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
+		supplied := ""
+		if strings.HasPrefix(authHeader, "Bearer ") {
+			supplied = strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
+		}
+		if authToken == "" || supplied == "" || subtle.ConstantTimeCompare([]byte(supplied), []byte(authToken)) != 1 {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if agentLoop == nil || agentLoop.GetRegistry() == nil {
+			http.Error(w, "agent loop unavailable", http.StatusServiceUnavailable)
+			return
+		}
+
+		r.Body = http.MaxBytesReader(w, r.Body, 4<<20)
+		defer func() { _ = r.Body.Close() }()
+
+		var req struct {
+			SessionKey string              `json:"session_key"`
+			Messages   []providers.Message `json:"messages"`
+			HasMsgs    bool                `json:"has_messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "invalid request body", http.StatusBadRequest)
+			return
+		}
+		sessionKey := strings.TrimSpace(req.SessionKey)
+		if sessionKey == "" {
+			http.Error(w, "session_key is required", http.StatusBadRequest)
+			return
+		}
+
+		reg := agentLoop.GetRegistry()
+		updated := 0
+		for _, agentID := range reg.ListAgentIDs() {
+			ag, ok := reg.GetAgent(agentID)
+			if !ok || ag == nil || ag.Sessions == nil {
+				continue
+			}
+			if req.HasMsgs {
+				ag.Sessions.SetHistory(sessionKey, req.Messages)
+			} else {
+				ag.Sessions.SetHistory(sessionKey, nil)
+				ag.Sessions.SetSummary(sessionKey, "")
+			}
+			updated++
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"ok":          true,
+			"session_key": sessionKey,
+			"updated":     updated,
+		})
+	})
+}
+
 func newInternalCronRunHandler(runningServices *services, authToken string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -789,6 +852,10 @@ func setupAndStartServices(
 	runningServices.ChannelManager.RegisterHTTPHandler(
 		"/api/internal/usage/summary",
 		newInternalUsageSummaryHandler(agentLoop, authToken),
+	)
+	runningServices.ChannelManager.RegisterHTTPHandler(
+		"/api/internal/session/reset",
+		newInternalSessionResetHandler(agentLoop, authToken),
 	)
 
 	if runningServices.Proactive != nil {
