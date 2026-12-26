@@ -91,6 +91,9 @@ func validateTemporalInput(in *AddInput) error {
 		if v == nil {
 			return nil
 		}
+		if *v >= 1_000_000_000 && *v < 10_000_000_000 {
+			return fmt.Errorf("memstore: %s=%d appears to be Unix seconds instead of milliseconds", name, *v)
+		}
 		if *v < minValidEventTimeMs || *v > maxValidEventTimeMs {
 			return fmt.Errorf("memstore: %s=%d out of valid millisecond range [%d, %d]",
 				name, *v, minValidEventTimeMs, maxValidEventTimeMs)

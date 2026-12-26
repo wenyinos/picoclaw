@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strconv"
 	"testing"
 
@@ -167,11 +168,12 @@ func TestCronAPI_RunJobProxiesToGateway(t *testing.T) {
 		t.Fatalf("parse gw port: %v", err)
 	}
 	writeTestPidFile(t, ppid.PidFileData{
-		PID:   12345,
+		PID:   os.Getpid(),
 		Host:  parsed.Hostname(),
 		Port:  port,
 		Token: "secret-gw-token",
 	})
+	t.Cleanup(func() { ppid.RemovePidFile(globalConfigDir()) })
 
 	h, _ := newMemoryTestHandler(t)
 	mux := http.NewServeMux()

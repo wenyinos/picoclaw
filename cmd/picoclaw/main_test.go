@@ -39,8 +39,10 @@ func TestNewPicoclawCommand(t *testing.T) {
 	allowedCommands := []string{
 		"agent",
 		"auth",
+		"channel",
 		"config",
 		"cron",
+		"doctor",
 		"gateway",
 		"mcp",
 		"memory",

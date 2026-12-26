@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/sipeed/picoclaw/pkg/bottext"
@@ -145,53 +146,40 @@ func ValidateAll(cfg *Config) []string {
 		}
 	}
 
-	// Pico channel: token required when enabled
-	{
-		bc := cfg.Channels.GetByType(ChannelPico)
-		if bc != nil && bc.Enabled {
-			if decoded, err := bc.GetDecoded(); err == nil && decoded != nil {
-				if c, ok := decoded.(*PicoSettings); ok && c.Token.String() == "" {
-					errs = append(errs, "channels.pico.token is required when pico channel is enabled")
-				}
-			}
-		}
+	channelNames := make([]string, 0, len(cfg.Channels))
+	for name := range cfg.Channels {
+		channelNames = append(channelNames, name)
 	}
-
-	// Telegram: token required when enabled
-	{
-		bc := cfg.Channels.GetByType(ChannelTelegram)
-		if bc != nil && bc.Enabled {
-			if decoded, err := bc.GetDecoded(); err == nil && decoded != nil {
-				if c, ok := decoded.(*TelegramSettings); ok && c.Token.String() == "" {
-					errs = append(errs, "channels.telegram.token is required when telegram channel is enabled")
-				}
-			}
+	slices.Sort(channelNames)
+	for _, name := range channelNames {
+		bc := cfg.Channels[name]
+		if bc == nil || !bc.Enabled {
+			continue
 		}
-	}
-
-	// Discord: token required when enabled
-	{
-		bc := cfg.Channels.GetByType(ChannelDiscord)
-		if bc != nil && bc.Enabled {
-			if decoded, err := bc.GetDecoded(); err == nil && decoded != nil {
-				if c, ok := decoded.(*DiscordSettings); ok && c.Token.String() == "" {
-					errs = append(errs, "channels.discord.token is required when discord channel is enabled")
-				}
-			}
+		decoded, err := bc.GetDecoded()
+		if err != nil || decoded == nil {
+			continue
 		}
-	}
-
-	{
-		bc := cfg.Channels.GetByType(ChannelWeCom)
-		if bc != nil && bc.Enabled {
-			if decoded, err := bc.GetDecoded(); err == nil && decoded != nil {
-				if c, ok := decoded.(*WeComSettings); ok {
-					if c.BotID == "" {
-						errs = append(errs, "channels.wecom.bot_id is required when wecom channel is enabled")
-					}
-					if c.Secret.String() == "" {
-						errs = append(errs, "channels.wecom.secret is required when wecom channel is enabled")
-					}
+		switch bc.Type {
+		case ChannelPico:
+			if c, ok := decoded.(*PicoSettings); ok && c.Token.String() == "" {
+				errs = append(errs, "channels.pico.token is required when pico channel is enabled")
+			}
+		case ChannelTelegram:
+			if c, ok := decoded.(*TelegramSettings); ok && c.Token.String() == "" {
+				errs = append(errs, "channels.telegram.token is required when telegram channel is enabled")
+			}
+		case ChannelDiscord:
+			if c, ok := decoded.(*DiscordSettings); ok && c.Token.String() == "" {
+				errs = append(errs, "channels.discord.token is required when discord channel is enabled")
+			}
+		case ChannelWeCom:
+			if c, ok := decoded.(*WeComSettings); ok {
+				if c.BotID == "" {
+					errs = append(errs, "channels.wecom.bot_id is required when wecom channel is enabled")
+				}
+				if c.Secret.String() == "" {
+					errs = append(errs, "channels.wecom.secret is required when wecom channel is enabled")
 				}
 			}
 		}

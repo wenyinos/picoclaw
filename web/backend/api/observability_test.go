@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	ppid "github.com/sipeed/picoclaw/pkg/pid"
 	"github.com/sipeed/picoclaw/pkg/usage"
 )
 
@@ -123,18 +124,13 @@ func TestHandleGatewayLogsStream_ProxiesSSE(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse port: %v", err)
 	}
-	pidContent, err := json.Marshal(map[string]any{
-		"pid":   os.Getpid(),
-		"host":  parts[0],
-		"port":  port,
-		"token": token,
+	writeTestPidFile(t, ppid.PidFileData{
+		PID:   os.Getpid(),
+		Host:  parts[0],
+		Port:  port,
+		Token: token,
 	})
-	if err != nil {
-		t.Fatalf("marshal pid: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(home, "gateway.pid"), pidContent, 0o600); err != nil {
-		t.Fatalf("write pid file: %v", err)
-	}
+	t.Cleanup(func() { ppid.RemovePidFile(globalConfigDir()) })
 
 	h := NewHandler(filepath.Join(home, "config.json"))
 	mux := http.NewServeMux()

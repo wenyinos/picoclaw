@@ -1,4 +1,4 @@
-import { requestJson } from "@/api/http"
+import { launcherFetch, requestJson } from "@/api/http"
 
 export interface MemoryEntry {
   id: string

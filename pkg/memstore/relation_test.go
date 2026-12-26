@@ -32,6 +32,13 @@ func TestCapsuleMultiDomainIsolationAndAntiEnumeration(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
 
+	if err := s.EnsureDomain(ctx, Domain{DomainID: "dom_a", Status: "active"}); err != nil {
+		t.Fatalf("EnsureDomain(dom_a): %v", err)
+	}
+	if err := s.EnsureDomain(ctx, Domain{DomainID: "dom_b", Status: "active"}); err != nil {
+		t.Fatalf("EnsureDomain(dom_b): %v", err)
+	}
+
 	ea, err := s.Add(ctx, AddInput{
 		Text: "dom_a 场景设定一", Realm: RealmReal, Layer: LayerEpisodic,
 		DomainID: "dom_a", Audience: "private",

@@ -318,14 +318,16 @@ func (l *ForgetLedger) loadOrCreateIdentity(allowCreate bool) error {
 			)
 		}
 		keyRing := map[string][]byte{keyID: key}
-		rows, err := tx.Query(`SELECT key_id, hmac_key FROM ledger_keys`)
+		rows, err := tx.Query(`SELECT key_id, hmac_key, status FROM ledger_keys`)
 		if err != nil {
 			return fmt.Errorf("memstore: load ledger keys: %w", err)
 		}
-		hasActiveRow := false
+		rowCount := 0
+		hasMetaKeyRow := false
+		activeKeyID := ""
 		for rows.Next() {
-			var rowKeyID, rowKeyB64 string
-			if err := rows.Scan(&rowKeyID, &rowKeyB64); err != nil {
+			var rowKeyID, rowKeyB64, rowStatus string
+			if err := rows.Scan(&rowKeyID, &rowKeyB64, &rowStatus); err != nil {
 				_ = rows.Close()
 				return fmt.Errorf("memstore: scan ledger key: %w", err)
 			}
@@ -334,9 +336,13 @@ func (l *ForgetLedger) loadOrCreateIdentity(allowCreate bool) error {
 				_ = rows.Close()
 				return fmt.Errorf("memstore: forget ledger key %q is corrupt", rowKeyID)
 			}
+			rowCount++
 			keyRing[rowKeyID] = rowKey
 			if rowKeyID == keyID {
-				hasActiveRow = true
+				hasMetaKeyRow = true
+			}
+			if rowStatus == "active" {
+				activeKeyID = rowKeyID
 			}
 		}
 		if err := rows.Err(); err != nil {
@@ -346,7 +352,10 @@ func (l *ForgetLedger) loadOrCreateIdentity(allowCreate bool) error {
 		if err := rows.Close(); err != nil {
 			return err
 		}
-		if allowCreate && !hasActiveRow {
+		if rowCount > 0 && (!hasMetaKeyRow || (activeKeyID != "" && activeKeyID != keyID)) {
+			return fmt.Errorf("memstore: forget ledger identity is corrupt (active key_id mismatch)")
+		}
+		if allowCreate && rowCount == 0 {
 			if _, err := tx.Exec(
 				`INSERT OR IGNORE INTO ledger_keys(key_id, hmac_key, status, created_at, retired_at)
 				 VALUES(?, ?, 'active', ?, 0)`,

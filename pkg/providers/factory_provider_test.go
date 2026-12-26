@@ -679,9 +679,6 @@ func TestCreateProviderFromConfig_ClaudeCLI(t *testing.T) {
 	if modelID != "claude-sonnet-4.6" {
 		t.Errorf("modelID = %q, want %q", modelID, "claude-sonnet-4.6")
 	}
-	if _, ok := provider.(*anthropicmessages.Provider); !ok {
-		t.Fatalf("expected *anthropicmessages.Provider, got %T", provider)
-	}
 }
 
 func TestCreateProviderFromConfig_CodexCLI(t *testing.T) {

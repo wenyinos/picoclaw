@@ -184,7 +184,14 @@ func normalizeProbeAPIBase(raw string) string {
 
 func splitProbeModel(m *config.ModelConfig) (protocol, modelID string) {
 	protocol, modelID = ExtractProtocol(m)
-	return strings.ToLower(strings.TrimSpace(protocol)), strings.ToLower(strings.TrimSpace(modelID))
+	protocol = strings.ToLower(strings.TrimSpace(protocol))
+	modelID = strings.TrimSpace(modelID)
+	if p, rest, ok := strings.Cut(modelID, "/"); ok &&
+		strings.EqualFold(NormalizeProvider(p), protocol) &&
+		strings.TrimSpace(rest) != "" {
+		modelID = strings.TrimSpace(rest)
+	}
+	return protocol, strings.ToLower(modelID)
 }
 
 func probeOllamaModel(ctx context.Context, apiBase, modelID string) bool {

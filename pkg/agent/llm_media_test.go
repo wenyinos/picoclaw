@@ -55,8 +55,8 @@ func TestPipeline_SetupTurn_UsesStructuredMediaAndRealHistoryDepth(t *testing.T)
 
 	pipeline := NewPipeline(al)
 	opts := makeTestProcessOpts("test-media-session")
-	opts.UserMessage = ""
-	opts.Media = []string{"media://pure-image-1"}
+	opts.Dispatch.UserMessage = ""
+	opts.Dispatch.Media = []string{"media://pure-image-1"}
 	ts := newTurnState(agent, opts, turnEventScope{
 		turnID:  "turn-media-1",
 		context: newTurnContext(nil, nil, nil),

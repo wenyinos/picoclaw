@@ -49,11 +49,11 @@ func TestVoiceConfigAPI_DefaultsAndSaveWithoutKeyExposure(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &initial); err != nil {
 		t.Fatalf("decode GET: %v", err)
 	}
-	if !initial.Enabled || initial.Ready || len(initial.Presets) != 3 {
+	if !initial.Enabled || initial.Ready || len(initial.Presets) != 4 {
 		t.Fatalf("unexpected initial response: %+v", initial)
 	}
 	if initial.Providers["mimo"].APIKeySet || initial.Providers["qwen-audio-tts"].APIKeySet ||
-		initial.Providers["voice-studio"].APIKeySet {
+		initial.Providers["voice-studio"].APIKeySet || initial.Providers["openai"].APIKeySet {
 		t.Fatal("new config must not report API keys")
 	}
 	if len(initial.Providers["voice-studio"].SupportedModes) != 2 {
@@ -623,7 +623,13 @@ func TestVoiceTestAPI_MapsUpstreamStatusAndNeverEchoesBody(t *testing.T) {
 		server.Close()
 
 		if rec.Code != tc.wantStatus {
-			t.Fatalf("upstream %d: status = %d, want %d, body=%s", tc.upstream, rec.Code, tc.wantStatus, rec.Body.String())
+			t.Fatalf(
+				"upstream %d: status = %d, want %d, body=%s",
+				tc.upstream,
+				rec.Code,
+				tc.wantStatus,
+				rec.Body.String(),
+			)
 		}
 		if strings.Contains(rec.Body.String(), secret) {
 			t.Fatalf("upstream %d: API response leaked body: %s", tc.upstream, rec.Body.String())
