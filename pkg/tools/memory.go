@@ -473,23 +473,18 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 	case "load_capsule":
 		clusterID, _ := args["cluster_id"].(string)
 		preset, _ := args["preset"].(string)
-		switch strings.ToLower(strings.TrimSpace(preset)) {
-		case "t0":
-			clusterID = "capsule:fictional_t0"
-		case "t0_compact":
-			clusterID = "capsule:fictional_t0_compact"
+		if resolved := memstore.ResolveCapsulePresetID(mc.DomainID, preset); resolved != "" {
+			clusterID = resolved
 		}
 		if strings.TrimSpace(clusterID) == "" {
 			return ErrorResult("cluster_id or preset is required for action=load_capsule")
 		}
 		// Capsules are scoped to the actual request channel; selecting the
 		// first configured private channel would leak into public chats (B01).
-		channel := toolshared.ToolChannel(ctx)
-		if strings.TrimSpace(channel) == "" {
+		if strings.TrimSpace(mc.Channel) == "" {
 			return ErrorResult("memory load_capsule needs a trusted channel context")
 		}
-		capsule, err := store.LoadCapsuleFor(ctx, clusterID, channel,
-			toolshared.ToolChatKind(ctx), t.privateExclusions, t.injectFictional, 1200)
+		capsule, err := svc.LoadCapsule(ctx, mc, clusterID, 1200)
 		if err != nil {
 			return ErrorResult(fmt.Sprintf("memory load_capsule failed: %v", err))
 		}

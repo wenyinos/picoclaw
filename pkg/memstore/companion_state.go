@@ -270,15 +270,16 @@ func companionDomainMatches(storedDomain, reqDomain string) bool {
 
 func (s *Store) readRelationshipTx(ctx context.Context, tx *sql.Tx, key, domainID string) (string, bool, error) {
 	domainID = normalizeCompanionDomain(domainID)
+	storedKey := encodeRelationshipKey(domainID, key)
 	var row *sql.Row
 	if domainID == DomainLegacyUnassigned {
 		row = tx.QueryRowContext(ctx,
 			`SELECT value FROM relationship_state WHERE key=? AND (domain_id=? OR domain_id='')`,
-			key, domainID)
+			storedKey, domainID)
 	} else {
 		row = tx.QueryRowContext(ctx,
 			`SELECT value FROM relationship_state WHERE key=? AND domain_id=?`,
-			key, domainID)
+			storedKey, domainID)
 	}
 	var value string
 	if err := row.Scan(&value); err != nil {
@@ -319,13 +320,14 @@ func (s *Store) upsertRelationshipTx(
 	nowMS int64,
 ) error {
 	domainID = normalizeCompanionDomain(domainID)
+	storedKey := encodeRelationshipKey(domainID, key)
 	var oldValue, oldRealm, oldAudience, oldSource, oldDomain string
 	var oldValidFrom, oldUpdated int64
 	var oldConfidence float64
 	var oldExpires sql.NullInt64
 	err := tx.QueryRowContext(ctx,
 		`SELECT value,valid_from,confidence,updated_at,expires_at,realm,audience,source_event_id,domain_id
-		 FROM relationship_state WHERE key=?`, key).
+		 FROM relationship_state WHERE key=?`, storedKey).
 		Scan(&oldValue, &oldValidFrom, &oldConfidence, &oldUpdated, &oldExpires,
 			&oldRealm, &oldAudience, &oldSource, &oldDomain)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -340,7 +342,7 @@ func (s *Store) upsertRelationshipTx(
 				`INSERT OR REPLACE INTO relationship_state_history
 				 (key,value,valid_from,valid_to,confidence,updated_at,domain_id,realm,audience,source_event_id)
 				 VALUES(?,?,?,?,?,?,?,?,?,?)`,
-				key, oldValue, oldValidFrom, nowMS, oldConfidence, oldUpdated,
+				storedKey, oldValue, oldValidFrom, nowMS, oldConfidence, oldUpdated,
 				oldDomain, oldRealm, oldAudience, oldSource); err != nil {
 				return err
 			}
@@ -355,19 +357,20 @@ func (s *Store) upsertRelationshipTx(
 		   confidence=excluded.confidence, updated_at=excluded.updated_at,
 		   expires_at=NULL, domain_id=excluded.domain_id, realm=excluded.realm,
 		   audience=excluded.audience, source_event_id=''`,
-		key, value, nowMS, confidence, nowMS, domainID)
+		storedKey, value, nowMS, confidence, nowMS, domainID)
 	return err
 }
 
 func (s *Store) clearKeyTx(ctx context.Context, tx *sql.Tx, domainID, key string, nowMS int64) error {
 	domainID = normalizeCompanionDomain(domainID)
+	storedKey := encodeRelationshipKey(domainID, key)
 	var oldValue, oldRealm, oldAudience, oldSource, oldDomain string
 	var oldValidFrom, oldUpdated int64
 	var oldConfidence float64
 	var oldExpires sql.NullInt64
 	err := tx.QueryRowContext(ctx,
 		`SELECT value,valid_from,confidence,updated_at,expires_at,realm,audience,source_event_id,domain_id
-		 FROM relationship_state WHERE key=?`, key).
+		 FROM relationship_state WHERE key=?`, storedKey).
 		Scan(&oldValue, &oldValidFrom, &oldConfidence, &oldUpdated, &oldExpires,
 			&oldRealm, &oldAudience, &oldSource, &oldDomain)
 	if err != nil {
@@ -383,16 +386,16 @@ func (s *Store) clearKeyTx(ctx context.Context, tx *sql.Tx, domainID, key string
 		`INSERT OR REPLACE INTO relationship_state_history
 		 (key,value,valid_from,valid_to,confidence,updated_at,domain_id,realm,audience,source_event_id)
 		 VALUES(?,?,?,?,?,?,?,?,?,?)`,
-		key, oldValue, oldValidFrom, nowMS, oldConfidence, oldUpdated,
+		storedKey, oldValue, oldValidFrom, nowMS, oldConfidence, oldUpdated,
 		oldDomain, oldRealm, oldAudience, oldSource); err != nil {
 		return err
 	}
 	if domainID == DomainLegacyUnassigned {
 		_, err = tx.ExecContext(ctx,
-			`DELETE FROM relationship_state WHERE key=? AND (domain_id=? OR domain_id='')`, key, domainID)
+			`DELETE FROM relationship_state WHERE key=? AND (domain_id=? OR domain_id='')`, storedKey, domainID)
 	} else {
 		_, err = tx.ExecContext(ctx,
-			`DELETE FROM relationship_state WHERE key=? AND domain_id=?`, key, domainID)
+			`DELETE FROM relationship_state WHERE key=? AND domain_id=?`, storedKey, domainID)
 	}
 	return err
 }

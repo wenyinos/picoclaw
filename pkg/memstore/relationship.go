@@ -28,17 +28,69 @@ func (s *Store) GetRelationship(ctx context.Context) ([]RelationshipState, error
 	return s.GetRelationshipForContext(ctx, LegacyContext())
 }
 
+const relationshipDomainKeyPrefix = "d:"
+
+// encodeRelationshipKey encodes a logical relationship key into the physical
+// primary key stored in relationship_state and relationship_state_history.
+// Legacy domain rows keep their raw key for backward compatibility. The helper
+// is idempotent for keys already prefixed with the same domain.
+func encodeRelationshipKey(domainID, rawKey string) string {
+	domainID = strings.TrimSpace(domainID)
+	rawKey = strings.TrimSpace(rawKey)
+	if rawKey == "" {
+		return ""
+	}
+	if domainID == "" || domainID == DomainLegacyUnassigned {
+		return rawKey
+	}
+	prefix := relationshipDomainKeyPrefix + domainID + ":"
+	if strings.HasPrefix(rawKey, prefix) {
+		return rawKey
+	}
+	return prefix + rawKey
+}
+
+// decodeRelationshipKey extracts the domain id and logical key from a stored
+// relationship_state key.
+func decodeRelationshipKey(storedKey string) (domainID, rawKey string, encoded bool) {
+	if !strings.HasPrefix(storedKey, relationshipDomainKeyPrefix) {
+		return "", storedKey, false
+	}
+	rest := strings.TrimPrefix(storedKey, relationshipDomainKeyPrefix)
+	sep := strings.IndexByte(rest, ':')
+	if sep <= 0 {
+		return "", storedKey, false
+	}
+	domainID = rest[:sep]
+	rawKey = rest[sep+1:]
+	if domainID == "" || rawKey == "" {
+		return "", storedKey, false
+	}
+	return domainID, rawKey, true
+}
+
 // GetRelationshipForContext returns the relationship rows visible to one
 // domain. Empty-domain legacy rows stay in the isolated legacy domain.
 func (s *Store) GetRelationshipForContext(ctx context.Context, mc MemoryContext) ([]RelationshipState, error) {
 	mc = mc.Normalize()
 	now := s.now()
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT key,value,valid_from,confidence,expires_at,domain_id,realm,audience,source_event_id
-		 FROM relationship_state
-		 WHERE valid_to IS NULL AND (expires_at IS NULL OR expires_at > ?)
-		   AND (domain_id=? OR domain_id='')
-		 ORDER BY key`, now, mc.DomainID)
+	var rows *sql.Rows
+	var err error
+	if mc.DomainID == DomainLegacyUnassigned {
+		rows, err = s.db.QueryContext(ctx,
+			`SELECT key,value,valid_from,confidence,expires_at,domain_id,realm,audience,source_event_id
+			 FROM relationship_state
+			 WHERE valid_to IS NULL AND (expires_at IS NULL OR expires_at > ?)
+			   AND (domain_id=? OR domain_id='')
+			 ORDER BY key`, now, mc.DomainID)
+	} else {
+		rows, err = s.db.QueryContext(ctx,
+			`SELECT key,value,valid_from,confidence,expires_at,domain_id,realm,audience,source_event_id
+			 FROM relationship_state
+			 WHERE valid_to IS NULL AND (expires_at IS NULL OR expires_at > ?)
+			   AND domain_id=?
+			 ORDER BY key`, now, mc.DomainID)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -50,6 +102,12 @@ func (s *Store) GetRelationshipForContext(ctx context.Context, mc MemoryContext)
 		if err := rows.Scan(&r.Key, &r.Value, &r.ValidFrom, &r.Confidence, &expires,
 			&r.DomainID, &r.Realm, &r.Audience, &r.SourceEventID); err != nil {
 			return nil, err
+		}
+		if decodedDomain, rawKey, ok := decodeRelationshipKey(r.Key); ok {
+			r.Key = rawKey
+			if strings.TrimSpace(r.DomainID) == "" {
+				r.DomainID = decodedDomain
+			}
 		}
 		if expires.Valid {
 			v := expires.Int64
@@ -112,10 +170,10 @@ func (s *Store) SetRelationshipFull(ctx context.Context, u RelationshipUpdate) e
 	}
 	if strings.TrimSpace(u.DomainID) == "" {
 		u.DomainID = DomainLegacyUnassigned
+	} else {
+		u.DomainID = strings.TrimSpace(u.DomainID)
 	}
-	if u.DomainID != DomainLegacyUnassigned {
-		return fmt.Errorf("memstore: multi-domain relationship state is not supported in this schema")
-	}
+	storedKey := encodeRelationshipKey(u.DomainID, key)
 	now := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -131,7 +189,7 @@ func (s *Store) SetRelationshipFull(ctx context.Context, u RelationshipUpdate) e
 	var oldExpires sql.NullInt64
 	err = tx.QueryRowContext(ctx,
 		`SELECT value,valid_from,confidence,updated_at,expires_at,realm,audience,source_event_id,domain_id
-		 FROM relationship_state WHERE key=? AND valid_to IS NULL`, key).
+		 FROM relationship_state WHERE key=? AND valid_to IS NULL`, storedKey).
 		Scan(&oldValue, &oldValidFrom, &oldConfidence, &oldUpdated, &oldExpires,
 			&oldRealm, &oldAudience, &oldSource, &oldDomain)
 	if err == nil {
@@ -139,7 +197,7 @@ func (s *Store) SetRelationshipFull(ctx context.Context, u RelationshipUpdate) e
 			`INSERT OR REPLACE INTO relationship_state_history
 			 (key,value,valid_from,valid_to,confidence,updated_at,domain_id,realm,audience,source_event_id)
 			 VALUES(?,?,?,?,?,?,?,?,?,?)`,
-			key, oldValue, oldValidFrom, now, oldConfidence, oldUpdated,
+			storedKey, oldValue, oldValidFrom, now, oldConfidence, oldUpdated,
 			oldDomain, oldRealm, oldAudience, oldSource); err != nil {
 			return err
 		}
@@ -172,13 +230,13 @@ func (s *Store) SetRelationshipFull(ctx context.Context, u RelationshipUpdate) e
 		   expires_at=CASE WHEN ?=1 THEN NULL WHEN ? IS NOT NULL THEN ? ELSE relationship_state.expires_at END,
 		   domain_id=excluded.domain_id, realm=excluded.realm,
 		   audience=excluded.audience, source_event_id=excluded.source_event_id`,
-		key, trimSpace(u.Value), now, confidence, now, exp,
+		storedKey, trimSpace(u.Value), now, confidence, now, exp,
 		u.DomainID, u.Realm, u.Audience, u.SourceEventID,
 		clearInt, expParam, expParam); err != nil {
 		return err
 	}
 	if err := s.logOperation(ctx, tx, OperationLog{
-		Operation: "set_relationship", TargetEntryID: key, Reason: "relationship state update",
+		Operation: "set_relationship", TargetEntryID: storedKey, Reason: "relationship state update",
 		AffectedCount: 1, CreatedAt: now, ReasonCode: "relationship_update",
 	}); err != nil {
 		return err
@@ -191,9 +249,19 @@ func (s *Store) SetRelationshipFull(ctx context.Context, u RelationshipUpdate) e
 
 // GetRelationshipHistory returns archived versions for one key, newest first.
 func (s *Store) GetRelationshipHistory(ctx context.Context, key string) ([]RelationshipHistory, error) {
+	return s.GetRelationshipHistoryForDomain(ctx, DomainLegacyUnassigned, key)
+}
+
+// GetRelationshipHistoryForDomain returns archived versions for one logical
+// key inside a specific memory domain, newest first.
+func (s *Store) GetRelationshipHistoryForDomain(
+	ctx context.Context,
+	domainID, key string,
+) ([]RelationshipHistory, error) {
+	storedKey := encodeRelationshipKey(domainID, key)
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT key,value,valid_from,valid_to,confidence,updated_at
-		 FROM relationship_state_history WHERE key=? ORDER BY valid_from DESC LIMIT 100`, key)
+		 FROM relationship_state_history WHERE key=? ORDER BY valid_from DESC LIMIT 100`, storedKey)
 	if err != nil {
 		return nil, err
 	}
@@ -203,6 +271,9 @@ func (s *Store) GetRelationshipHistory(ctx context.Context, key string) ([]Relat
 		var h RelationshipHistory
 		if err := rows.Scan(&h.Key, &h.Value, &h.ValidFrom, &h.ValidTo, &h.Confidence, &h.UpdatedAt); err != nil {
 			return nil, err
+		}
+		if _, rawKey, ok := decodeRelationshipKey(h.Key); ok {
+			h.Key = rawKey
 		}
 		out = append(out, h)
 	}

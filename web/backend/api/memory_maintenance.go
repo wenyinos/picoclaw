@@ -487,7 +487,7 @@ func (h *Handler) handleMemoryOps(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleMemoryCapsule(w http.ResponseWriter, r *http.Request) {
-	store, cfg, err := h.memoryStore()
+	_, store, cfg, err := h.memoryService()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -497,13 +497,14 @@ func (h *Handler) handleMemoryCapsule(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "capsule id is required")
 		return
 	}
-	channel := strings.TrimSpace(r.URL.Query().Get("channel"))
-	inject := cfg.Memory.InjectFictional
+	mcfg := memoryConfigFrom(cfg)
 	if raw := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("inject_fictional"))); raw == "1" || raw == "true" {
-		inject = true
+		mcfg.InjectFictional = true
 	}
-	capsule, err := store.LoadCapsule(r.Context(), id, channel,
-		cfg.Memory.PrivateChannelExclusions, inject, cfg.Memory.BudgetTokens)
+	svc := memstore.NewMemoryService(store, mcfg)
+	mc := domainMemoryContext(r.URL.Query().Get("domain_id"))
+	mc.Channel = strings.TrimSpace(r.URL.Query().Get("channel"))
+	capsule, err := svc.LoadCapsule(r.Context(), mc, id, cfg.Memory.BudgetTokens)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

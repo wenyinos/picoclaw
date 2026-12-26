@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"strings"
 	"testing"
 	"time"
 )
@@ -187,7 +188,12 @@ func TestRelationshipStageOwnerConfirmAndConflict(t *testing.T) {
 	if cand == nil || cand.Stage != StageFamiliar {
 		t.Fatalf("candidate = %+v, want familiar", cand)
 	}
-	if err := s.SaveRelationshipStageCandidate(ctx, DomainLegacyUnassigned, *cand, companionTestTime(8, 10)); err != nil {
+	if err := s.SaveRelationshipStageCandidate(
+		ctx,
+		DomainLegacyUnassigned,
+		*cand,
+		companionTestTime(8, 10),
+	); err != nil {
 		t.Fatalf("save candidate: %v", err)
 	}
 	stored, err := s.GetRelationshipStageCandidate(ctx, DomainLegacyUnassigned)
@@ -199,10 +205,27 @@ func TestRelationshipStageOwnerConfirmAndConflict(t *testing.T) {
 	if err != nil || st.Stage != StageAcquaintance {
 		t.Fatalf("candidate must not change stage: %+v, %v", st, err)
 	}
-	if _, err := s.ConfirmRelationshipStage(ctx, DomainLegacyUnassigned, evalAt-1, StageActionConfirm, "", companionTestTime(8, 11)); !errors.Is(err, ErrStageCandidateConflict) {
+	if _, err := s.ConfirmRelationshipStage(
+		ctx,
+		DomainLegacyUnassigned,
+		evalAt-1,
+		StageActionConfirm,
+		"",
+		companionTestTime(8, 11),
+	); !errors.Is(
+		err,
+		ErrStageCandidateConflict,
+	) {
 		t.Fatalf("stale confirm error = %v, want conflict", err)
 	}
-	st, err = s.ConfirmRelationshipStage(ctx, DomainLegacyUnassigned, evalAt, StageActionConfirm, "", companionTestTime(8, 11))
+	st, err = s.ConfirmRelationshipStage(
+		ctx,
+		DomainLegacyUnassigned,
+		evalAt,
+		StageActionConfirm,
+		"",
+		companionTestTime(8, 11),
+	)
 	if err != nil {
 		t.Fatalf("confirm: %v", err)
 	}
@@ -216,11 +239,23 @@ func TestRelationshipStageOwnerConfirmAndConflict(t *testing.T) {
 
 	// Reject the next candidate and honour a seven-day cooldown.
 	next := RelationshipStageCandidate{Stage: StageClose, Score: 80}
-	if err := s.SaveRelationshipStageCandidate(ctx, DomainLegacyUnassigned, next, companionTestTime(9, 10)); err != nil {
+	if err := s.SaveRelationshipStageCandidate(
+		ctx,
+		DomainLegacyUnassigned,
+		next,
+		companionTestTime(9, 10),
+	); err != nil {
 		t.Fatalf("save next: %v", err)
 	}
 	cand, _ = s.GetRelationshipStageCandidate(ctx, DomainLegacyUnassigned)
-	if _, err := s.ConfirmRelationshipStage(ctx, DomainLegacyUnassigned, cand.EvaluatedAt, StageActionReject, "", companionTestTime(9, 11)); err != nil {
+	if _, err := s.ConfirmRelationshipStage(
+		ctx,
+		DomainLegacyUnassigned,
+		cand.EvaluatedAt,
+		StageActionReject,
+		"",
+		companionTestTime(9, 11),
+	); err != nil {
 		t.Fatalf("reject: %v", err)
 	}
 	if c, _ := s.ComputeRelationshipStageCandidate(ctx, DomainLegacyUnassigned, companionTestTime(16, 10)); c != nil {
@@ -243,20 +278,54 @@ func TestRelationshipStageProtectiveExit(t *testing.T) {
 		t.Fatal("protective candidate missing")
 	}
 	// Guard exit is invalid while the stage is not protective.
-	if _, err := s.ConfirmRelationshipStage(ctx, DomainLegacyUnassigned, cand.EvaluatedAt, StageActionExitGuard, StageFamiliar, t0); !errors.Is(err, ErrStageActionInvalid) {
+	if _, err := s.ConfirmRelationshipStage(
+		ctx,
+		DomainLegacyUnassigned,
+		cand.EvaluatedAt,
+		StageActionExitGuard,
+		StageFamiliar,
+		t0,
+	); !errors.Is(
+		err,
+		ErrStageActionInvalid,
+	) {
 		t.Fatalf("exit before protective = %v, want invalid", err)
 	}
-	if _, err := s.ConfirmRelationshipStage(ctx, DomainLegacyUnassigned, cand.EvaluatedAt, StageActionConfirm, "", t0); err != nil {
+	if _, err := s.ConfirmRelationshipStage(
+		ctx,
+		DomainLegacyUnassigned,
+		cand.EvaluatedAt,
+		StageActionConfirm,
+		"",
+		t0,
+	); err != nil {
 		t.Fatalf("confirm protective: %v", err)
 	}
 	st, _ := s.GetRelationshipStage(ctx, DomainLegacyUnassigned)
 	if st.Stage != StageDependentRisk {
 		t.Fatalf("stage = %q, want protective", st.Stage)
 	}
-	if _, err := s.ConfirmRelationshipStage(ctx, DomainLegacyUnassigned, 0, StageActionExitGuard, StageDependentRisk, t0); !errors.Is(err, ErrStageActionInvalid) {
+	if _, err := s.ConfirmRelationshipStage(
+		ctx,
+		DomainLegacyUnassigned,
+		0,
+		StageActionExitGuard,
+		StageDependentRisk,
+		t0,
+	); !errors.Is(
+		err,
+		ErrStageActionInvalid,
+	) {
 		t.Fatalf("exit to protective = %v, want invalid", err)
 	}
-	st, err := s.ConfirmRelationshipStage(ctx, DomainLegacyUnassigned, 0, StageActionExitGuard, StageFamiliar, t0.Add(time.Hour))
+	st, err := s.ConfirmRelationshipStage(
+		ctx,
+		DomainLegacyUnassigned,
+		0,
+		StageActionExitGuard,
+		StageFamiliar,
+		t0.Add(time.Hour),
+	)
 	if err != nil {
 		t.Fatalf("exit protective: %v", err)
 	}
@@ -362,5 +431,184 @@ func TestRuleMilestoneStaysPending(t *testing.T) {
 	}
 	if entry.Attributes["milestone_kind"] != MilestoneKindManual {
 		t.Fatalf("milestone kind = %+v", entry.Attributes)
+	}
+}
+
+func TestRelationshipKeyEncodeDecode(t *testing.T) {
+	if got := encodeRelationshipKey("", "user_name"); got != "user_name" {
+		t.Fatalf("empty domain = %q, want user_name", got)
+	}
+	if got := encodeRelationshipKey(DomainLegacyUnassigned, "ai_mood"); got != "ai_mood" {
+		t.Fatalf("legacy domain = %q, want ai_mood", got)
+	}
+	encoded := encodeRelationshipKey("dom_a", "user_name")
+	if encoded != "d:dom_a:user_name" {
+		t.Fatalf("encoded = %q, want d:dom_a:user_name", encoded)
+	}
+	// Idempotent for already-encoded keys with the same domain prefix.
+	if got := encodeRelationshipKey("dom_a", encoded); got != encoded {
+		t.Fatalf("idempotent encode = %q, want %q", got, encoded)
+	}
+	dom, raw, ok := decodeRelationshipKey(encoded)
+	if !ok || dom != "dom_a" || raw != "user_name" {
+		t.Fatalf("decode = (%q, %q, %v)", dom, raw, ok)
+	}
+	if dom, raw, ok := decodeRelationshipKey("plain_key"); ok || dom != "" || raw != "plain_key" {
+		t.Fatalf("decode plain = (%q, %q, %v)", dom, raw, ok)
+	}
+	if _, _, ok := decodeRelationshipKey("d::bad"); ok {
+		t.Fatal("expected empty domain to fail decode")
+	}
+}
+
+func TestRelationshipAndCompanionMultiDomainIsolation(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	s.SetClock(func() int64 { return now.UnixMilli() })
+	s.companionMoodEnabled.Store(true)
+	s.relationshipStageEnabled.Store(true)
+	s.companionMoodHalfLife.Store(12)
+
+	// Write same logical key in legacy, domain A and domain B.
+	for _, tc := range []struct {
+		domain, value string
+	}{
+		{DomainLegacyUnassigned, "legacy-nick"},
+		{"dom_a", "alpha-nick"},
+		{"dom_b", "beta-nick"},
+	} {
+		if err := s.SetRelationshipFull(ctx, RelationshipUpdate{
+			Key: "user_name", Value: tc.value, Confidence: 0.9,
+			DomainID: tc.domain, Realm: RealmReal, Audience: "private",
+		}); err != nil {
+			t.Fatalf("SetRelationshipFull(%s): %v", tc.domain, err)
+		}
+	}
+	// Update domain A once to exercise history archiving with encoded key.
+	if err := s.SetRelationshipFull(ctx, RelationshipUpdate{
+		Key: "user_name", Value: "alpha-nick-v2", Confidence: 0.95,
+		DomainID: "dom_a", Realm: RealmReal, Audience: "private",
+	}); err != nil {
+		t.Fatalf("SetRelationshipFull(dom_a v2): %v", err)
+	}
+
+	gotA, err := s.GetRelationshipForContext(ctx, MemoryContext{DomainID: "dom_a"})
+	if err != nil {
+		t.Fatalf("GetRelationshipForContext(dom_a): %v", err)
+	}
+	if len(gotA) != 1 || gotA[0].Key != "user_name" || gotA[0].Value != "alpha-nick-v2" {
+		t.Fatalf("dom_a relationship = %+v", gotA)
+	}
+	gotB, err := s.GetRelationshipForContext(ctx, MemoryContext{DomainID: "dom_b"})
+	if err != nil {
+		t.Fatalf("GetRelationshipForContext(dom_b): %v", err)
+	}
+	if len(gotB) != 1 || gotB[0].Key != "user_name" || gotB[0].Value != "beta-nick" {
+		t.Fatalf("dom_b relationship = %+v", gotB)
+	}
+	gotL, err := s.GetRelationshipForContext(ctx, LegacyContext())
+	if err != nil {
+		t.Fatalf("GetRelationshipForContext(legacy): %v", err)
+	}
+	if len(gotL) != 1 || gotL[0].Key != "user_name" || gotL[0].Value != "legacy-nick" {
+		t.Fatalf("legacy relationship = %+v", gotL)
+	}
+
+	histA, err := s.GetRelationshipHistoryForDomain(ctx, "dom_a", "user_name")
+	if err != nil {
+		t.Fatalf("GetRelationshipHistoryForDomain(dom_a): %v", err)
+	}
+	if len(histA) != 1 || histA[0].Key != "user_name" || histA[0].Value != "alpha-nick" {
+		t.Fatalf("dom_a history = %+v", histA)
+	}
+
+	// Companion mood, evidence and stage stay isolated across domains.
+	if err := s.RecordCompanionMood(ctx, "dom_a", CompanionMoodEvent{
+		Reason: MoodReasonGoodNews, ValenceDelta: 0.6, EnergyDelta: 0.2, At: now,
+	}); err != nil {
+		t.Fatalf("RecordCompanionMood(dom_a): %v", err)
+	}
+	if err := s.RecordCompanionMood(ctx, "dom_b", CompanionMoodEvent{
+		Reason: MoodReasonCold, ValenceDelta: -0.5, EnergyDelta: -0.2, At: now,
+	}); err != nil {
+		t.Fatalf("RecordCompanionMood(dom_b): %v", err)
+	}
+	moodA, err := s.GetCompanionMood(ctx, "dom_a")
+	if err != nil || moodA.Valence <= 0 {
+		t.Fatalf("moodA = %+v, %v", moodA, err)
+	}
+	moodB, err := s.GetCompanionMood(ctx, "dom_b")
+	if err != nil || moodB.Valence >= 0 {
+		t.Fatalf("moodB = %+v, %v", moodB, err)
+	}
+	if err := s.BumpRelationshipEvidence(ctx, "dom_a", EvidenceDelta{Messages: 3}, now); err != nil {
+		t.Fatalf("BumpRelationshipEvidence(dom_a): %v", err)
+	}
+	evB, err := s.GetRelationshipEvidence(ctx, "dom_b")
+	if err != nil || evB.MessageCount != 0 {
+		t.Fatalf("dom_b evidence leaked: %+v, %v", evB, err)
+	}
+	candA := RelationshipStageCandidate{Stage: StageFamiliar, Score: 50, Reasons: []string{"test"}}
+	if err := s.SaveRelationshipStageCandidate(ctx, "dom_a", candA, now); err != nil {
+		t.Fatalf("SaveRelationshipStageCandidate(dom_a): %v", err)
+	}
+	if _, err := s.ConfirmRelationshipStage(ctx, "dom_a", now.UnixMilli(), StageActionConfirm, "", now); err != nil {
+		t.Fatalf("ConfirmRelationshipStage(dom_a): %v", err)
+	}
+	stA, err := s.GetRelationshipStage(ctx, "dom_a")
+	if err != nil || stA.Stage != StageFamiliar {
+		t.Fatalf("stA = %+v, %v", stA, err)
+	}
+	stB, err := s.GetRelationshipStage(ctx, "dom_b")
+	if err != nil || stB.Stage != StageAcquaintance {
+		t.Fatalf("stB = %+v, %v", stB, err)
+	}
+
+	// BuildFixedContextForDomain hides companion JSON keys and renders logical user_name.
+	fixedA, _ := s.BuildFixedContextForDomain(ctx, 800, false, "pico", ChatKindPrivate, nil, "dom_a")
+	if !strings.Contains(fixedA, "- user_name: alpha-nick-v2") {
+		t.Fatalf("fixedA missing logical user_name: %s", fixedA)
+	}
+	if strings.Contains(fixedA, "d:dom_a:") || strings.Contains(fixedA, RelationshipKeyCompanionMood) ||
+		strings.Contains(fixedA, RelationshipKeyStage) {
+		t.Fatalf("fixedA leaked encoded/internal key: %s", fixedA)
+	}
+
+	// Removing a companion key in dom_a must not affect dom_b.
+	if err := s.RemoveCompanionKey(ctx, "dom_a", RelationshipKeyCompanionMood, now); err != nil {
+		t.Fatalf("RemoveCompanionKey(dom_a): %v", err)
+	}
+	moodB, err = s.GetCompanionMood(ctx, "dom_b")
+	if err != nil || moodB.Valence >= 0 {
+		t.Fatalf("moodB affected by dom_a delete: %+v, %v", moodB, err)
+	}
+
+	// Forgetting an entry linked via source_event_id removes encoded relationship row.
+	entryRes, err := s.Add(ctx, AddInput{
+		Text: "我在 dom_a 喜欢被叫小北", Realm: RealmReal, Layer: LayerProfile,
+		DomainID: "dom_a", Audience: "private",
+	})
+	if err != nil {
+		t.Fatalf("Add(dom_a): %v", err)
+	}
+	if err := s.SetRelationshipFull(ctx, RelationshipUpdate{
+		Key: "pet_name", Value: "小北", Confidence: 0.9,
+		DomainID: "dom_a", Realm: RealmReal, Audience: "private",
+		SourceEventID: "entry:" + entryRes.Entry.ID,
+	}); err != nil {
+		t.Fatalf("SetRelationshipFull(pet_name): %v", err)
+	}
+	if _, err := s.Forget(ctx, entryRes.Entry.ID, false); err != nil {
+		t.Fatalf("Forget(dom_a): %v", err)
+	}
+	gotAfterForget, err := s.GetRelationshipForContext(ctx, MemoryContext{DomainID: "dom_a"})
+	if err != nil {
+		t.Fatalf("GetRelationshipForContext after forget: %v", err)
+	}
+	for _, r := range gotAfterForget {
+		if r.Key == "pet_name" {
+			t.Fatalf("pet_name should have been deleted on forget: %+v", gotAfterForget)
+		}
 	}
 }

@@ -568,6 +568,48 @@ func (s *Store) ListClusters(ctx context.Context) ([]Cluster, error) {
 	return out, rows.Err()
 }
 
+// ListClustersForDomain returns topic/stage clusters belonging to one domain,
+// newest first. Legacy domain includes rows with an empty domain_id.
+func (s *Store) ListClustersForDomain(ctx context.Context, domainID string) ([]Cluster, error) {
+	domainID = normalizeCompanionDomain(domainID)
+	var rows *sql.Rows
+	var err error
+	if domainID == DomainLegacyUnassigned {
+		rows, err = s.db.QueryContext(ctx,
+			`SELECT id,realm,title,topic,status,created_at,updated_at,domain_id,generation,
+			        stage_start,stage_end
+			 FROM memory_clusters WHERE domain_id=? OR domain_id='' ORDER BY updated_at DESC`, domainID)
+	} else {
+		rows, err = s.db.QueryContext(ctx,
+			`SELECT id,realm,title,topic,status,created_at,updated_at,domain_id,generation,
+			        stage_start,stage_end
+			 FROM memory_clusters WHERE domain_id=? ORDER BY updated_at DESC`, domainID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Cluster{}
+	for rows.Next() {
+		var c Cluster
+		var stageStart, stageEnd sql.NullInt64
+		if err := rows.Scan(&c.ID, &c.Realm, &c.Title, &c.Topic, &c.Status,
+			&c.CreatedAt, &c.UpdatedAt, &c.DomainID, &c.Generation, &stageStart, &stageEnd); err != nil {
+			return nil, err
+		}
+		if stageStart.Valid {
+			v := stageStart.Int64
+			c.StageStart = &v
+		}
+		if stageEnd.Valid {
+			v := stageEnd.Int64
+			c.StageEnd = &v
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
 // CreateCluster creates a manual topic/stage capsule. Automatic clustering is
 // deliberately not enabled: the first version is user-organized.
 func (s *Store) CreateCluster(ctx context.Context, c Cluster) (*Cluster, error) {

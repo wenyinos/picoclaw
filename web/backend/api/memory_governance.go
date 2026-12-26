@@ -358,13 +358,29 @@ func (h *Handler) handleMemoryResolveReview(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
+func domainMemoryContext(domainID string) memstore.MemoryContext {
+	mc := dashboardMemoryContext()
+	if domain := strings.TrimSpace(domainID); domain != "" {
+		mc.DomainID = domain
+	}
+	return mc
+}
+
+func firstNonEmptyDomain(bodyDomain, queryDomain string) string {
+	if domain := strings.TrimSpace(bodyDomain); domain != "" {
+		return domain
+	}
+	return strings.TrimSpace(queryDomain)
+}
+
 func (h *Handler) handleMemoryRelationship(w http.ResponseWriter, r *http.Request) {
 	store, _, err := h.memoryStore()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	rel, err := store.GetRelationship(r.Context())
+	mc := domainMemoryContext(r.URL.Query().Get("domain_id"))
+	rel, err := store.GetRelationshipForContext(r.Context(), mc)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -382,21 +398,23 @@ func (h *Handler) handleMemoryUpdateRelationship(w http.ResponseWriter, r *http.
 		Key        string  `json:"key"`
 		Value      string  `json:"value"`
 		Confidence float64 `json:"confidence"`
+		DomainID   string  `json:"domain_id"`
 	}](w, r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := svc.SetRelationshipState(r.Context(), dashboardMemoryContext(), memstore.RelationshipUpdate{
+	mc := domainMemoryContext(firstNonEmptyDomain(body.DomainID, r.URL.Query().Get("domain_id")))
+	if err := svc.SetRelationshipState(r.Context(), mc, memstore.RelationshipUpdate{
 		Key: body.Key, Value: body.Value, Confidence: body.Confidence,
-		DomainID: memstore.DomainLegacyUnassigned, Realm: memstore.RealmReal, Audience: "private",
+		DomainID: mc.DomainID, Realm: memstore.RealmReal, Audience: "private",
 	}); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	// A direct owner stage edit supersedes any pending candidate.
 	if body.Key == memstore.RelationshipKeyStage {
-		if err := svc.RemoveCompanionKey(r.Context(), dashboardMemoryContext(),
+		if err := svc.RemoveCompanionKey(r.Context(), mc,
 			memstore.RelationshipKeyStageCandidate); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
@@ -417,13 +435,15 @@ func (h *Handler) handleMemoryRelationshipStage(w http.ResponseWriter, r *http.R
 		Action              string `json:"action"`
 		TargetStage         string `json:"target_stage"`
 		ExpectedEvaluatedAt int64  `json:"expected_evaluated_at"`
+		DomainID            string `json:"domain_id"`
 	}](w, r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	mc := domainMemoryContext(firstNonEmptyDomain(body.DomainID, r.URL.Query().Get("domain_id")))
 	if strings.EqualFold(strings.TrimSpace(body.Action), "evaluate") {
-		cand, err := svc.EvaluateRelationshipStage(r.Context(), dashboardMemoryContext())
+		cand, err := svc.EvaluateRelationshipStage(r.Context(), mc)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
@@ -431,7 +451,7 @@ func (h *Handler) handleMemoryRelationshipStage(w http.ResponseWriter, r *http.R
 		writeJSON(w, http.StatusOK, map[string]any{"candidate": cand})
 		return
 	}
-	st, err := svc.ConfirmRelationshipStage(r.Context(), dashboardMemoryContext(),
+	st, err := svc.ConfirmRelationshipStage(r.Context(), mc,
 		body.ExpectedEvaluatedAt, body.Action, body.TargetStage)
 	if err != nil {
 		switch {
@@ -458,13 +478,15 @@ func (h *Handler) handleMemoryDeleteRelationship(w http.ResponseWriter, r *http.
 		return
 	}
 	body, err := decodeBody[struct {
-		Key string `json:"key"`
+		Key      string `json:"key"`
+		DomainID string `json:"domain_id"`
 	}](w, r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := svc.RemoveCompanionKey(r.Context(), dashboardMemoryContext(), body.Key); err != nil {
+	mc := domainMemoryContext(firstNonEmptyDomain(body.DomainID, r.URL.Query().Get("domain_id")))
+	if err := svc.RemoveCompanionKey(r.Context(), mc, body.Key); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}

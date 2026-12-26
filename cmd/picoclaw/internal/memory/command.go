@@ -483,6 +483,7 @@ func newReplayForgetCommand() *cobra.Command {
 
 func newCapsuleCommand() *cobra.Command {
 	var preset string
+	var domainID string
 	cmd := &cobra.Command{
 		Use:   "capsule",
 		Short: "Print a scene capsule and its token count",
@@ -492,16 +493,21 @@ func newCapsuleCommand() *cobra.Command {
 				return err
 			}
 			defer store.Close()
-			clusterID := "capsule:fictional_t0"
-			switch preset {
-			case "t0_compact":
-				clusterID = "capsule:fictional_t0_compact"
-			case "t0", "":
+			if strings.TrimSpace(domainID) == "" {
+				domainID = memstore.DomainLegacyUnassigned
+			}
+			var clusterID string
+			switch strings.ToLower(strings.TrimSpace(preset)) {
+			case "t0", "t0_compact", "":
+				if strings.TrimSpace(preset) == "" {
+					preset = "t0"
+				}
+				clusterID = memstore.ResolveCapsulePresetID(domainID, preset)
 			default:
 				return fmt.Errorf("unknown preset %q (want t0 or t0_compact)", preset)
 			}
-			capsule, err := store.LoadCapsule(context.Background(), clusterID, "pico",
-				cfg.Memory.PrivateChannelExclusions, true, cfg.Memory.BudgetTokens)
+			capsule, err := store.LoadCapsuleForDomain(context.Background(), clusterID, domainID, "pico",
+				memstore.ChatKindPrivate, cfg.Memory.PrivateChannelExclusions, true, cfg.Memory.BudgetTokens)
 			if err != nil {
 				return err
 			}
@@ -512,6 +518,7 @@ func newCapsuleCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&preset, "preset", "t0", "capsule preset: t0 or t0_compact")
+	cmd.Flags().StringVar(&domainID, "domain", memstore.DomainLegacyUnassigned, "memory domain id")
 	return cmd
 }
 

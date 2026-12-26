@@ -1059,6 +1059,30 @@ func (svc *MemoryService) AddClusterMembers(
 	return svc.store.AddClusterMembers(svc.auditContext(ctx, mc), clusterID, entryIDs)
 }
 
+// LoadCapsule renders a scene capsule scoped to the caller's trusted domain,
+// channel and chat kind.
+func (svc *MemoryService) LoadCapsule(
+	ctx context.Context,
+	mc MemoryContext,
+	clusterID string,
+	budget int,
+) (CapsuleResult, error) {
+	mc, err := svc.authorizeRead(ctx, mc)
+	if err != nil {
+		return CapsuleResult{}, err
+	}
+	return svc.store.LoadCapsuleForDomain(
+		ctx,
+		clusterID,
+		mc.DomainID,
+		mc.Channel,
+		mc.ChatKind,
+		svc.cfg.PrivateChannelExclusions,
+		svc.cfg.InjectFictional,
+		budget,
+	)
+}
+
 // GenerateSummary builds a summary version for a cluster through the owner-only governed path.
 func (svc *MemoryService) GenerateSummary(
 	ctx context.Context,

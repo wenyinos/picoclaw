@@ -238,6 +238,39 @@ func (s *Store) LoadCapsule(
 	return s.LoadCapsuleFor(ctx, clusterID, channel, "", privateChannels, injectFictional, budget)
 }
 
+// ResolveCapsulePresetID maps a built-in capsule preset name to a
+// domain-scoped cluster id. Legacy domain keeps the historical IDs.
+func ResolveCapsulePresetID(domainID, preset string) string {
+	preset = strings.TrimSpace(preset)
+	if preset == "" {
+		return ""
+	}
+	domainID = normalizeCompanionDomain(domainID)
+	switch preset {
+	case "fictional_t0", "capsule:fictional_t0":
+		if domainID == DomainLegacyUnassigned {
+			return "capsule:fictional_t0"
+		}
+		return "capsule:" + domainID + ":fictional_t0"
+	case "fictional_t0_compact", "capsule:fictional_t0_compact":
+		if domainID == DomainLegacyUnassigned {
+			return "capsule:fictional_t0_compact"
+		}
+		return "capsule:" + domainID + ":fictional_t0_compact"
+	default:
+		return preset
+	}
+}
+
+func entryDomainMatches(storedDomain, reqDomain string) bool {
+	storedDomain = strings.TrimSpace(storedDomain)
+	reqDomain = normalizeCompanionDomain(reqDomain)
+	if reqDomain == DomainLegacyUnassigned {
+		return storedDomain == "" || storedDomain == DomainLegacyUnassigned
+	}
+	return storedDomain == reqDomain
+}
+
 // LoadCapsuleFor applies the trusted chat kind to every capsule item. A
 // group/public chat never receives private or fictional capsule content.
 func (s *Store) LoadCapsuleFor(
@@ -247,10 +280,26 @@ func (s *Store) LoadCapsuleFor(
 	injectFictional bool,
 	budget int,
 ) (CapsuleResult, error) {
+	return s.LoadCapsuleForDomain(
+		ctx, clusterID, DomainLegacyUnassigned, channel, chatKind, privateChannels, injectFictional, budget,
+	)
+}
+
+// LoadCapsuleForDomain renders a scene capsule strictly scoped to one memory
+// domain. Missing or cross-domain capsules return the same "not found" error to
+// prevent cross-domain enumeration.
+func (s *Store) LoadCapsuleForDomain(
+	ctx context.Context,
+	clusterID, domainID, channel, chatKind string,
+	privateChannels []string,
+	injectFictional bool,
+	budget int,
+) (CapsuleResult, error) {
 	clusterID = strings.TrimSpace(clusterID)
 	if clusterID == "" {
 		return CapsuleResult{}, fmt.Errorf("memstore: capsule id is required")
 	}
+	domainID = normalizeCompanionDomain(domainID)
 	if budget <= 0 {
 		budget = 1200
 	}
@@ -265,8 +314,8 @@ func (s *Store) LoadCapsuleFor(
 	if err != nil {
 		return CapsuleResult{}, err
 	}
-	if c.DomainID != "" && c.DomainID != DomainLegacyUnassigned {
-		return CapsuleResult{}, fmt.Errorf("memstore: multi-domain capsules are not supported by this runtime")
+	if !entryDomainMatches(c.DomainID, domainID) {
+		return CapsuleResult{}, fmt.Errorf("memstore: capsule %q not found", clusterID)
 	}
 	result := CapsuleResult{ID: c.ID, Title: c.Title}
 	if isSharedChatKind(chatKind) && c.Realm != RealmReal {
@@ -326,7 +375,7 @@ func (s *Store) LoadCapsuleFor(
 		if isSharedChatKind(chatKind) && e.Realm != RealmReal {
 			continue
 		}
-		if e.DomainID != "" && e.DomainID != DomainLegacyUnassigned {
+		if !entryDomainMatches(e.DomainID, domainID) {
 			continue
 		}
 		if e.ExpiresAt != nil && *e.ExpiresAt <= s.now() {

@@ -150,15 +150,16 @@ func (s *Store) readCompanionMood(ctx context.Context, domainID string) (Compani
 		return CompanionMood{}, false, err
 	}
 	domainID = normalizeCompanionDomain(domainID)
+	storedKey := encodeRelationshipKey(domainID, RelationshipKeyCompanionMood)
 	var row *sql.Row
 	if domainID == DomainLegacyUnassigned {
 		row = s.db.QueryRowContext(ctx,
 			`SELECT value FROM relationship_state WHERE key=? AND (domain_id=? OR domain_id='')`,
-			RelationshipKeyCompanionMood, domainID)
+			storedKey, domainID)
 	} else {
 		row = s.db.QueryRowContext(ctx,
 			`SELECT value FROM relationship_state WHERE key=? AND domain_id=?`,
-			RelationshipKeyCompanionMood, domainID)
+			storedKey, domainID)
 	}
 	var raw string
 	if err := row.Scan(&raw); err != nil {
@@ -242,7 +243,7 @@ func (s *Store) RecordCompanionMood(ctx context.Context, domainID string, ev Com
 		return err
 	}
 	if err := s.logOperation(ctx, tx, OperationLog{
-		Operation: "companion_mood", TargetEntryID: RelationshipKeyCompanionMood,
+		Operation: "companion_mood", TargetEntryID: encodeRelationshipKey(domainID, RelationshipKeyCompanionMood),
 		Reason: "host relationship event", AffectedCount: 1, CreatedAt: nowMS,
 		ReasonCode: ev.Reason,
 	}); err != nil {
@@ -260,15 +261,16 @@ func (s *Store) GetRelationshipEvidence(ctx context.Context, domainID string) (R
 		return RelationshipEvidence{}, err
 	}
 	domainID = normalizeCompanionDomain(domainID)
+	storedKey := encodeRelationshipKey(domainID, RelationshipKeyEvidence)
 	var row *sql.Row
 	if domainID == DomainLegacyUnassigned {
 		row = s.db.QueryRowContext(ctx,
 			`SELECT value FROM relationship_state WHERE key=? AND (domain_id=? OR domain_id='')`,
-			RelationshipKeyEvidence, domainID)
+			storedKey, domainID)
 	} else {
 		row = s.db.QueryRowContext(ctx,
 			`SELECT value FROM relationship_state WHERE key=? AND domain_id=?`,
-			RelationshipKeyEvidence, domainID)
+			storedKey, domainID)
 	}
 	var raw string
 	if err := row.Scan(&raw); err != nil {
@@ -341,7 +343,7 @@ func (s *Store) BumpRelationshipEvidence(
 		return err
 	}
 	if err := s.logOperation(ctx, tx, OperationLog{
-		Operation: "companion_evidence", TargetEntryID: RelationshipKeyEvidence,
+		Operation: "companion_evidence", TargetEntryID: encodeRelationshipKey(domainID, RelationshipKeyEvidence),
 		Reason: "private chat interaction evidence", AffectedCount: 1,
 		CreatedAt: at.UnixMilli(), ReasonCode: "companion_evidence",
 	}); err != nil {
@@ -392,15 +394,16 @@ func (s *Store) GetRelationshipStage(ctx context.Context, domainID string) (Rela
 		return RelationshipStage{}, err
 	}
 	domainID = normalizeCompanionDomain(domainID)
+	storedKey := encodeRelationshipKey(domainID, RelationshipKeyStage)
 	var row *sql.Row
 	if domainID == DomainLegacyUnassigned {
 		row = s.db.QueryRowContext(ctx,
 			`SELECT value FROM relationship_state WHERE key=? AND (domain_id=? OR domain_id='')`,
-			RelationshipKeyStage, domainID)
+			storedKey, domainID)
 	} else {
 		row = s.db.QueryRowContext(ctx,
 			`SELECT value FROM relationship_state WHERE key=? AND domain_id=?`,
-			RelationshipKeyStage, domainID)
+			storedKey, domainID)
 	}
 	var raw string
 	if err := row.Scan(&raw); err != nil {
@@ -426,15 +429,16 @@ func (s *Store) GetRelationshipStageCandidate(
 		return nil, err
 	}
 	domainID = normalizeCompanionDomain(domainID)
+	storedKey := encodeRelationshipKey(domainID, RelationshipKeyStageCandidate)
 	var row *sql.Row
 	if domainID == DomainLegacyUnassigned {
 		row = s.db.QueryRowContext(ctx,
 			`SELECT value FROM relationship_state WHERE key=? AND (domain_id=? OR domain_id='')`,
-			RelationshipKeyStageCandidate, domainID)
+			storedKey, domainID)
 	} else {
 		row = s.db.QueryRowContext(ctx,
 			`SELECT value FROM relationship_state WHERE key=? AND domain_id=?`,
-			RelationshipKeyStageCandidate, domainID)
+			storedKey, domainID)
 	}
 	var raw string
 	if err := row.Scan(&raw); err != nil {
@@ -490,8 +494,9 @@ func (s *Store) SaveRelationshipStageCandidate(
 		return err
 	}
 	if err := s.logOperation(ctx, tx, OperationLog{
-		Operation: "companion_stage_candidate", TargetEntryID: RelationshipKeyStageCandidate,
-		Reason: "relationship evidence evaluation", AffectedCount: 1,
+		Operation:     "companion_stage_candidate",
+		TargetEntryID: encodeRelationshipKey(domainID, RelationshipKeyStageCandidate),
+		Reason:        "relationship evidence evaluation", AffectedCount: 1,
 		CreatedAt: at.UnixMilli(), ReasonCode: "companion_stage_candidate",
 	}); err != nil {
 		return err
