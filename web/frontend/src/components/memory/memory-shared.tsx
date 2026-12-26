@@ -50,17 +50,32 @@ export function isBoundaryPlan(plan: MemoryChangePlan) {
   return plan.action === "boundary_add" || plan.action === "boundary_correct"
 }
 
-export function boundaryPlanDetails(plan: MemoryChangePlan) {
+export function isPreferencePlan(plan: MemoryChangePlan) {
+  return (
+    plan.action === "preference_add" || plan.action === "preference_correct"
+  )
+}
+
+export function isProposalPlan(plan: MemoryChangePlan) {
+  return isBoundaryPlan(plan) || isPreferencePlan(plan)
+}
+
+export function proposalPlanDetails(plan: MemoryChangePlan) {
   try {
     const parsed = JSON.parse(plan.payload || "{}") as Record<string, unknown>
     return {
       text: typeof parsed.text === "string" ? parsed.text : "",
       targetText:
         typeof parsed.target_text === "string" ? parsed.target_text : "",
+      facet: typeof parsed.facet === "string" ? parsed.facet : "",
     }
   } catch {
-    return { text: "", targetText: "" }
+    return { text: "", targetText: "", facet: "" }
   }
+}
+
+export function boundaryPlanDetails(plan: MemoryChangePlan) {
+  return proposalPlanDetails(plan)
 }
 
 export function useConfirmDialog() {

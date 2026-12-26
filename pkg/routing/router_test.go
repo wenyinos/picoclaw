@@ -412,3 +412,70 @@ func TestRouter_SelectModel_ReturnsScore(t *testing.T) {
 		t.Errorf("score: got %f, want 0.42", score)
 	}
 }
+
+func TestExtractFeaturesForInput_MediaAndDepth(t *testing.T) {
+	history := make([]providers.Message, 4)
+
+	cases := []struct {
+		name string
+		in   MessageInput
+		want bool
+	}{
+		{"plain", MessageInput{Text: "hello"}, false},
+		{"media slice", MessageInput{Text: "", Media: []string{"media://img1"}}, true},
+		{"attachments slice", MessageInput{Text: "", Attachments: []providers.Attachment{{Type: "image"}}}, true},
+		{"reply media", MessageInput{Text: "look", HasReplyMedia: true}, true},
+		{"media scheme in text", MessageInput{Text: "check media://abc"}, true},
+		{"image tag in text", MessageInput{Text: "[image:/tmp/a.png]"}, true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := ExtractFeaturesForInput(tc.in, history)
+			if f.HasAttachments != tc.want {
+				t.Errorf("HasAttachments: got %v, want %v", f.HasAttachments, tc.want)
+			}
+			if f.ConversationDepth != len(history) {
+				t.Errorf("ConversationDepth: got %d, want %d", f.ConversationDepth, len(history))
+			}
+		})
+	}
+}
+
+func TestRouter_IntentRoutingDisabledByDefault(t *testing.T) {
+	r := New(RouterConfig{LightModel: "light", Threshold: 0.35})
+	_, usedLight, score := r.SelectModel("我好难过，感觉撑不住了", nil, "heavy")
+	if !usedLight || score != 0.0 {
+		t.Fatalf("intent routing disabled: usedLight=%v score=%f, want true/0.0", usedLight, score)
+	}
+
+	_, usedLight, score = r.SelectModel("请做一次架构设计并权衡取舍", nil, "heavy")
+	if !usedLight || score != 0.0 {
+		t.Fatalf("complex intent disabled: usedLight=%v score=%f, want true/0.0", usedLight, score)
+	}
+}
+
+func TestRouter_IntentRoutingEnabledEscalatesToPrimary(t *testing.T) {
+	r := New(RouterConfig{
+		LightModel:           "light",
+		Threshold:            0.35,
+		IntentRoutingEnabled: true,
+		EmotionalWeight:      0.65,
+		ComplexIntentWeight:  0.40,
+	})
+
+	_, usedLight, score := r.SelectModel("我好难过，感觉撑不住了", nil, "heavy")
+	if usedLight || score < 0.35 {
+		t.Fatalf("emotional short message: usedLight=%v score=%f, want primary (>=0.35)", usedLight, score)
+	}
+
+	_, usedLight, score = r.SelectModel("请分析这个并发死锁的根因", nil, "heavy")
+	if usedLight || score < 0.35 {
+		t.Fatalf("complex intent message: usedLight=%v score=%f, want primary (>=0.35)", usedLight, score)
+	}
+
+	_, usedLight, score = r.SelectModel("今天天气真不错", nil, "heavy")
+	if !usedLight || score >= 0.35 {
+		t.Fatalf("neutral message: usedLight=%v score=%f, want light (<0.35)", usedLight, score)
+	}
+}

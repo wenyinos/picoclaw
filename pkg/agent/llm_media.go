@@ -11,12 +11,55 @@ import (
 
 var resolvedImagePathTagRegex = regexp.MustCompile(`\[image:[^\s\]][^\]]*\]`)
 
+func isMediaAttachment(att providers.Attachment) bool {
+	attType := strings.ToLower(strings.TrimSpace(att.Type))
+	if attType == "image" || attType == "audio" || attType == "video" || attType == "media" {
+		return true
+	}
+	ct := strings.ToLower(strings.TrimSpace(att.ContentType))
+	if strings.HasPrefix(ct, "image/") || strings.HasPrefix(ct, "audio/") || strings.HasPrefix(ct, "video/") {
+		return true
+	}
+	for _, s := range []string{att.Ref, att.URL, att.Filename} {
+		if containsMediaRefOrTag(s) {
+			return true
+		}
+	}
+	return false
+}
+
+func containsMediaRefOrTag(s string) bool {
+	lower := strings.ToLower(strings.TrimSpace(s))
+	if lower == "" {
+		return false
+	}
+	if strings.Contains(lower, "media://") ||
+		strings.Contains(lower, "data:image/") ||
+		strings.Contains(lower, "data:audio/") ||
+		strings.Contains(lower, "data:video/") {
+		return true
+	}
+	return resolvedImagePathTagRegex.MatchString(s)
+}
+
+func messageHasMedia(msg providers.Message) bool {
+	for _, ref := range msg.Media {
+		if strings.TrimSpace(ref) != "" {
+			return true
+		}
+	}
+	for _, att := range msg.Attachments {
+		if isMediaAttachment(att) {
+			return true
+		}
+	}
+	return containsMediaRefOrTag(msg.Content)
+}
+
 func messagesContainMedia(messages []providers.Message) bool {
 	for _, msg := range messages {
-		for _, ref := range msg.Media {
-			if strings.TrimSpace(ref) != "" {
-				return true
-			}
+		if messageHasMedia(msg) {
+			return true
 		}
 	}
 	return false
@@ -30,6 +73,15 @@ func stripMessageMedia(messages []providers.Message) []providers.Message {
 	for i, msg := range messages {
 		stripped[i] = msg
 		stripped[i].Media = nil
+		if len(msg.Attachments) > 0 {
+			var kept []providers.Attachment
+			for _, att := range msg.Attachments {
+				if !isMediaAttachment(att) {
+					kept = append(kept, att)
+				}
+			}
+			stripped[i].Attachments = kept
+		}
 	}
 	return stripped
 }
@@ -109,10 +161,7 @@ func sameCandidateSet(a, b []providers.FallbackCandidate) bool {
 
 func messagesContainCurrentTurnMediaTurn(messages []providers.Message) bool {
 	for _, msg := range messages {
-		if len(msg.Media) > 0 {
-			return true
-		}
-		if resolvedImagePathTagRegex.MatchString(msg.Content) {
+		if messageHasMedia(msg) {
 			return true
 		}
 	}

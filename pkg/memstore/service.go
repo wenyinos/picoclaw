@@ -566,6 +566,144 @@ func (svc *MemoryService) ProposeBoundaryChange(
 	return svc.insertChangePlan(ctx, action, targetKind, targetID, expectedRevision, raw, 24*time.Hour)
 }
 
+// preferenceProposalPayload is the persisted representation of a model-originated
+// communication preference change. It intentionally carries no governance fields
+// such as Force, PinnedCore, status or source confirmations.
+type preferenceProposalPayload struct {
+	DomainID        string  `json:"domain_id"`
+	Channel         string  `json:"channel"`
+	SessionKey      string  `json:"session_key,omitempty"`
+	OriginEventID   string  `json:"origin_event_id,omitempty"`
+	TargetText      string  `json:"target_text,omitempty"`
+	Text            string  `json:"text"`
+	Realm           string  `json:"realm,omitempty"`
+	Layer           string  `json:"layer,omitempty"`
+	Subject         string  `json:"subject,omitempty"`
+	Predicate       string  `json:"predicate,omitempty"`
+	Facet           string  `json:"facet,omitempty"`
+	Value           string  `json:"value,omitempty"`
+	Audience        string  `json:"audience,omitempty"`
+	Importance      float64 `json:"importance,omitempty"`
+	EmotionalWeight float64 `json:"emotional_weight,omitempty"`
+	Valence         float64 `json:"valence,omitempty"`
+	SupersedesID    string  `json:"supersedes_id,omitempty"`
+}
+
+func (p preferenceProposalPayload) addInput() AddInput {
+	return AddInput{
+		Text: p.Text, Realm: p.Realm, Layer: p.Layer, Scope: "",
+		Audience: p.Audience, Subject: p.Subject, Predicate: p.Predicate,
+		Facet: p.Facet, Value: p.Value, Importance: p.Importance,
+		EmotionalWeight: p.EmotionalWeight, Valence: p.Valence,
+		SupersedesID: p.SupersedesID,
+		SessionKey:   p.SessionKey, EvidenceText: p.Text,
+		EvidenceRootType: "jsonl.tool_text",
+		OriginEventID:    p.OriginEventID, OriginRevision: 1,
+		Sensitivity: SensitivityForText(p.Text),
+	}
+}
+
+var communicationPreferenceFacets = map[string]struct{}{
+	"沟通风格":                {},
+	"语气":                  {},
+	"称呼":                  {},
+	"回复风格":                {},
+	"互动风格":                {},
+	"communication":       {},
+	"communication_style": {},
+	"tone":                {},
+	"style":               {},
+}
+
+// IsCommunicationPreference reports whether a memory tuple represents a
+// communication-style preference that should go through owner approval rather
+// than being written directly by the model. Regular hobbies/interests are not
+// matched.
+func IsCommunicationPreference(layer, predicate, facet string) bool {
+	_ = layer
+	if NormalizePredicate(predicate) != "偏好" {
+		return false
+	}
+	f := strings.ToLower(strings.TrimSpace(facet))
+	_, ok := communicationPreferenceFacets[f]
+	return ok
+}
+
+// ProposePreferenceChange records a model-originated communication preference
+// add or correction as a pending change plan in memory_change_plans. Only
+// private chat contexts are allowed, and no Evolution path is touched.
+func (svc *MemoryService) ProposePreferenceChange(
+	ctx context.Context,
+	mc MemoryContext,
+	targetID string,
+	in AddInput,
+) (*ChangePlan, error) {
+	mc = mc.Normalize()
+	if mc.Purpose != PurposeChat || mc.ChatKind != ChatKindPrivate {
+		return nil, fmt.Errorf("memstore: communication preference proposals require a private chat context")
+	}
+	if strings.TrimSpace(in.Text) == "" {
+		return nil, fmt.Errorf("memstore: empty text")
+	}
+	if SensitivityForText(in.Text) == SensitivitySecret {
+		return nil, fmt.Errorf("memstore: credentials and secrets are never stored in long-term memory")
+	}
+	if _, err := svc.authorizeWrite(ctx, mc, SensitivityForText(in.Text)); err != nil {
+		return nil, err
+	}
+
+	layer := normalizeLayer(in.Layer)
+	if layer != LayerProfile && layer != LayerRelationship {
+		layer = LayerProfile
+	}
+	targetText := ""
+	expectedRevision := int64(0)
+	targetKind := "entry_new"
+	action := "preference_add"
+	supersedesID := in.SupersedesID
+	audience := "private"
+	if strings.TrimSpace(targetID) != "" {
+		target, err := svc.store.Get(ctx, targetID)
+		if err != nil {
+			return nil, fmt.Errorf("memstore: target not found")
+		}
+		if target.DomainID != "" && target.DomainID != mc.DomainID {
+			return nil, fmt.Errorf("memstore: target not found")
+		}
+		targetText = target.Text
+		expectedRevision = target.RowRevision
+		targetKind = "entry"
+		action = "preference_correct"
+		supersedesID = targetID
+		audience = target.Audience
+	}
+
+	prop := preferenceProposalPayload{
+		DomainID:        mc.DomainID,
+		Channel:         mc.Channel,
+		SessionKey:      mc.SessionKey,
+		OriginEventID:   in.OriginEventID,
+		TargetText:      targetText,
+		Text:            in.Text,
+		Realm:           in.Realm,
+		Layer:           layer,
+		Subject:         in.Subject,
+		Predicate:       "偏好",
+		Facet:           in.Facet,
+		Value:           in.Value,
+		Audience:        audience,
+		Importance:      in.Importance,
+		EmotionalWeight: in.EmotionalWeight,
+		Valence:         in.Valence,
+		SupersedesID:    supersedesID,
+	}
+	raw, err := json.Marshal(prop)
+	if err != nil {
+		return nil, err
+	}
+	return svc.insertChangePlan(ctx, action, targetKind, targetID, expectedRevision, raw, 24*time.Hour)
+}
+
 // insertChangePlan persists one pending plan. Callers must have validated the
 // action-specific policy and authorization.
 func (svc *MemoryService) insertChangePlan(
@@ -771,12 +909,13 @@ func (svc *MemoryService) ApproveChangePlan(
 		svc.store.mu.Unlock()
 		return nil, fmt.Errorf("memstore: plan %q expired; create a new preview", planID)
 	}
-	if p.Action == "boundary_add" || p.Action == "boundary_correct" {
+	if p.Action == "boundary_add" || p.Action == "boundary_correct" ||
+		p.Action == "preference_add" || p.Action == "preference_correct" {
 		if domainID := changePlanDomain(p.Payload); domainID != "" {
 			mc.DomainID = domainID
 		}
 	}
-	if p.Action != "set_relationship" && p.Action != "boundary_add" {
+	if p.Action != "set_relationship" && p.Action != "boundary_add" && p.Action != "preference_add" {
 		target, err := svc.store.Get(ctx, p.TargetID)
 		if err != nil {
 			return nil, fmt.Errorf("memstore: target no longer exists")
@@ -866,6 +1005,49 @@ func (svc *MemoryService) ApproveChangePlan(
 		}
 		if res.Action == "blocked_forget" {
 			err := fmt.Errorf("memstore: boundary proposal targets forgotten content")
+			svc.markPlanFailed(ctx, planID, err)
+			return nil, err
+		}
+	case "preference_add":
+		var prop preferenceProposalPayload
+		if err := json.Unmarshal([]byte(p.Payload), &prop); err != nil {
+			svc.markPlanFailed(ctx, planID, err)
+			return nil, err
+		}
+		in := prop.addInput()
+		if in.DomainID == "" {
+			in.DomainID = mc.DomainID
+		}
+		in.Predicate = "偏好"
+		in.SourceType = SourceManual
+		in.SourceConfirmed = true
+		res, err := svc.store.Add(ctx, in)
+		if err != nil {
+			svc.markPlanFailed(ctx, planID, err)
+			return nil, err
+		}
+		if res.Action == "blocked_forget" {
+			err := fmt.Errorf("memstore: preference proposal targets forgotten content")
+			svc.markPlanFailed(ctx, planID, err)
+			return nil, err
+		}
+	case "preference_correct":
+		var prop preferenceProposalPayload
+		if err := json.Unmarshal([]byte(p.Payload), &prop); err != nil {
+			svc.markPlanFailed(ctx, planID, err)
+			return nil, err
+		}
+		in := prop.addInput()
+		in.Predicate = "偏好"
+		in.SourceType = SourceManual
+		in.SourceConfirmed = true
+		res, err := svc.store.CorrectAtRevision(ctx, p.TargetID, in, p.ExpectedRevision)
+		if err != nil {
+			svc.markPlanFailed(ctx, planID, err)
+			return nil, err
+		}
+		if res.Action == "blocked_forget" {
+			err := fmt.Errorf("memstore: preference proposal targets forgotten content")
 			svc.markPlanFailed(ctx, planID, err)
 			return nil, err
 		}

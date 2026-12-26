@@ -33,7 +33,16 @@ type Classifier interface {
 //   - Long message (>200 tokens):                    0.35 → heavy  ✓
 //   - Active tool session + medium message:          0.25 → light  (acceptable)
 //   - Any message with an image/audio attachment:    1.00 → heavy  ✓
-type RuleClassifier struct{}
+const (
+	defaultEmotionalWeight     = 0.35
+	defaultComplexIntentWeight = 0.30
+)
+
+type RuleClassifier struct {
+	IntentRoutingEnabled bool
+	EmotionalWeight      float64
+	ComplexIntentWeight  float64
+}
 
 // Score computes the complexity score for the given feature set.
 // The returned value is in [0, 1]. Attachments short-circuit to 1.0.
@@ -69,6 +78,23 @@ func (c *RuleClassifier) Score(f Features) float64 {
 	// Conversation depth — accumulated context implies compound task
 	if f.ConversationDepth > 10 {
 		score += 0.10
+	}
+
+	if c.IntentRoutingEnabled {
+		emotionalWeight := c.EmotionalWeight
+		if emotionalWeight <= 0 {
+			emotionalWeight = defaultEmotionalWeight
+		}
+		if f.EmotionalIntensity > 0 {
+			score += f.EmotionalIntensity * emotionalWeight
+		}
+		if f.ComplexIntent {
+			complexWeight := c.ComplexIntentWeight
+			if complexWeight <= 0 {
+				complexWeight = defaultComplexIntentWeight
+			}
+			score += complexWeight
+		}
 	}
 
 	// Cap at 1.0 to honor the [0, 1] contract even when multiple signals fire

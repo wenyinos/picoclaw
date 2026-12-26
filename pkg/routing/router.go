@@ -20,6 +20,12 @@ type RouterConfig struct {
 	// score >= Threshold → primary (heavy) model.
 	// score <  Threshold → light model.
 	Threshold float64
+
+	// Optional intent-aware routing controls. All default to zero/false so
+	// existing configurations keep the exact v1 structural scoring behavior.
+	IntentRoutingEnabled bool
+	EmotionalWeight      float64
+	ComplexIntentWeight  float64
 }
 
 // Router selects the appropriate model tier for each incoming message.
@@ -36,8 +42,12 @@ func New(cfg RouterConfig) *Router {
 		cfg.Threshold = defaultThreshold
 	}
 	return &Router{
-		cfg:        cfg,
-		classifier: &RuleClassifier{},
+		cfg: cfg,
+		classifier: &RuleClassifier{
+			IntentRoutingEnabled: cfg.IntentRoutingEnabled,
+			EmotionalWeight:      cfg.EmotionalWeight,
+			ComplexIntentWeight:  cfg.ComplexIntentWeight,
+		},
 	}
 }
 
@@ -63,7 +73,17 @@ func (r *Router) SelectModel(
 	history []providers.Message,
 	primaryModel string,
 ) (model string, usedLight bool, score float64) {
-	features := ExtractFeatures(msg, history)
+	return r.SelectModelForInput(MessageInput{Text: msg}, history, primaryModel)
+}
+
+// SelectModelForInput scores structured turn input against the real session
+// history and returns the selected model tier.
+func (r *Router) SelectModelForInput(
+	in MessageInput,
+	history []providers.Message,
+	primaryModel string,
+) (model string, usedLight bool, score float64) {
+	features := ExtractFeaturesForInput(in, history)
 	score = r.classifier.Score(features)
 	if score < r.cfg.Threshold {
 		return r.cfg.LightModel, true, score

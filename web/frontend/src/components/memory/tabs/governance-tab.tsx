@@ -14,10 +14,10 @@ import {
 } from "@/lib/memory-api"
 
 import {
-  boundaryPlanDetails,
   fmtDate,
   isAbortError,
-  isBoundaryPlan,
+  isProposalPlan,
+  proposalPlanDetails,
   useConfirmDialog,
   useMemoryT,
 } from "../memory-shared"
@@ -132,8 +132,8 @@ export function GovernanceTab({
     )
   }
 
-  const boundaryPlans = plans.filter(isBoundaryPlan)
-  const otherPlans = plans.filter((p) => !isBoundaryPlan(p))
+  const boundaryPlans = plans.filter(isProposalPlan)
+  const otherPlans = plans.filter((p) => !isProposalPlan(p))
 
   const replay = async () => {
     try {
@@ -314,15 +314,22 @@ export function GovernanceTab({
         ) : (
           <div className="flex flex-col gap-2">
             {boundaryPlans.map((p) => {
-              const details = boundaryPlanDetails(p)
+              const details = proposalPlanDetails(p)
+              const labelKey =
+                p.action === "boundary_add"
+                  ? "governance.boundaryAdd"
+                  : p.action === "boundary_correct"
+                    ? "governance.boundaryCorrect"
+                    : p.action === "preference_add"
+                      ? "governance.preferenceAdd"
+                      : "governance.preferenceCorrect"
               return (
                 <div key={p.plan_id} className="rounded-md border p-3 text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-0">
                       <div className="truncate">
-                        {p.action === "boundary_add"
-                          ? mt("governance.boundaryAdd")
-                          : mt("governance.boundaryCorrect")}
+                        {mt(labelKey)}
+                        {details.facet ? ` · ${details.facet}` : ""}
                         {p.target_id ? ` → ${p.target_id}` : ""}
                       </div>
                       <div className="text-muted-foreground text-xs">

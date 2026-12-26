@@ -6,8 +6,10 @@ import (
 	"context"
 	"strings"
 
+	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/routing"
 )
 
 // SetupTurn extracts the one-time initialization phase, returning a
@@ -145,7 +147,13 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 		ts.ingestMessage(ctx, p.al, rootMsg)
 	}
 
-	activeCandidates, activeModel, usedLight := p.al.selectCandidates(ts.agent, ts.userMessage, messages)
+	routingInput := buildRoutingMessageInput(
+		ts.userMessage,
+		ts.media,
+		replyReferenceFromContext(ts.opts.Dispatch.InboundContext),
+		currentTurnMessages(messages, currentTurnStart),
+	)
+	activeCandidates, activeModel, usedLight := p.al.selectCandidatesForInput(ts.agent, routingInput, history)
 	activeProvider := ts.agent.Provider
 	if usedLight && ts.agent.LightProvider != nil {
 		activeProvider = ts.agent.LightProvider
@@ -179,4 +187,28 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 	exec.usedLight = usedLight
 
 	return exec, nil
+}
+
+func buildRoutingMessageInput(
+	text string,
+	media []string,
+	replyRef *bus.ReplyReference,
+	currentTurn []providers.Message,
+) routing.MessageInput {
+	in := routing.MessageInput{
+		Text:  text,
+		Media: append([]string(nil), media...),
+	}
+	if replyRef != nil && len(replyRef.Images) > 0 {
+		in.HasReplyMedia = true
+	}
+	for _, msg := range currentTurn {
+		if len(msg.Media) > 0 {
+			in.Media = append(in.Media, msg.Media...)
+		}
+		if len(msg.Attachments) > 0 {
+			in.Attachments = append(in.Attachments, msg.Attachments...)
+		}
+	}
+	return in
 }

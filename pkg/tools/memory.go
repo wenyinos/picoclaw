@@ -76,8 +76,9 @@ func (t *MemoryTool) Description() string {
 		"action=correct (id + text, non-core only), action=forget (id, preview only), " +
 		"action=load_capsule (preset=t0|t0_compact or cluster_id), " +
 		"action=propose_commitment (text, optional due_at/due_timezone), action=list_commitments (optional include_closed), " +
+		"action=propose_preference (text, optional id/facet/layer/value), " +
 		"action=backup (private chat only), action=list_backups, action=restore_backup (preview only). " +
-		"Boundary add/correct from an allowed web chat creates a pending proposal; approve it in the dashboard. " +
+		"Boundary add/correct from an allowed web chat and communication preference changes create a pending proposal; approve it in the dashboard. " +
 		"Confirmation, archive/restore, backup restore and relationship state updates require owner approval in the dashboard."
 }
 
@@ -89,7 +90,7 @@ func (t *MemoryTool) Parameters() map[string]any {
 				"type": "string",
 				"enum": []string{
 					"add", "search", "inspect", "correct", "forget", "load_capsule",
-					"propose_commitment", "list_commitments",
+					"propose_commitment", "list_commitments", "propose_preference",
 					"backup", "list_backups", "restore_backup",
 				},
 				"description": "Operation to perform",
@@ -340,6 +341,24 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 				"boundary change proposed (plan %s); approve it in the dashboard memory page.",
 				plan.PlanID))
 		}
+		prefTargetID := ""
+		targetIsCommPref := false
+		if strings.TrimSpace(supersedesID) != "" {
+			if target, getErr := svc.Get(ctx, mc, supersedesID); getErr == nil &&
+				memstore.IsCommunicationPreference(target.Layer, target.Predicate, target.Facet) {
+				prefTargetID = supersedesID
+				targetIsCommPref = true
+			}
+		}
+		if memstore.IsCommunicationPreference(layer, predicate, facet) || targetIsCommPref {
+			plan, proposalErr := svc.ProposePreferenceChange(ctx, mc, prefTargetID, in)
+			if proposalErr != nil {
+				return ErrorResult(fmt.Sprintf("memory preference proposal failed: %v", proposalErr))
+			}
+			return SilentResult(fmt.Sprintf(
+				"communication preference change proposed (plan %s); approve it in the dashboard memory page.",
+				plan.PlanID))
+		}
 		res, err := svc.Add(ctx, mc, in)
 		if err != nil {
 			return ErrorResult(fmt.Sprintf("memory add failed: %v", err))
@@ -433,6 +452,48 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 		}
 		return SilentResult(formatInspect(res))
 
+	case "propose_preference":
+		if toolshared.ToolIncognito(ctx) {
+			return ErrorResult("memory write is disabled in incognito session")
+		}
+		text, _ := args["text"].(string)
+		if strings.TrimSpace(text) == "" {
+			return ErrorResult("text is required for action=propose_preference")
+		}
+		targetID, _ := args["id"].(string)
+		realm, _ := args["realm"].(string)
+		if realm == "" {
+			realm = memstore.RealmReal
+		}
+		layer, _ := args["layer"].(string)
+		subject, _ := args["subject"].(string)
+		facet, _ := args["facet"].(string)
+		value, _ := args["value"].(string)
+		importance, _ := args["importance"].(float64)
+		emotionalWeight, _ := args["emotional_weight"].(float64)
+		valence, _ := args["valence"].(float64)
+		originID, err := recordOrigin("propose_preference", text)
+		if err != nil {
+			return ErrorResult(fmt.Sprintf("memory source unavailable: %v", err))
+		}
+		in := memstore.AddInput{
+			Text: text, Realm: realm, Layer: layer, Importance: importance,
+			Subject: subject, Predicate: "偏好", Facet: facet, Value: value,
+			EmotionalWeight: emotionalWeight, Valence: valence,
+			Audience: "private", SourceType: memstore.SourceInferred, EvidenceText: text,
+			SessionKey: mc.SessionKey, EvidenceRootType: "jsonl.tool_text",
+			OriginEventID: originID, OriginRevision: 1,
+			DomainID:    mc.DomainID,
+			Sensitivity: memstore.SensitivityForText(text),
+		}
+		plan, proposalErr := svc.ProposePreferenceChange(ctx, mc, targetID, in)
+		if proposalErr != nil {
+			return ErrorResult(fmt.Sprintf("memory preference proposal failed: %v", proposalErr))
+		}
+		return SilentResult(fmt.Sprintf(
+			"communication preference change proposed (plan %s); approve it in the dashboard memory page.",
+			plan.PlanID))
+
 	case "confirm":
 		return ErrorResult("memory confirm requires owner approval in the dashboard or CLI")
 
@@ -463,7 +524,8 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 		if err := applyTemporalArgs(args, &in); err != nil {
 			return ErrorResult(fmt.Sprintf("memory invalid event time: %v", err))
 		}
-		if target, getErr := svc.Get(ctx, mc, id); getErr == nil &&
+		target, targetErr := svc.Get(ctx, mc, id)
+		if targetErr == nil &&
 			(target.Layer == memstore.LayerBoundary ||
 				strings.EqualFold(strings.TrimSpace(layer), memstore.LayerBoundary)) {
 			plan, proposalErr := svc.ProposeBoundaryChange(ctx, mc, id, in)
@@ -472,6 +534,19 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 			}
 			return SilentResult(fmt.Sprintf(
 				"boundary change proposed (plan %s); approve it in the dashboard memory page.",
+				plan.PlanID))
+		}
+		isCommPref := memstore.IsCommunicationPreference(layer, predicate, facet)
+		if !isCommPref && targetErr == nil {
+			isCommPref = memstore.IsCommunicationPreference(target.Layer, target.Predicate, target.Facet)
+		}
+		if isCommPref {
+			plan, proposalErr := svc.ProposePreferenceChange(ctx, mc, id, in)
+			if proposalErr != nil {
+				return ErrorResult(fmt.Sprintf("memory preference proposal failed: %v", proposalErr))
+			}
+			return SilentResult(fmt.Sprintf(
+				"communication preference change proposed (plan %s); approve it in the dashboard memory page.",
 				plan.PlanID))
 		}
 		res, err := svc.Correct(ctx, mc, id, in)

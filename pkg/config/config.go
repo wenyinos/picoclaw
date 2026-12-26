@@ -645,9 +645,12 @@ func (s *SessionConfig) DeriveDmScope() {
 // agent's primary model. This reduces cost and latency for simple tasks without
 // requiring any keyword matching — all scoring is language-agnostic.
 type RoutingConfig struct {
-	Enabled    bool    `json:"enabled"`
-	LightModel string  `json:"light_model"` // model_name from model_list to use for simple tasks
-	Threshold  float64 `json:"threshold"`   // complexity score in [0,1]; score >= threshold → primary model
+	Enabled              bool    `json:"enabled"`
+	LightModel           string  `json:"light_model"` // model_name from model_list to use for simple tasks
+	Threshold            float64 `json:"threshold"`   // complexity score in [0,1]; score >= threshold → primary model
+	IntentRoutingEnabled bool    `json:"intent_routing_enabled,omitempty"`
+	EmotionalWeight      float64 `json:"emotional_weight,omitempty"`
+	ComplexIntentWeight  float64 `json:"complex_intent_weight,omitempty"`
 }
 
 // SubTurnConfig configures the SubTurn execution system.

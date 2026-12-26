@@ -12,6 +12,7 @@ import (
 	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/routing"
 	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 )
 
@@ -337,11 +338,19 @@ func (al *AgentLoop) selectCandidates(
 	userMsg string,
 	history []providers.Message,
 ) (candidates []providers.FallbackCandidate, model string, usedLight bool) {
+	return al.selectCandidatesForInput(agent, routing.MessageInput{Text: userMsg}, history)
+}
+
+func (al *AgentLoop) selectCandidatesForInput(
+	agent *AgentInstance,
+	in routing.MessageInput,
+	history []providers.Message,
+) (candidates []providers.FallbackCandidate, model string, usedLight bool) {
 	if agent.Router == nil || len(agent.LightCandidates) == 0 {
 		return agent.Candidates, resolvedCandidateModel(agent.Candidates, agent.Model), false
 	}
 
-	_, usedLight, score := agent.Router.SelectModel(userMsg, history, agent.Model)
+	_, usedLight, score := agent.Router.SelectModelForInput(in, history, agent.Model)
 	if !usedLight {
 		logger.DebugCF("agent", "Model routing: primary model selected",
 			map[string]any{
@@ -479,8 +488,25 @@ func (al *AgentLoop) askSideQuestion(
 	}
 	messages = resolveMediaRefs(messages, al.mediaStore, maxMediaSize, currentTurnStart, imagePolicyFromConfig(al.cfg))
 
-	activeCandidates, activeModel, usedLight := al.selectCandidates(agent, question, messages)
+	currentTurn := currentTurnMessages(messages, currentTurnStart)
+	sideInput := buildRoutingMessageInput(question, media, promptReq.ReplyReference, currentTurn)
+	activeCandidates, activeModel, usedLight := al.selectCandidatesForInput(agent, sideInput, history)
 	selectedModelName := sideQuestionModelName(agent, usedLight)
+	if messagesContainCurrentTurnMediaTurn(currentTurn) {
+		if len(agent.ImageCandidates) > 0 {
+			imageModel := ""
+			if cfg := al.GetConfig(); cfg != nil {
+				imageModel = strings.TrimSpace(cfg.Agents.Defaults.ImageModel)
+			}
+			activeCandidates = append([]providers.FallbackCandidate(nil), agent.ImageCandidates...)
+			activeModel = resolvedCandidateModel(activeCandidates, imageModel)
+			selectedModelName = resolvedCandidateModelName(activeCandidates, imageModel)
+		} else if usedLight && len(agent.Candidates) > 0 {
+			activeCandidates = append([]providers.FallbackCandidate(nil), agent.Candidates...)
+			activeModel = resolvedCandidateModel(activeCandidates, agent.Model)
+			selectedModelName = resolvedCandidateModelName(activeCandidates, strings.TrimSpace(agent.Model))
+		}
+	}
 
 	llmOpts := map[string]any{
 		"max_tokens":       agent.MaxTokens,
