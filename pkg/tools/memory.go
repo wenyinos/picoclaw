@@ -163,6 +163,27 @@ func (t *MemoryTool) Parameters() map[string]any {
 				"type":        "number",
 				"description": "0..1 importance",
 			},
+			"event_at": map[string]any{
+				"type":        "string",
+				"description": "Optional event timestamp in ISO-8601 format (RFC3339, YYYY-MM-DD, or YYYY-MM)",
+			},
+			"event_start": map[string]any{
+				"type":        "string",
+				"description": "Optional event range start in ISO-8601 format (RFC3339, YYYY-MM-DD, or YYYY-MM)",
+			},
+			"event_end": map[string]any{
+				"type":        "string",
+				"description": "Optional event range end in ISO-8601 format (RFC3339, YYYY-MM-DD, or YYYY-MM)",
+			},
+			"event_time_precision": map[string]any{
+				"type":        "string",
+				"enum":        []string{"exact", "date", "approximate", "range", "narrative", "planned", "unknown"},
+				"description": "Optional event time precision",
+			},
+			"event_timezone": map[string]any{
+				"type":        "string",
+				"description": "Optional IANA timezone for interpreting date-only event times (e.g. Asia/Shanghai)",
+			},
 			"dry_run": map[string]any{
 				"type":        "boolean",
 				"description": "For action=forget: only report what would be removed",
@@ -265,31 +286,7 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 		if err != nil {
 			return ErrorResult(fmt.Sprintf("memory source unavailable: %v", err))
 		}
-		proposalTargetID := ""
-		if strings.TrimSpace(supersedesID) != "" {
-			if target, getErr := svc.Get(ctx, mc, supersedesID); getErr == nil && target.Layer == memstore.LayerBoundary {
-				proposalTargetID = supersedesID
-			}
-		}
-		if strings.EqualFold(strings.TrimSpace(layer), memstore.LayerBoundary) || proposalTargetID != "" {
-			plan, proposalErr := svc.ProposeBoundaryChange(ctx, mc, proposalTargetID, memstore.AddInput{
-				Text: text, Realm: realm, Layer: layer, Importance: importance,
-				Subject: subject, Predicate: predicate, Facet: facet, Value: value,
-				SupersedesID: supersedesID, EmotionalWeight: emotionalWeight, Valence: valence,
-				Audience: "private", SourceType: memstore.SourceInferred, EvidenceText: text,
-				SessionKey: mc.SessionKey, EvidenceRootType: "jsonl.tool_text",
-				OriginEventID: originID, OriginRevision: 1,
-				DomainID:    mc.DomainID,
-				Sensitivity: memstore.SensitivityForText(text),
-			})
-			if proposalErr != nil {
-				return ErrorResult(fmt.Sprintf("memory boundary proposal failed: %v", proposalErr))
-			}
-			return SilentResult(fmt.Sprintf(
-				"boundary change proposed (plan %s); approve it in the dashboard memory page.",
-				plan.PlanID))
-		}
-		res, err := svc.Add(ctx, mc, memstore.AddInput{
+		in := memstore.AddInput{
 			Text: text, Realm: realm, Layer: layer, Importance: importance,
 			Subject: subject, Predicate: predicate, Facet: facet, Value: value,
 			SupersedesID: supersedesID, EmotionalWeight: emotionalWeight, Valence: valence,
@@ -300,7 +297,26 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 			// the classifier can only raise protection, never lower it.
 			DomainID:    mc.DomainID,
 			Sensitivity: memstore.SensitivityForText(text),
-		})
+		}
+		if err := applyTemporalArgs(args, &in); err != nil {
+			return ErrorResult(fmt.Sprintf("memory invalid event time: %v", err))
+		}
+		proposalTargetID := ""
+		if strings.TrimSpace(supersedesID) != "" {
+			if target, getErr := svc.Get(ctx, mc, supersedesID); getErr == nil && target.Layer == memstore.LayerBoundary {
+				proposalTargetID = supersedesID
+			}
+		}
+		if strings.EqualFold(strings.TrimSpace(layer), memstore.LayerBoundary) || proposalTargetID != "" {
+			plan, proposalErr := svc.ProposeBoundaryChange(ctx, mc, proposalTargetID, in)
+			if proposalErr != nil {
+				return ErrorResult(fmt.Sprintf("memory boundary proposal failed: %v", proposalErr))
+			}
+			return SilentResult(fmt.Sprintf(
+				"boundary change proposed (plan %s); approve it in the dashboard memory page.",
+				plan.PlanID))
+		}
+		res, err := svc.Add(ctx, mc, in)
 		if err != nil {
 			return ErrorResult(fmt.Sprintf("memory add failed: %v", err))
 		}
@@ -414,15 +430,19 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 		if err != nil {
 			return ErrorResult(fmt.Sprintf("memory source unavailable: %v", err))
 		}
+		in := memstore.AddInput{
+			Text: text, Realm: realm, Layer: layer, Predicate: predicate, Facet: facet,
+			Value: value, SourceType: memstore.SourceInferred, EvidenceText: text,
+			SessionKey: mc.SessionKey, EvidenceRootType: "jsonl.tool_text",
+			OriginEventID: originID, OriginRevision: 1,
+		}
+		if err := applyTemporalArgs(args, &in); err != nil {
+			return ErrorResult(fmt.Sprintf("memory invalid event time: %v", err))
+		}
 		if target, getErr := svc.Get(ctx, mc, id); getErr == nil &&
 			(target.Layer == memstore.LayerBoundary ||
 				strings.EqualFold(strings.TrimSpace(layer), memstore.LayerBoundary)) {
-			plan, proposalErr := svc.ProposeBoundaryChange(ctx, mc, id, memstore.AddInput{
-				Text: text, Realm: realm, Layer: layer, Predicate: predicate, Facet: facet,
-				Value: value, SourceType: memstore.SourceInferred, EvidenceText: text,
-				SessionKey: mc.SessionKey, EvidenceRootType: "jsonl.tool_text",
-				OriginEventID: originID, OriginRevision: 1,
-			})
+			plan, proposalErr := svc.ProposeBoundaryChange(ctx, mc, id, in)
 			if proposalErr != nil {
 				return ErrorResult(fmt.Sprintf("memory boundary proposal failed: %v", proposalErr))
 			}
@@ -430,12 +450,7 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 				"boundary change proposed (plan %s); approve it in the dashboard memory page.",
 				plan.PlanID))
 		}
-		res, err := svc.Correct(ctx, mc, id, memstore.AddInput{
-			Text: text, Realm: realm, Layer: layer, Predicate: predicate, Facet: facet,
-			Value: value, SourceType: memstore.SourceInferred, EvidenceText: text,
-			SessionKey: mc.SessionKey, EvidenceRootType: "jsonl.tool_text",
-			OriginEventID: originID, OriginRevision: 1,
-		})
+		res, err := svc.Correct(ctx, mc, id, in)
 		if err != nil {
 			return ErrorResult(fmt.Sprintf("memory correct failed: %v", err))
 		}
@@ -613,6 +628,46 @@ func formatInspect(res *memstore.InspectResult) string {
 		fmt.Fprintf(&b, "clusters: %s\n", strings.Join(res.Clusters, ", "))
 	}
 	return b.String()
+}
+
+func applyTemporalArgs(args map[string]any, in *memstore.AddInput) error {
+	if raw, _ := args["event_timezone"].(string); strings.TrimSpace(raw) != "" {
+		in.EventTimezone = strings.TrimSpace(raw)
+	}
+	var inferredPrecision string
+	if raw, _ := args["event_at"].(string); strings.TrimSpace(raw) != "" {
+		ms, prec, err := memstore.ParseEventTimeISO(raw, in.EventTimezone)
+		if err != nil {
+			return fmt.Errorf("event_at: %w", err)
+		}
+		v := ms
+		in.EventAt = &v
+		inferredPrecision = prec
+	}
+	if raw, _ := args["event_start"].(string); strings.TrimSpace(raw) != "" {
+		ms, _, err := memstore.ParseEventTimeISO(raw, in.EventTimezone)
+		if err != nil {
+			return fmt.Errorf("event_start: %w", err)
+		}
+		v := ms
+		in.EventStart = &v
+	}
+	if raw, _ := args["event_end"].(string); strings.TrimSpace(raw) != "" {
+		ms, _, err := memstore.ParseEventTimeISO(raw, in.EventTimezone)
+		if err != nil {
+			return fmt.Errorf("event_end: %w", err)
+		}
+		v := ms
+		in.EventEnd = &v
+	}
+	if raw, _ := args["event_time_precision"].(string); strings.TrimSpace(raw) != "" {
+		in.EventTimePrecision = strings.TrimSpace(raw)
+	} else if inferredPrecision != "" {
+		in.EventTimePrecision = inferredPrecision
+	} else if in.EventStart != nil || in.EventEnd != nil {
+		in.EventTimePrecision = memstore.PrecisionRange
+	}
+	return nil
 }
 
 func derefInt(v *int64) int64 {

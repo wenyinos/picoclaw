@@ -146,8 +146,13 @@ type LLMCandidate struct {
 	// MilestoneKind is an optional controlled milestone type. When set, the
 	// candidate is forced to episodic + pending and never becomes active
 	// without owner review.
-	MilestoneKind string
-	MilestoneAt   *int64
+	MilestoneKind      string
+	MilestoneAt        *int64
+	EventAtISO         string
+	EventStartISO      string
+	EventEndISO        string
+	EventTimePrecision string
+	EventTimezone      string
 }
 
 // ExtractLLMTurnWithSource records the host-derived origin event and writes
@@ -185,7 +190,7 @@ func (s *Store) ExtractLLMTurnWithSource(
 	results := []AddResult{}
 	add := s.newExtractionAdder(ctx, source, text, &results, SourceLLMInferred, reviewRequired)
 	for _, candidate := range candidates {
-		in, ok := normalizeLLMCandidate(candidate, modelID, promptVersion)
+		in, ok := normalizeLLMCandidateAt(candidate, modelID, promptVersion, text, turnAt)
 		if !ok {
 			continue
 		}
@@ -199,11 +204,25 @@ func (s *Store) ExtractLLMTurnWithSource(
 	return results, nil
 }
 
-// normalizeLLMCandidate validates one model-proposed candidate. Layer is
+// normalizeLLMCandidate validates one model-proposed candidate without a
+// reference timestamp. Kept for callers/tests that do not pass turn context.
+func normalizeLLMCandidate(c LLMCandidate, modelID, promptVersion string) (AddInput, bool) {
+	return normalizeLLMCandidateAt(c, modelID, promptVersion, "", time.Time{})
+}
+
+// normalizeLLMCandidateAt validates one model-proposed candidate. Layer is
 // restricted to profile/episodic: persona, relationship, boundary and
 // procedural writes stay owner-only. Importance and confidence are clamped so
 // a model cannot claim certainty or criticality beyond the schema range.
-func normalizeLLMCandidate(c LLMCandidate, modelID, promptVersion string) (AddInput, bool) {
+// Optional ISO event times are deterministically parsed via ParseEventTimeISO;
+// invalid time fields are safely dropped instead of rejecting the candidate.
+// When no time was parsed for an episodic candidate, ParseRelativeTime is used
+// as a deterministic fallback.
+func normalizeLLMCandidateAt(
+	c LLMCandidate,
+	modelID, promptVersion, userText string,
+	turnAt time.Time,
+) (AddInput, bool) {
 	text := strings.TrimSpace(c.Text)
 	if text == "" {
 		return AddInput{}, false
@@ -234,6 +253,7 @@ func normalizeLLMCandidate(c LLMCandidate, modelID, promptVersion string) (AddIn
 		ModelID:       modelID,
 		PromptVersion: promptVersion,
 	}
+	applyCandidateEventTime(&in, c, userText, turnAt)
 	if kind != "" {
 		in.Layer = LayerEpisodic
 		in.Facet = FacetMilestone
@@ -251,6 +271,94 @@ func normalizeLLMCandidate(c LLMCandidate, modelID, promptVersion string) (AddIn
 		}
 	}
 	return in, true
+}
+
+func applyCandidateEventTime(in *AddInput, c LLMCandidate, userText string, turnAt time.Time) {
+	loc := time.UTC
+	if !turnAt.IsZero() && turnAt.Location() != nil {
+		loc = turnAt.Location()
+	}
+	if tz := strings.TrimSpace(c.EventTimezone); tz != "" {
+		if loaded, err := time.LoadLocation(tz); err == nil {
+			in.EventTimezone = tz
+			loc = loaded
+		}
+	}
+
+	var inferredPrecision string
+	if raw := strings.TrimSpace(c.EventAtISO); raw != "" {
+		if msVal, prec, err := ParseEventTimeISO(raw, in.EventTimezone); err == nil &&
+			msVal >= minValidEventTimeMs && msVal <= maxValidEventTimeMs {
+			v := msVal
+			in.EventAt = &v
+			inferredPrecision = prec
+		}
+	}
+	if raw := strings.TrimSpace(c.EventStartISO); raw != "" {
+		if msVal, _, err := ParseEventTimeISO(raw, in.EventTimezone); err == nil &&
+			msVal >= minValidEventTimeMs && msVal <= maxValidEventTimeMs {
+			v := msVal
+			in.EventStart = &v
+		}
+	}
+	if raw := strings.TrimSpace(c.EventEndISO); raw != "" {
+		if msVal, _, err := ParseEventTimeISO(raw, in.EventTimezone); err == nil &&
+			msVal >= minValidEventTimeMs && msVal <= maxValidEventTimeMs {
+			v := msVal
+			in.EventEnd = &v
+		}
+	}
+	if in.EventStart != nil && in.EventEnd != nil && *in.EventStart > *in.EventEnd {
+		in.EventStart = nil
+		in.EventEnd = nil
+	}
+	if inferredPrecision == "" && (in.EventStart != nil || in.EventEnd != nil) {
+		inferredPrecision = PrecisionRange
+	}
+
+	if prec := strings.TrimSpace(c.EventTimePrecision); prec != "" && isValidEventTimePrecision(prec) {
+		in.EventTimePrecision = prec
+	} else if inferredPrecision != "" {
+		in.EventTimePrecision = inferredPrecision
+	}
+
+	// Approximate/narrative precision must not store a fabricated single EventAt.
+	if (in.EventTimePrecision == PrecisionApproximate || in.EventTimePrecision == PrecisionNarrative) &&
+		in.EventAt != nil && in.EventStart == nil && in.EventEnd == nil {
+		in.EventAt = nil
+		if strings.TrimSpace(c.EventTimePrecision) == "" {
+			in.EventTimePrecision = ""
+		}
+	}
+
+	// Fallback to deterministic relative-time parsing for episodic memories.
+	if in.EventAt == nil && in.EventStart == nil && in.EventEnd == nil &&
+		in.Layer == LayerEpisodic && !turnAt.IsZero() {
+		var hint *TemporalHint
+		if strings.TrimSpace(userText) != "" {
+			hint = ParseRelativeTime(userText, turnAt, loc)
+		}
+		if hint == nil {
+			hint = ParseRelativeTime(in.Text, turnAt, loc)
+		}
+		if hint != nil {
+			if hint.EventAt != nil {
+				v := *hint.EventAt
+				in.EventAt = &v
+			}
+			if hint.ValidFrom != nil {
+				v := *hint.ValidFrom
+				in.ValidFrom = &v
+			}
+			if hint.ValidTo != nil {
+				v := *hint.ValidTo
+				in.ValidTo = &v
+			}
+			if in.EventTimePrecision == "" && isValidEventTimePrecision(hint.Precision) {
+				in.EventTimePrecision = hint.Precision
+			}
+		}
+	}
 }
 
 func clampUnit(v float64) float64 {

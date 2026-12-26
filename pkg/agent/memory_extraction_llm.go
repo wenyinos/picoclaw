@@ -55,7 +55,9 @@ func (al *AgentLoop) extractWithLLM(
 	}
 	callCtx, cancel := context.WithTimeout(ctx, extractionLLMTimeout)
 	defer cancel()
-	response, err := provider.Chat(callCtx, buildExtractionMessages(sourceText), nil, modelID, nil)
+	now := time.Now()
+	tz := defaultExtractionTimezone(now)
+	response, err := provider.Chat(callCtx, buildExtractionMessagesAt(sourceText, now, tz), nil, modelID, nil)
 	if err != nil {
 		return nil, modelID, fmt.Errorf("extraction chat: %w", err)
 	}
@@ -125,14 +127,49 @@ func (al *AgentLoop) extractionLLMProvider(agent *AgentInstance) (providers.LLMP
 	return nil, "", "", false
 }
 
-// buildExtractionMessages renders the extraction prompt. The rules mirror the
-// rule-based guard rails: only explicit user statements about durable facts,
-// no role-play, no secrets, and a strict JSON contract.
+// defaultExtractionTimezone returns a stable IANA timezone name for prompts.
+func defaultExtractionTimezone(t time.Time) string {
+	if loc := t.Location(); loc != nil {
+		if name := loc.String(); name != "" && name != "Local" {
+			return name
+		}
+	}
+	return "UTC"
+}
+
+// buildExtractionMessages renders the extraction prompt using current UTC time
+// as reference. Kept for compatibility with callers/tests without a clock.
 func buildExtractionMessages(text string) []providers.Message {
-	system := `You extract durable memories from one user message for a personal AI companion's long-term memory.
+	return buildExtractionMessagesAt(text, time.Now().UTC(), "UTC")
+}
+
+// buildExtractionMessagesAt renders the extraction prompt with an explicit
+// reference timestamp and IANA timezone. The rules mirror the rule-based guard
+// rails: only explicit user statements about durable facts, no role-play, no
+// secrets, and a strict JSON contract including ISO-8601 event times.
+func buildExtractionMessagesAt(text string, refTime time.Time, tz string) []providers.Message {
+	if refTime.IsZero() {
+		refTime = time.Now().UTC()
+	}
+	tz = strings.TrimSpace(tz)
+	if tz == "" {
+		tz = defaultExtractionTimezone(refTime)
+	}
+	loc := time.UTC
+	if loaded, err := time.LoadLocation(tz); err == nil {
+		loc = loaded
+	} else {
+		tz = "UTC"
+	}
+	refISO := refTime.In(loc).Format(time.RFC3339)
+
+	//nolint:golines // prompt template stays readable verbatim
+	system := fmt.Sprintf(`You extract durable memories from one user message for a personal AI companion's long-term memory.
 
 Return ONLY a JSON object with this exact shape:
-{"candidates":[{"text":"...","subject":"user|ai","predicate":"...","facet":"...","layer":"profile|episodic","importance":0.0,"confidence":0.0,"milestone_kind":"first_meet|first_deep_talk|first_help|first_conflict_repair|anniversary","milestone_at":0}],"mood_concern":"none|low|high","user_valence":0.0,"user_arousal":0.0}
+{"candidates":[{"text":"...","subject":"user|ai","predicate":"...","facet":"...","layer":"profile|episodic","importance":0.0,"confidence":0.0,"milestone_kind":"first_meet|first_deep_talk|first_help|first_conflict_repair|anniversary","milestone_at":0,"event_at_iso":"","event_start_iso":"","event_end_iso":"","event_time_precision":"","event_timezone":""}],"mood_concern":"none|low|high","user_valence":0.0,"user_arousal":0.0}
+
+Reference time: %s (timezone: %s)
 
 Rules:
 - Only extract facts the user explicitly states about themselves, preferences, relationships, plans, or important dated events.
@@ -141,11 +178,14 @@ Rules:
 - Do not extract small talk, temporary moods, or one-off reactions as candidates.
 - layer must be "profile" (stable facts/preferences) or "episodic" (dated events/experiences).
 - importance and confidence are numbers in [0,1].
+- event_at_iso, event_start_iso, event_end_iso: optional ISO-8601 strings (RFC3339, YYYY-MM-DD, or YYYY-MM) resolved relative to Reference time ONLY when the user explicitly mentions an event date or time range. Leave empty when no date is stated; never invent or fabricate dates.
+- event_time_precision: optional one of "exact", "date", "approximate", "range", "narrative", "planned", "unknown". For approximate or narrative phrases, prefer event_start_iso/event_end_iso rather than a fabricated single event_at_iso.
+- event_timezone: optional IANA timezone name (e.g. %s) when known; leave empty otherwise.
 - At most 5 candidates. If nothing is worth remembering, return {"candidates":[],"mood_concern":"none","user_valence":0,"user_arousal":0}.
 - mood_concern: "low" or "high" only when the message clearly signals the user is upset, distressed or unusually low; otherwise "none". Do not explain the mood.
 - milestone_kind is optional. Use it only when the user explicitly describes a first or shared experience (first meeting, first late-night talk, first time asking for help, first reconciliation, anniversary). Set layer to "episodic" for that candidate. Never invent a milestone.
 - milestone_at is optional Unix milliseconds for that experience; use 0 when unknown.
-- user_valence is the user's expressed emotion in [-1,1] (negative to positive); user_arousal is intensity in [0,1]. Use 0 when unsure. Do not infer personality or judge the user.`
+- user_valence is the user's expressed emotion in [-1,1] (negative to positive); user_arousal is intensity in [0,1]. Use 0 when unsure. Do not infer personality or judge the user.`, refISO, tz, tz)
 	return []providers.Message{
 		{Role: "system", Content: system},
 		{Role: "user", Content: "Extract memories from this message:\n\n" + text},
@@ -164,15 +204,20 @@ func parseLLMExtractionResponse(content string) (*llmExtractionResult, error) {
 	}
 	var envelope struct {
 		Candidates []struct {
-			Text          string        `json:"text"`
-			Subject       string        `json:"subject"`
-			Predicate     string        `json:"predicate"`
-			Facet         string        `json:"facet"`
-			Layer         string        `json:"layer"`
-			Importance    float64       `json:"importance"`
-			Confidence    float64       `json:"confidence"`
-			MilestoneKind string        `json:"milestone_kind"`
-			MilestoneAt   flexibleFloat `json:"milestone_at"`
+			Text               string        `json:"text"`
+			Subject            string        `json:"subject"`
+			Predicate          string        `json:"predicate"`
+			Facet              string        `json:"facet"`
+			Layer              string        `json:"layer"`
+			Importance         float64       `json:"importance"`
+			Confidence         float64       `json:"confidence"`
+			MilestoneKind      string        `json:"milestone_kind"`
+			MilestoneAt        flexibleFloat `json:"milestone_at"`
+			EventAtISO         string        `json:"event_at_iso"`
+			EventStartISO      string        `json:"event_start_iso"`
+			EventEndISO        string        `json:"event_end_iso"`
+			EventTimePrecision string        `json:"event_time_precision"`
+			EventTimezone      string        `json:"event_timezone"`
 		} `json:"candidates"`
 		MoodConcern string        `json:"mood_concern"`
 		UserValence flexibleFloat `json:"user_valence"`
@@ -193,15 +238,20 @@ func parseLLMExtractionResponse(content string) (*llmExtractionResult, error) {
 			milestoneAt = &v
 		}
 		result.Candidates = append(result.Candidates, memstore.LLMCandidate{
-			Text:          strings.TrimSpace(c.Text),
-			Subject:       strings.TrimSpace(c.Subject),
-			Predicate:     strings.TrimSpace(c.Predicate),
-			Facet:         strings.TrimSpace(c.Facet),
-			Layer:         strings.TrimSpace(c.Layer),
-			Importance:    c.Importance,
-			Confidence:    c.Confidence,
-			MilestoneKind: strings.TrimSpace(c.MilestoneKind),
-			MilestoneAt:   milestoneAt,
+			Text:               strings.TrimSpace(c.Text),
+			Subject:            strings.TrimSpace(c.Subject),
+			Predicate:          strings.TrimSpace(c.Predicate),
+			Facet:              strings.TrimSpace(c.Facet),
+			Layer:              strings.TrimSpace(c.Layer),
+			Importance:         c.Importance,
+			Confidence:         c.Confidence,
+			MilestoneKind:      strings.TrimSpace(c.MilestoneKind),
+			MilestoneAt:        milestoneAt,
+			EventAtISO:         strings.TrimSpace(c.EventAtISO),
+			EventStartISO:      strings.TrimSpace(c.EventStartISO),
+			EventEndISO:        strings.TrimSpace(c.EventEndISO),
+			EventTimePrecision: strings.TrimSpace(c.EventTimePrecision),
+			EventTimezone:      strings.TrimSpace(c.EventTimezone),
 		})
 	}
 	result.Candidates = trimCandidates(result.Candidates)

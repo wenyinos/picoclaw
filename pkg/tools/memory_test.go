@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/memstore"
 	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
@@ -325,5 +326,58 @@ func TestMemoryToolBackupActions(t *testing.T) {
 	})
 	if !res.IsError || !strings.Contains(res.ForLLM, "dashboard") {
 		t.Fatalf("model restore must require owner confirmation: %s", res.ForLLM)
+	}
+}
+
+func TestMemoryToolTemporalArgs(t *testing.T) {
+	workspace := t.TempDir()
+	tool := NewMemoryTool(workspace, "memory/memory.db", false)
+	privateCtx := toolshared.WithToolChatKind(
+		toolshared.WithToolContext(context.Background(), "pico", "chat1"), "private")
+
+	addArgs := map[string]any{
+		"action":               "add",
+		"text":                 "下个月去上海出差",
+		"layer":                memstore.LayerEpisodic,
+		"event_at":             "2026-12-10",
+		"event_timezone":       "Asia/Shanghai",
+		"event_time_precision": memstore.PrecisionPlanned,
+	}
+	if err := validateToolArgs(tool.Parameters(), addArgs); err != nil {
+		t.Fatalf("validateToolArgs(add): %v", err)
+	}
+	res := tool.Execute(privateCtx, addArgs)
+	if res.IsError {
+		t.Fatalf("add with event_at failed: %s", res.ForLLM)
+	}
+
+	store, err := memstore.OpenForWorkspace(workspace, memstore.Config{Enabled: true, DBPath: "memory/memory.db"})
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	entries, err := store.SearchEntries(context.Background(), memstore.SearchOptions{
+		Query: "上海出差", DomainID: memstore.DomainLegacyUnassigned, Channel: "pico", Limit: 5,
+	})
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("search entries = %d, err = %v", len(entries), err)
+	}
+	e := entries[0]
+	shLoc, _ := time.LoadLocation("Asia/Shanghai")
+	wantMs := time.Date(2026, 12, 10, 0, 0, 0, 0, shLoc).UnixMilli()
+	if e.EventAt == nil || *e.EventAt != wantMs {
+		t.Fatalf("event_at = %+v, want %d", e.EventAt, wantMs)
+	}
+	if e.EventTimezone != "Asia/Shanghai" || e.EventTimePrecision != memstore.PrecisionPlanned {
+		t.Fatalf("tz/precision = %q/%q", e.EventTimezone, e.EventTimePrecision)
+	}
+
+	badArgs := map[string]any{
+		"action":   "add",
+		"text":     "非法时间测试",
+		"layer":    memstore.LayerEpisodic,
+		"event_at": "not-an-iso-date",
+	}
+	if badRes := tool.Execute(privateCtx, badArgs); !badRes.IsError {
+		t.Fatalf("expected error for invalid event_at, got %s", badRes.ForLLM)
 	}
 }

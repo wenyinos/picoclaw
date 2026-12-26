@@ -51,11 +51,73 @@ func prepareAddInput(in *AddInput) error {
 		in.EventTimePrecision = PrecisionUnknown
 	}
 	if in.EventTimeSource == "" {
-		if in.SourceType == SourceInferred {
+		if in.SourceType == SourceInferred || in.SourceType == SourceLLMInferred {
 			in.EventTimeSource = "model_inferred"
 		} else {
 			in.EventTimeSource = "user_stated"
 		}
+	}
+	if err := validateTemporalInput(in); err != nil {
+		return err
+	}
+	return nil
+}
+
+var (
+	minValidEventTimeMs = time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
+	maxValidEventTimeMs = time.Date(2200, 1, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
+)
+
+func isValidEventTimePrecision(p string) bool {
+	switch p {
+	case PrecisionExact, PrecisionDate, PrecisionApproximate,
+		PrecisionRange, PrecisionNarrative, PrecisionPlanned, PrecisionUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+func validateTemporalInput(in *AddInput) error {
+	if !isValidEventTimePrecision(in.EventTimePrecision) {
+		return fmt.Errorf("memstore: invalid event_time_precision %q", in.EventTimePrecision)
+	}
+	if in.EventTimezone != "" {
+		if _, err := time.LoadLocation(in.EventTimezone); err != nil {
+			return fmt.Errorf("memstore: invalid event_timezone %q: %w", in.EventTimezone, err)
+		}
+	}
+	checkMsRange := func(name string, v *int64) error {
+		if v == nil {
+			return nil
+		}
+		if *v < minValidEventTimeMs || *v > maxValidEventTimeMs {
+			return fmt.Errorf("memstore: %s=%d out of valid millisecond range [%d, %d]",
+				name, *v, minValidEventTimeMs, maxValidEventTimeMs)
+		}
+		return nil
+	}
+	if err := checkMsRange("event_at", in.EventAt); err != nil {
+		return err
+	}
+	if err := checkMsRange("event_start", in.EventStart); err != nil {
+		return err
+	}
+	if err := checkMsRange("event_end", in.EventEnd); err != nil {
+		return err
+	}
+	if in.EventStart != nil && in.EventEnd != nil && *in.EventStart > *in.EventEnd {
+		return fmt.Errorf("memstore: event_start (%d) must be <= event_end (%d)", *in.EventStart, *in.EventEnd)
+	}
+	if in.ValidFrom != nil && in.ValidTo != nil && *in.ValidFrom > *in.ValidTo {
+		return fmt.Errorf("memstore: valid_from (%d) must be <= valid_to (%d)", *in.ValidFrom, *in.ValidTo)
+	}
+	if (in.EventTimePrecision == PrecisionApproximate || in.EventTimePrecision == PrecisionNarrative) &&
+		in.EventAt != nil && in.EventStart == nil && in.EventEnd == nil {
+		return fmt.Errorf(
+			"memstore: %s precision cannot use a single event_at without event_start/event_end",
+			in.EventTimePrecision,
+		)
 	}
 	return nil
 }

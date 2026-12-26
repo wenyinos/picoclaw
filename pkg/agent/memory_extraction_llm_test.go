@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/memstore"
@@ -241,5 +242,43 @@ func TestExtractWithLLM_EgressDeniedBeforeProviderCall(t *testing.T) {
 	}
 	if counting.calls != 0 {
 		t.Fatalf("extractWithLLM reached provider %d times, want 0", counting.calls)
+	}
+}
+
+func TestBuildExtractionMessagesAt_InjectsReferenceTimeAndTimezone(t *testing.T) {
+	ref := time.Date(2026, 11, 4, 10, 30, 0, 0, time.UTC)
+	msgs := buildExtractionMessagesAt("我下周五出差", ref, "Asia/Shanghai")
+	if len(msgs) != 2 {
+		t.Fatalf("messages = %d, want 2", len(msgs))
+	}
+	sys := msgs[0].Content
+	if !strings.Contains(sys, "2026-11-04T18:30:00+08:00") {
+		t.Fatalf("system prompt missing localized reference time: %s", sys)
+	}
+	if !strings.Contains(sys, "Asia/Shanghai") {
+		t.Fatalf("system prompt missing timezone: %s", sys)
+	}
+	for _, field := range []string{"event_at_iso", "event_start_iso", "event_end_iso", "event_time_precision", "event_timezone"} {
+		if !strings.Contains(sys, field) {
+			t.Fatalf("system prompt missing field %q", field)
+		}
+	}
+}
+
+func TestParseLLMExtractionResponse_EventTimeISOFields(t *testing.T) {
+	raw := `{"candidates":[{"text":"用户去杭州出差","layer":"episodic","importance":0.8,"confidence":0.9,"event_at_iso":"2026-11-05","event_start_iso":"2026-11-05","event_end_iso":"2026-11-08","event_time_precision":"range","event_timezone":"Asia/Shanghai"}],"mood_concern":"none"}`
+	res, err := parseLLMExtractionResponse(raw)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if len(res.Candidates) != 1 {
+		t.Fatalf("candidates = %d, want 1", len(res.Candidates))
+	}
+	c := res.Candidates[0]
+	if c.EventAtISO != "2026-11-05" || c.EventStartISO != "2026-11-05" || c.EventEndISO != "2026-11-08" {
+		t.Fatalf("iso fields = %+v", c)
+	}
+	if c.EventTimePrecision != "range" || c.EventTimezone != "Asia/Shanghai" {
+		t.Fatalf("precision/tz = %q/%q", c.EventTimePrecision, c.EventTimezone)
 	}
 }
