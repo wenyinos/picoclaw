@@ -1,7 +1,9 @@
 package config
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -16,7 +18,11 @@ func NewConfigCommand() *cobra.Command {
 		Short: "Manage configuration",
 	}
 
-	cmd.AddCommand(newResetCommand())
+	cmd.AddCommand(
+		newResetCommand(),
+		newValidateCommand(),
+		newShowCommand(),
+	)
 	return cmd
 }
 
@@ -53,5 +59,75 @@ func newResetCommand() *cobra.Command {
 	cmd.Flags().BoolVarP(&force, "force", "f", false,
 		"Skip confirmation prompt")
 
+	return cmd
+}
+
+func newValidateCommand() *cobra.Command {
+	var configPath string
+
+	cmd := &cobra.Command{
+		Use:   "validate",
+		Short: "Validate configuration syntax and semantics",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			path := strings.TrimSpace(configPath)
+			if path == "" {
+				path = internal.GetConfigPath()
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				return fmt.Errorf("read config %s: %w", path, err)
+			}
+			if err := config.ValidateConfigJSON(raw); err != nil {
+				return fmt.Errorf("config schema validation failed: %w", err)
+			}
+			cfg, err := config.LoadConfig(path)
+			if err != nil {
+				return fmt.Errorf("load config %s: %w", path, err)
+			}
+			if errs := config.ValidateAll(cfg); len(errs) > 0 {
+				var b strings.Builder
+				b.WriteString("config semantic validation failed:\n")
+				for _, msg := range errs {
+					fmt.Fprintf(&b, "  - %s\n", msg)
+				}
+				return fmt.Errorf("%s", strings.TrimRight(b.String(), "\n"))
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "Configuration is valid: %s\n", path)
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&configPath, "path", "", "Path to config.json (defaults to active config path)")
+	return cmd
+}
+
+func newShowCommand() *cobra.Command {
+	var configPath string
+
+	cmd := &cobra.Command{
+		Use:   "show",
+		Short: "Show effective configuration as redacted JSON",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			path := strings.TrimSpace(configPath)
+			if path == "" {
+				path = internal.GetConfigPath()
+			}
+			cfg, err := config.LoadConfig(path)
+			if err != nil {
+				return fmt.Errorf("load config %s: %w", path, err)
+			}
+			// SecureString/SecureStrings/Channel MarshalJSON redact secrets automatically.
+			enc := json.NewEncoder(cmd.OutOrStdout())
+			enc.SetIndent("", "  ")
+			if err := enc.Encode(cfg); err != nil {
+				return fmt.Errorf("encode config: %w", err)
+			}
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&configPath, "path", "", "Path to config.json (defaults to active config path)")
 	return cmd
 }

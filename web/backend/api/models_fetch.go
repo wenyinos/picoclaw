@@ -565,7 +565,7 @@ func (h *Handler) handleTestInlineModel(w http.ResponseWriter, r *http.Request) 
 
 	// Perform a real network probe
 	start := time.Now()
-	available := probeModelConnectivity(m)
+	available := providers.ProbeModelConfig(r.Context(), m)
 	latency := time.Since(start).Milliseconds()
 
 	result := map[string]any{
@@ -585,24 +585,5 @@ func (h *Handler) handleTestInlineModel(w http.ResponseWriter, r *http.Request) 
 
 // probeModelConnectivity performs a real network probe to verify model endpoint reachability.
 func probeModelConnectivity(m *config.ModelConfig) bool {
-	apiBase := modelProbeAPIBase(m)
-	protocol, modelID := splitModel(m)
-
-	switch protocol {
-	case "ollama":
-		return probeOllamaModel(apiBase, modelID)
-	case "vllm", "lmstudio", "gpt4free":
-		return probeOpenAICompatibleModel(apiBase, modelID, m.APIKey())
-	case "claude-cli":
-		return probeCommandAvailable("claude")
-	case "codex-cli":
-		return probeCommandAvailable("codex")
-	default:
-		// For remote providers (OpenAI, Anthropic, Gemini, DeepSeek, etc.),
-		// make a real GET /models request to verify connectivity and credentials.
-		if apiBase != "" {
-			return probeOpenAICompatibleModel(apiBase, modelID, m.APIKey())
-		}
-		return false
-	}
+	return providers.ProbeModelConfig(context.Background(), m)
 }

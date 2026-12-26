@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/sipeed/picoclaw/cmd/picoclaw/internal"
+	"github.com/sipeed/picoclaw/pkg/agent"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/evolution"
 	sessionmem "github.com/sipeed/picoclaw/pkg/memory"
@@ -77,6 +78,8 @@ func NewMemoryCommand() *cobra.Command {
 		newRenderCommand(),
 		newTimelineCommand(),
 		newSuggestClustersCommand(),
+		newBackfillEmbeddingsCommand(),
+		newSearchCommand(),
 	)
 	return cmd
 }
@@ -1063,5 +1066,57 @@ func newSuggestClustersCommand() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&domainID, "domain", "", "domain id to scan")
 	cmd.Flags().IntVar(&minMembers, "min-members", 3, "minimum unclustered entries per suggested cluster")
+	return cmd
+}
+
+func newBackfillEmbeddingsCommand() *cobra.Command {
+	var maxBatches int
+	cmd := &cobra.Command{
+		Use:   "backfill-embeddings",
+		Short: "Backfill semantic embedding vectors for pending memory entries",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := internal.LoadConfig()
+			if err != nil {
+				return err
+			}
+			report, err := agent.BackfillEmbeddingVectors(cmd.Context(), cfg, maxBatches)
+			if err != nil {
+				return err
+			}
+			return encodeJSON(cmd, report)
+		},
+	}
+	cmd.Flags().IntVar(&maxBatches, "max-batches", 0, "maximum batches to index (0 = all pending entries)")
+	return cmd
+}
+
+func newSearchCommand() *cobra.Command {
+	var limit int
+	var domainID string
+	cmd := &cobra.Command{
+		Use:   "search <query>",
+		Short: "Search active long-term memory entries",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			store, _, err := openStore()
+			if err != nil {
+				return err
+			}
+			defer store.Close()
+			entries, err := store.Search(cmd.Context(), memstore.SearchOptions{
+				Query:     args[0],
+				Limit:     limit,
+				DomainID:  domainID,
+				AllLayers: true,
+			})
+			if err != nil {
+				return err
+			}
+			return encodeJSON(cmd, entries)
+		},
+	}
+	cmd.Flags().IntVar(&limit, "limit", 20, "maximum entries to return")
+	cmd.Flags().StringVar(&domainID, "domain", "", "filter by domain id")
 	return cmd
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/sipeed/picoclaw/cmd/picoclaw/internal"
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
 // LocalModel is a special model name that indicates that the model is local and with or without api_key.
@@ -58,7 +59,11 @@ Note: 'local-model' is a special value for using a local VLLM server
 		},
 	}
 
-	cmd.AddCommand(newAddCommand())
+	cmd.AddCommand(
+		newAddCommand(),
+		newTestCommand(),
+		newRemoveCommand(),
+	)
 
 	return cmd
 }
@@ -138,4 +143,86 @@ func formatModelName(name string) string {
 		return "(none)"
 	}
 	return name
+}
+
+func newTestCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "test <name>",
+		Short: "Probe connectivity for a configured model",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, err := config.LoadConfig(internal.GetConfigPath())
+			if err != nil {
+				return fmt.Errorf("failed to load config: %w", err)
+			}
+			name := args[0]
+			res := providers.ProbeModel(cmd.Context(), cfg, name)
+			if res.Success {
+				fmt.Fprintf(cmd.OutOrStdout(), "[OK] %s (%s, %dms)\n", name, res.Status, res.LatencyMS)
+				return nil
+			}
+			return fmt.Errorf("model probe failed for %q (%s): %s", name, res.Status, res.Error)
+		},
+	}
+}
+
+func newRemoveCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "remove <name>",
+		Short: "Remove a model from model_list and clean default/fallback references",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			name := args[0]
+			configPath := internal.GetConfigPath()
+			found := false
+			if err := config.UpdateConfig(cmd.Context(), configPath, func(latest *config.Config) error {
+				kept := make([]*config.ModelConfig, 0, len(latest.ModelList))
+				for _, m := range latest.ModelList {
+					if m != nil && m.ModelName == name {
+						found = true
+						continue
+					}
+					kept = append(kept, m)
+				}
+				if !found {
+					return fmt.Errorf("model %q not found in model_list", name)
+				}
+				latest.ModelList = kept
+				if latest.Agents.Defaults.ModelName == name {
+					latest.Agents.Defaults.ModelName = ""
+				}
+				latest.Agents.Defaults.ModelFallbacks = filterStringSlice(latest.Agents.Defaults.ModelFallbacks, name)
+				for i := range latest.Agents.List {
+					if latest.Agents.List[i].Model != nil {
+						if latest.Agents.List[i].Model.Primary == name {
+							latest.Agents.List[i].Model.Primary = ""
+						}
+						latest.Agents.List[i].Model.Fallbacks = filterStringSlice(
+							latest.Agents.List[i].Model.Fallbacks,
+							name,
+						)
+					}
+				}
+				return nil
+			}); err != nil {
+				return fmt.Errorf("failed to remove model: %w", err)
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "Removed model %q.\n", name)
+			return nil
+		},
+	}
+}
+
+func filterStringSlice(items []string, exclude string) []string {
+	if len(items) == 0 {
+		return items
+	}
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		if item == exclude {
+			continue
+		}
+		out = append(out, item)
+	}
+	return out
 }
