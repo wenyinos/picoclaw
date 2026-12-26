@@ -2,6 +2,10 @@
 
 PicoClaw keeps the global voice-synthesis page and per-channel voice authorization, and corrects Telegram delivery: MP3 output from `send_tts` is sent as a native voice note without transcoding. Voice remains explicit: enabling a channel does not convert every assistant reply into audio; the model invokes `send_tts`.
 
+## 1.3.5 Providers
+
+1.3.5 adds **Whisper** and **OpenAI TTS** provider support alongside the existing MiMo and Voice Studio profiles. No SILK outbound encoding is included; QQ continues sending MP3 (`file_type=3`) and Weixin sends MP3 as a file attachment.
+
 ## Configure a provider
 
 Open **Voice** in the dashboard. Each provider keeps an independent profile, but only one is active at a time.

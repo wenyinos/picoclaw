@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '1.3.1',
+    value: '1.3.5',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -35,30 +35,30 @@ const releaseHighlights = [
   {
     number: '01',
     titleId: 'release.backup-verified.title',
-    title: 'DeepSeek image search',
+    title: 'Provider & Multimodal',
     bodyId: 'release.backup-verified.body',
-    body: 'send_image gains DeepSeek text_to_image and image_to_image through the existing tools.web.deepseek_search settings. The image argument accepts a public URL, media:// reference or workspace path; local images are submitted as Base64. Reverse image search uses DeepSeek only.',
+    body: 'Anthropic native streaming and prompt caching, Gemini cache token usage, persistent streaming cooldowns, non-UTF-8 web_fetch decoding, OOXML read_office tool, and Whisper/OpenAI TTS providers.',
   },
   {
     number: '02',
     titleId: 'release.full-migration.title',
-    title: 'Unified quoted messages',
+    title: 'Memory & Governance',
     bodyId: 'release.full-migration.body',
-    body: 'QQ native, WeCom AI Bot, Weixin, WhatsApp Native, Telegram, Discord and Feishu attach a one-level quoted-message snapshot to the current turn. Quoted text and author enter a command-safe <im_reply_to> prompt block; quoted images are downloaded and processed through the normal image limits.',
+    body: 'Ledger HMAC key rotation (ledger_keys) and cross-backup origin retractions, /incognito ephemeral sessions, persistent MemoryUseManifest, event-time extraction, topic suggestions/timeline, preference proposals, and summary_enabled/allow_tool_forwarding guards.',
   },
   {
     number: '03',
     titleId: 'release.restore-safety.title',
-    title: 'Images read, files summarized',
+    title: 'Ops, Observability & Pico Web',
     bodyId: 'release.restore-safety.body',
-    body: 'Quoted images are downloaded into MediaStore and follow the current message image pipeline. Quoted files, audio and video stay type/name summaries and are not downloaded. Quoted content never participates in command, approval, question-answer or batch-input decisions.',
+    body: 'Persistent todo store, cron gronx/tz validation and run history, outbox backoff and /outbox CLI, standalone usage ledger and budget breaker, dynamic /ready and Gateway SSE, updater rollback, backup upload/download, and Pico Web approval cards/non-image uploads/session actions.',
   },
   {
     number: '04',
     titleId: 'release.backup-policy.title',
-    title: 'Same schema, no new deps',
+    title: 'Proactive Care & Routing',
     bodyId: 'release.backup-policy.body',
-    body: 'Memory schema v4 and config schema v3 are unchanged; existing config.json loads directly, no migration or new JSON config fields are required. Slack, OneBot, Matrix, DingTalk, WeCom App, Email and LINE quoted-message support remains in the follow-up plan.',
+    body: 'Quiet hours, commitment proposals, anniversary scans, multi-target private proactive recall, IdentityLinks and /whoami, 4-channel MediaResultSender, multimodal routing fixes, and opt-in intent weights. Memory schema v4 and config schema v3 unchanged; 0 new dependencies.',
   },
 ];
 
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 1.3.1: DeepSeek image search and reverse image search in send_image, unified quoted-message context across QQ native, WeCom AI Bot, Weixin, WhatsApp Native, Telegram, Discord and Feishu, quoted images read and files summarized. Schema v4 and config schema v3 unchanged."
+      description="PicoClaw 1.3.5: Phase 1–6 release covering Anthropic native streaming/cache, Gemini cache usage, read_office, Whisper/OpenAI TTS, ledger key rotation, /incognito, MemoryUseManifest, persistent todo, cron gronx/tz/history, usage budget ledger, Pico Web approval cards and uploads, quiet hours and opt-in intent routing. Schema v4 and config schema v3 unchanged, 0 new dependencies."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v1.3.1 · Current stable</Translate>
+            <Translate id="homepage.badge">v1.3.5 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,16 +251,14 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 1.3.1</Translate>
+                <Translate id="release.title">New in 1.3.5</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  1.3.1 adds DeepSeek image search/reverse image search and unified quoted-message context; 1.3.0 completed Wave 1: per-channel DM pairing, DirectOnly
-                  command scopes, safer tool approvals with Telegram/Feishu/QQ
-                  native buttons, pre-trigger group history, WeCom isolation,
-                  concurrency audit fixes, WebP/BMP decoding and image-prompt
-                  previews. Memory schema v4 and config schema v3 are unchanged;
-                  no migration is required.
+                  1.3.5 ships Phases 1–6: provider streaming and caching, read_office and Whisper/OpenAI TTS,
+                  memory ledger rotation and /incognito sessions, persistent todo and cron history,
+                  standalone usage budgets, Pico Web approval cards and uploads, quiet hours, and opt-in intent routing.
+                  Memory schema v4 and config schema v3 are unchanged; no migration and 0 new dependencies.
                 </Translate>
               </p>
             </div>
@@ -367,7 +365,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 1.3.1 release. The upstream project is sipeed/picoclaw.
+                the 1.3.5 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

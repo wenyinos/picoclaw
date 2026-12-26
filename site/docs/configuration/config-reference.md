@@ -13,6 +13,16 @@ For day-to-day model management, Web UI is recommended. Use manual JSON editing 
 
 ![Web UI Model Setup](/img/providers/webuimodel.png)
 
+## New optional sections in 1.3.5
+
+Config schema remains **`"version": 3`**; existing `config.json` files load directly. 1.3.5 adds optional configuration support for:
+
+- **`read_office` tool** — OOXML document reader under `tools`.
+- **Whisper / OpenAI TTS providers** — selectable providers under `voice`.
+- **Quiet hours** — quiet-window deferral for `heartbeat` and proactive outreach.
+- **`UsageBudgetConfig`** — standalone token usage ledger and budget breaker thresholds.
+- **Optional intent routing weights** — opt-in intent weights for routing (disabled by default).
+
 ```json
 {
   "version": 3,

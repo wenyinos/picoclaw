@@ -7,6 +7,11 @@ title: Scheduled Tasks & Cron Jobs
 
 PicoClaw stores scheduled jobs in the current workspace and can run them either as agent turns, direct deliveries, or shell commands.
 
+## 1.3.5 Enhancements
+
+- **`gronx` & timezone validation** — cron expressions are validated with `gronx` and honor explicit timezone (`tz`) settings.
+- **`run_now` & run history** — trigger scheduled jobs on demand with `run_now` and inspect persisted run history.
+
 ## Schedule Types
 
 The cron tool supports three schedule forms:

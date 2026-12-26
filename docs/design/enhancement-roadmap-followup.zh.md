@@ -1,14 +1,14 @@
 # PicoClaw 增强路线图与综合实施计划（Phase 1 → Phase 6）
 
-> 文档状态：Wave 1（1.0–1.4）已全部完成并随 `v1.3.0` 发布（PR CI `51707906606` 6/6 与 build CI `51707863244` 2/2 全绿）；`v1.3.1` 已交付 DeepSeek 图片搜索/以图搜图与 IM 统一引用消息；2026-12-26 完成全仓源码深度核实并整合 **Wave 2、Wave 3、Wave 4.1–4.2 及全部 5 项剩余记忆系统**为 **Phase 1 → Phase 6 综合实施计划**（已纳入主人拍板的架构决策 **1B** 与 **2A**）
-> 代码基线：`v1.3.1`（含 `v1.3.0` Wave 1 提交与 `v1.3.1` 图片搜索/引用消息提交）
+> 文档状态：Wave 1（1.0–1.4）已随 `v1.3.0` 发布；`v1.3.1` 已交付 DeepSeek 图片搜索/以图搜图与 IM 统一引用消息；**Phase 1 → Phase 6 全部 14 个子项已于 `v1.3.5` 完成并经 GitHub Actions CI 全绿验收（PR CI `51950761571` 6/6、`build` `51950761153`、`Deploy Pages` `51948965326`）**；Wave 4.3 长期扩展池仍按需单独立项
+> 代码基线：`v1.3.5`（基于 `v1.3.1` `81d9795b` → `957b6645`）
 > Schema 约束：主库 `memory.db` 保持 Schema v4、配置保持 Schema v3（无迁移链）；仅允许两处主库外独立存储扩展（Phase 2C 独立遗忘账本 `forget-ledger.db` 多密钥环/撤回表、Phase 5A 独立 `token-usage.db`）
 > 关联文档：[code-audit-remediation-followup.zh.md](./code-audit-remediation-followup.zh.md)、[im-reply-reference-followup.zh.md](./im-reply-reference-followup.zh.md)、[memory-system-completeness-remediation-plan.zh.md](./memory-system-completeness-remediation-plan.zh.md)
 > 适用对象：开发、评审与发布人员
 
 ## 0. 结论、全局硬约束与已拍板架构决策
 
-Wave 1（1.0–1.4）已全部交付；**本文第 3 节的 Phase 1 → Phase 6 均为待实施计划，不代表相关功能已实现。**
+Wave 1（1.0–1.4）已于 `v1.3.0` 交付；**本文第 3 节的 Phase 1 → Phase 6 已全部于 `v1.3.5`（`957b6645`）交付并通过 CI 验收。仅第 4 节的 Wave 4.3 长期扩展池仍为待立项范围，不代表已实现。**
 
 ### 0.1 全局硬约束（所有阶段共同遵守）
 
@@ -282,12 +282,12 @@ Wave 1（1.0–1.4）已全部交付；**本文第 3 节的 Phase 1 → Phase 6 
 | 阶段 | 涵盖范围 | 状态 | 配置增量 | 存储 / 依赖增量 | 主库 Schema | 事前审批重点 |
 |---|---|---|---|---|---|---|
 | **Wave 1** | 1.0–1.4 | **已完成（v1.3.0，CI 全绿）** | +1 `dm_policy` | +`golang.org/x/image` | v4 不变 | 已获批完成 |
-| **Phase 1** | Wave 2.1 + 2.4 | **已实施（`5056a4a6`/`66eb40e6`，待 CI 验收）** | 极低（可选兼容开关） | 0 新依赖 | v4 不变 | **1A**：`anthropic` 切换原生协议 RISK AUDIT |
-| **Phase 2** | Wave 2.2 + 多域 Capsule + HMAC 轮换与撤回 | **已实施（`17cff587`/`f8b818aa`/`8d0ba031`，待 CI 验收）** | 0 | `forget-ledger.db` 增 2 表 / 0 新依赖 | v4 不变 | **2C**：账本表结构与备份证明 RISK AUDIT |
-| **Phase 3** | MemoryUseManifest + 时间抽取 + B 段 + 两保留字段 | **已实施（`391aaed6`/`d63916cc`/`f7c6a8e7`，待 CI 验收）** | 复用既有字段 | 0 新依赖 | v4 不变 | **3C**：工具转发守卫与外部摘要 RISK AUDIT |
-| **Phase 4** | Wave 2.3 + Wave 3.1 | **已实施（`890adb41`/`4a233c7a`/`e560c416`，待 CI 验收）** | 0 | 0 新依赖 | v4 不变 | **4A**：`IdentityLinks` 鉴权路径 RISK AUDIT |
-| **Phase 5** | Wave 3.3 → 3.2 → 3.4 | **已实施（`77f028f4`/`23c64fc7`/`212ed6cd`，待 CI 验收）** | 仅 5A 预算配置 | 独立 `token-usage.db` / 0 新依赖 | v4 不变 | **5A**：Gateway SSE 鉴权；**5C**：Pico 协议改造 |
-| **Phase 6** | Wave 4.1 + Wave 4.2 | **已实施（`39b3fdd9`/`28f27636`，待 CI 验收）** | 少量勿扰/路由字段 | 0 新依赖 | v4 不变 | 普通评估 |
+| **Phase 1** | Wave 2.1 + 2.4 | **已完成（v1.3.5，CI 全绿）** | 极低（可选兼容开关） | 0 新依赖 | v4 不变 | **1A**：`anthropic` 切换原生协议（`5056a4a6`/`66eb40e6`） |
+| **Phase 2** | Wave 2.2 + 多域 Capsule + HMAC 轮换与撤回 | **已完成（v1.3.5，CI 全绿）** | 0 | `forget-ledger.db` 增 2 表 / 0 新依赖 | v4 不变 | **2C**：账本表结构与备份证明（`17cff587`/`f8b818aa`/`8d0ba031`） |
+| **Phase 3** | MemoryUseManifest + 时间抽取 + B 段 + 两保留字段 | **已完成（v1.3.5，CI 全绿）** | 复用既有字段 | 0 新依赖 | v4 不变 | **3C**：工具转发守卫与外部摘要（`391aaed6`/`d63916cc`/`f7c6a8e7`） |
+| **Phase 4** | Wave 2.3 + Wave 3.1 | **已完成（v1.3.5，CI 全绿）** | 0 | 0 新依赖 | v4 不变 | **4A**：`IdentityLinks` 鉴权路径（`890adb41`/`4a233c7a`/`e560c416`） |
+| **Phase 5** | Wave 3.3 → 3.2 → 3.4 | **已完成（v1.3.5，CI 全绿）** | 仅 5A 预算配置 | 独立 `token-usage.db` / 0 新依赖 | v4 不变 | **5A**：Gateway SSE 鉴权；**5C**：Pico 协议改造（`77f028f4`/`23c64fc7`/`212ed6cd`） |
+| **Phase 6** | Wave 4.1 + Wave 4.2 | **已完成（v1.3.5，CI 全绿）** | 少量勿扰/路由字段 | 0 新依赖 | v4 不变 | 普通评估（`39b3fdd9`/`28f27636`） |
 | **Wave 4.3** | 长期扩展池 | 按需单独立项 | 按子项立项 | 按子项评估 | v4 不变 | 每项单独立项评估 |
 
 ### 统一验收门槛

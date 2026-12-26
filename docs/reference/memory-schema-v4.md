@@ -67,6 +67,23 @@ The code-review remediation does not change the main schema or `schema_version`.
 - Bulk repair apply must match the preview's `filter_fingerprint`, `expected_count` and `expected_revision`; a stale preview returns HTTP 409.
 - Full-archive extraction enforces cumulative limits (50,000 entries, 16 GiB expanded, path length/depth, config/manifest/trailing-gzip caps), checks the manifest in both directions, and restores rollback moves in reverse order from a recorded manifest.
 
+## 1.3.5 additions (main schema stays v4, no migration)
+
+The main `memory.db` `schema_version` remains **4** with no schema migration required. The following tables and semantics are added idempotently:
+
+### Independent `forget-ledger.db` tables
+
+| Object | Columns | Purpose |
+|---|---|---|
+| `ledger_keys` | `key_id` (PK), `hmac_key`, `status` (default `'active'`), `created_at`, `retired_at` | Stores the active and retired HMAC keys so historical ledger selectors remain verifiable after key rotation (`picoclaw memory rotate-ledger-key --yes`) |
+| `origin_retractions` | `seq` (PK autoincrement), `ledger_uuid`, `event_id` (UNIQUE), `domain_id`, `locator_digest`, `key_id`, `status` (default `'pending'`), `created_at`, `updated_at` (indexed by `ix_origin_retractions_status(status, seq)`) | Records source-event retractions across backups and restores so retracted origins stay suppressed after rollback |
+
+### Main-database table usage (no DDL change)
+
+- `memory_dependencies` (`dependency_type='used_in'`): persists `MemoryUseManifest` dependencies across turns and summaries (entries, clusters, and relationship keys used to construct a response or summary). Forget operations count `used_in` dependencies before deletion and record `used_in_deps=<n>` in the operation reason and affected count.
+- `memory_change_plans`: adds pending proposal actions `preference_add` and `preference_correct` for communication preference changes. Like boundary proposals, they require owner approval (checking payload digest and `expected_revision` / `row_revision`) before writing `entries`.
+- Multi-domain `relationship_state` and capsules reuse existing tables without changing `schema_version` or requiring a v5 migration.
+
 ## Preconditions
 
 1. The database reports `schema_version = 3` (`sqlite3 memory.db "SELECT value FROM meta WHERE key='schema_version'"`).

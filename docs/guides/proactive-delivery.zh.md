@@ -83,6 +83,31 @@ type；chat type 为空或未知、群聊/频道、内部渠道都会在创建�
 `retry:3`）；只有去除空白后文本恰好为 `HEARTBEAT_OK` 才视为静默。普通心跳回复与
 其他发送共用确认终态路径，`partial`、`failed`、`unknown` 不会报成已发送。
 
+### 勿扰时段（`heartbeat.quiet_hours`）
+
+在每日指定本地时间窗口内抑制主动心跳检查与主动关怀发送：
+
+```json
+{
+  "heartbeat": {
+    "quiet_hours": {
+      "enabled": true,
+      "start": "23:00",
+      "end": "07:30",
+      "timezone": "Asia/Shanghai"
+    }
+  }
+}
+```
+
+`start` 与 `end` 使用 `HH:MM` 格式（`00:00`–`23:59`，支持跨午夜区间）。
+`timezone` 为可选 IANA 时区名；留空时默认使用宿主本地时区。
+
+### 多目标私聊主动关怀与纪念日扫描（1.3.5）
+
+- **多目标私聊主动关怀**：主动关怀会评估所有符合条件的 private/direct 目标，不再局限于单一最近入站渠道；群聊、频道、空/未知 `chat_type` 与内部渠道始终严格排除。
+- **生日/纪念日年度循环扫描**：支持生日与纪念日的年度循环扫描，并可通过 `memory.proactive_anniversary_advance_days` 配置提前提醒天数。
+
 ## 限制
 
 - 失败/重启场景下为至少一次语义；`unknown` 结果不要自动重试。

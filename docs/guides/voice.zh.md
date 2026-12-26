@@ -73,7 +73,18 @@ PicoClaw 不执行音色克隆，也不内置音色列表，因为可用的 Voic
 
 Voice Studio 支持 `preset` 和 `style`。请求固定使用 `format=mp3`、`sample_rate=24000`，`volume=50`、`rate=1.0`、`pitch=1.0` 为固定默认值。API 返回音频 URL；PicoClaw 会立即下载、校验真实 MP3 内容、写入 MediaStore，然后再交给渠道发送。
 
-三个 Provider 都输出 MP3。
+### OpenAI TTS（`openai`）
+
+`openai` 接入 OpenAI 兼容的 `/audio/speech` 接口，支持 `preset` 模式，默认输出 MP3（`response_format=mp3`）。
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| Base URL | 是 | 完整 OpenAI 兼容 API Base，例如 `https://api.openai.com/v1` |
+| 模型 | 是 | 可编辑，默认 `tts-1` |
+| 默认音色 | 是 | 可编辑，例如 `alloy` |
+| API Key | 是 | 只写，保存在 `.security.yml` |
+
+四个 Provider 都输出 MP3。
 
 ## 开启渠道
 
@@ -191,10 +202,11 @@ PicoClaw 支持两条入站语音转文字路径：
 1. **旧版 `model_list` ASR**：把 `voice.model_name` 指向一个支持 ASR 的 `model_list` 条目（ElevenLabs、Whisper 兼容或音频对话模型）。该方式见 `pkg/audio/asr/README.md`，在 `transcribe_audio` 未启用时保持不变。
 2. **显式语音 Provider**：在后台「工具」启用 `transcribe_audio` 工具卡片，再到「语音 → 语音识别」卡片配置 Provider。启用后，`tools.transcribe_audio.providers.<id>` 优先于 `voice.model_name`。
 
-默认预置两个 Provider，通过 `active_provider` 切换：
+默认预置三个 Provider，通过 `active_provider` 切换：
 
 - `teleai` — TeleAI 短语音识别（2202011）：`short_path`（默认 `/aipaas/voice/v1/asr/short`）、`model`（`短语音识别(2202011)`）、可选 `device_uuid`；Base64 PCM 按 60 秒切片提交。
 - `mimo` — MiMo ASR（`mimo-v2.5-asr`）：`base_url` 为 `https://api.xiaomimimo.com/v1`，`model`、`language`（`auto`/`zh`/`en`）；wav/mp3 以 data URL 提交（Base64 上限 10 MB）。
+- `whisper` — OpenAI 兼容 Whisper（`/audio/transcriptions`）：可编辑 `base_url`、`model`（默认 `whisper-1`）与可选 `language`，支持 OpenAI 或兼容的自建 Whisper 接口。
 
 公共字段：`timeout_seconds`（默认 600）。凭据（`api_key`、可选 `app_id`）保存在 `.security.yml`（0600），不写入 `config.json`。`transcribe_audio` 工具**默认关闭**且默认仅私聊可用；当前活动 Provider 未配置 API Key 时，后台卡片显示 `blocked` / `requires_asr_provider`。
 
@@ -215,7 +227,7 @@ PicoClaw 支持两条入站语音转文字路径：
 
 ## 输出与缓存
 
-- 三个 Provider 均使用非流式 MP3。
+- 四个 Provider 均使用非流式 MP3。
 - 每个合成 MP3 在入库或发送前都会做结构校验：检查 ID3v2/ID3v1 标签边界、MPEG Layer III 帧头、CBR/VBR 连续完整帧，以及 Xing/Info/VBRI 头不被截断。无效音频不会入库或投递。
 - Provider HTTP 失败只返回 Provider、状态码、分类（`auth`、`rate_limit`、`transient`、`request`）与可选请求 ID，不会在错误、日志或检测接口中回显上游响应正文与密钥。
 - Telegram 直接上传 MP3 并调用 `SendVoice`，不经过音频转码。

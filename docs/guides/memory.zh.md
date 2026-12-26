@@ -358,6 +358,9 @@ picoclaw memory cleanup          # 消费 forget_cleanup；gateway 启动时也�
 picoclaw memory requeue-job <job-id> --yes   # 为 blocked/failed/cancelled cleanup 创建 successor
 picoclaw memory recovery-status             # 输出长期记忆就绪状态；未就绪时非零退出
 picoclaw memory ledger-verify --backup <账本快照>
+picoclaw memory rotate-ledger-key [--yes]
+picoclaw memory backfill-embeddings [--max-batches <n>]
+picoclaw memory search <query> [--limit 20 --domain <id>]
 picoclaw memory capsule --preset t0_compact
 picoclaw memory import --from /path/to/old-workspace
 picoclaw memory audit
@@ -368,6 +371,20 @@ picoclaw memory render   # 可选 Markdown 导出，不会被运行时读回
 ```
 
 `memory import` 是唯一会读取旧 `MEMORY.md` 的命令，且只允许 CLI；HTTP `POST /api/memory/import` 返回 410。导入内容默认 `private`、`pending`、`legacy_unassigned`。`memory forget` 不带 `--yes` 时只预览；真实删除必须同时提供预览中的 `--expected-revision`，修订变化会冲突。`memory replay-forget` 默认 dry-run，`--yes` 才按 manifest 重放。`memory cleanup` 必须离线运行（检测到 gateway PID 会拒绝），同时清理 JSONL 与 Seahorse；存在 `unavailable/outcome_unknown`、missing locator 回执或 pending/running/blocked/cancelled backlog 时返回非零。`memory requeue-job` 为 blocked/failed/cancelled cleanup 创建 successor，旧行标记 `superseded`。`memory recovery-status` 输出就绪状态，未就绪时非零退出。`memory forget-audit` 只报告历史操作，不修改数据。
+
+## 1.3.5 新增能力
+
+- **`/incognito` 无痕模式**：切换当前会话为无痕模式，期间不写入长期记忆条目、不触发自动抽取，也不持久化该会话的 Seahorse/Evolution 产物。
+- **多域 `relationship_state` 与 `capsule`**：关系状态与胶囊（`capsule`）按记忆域隔离，零迁移实现（主库仍为 v4）。
+- **账本 HMAC 密钥轮换（`ledger_keys`）**：`picoclaw memory rotate-ledger-key` 默认预览当前活动与历史密钥 ID；加 `--yes` 后将旧活动密钥退役并生成新的 32 字节 HMAC 密钥，历史密钥保留在 `ledger_keys` 表中以确保旧账本选择器仍可校验。
+- **跨备份来源撤回（`origin_retractions`）**：来源事件撤回记录保存在独立 `forget-ledger.db` 的 `origin_retractions` 表中，并跨备份/还原同步，防止回滚后已撤回来源复活。
+- **持久 `MemoryUseManifest`**：轮次与摘要将其引用的条目、簇与关系键持久化到 `memory_dependencies`（`dependency_type='used_in'`）；遗忘操作在删除前统计依赖并在原因中记录 `used_in_deps=<n>`。
+- **事件时间抽取**：LLM 与确定性事件时间抽取会对时间戳、时区与精度做严格校验后写入 `event_start`/`event_end`。
+- **B 段自动主题建议与共同经历时间线**：支持自动主题簇建议与按时间排序的共同经历时间线视图。
+- **摘要开关与工具转发防泄露守卫**：`memory.summary_enabled` 控制是否启用 LLM 摘要（关闭时回退）；`memory.allow_tool_forwarding`（默认 `false`）阻止将私密记忆转发给外部工具，除非显式放行。
+- **承诺与沟通偏好提案**：工具新增 `propose_commitment` / `list_commitments` 动作，以及需 owner 审批后才写入 `entries` 的沟通偏好提案（`memory_change_plans` 中的 `preference_add` / `preference_correct`）。
+- **备份上传/下载与筛选导出**：新增 `GET /api/memory/backups/{name}/download` 与 `POST /api/memory/backups/upload`，并为 `GET /api/memory/export` 增加 `q`、`realm`、`layer`、`status`、`audience`、`scope` 查询筛选参数。
+- **新增 CLI 子命令**：`picoclaw memory backfill-embeddings [--max-batches <n>]` 与 `picoclaw memory search <query> [--limit 20 --domain <id>]`。
 
 ## 0.7.25 完整性与恢复修复
 
@@ -433,6 +450,8 @@ GET    /api/memory/settings
 PUT    /api/memory/settings
 GET    /api/memory/backups
 POST   /api/memory/backups
+GET    /api/memory/backups/{name}/download
+POST   /api/memory/backups/upload
 POST   /api/memory/backups/restore
 DELETE /api/memory/backups/restore
 POST   /api/memory/compact

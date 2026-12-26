@@ -236,6 +236,9 @@ agents.defaults.routing
 | `enabled` | 开启或关闭模型路由 |
 | `light_model` | `model_list` 中用于简单请求的 `model_name` |
 | `threshold` | `[0, 1]` 范围内的复杂度阈值 |
+| `intent_routing_enabled` | 可选的情感/复杂意图路由权重开关（默认 `false`） |
+| `emotional_weight` | 开启 `intent_routing_enabled` 后，情感表达回合的权重增量 |
+| `complex_intent_weight` | 开启 `intent_routing_enabled` 后，复杂意图回合的权重增量 |
 
 关键行为：
 
@@ -250,8 +253,11 @@ agents.defaults.routing
 - 消息长度
 - fenced code block
 - 同一 session 最近是否频繁调用工具
-- 会话深度
-- 是否带有媒体或附件
+- 会话深度（使用来自会话历史的真实 `ConversationDepth`）
+- 是否带有媒体或附件（`HasAttachments` 识别 `Media`、`Attachments`、`HasReplyMedia`、`media://` 与 `[image:...]` 标记，覆盖纯图回合）
+- 可选的情感/复杂意图信号（仅在 `intent_routing_enabled` 为 `true` 时生效）
+
+对于 `/btw` 旁路回合，媒体路由现已保留附件信号，避免被错误降级到仅文本的轻量模型。
 
 因此，看起来“很简单”的消息，在以下情况下仍可能走主模型：
 

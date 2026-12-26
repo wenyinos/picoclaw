@@ -685,6 +685,19 @@ picoclaw agent -m "Hello"
 
 ---
 
+## 1.3.5 Provider Runtime & Observability
+
+- **Anthropic native streaming, caching, and thinking**: models routed via `protocol == "anthropic"` use the native Anthropic Messages SSE streaming adapter with prompt caching and Thinking block support.
+- **`alibaba-coding-anthropic` prompt cache default**: defaults to `DisablePromptCache: true` so Alibaba Coding Plan Anthropic-compatible endpoints do not reject cache control markers.
+- **Gemini cached token reporting**: `CachedContentTokenCount` from Gemini responses is recorded in usage metrics.
+- **Persistent streaming cooldown**: streaming fallback cooldown state is persisted to `<workspace>/state/provider-cooldown.json`, surviving gateway restarts.
+- **Standalone token usage ledger & budget circuit breaker**: token usage is recorded in `<PICOCLAW_HOME>/state/token-usage.db` (separate from the main memory database). Optional `usage_budget` (`UsageBudgetConfig`) enforces `daily_token_limit` and `per_turn_token_limit` when `enabled: true` (zero/disabled by default for backward compatibility).
+- **Model management CLI**:
+  - `picoclaw model test <name>` — probe connectivity and latency for a configured model.
+  - `picoclaw model remove <name>` — remove a model from `model_list` and clean up default/fallback references.
+
+---
+
 ## 📝 API Key Comparison
 
 | Service          | Pricing                  | Use Case                              |

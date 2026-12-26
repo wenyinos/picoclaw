@@ -1,5 +1,47 @@
 # 变更日志
 
+## v1.3.5
+
+1.3.5 基于 `v1.3.1`（`81d9795b`）完整交付 **Phase 1 → Phase 6** 全部 14 个子项（提交 `957b6645`），涵盖 Anthropic 原生流式与路由统一（决策 1B）、零依赖多模态、Seahorse/Evolution 隔离与 `/incognito` 无痕模式、零迁移多域伴侣状态与 `capsule`、遗忘账本多密钥轮换与来源撤回、完整持久 `MemoryUseManifest`、自动事件时间抽取、B 段主题建议/时间线与 `summary_enabled`/`allow_tool_forwarding` 接线（决策 2A）、Cron/Todo/Outbox/`IdentityLinks` 与无头运维 CLI、独立 Token 用量账本与 Gateway SSE 观测、Dashboard 更新回滚/备份上传下载/MCP 动态刷新、Pico Web 深化与原生审批按钮、勿扰时段与承诺/纪念日闭环，以及沟通偏好提案审批与情感意图路由。主库 Schema 保持 v4、配置 Schema 保持 v3，无需数据库迁移；0 新增依赖；严禁 SILK 出站，严守 S-4 不重加更新器签名校验。完整说明见 [1.3.5 发布说明](docs/releases/v1.3.5.md)。
+
+### 模型、流式与零依赖多模态（Phase 1）
+
+- **Phase 1A (`5056a4a6`)**：按决策 1B 将 `protocol == "anthropic"` 统一切换至原生 `pkg/providers/anthropic_messages`，补齐 SSE 流式、`SystemParts`/`cache_control`、多模态图片、`ExtraBody`、`thinking` 与缓存 Token 计数（`alibaba-coding-anthropic` 默认 `DisablePromptCache: true`）；Gemini 补 `CachedContentTokenCount`；流式冷却状态持久化至 `<workspace>/state/provider-cooldown.json`。
+- **Phase 1B (`66eb40e6`)**：`web_fetch` 支持非 UTF-8 网页解码（`golang.org/x/net/html/charset`）；新增零依赖 OOXML 工具 `read_office`；接入 Whisper ASR（`whisper`）与 OpenAI TTS（`openai`，默认 MP3）并同步 5 语言 UI。
+
+### 记忆隐私底座、多域完整化与账本轮换（Phase 2）
+
+- **Phase 2A (`17cff587`)**：透传 Seahorse `ContextManagerConfig` 并修复 `short_compaction` 异步 `sessionKey` 丢失；Evolution 补充 `resourcelock` 与独立清理回执去重；新增 `/incognito` 无痕会话模式（阻断 5 处记忆写入面）。
+- **Phase 2B (`f8b818aa`)**：零迁移多域 `relationship_state`（`d:<domain_id>:<raw_key>`）并解除多域 `capsule` fail-closed（含抗枚举）。
+- **Phase 2C (`8d0ba031`)**：独立账本 `forget-ledger.db` 新增 `ledger_keys` 多密钥轮换与 `origin_retractions` 来源撤回表、`rotate-ledger-key` CLI、跨备份同步与对账（主库 Schema v4 不变）。
+
+### MemoryUseManifest、时间抽取与 B 段闭环（Phase 3）
+
+- **Phase 3A (`391aaed6`)**：完整持久 `MemoryUseManifest` 写入 `memory_dependencies`（`used_in`）。
+- **Phase 3B (`d63916cc`)**：LLM/确定性事件时间抽取、修复 `SourceLLMInferred` 来源标注、严格 `validateTemporalInput` 与 `memory` 工具时间参数。
+- **Phase 3C (`f7c6a8e7`)**：自动主题聚类建议（`/api/memory/clusters/suggest`、`/approve`）、共同经历时间线（`/api/memory/timeline`）、`summary_enabled` 外部摘要接线，以及基于清单的 `allow_tool_forwarding` 防泄露守卫（决策 2A）。
+
+### 任务可靠执行、身份贯通与无头运维（Phase 4）
+
+- **Phase 4A (`890adb41`, `4a233c7a`)**：Cron `gronx`/IANA 时区校验、`RunJobNow` 与环形执行历史（上限 20）；`TodoTool` 持久化至 `<workspace>/state/todos.json`；Outbox `resourcelock` + 指数退避后台重放 + `/outbox`；Discord/Telegram/飞书/微信实现 `MediaResultSender`；统一 `IdentityLinks` 与 `/whoami`。
+- **Phase 4B (`e560c416`)**：下沉共享校验/探测（`pkg/config/validate.go`、`pkg/channels/probe`、`pkg/providers/probe.go`），补齐 `config validate|show`、`doctor`、`gateway status|reload|stop`、`channel list|test`、`model test|remove`、`memory backfill-embeddings|search`。
+
+### Token 账本、SSE 观测、Dashboard 运维与 Pico Web（Phase 5）
+
+- **Phase 5A (`77f028f4`)**：新建独立 `<PICOCLAW_HOME>/state/token-usage.db`（`0600`），15 处 LLM 调用点接线与 `UsageBudgetConfig` 预算熔断；Gateway 认证 SSE（`/api/internal/events/stream`、`/api/internal/logs/stream`、`/api/internal/usage/summary`，解除写超时 + 15s 心跳），Launcher 代理与 5 语言观测页。
+- **Phase 5B (`23c64fc7`)**：Updater 回滚（`CheckRollbackAvailable`/`RollbackBinary`、`GET /api/update/check`、`POST /api/update/rollback`，严守 S-4 无签名校验，并修复审计项 **X-7**）；备份归档下载/上传与 `/api/memory/export` 附件头及筛选；动态 `/ready` 探测、`POST /api/gateway/reload`、`GET /api/system/isolation`（`bwrap`）；MCP `ToolListChangedHandler` 动态刷新与 `.artifacts/mcp/` TTL 清理。
+- **Phase 5C (`212ed6cd`)**：修复 `site.webmanifest`、展示 token `usage`、入站非图片附件上传；会话搜索/重命名（`SessionMeta.Title`）/导出/分叉/截断（`POST /api/internal/session/reset`）；`PicoChannel` 实现 `ApprovalPrompter`/`ApprovalCleaner`（`kind: "approval"`、`POST /pico/approval`、WS `approval.resolve`、规避 `typing.stop`、重连重放）。
+
+### 伴侣主动关怀、偏好提案与意图路由（Phase 6）
+
+- **Phase 6A (`39b3fdd9`)**：勿扰时段（`HeartbeatConfig.QuietHours`）、`memory` 工具 `propose_commitment`/`list_commitments`、生日/纪念日年度循环扫描（`proactive_anniversary_advance_days` 默认 3 天）、多目标私聊主动关怀。
+- **Phase 6B (`28f27636`)**：复用 `memory_change_plans` 新增 `preference_add`/`preference_correct` 审批（绝不走 Evolution）；修复纯图 `HasAttachments`/`ConversationDepth`/`llm_media.go` 与 `/btw` 媒体路由；可选情感/复杂意图路由权重（`intent_routing_enabled` 默认关闭）。
+
+### CI 回归修复与验证
+
+- `e7277c26`、`957b6645`：修复 `memory-api.ts` 漏导入 `launcherFetch`、多实例通道凭证校验、账本 `key_id` 篡改拦截、10 位秒级时间戳误过毫秒范围校验、`splitProbeModel` 前缀剥离及单测同步。
+- GitHub Actions（提交 `957b6645`）：PR 全量 CI `51950761571`（6/6 success，含 8 核心包 `-race`）、`build` `51950761153`（success：`Integration Tests` + `make build-all`）、`Deploy Pages` `51948965326`（success）。
+
 ## v1.3.1
 
 1.3.1 新增 `send_image` 的 DeepSeek 图片搜索与以图搜图模式，并把 QQ、企业微信、微信个人号、WhatsApp Native、Telegram、Discord、飞书的入站引用消息统一接入 Agent Prompt。主库 Schema 保持 v4、配置 Schema 保持 v3，无需数据库迁移；未删除或重命名任何已发布 JSON 配置字段，未新增依赖。完整说明见 [1.3.1 发布说明](docs/releases/v1.3.1.md)。

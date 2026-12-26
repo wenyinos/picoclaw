@@ -236,6 +236,9 @@ Current fields:
 | `enabled` | Turn model routing on or off |
 | `light_model` | `model_name` from `model_list` used for simple turns |
 | `threshold` | Complexity cutoff in `[0, 1]` |
+| `intent_routing_enabled` | Opt-in emotional/complex intent routing weights (default `false`) |
+| `emotional_weight` | Optional weight boost for emotional turns when `intent_routing_enabled` is `true` |
+| `complex_intent_weight` | Optional weight boost for complex-intent turns when `intent_routing_enabled` is `true` |
 
 Important behavior:
 
@@ -250,8 +253,11 @@ The current model router looks at structural signals such as:
 - message length
 - fenced code blocks
 - recent tool calls in the same session
-- conversation depth
-- media or attachments
+- conversation depth (uses real `ConversationDepth` from session history)
+- media or attachments (`HasAttachments` detects `Media`, `Attachments`, `HasReplyMedia`, `media://`, and `[image:...]` markers, including image-only turns)
+- optional emotional/complex intent signals (only when `intent_routing_enabled` is `true`)
+
+For `/btw` side-turns, media routing now preserves attachment signals instead of falling back blindly to the text-only light model.
 
 This means a "simple" turn may still go to the primary model if it includes:
 

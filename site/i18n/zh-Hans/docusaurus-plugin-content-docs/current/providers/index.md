@@ -10,6 +10,12 @@ PicoClaw 通过 `model_list` 支持 40 个模型 Provider ID。日常配置优�
 
 ![Web UI 模型配置](/img/providers/webuimodel.png)
 
+## 1.3.5 更新
+
+- **Anthropic 原生流式与提示词缓存**：支持 Anthropic 原生流式与 prompt cache 用量统计。
+- **Gemini cache token 统计**：在用量记录中报告缓存 token 数量。
+- **流式冷却持久化**：Provider 流式冷却状态跨回合持久化，并接入独立 Token 用量账本。
+
 ## 模型条目
 
 ```json

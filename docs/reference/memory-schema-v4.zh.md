@@ -65,6 +65,23 @@ v1/v2 数据库必须先用 0.6.x 打开一次升级到 v3，才能被当前版�
 - 批量修复 apply 必须匹配预览的 `filter_fingerprint`、`expected_count` 与 `expected_revision`；预览过期返回 HTTP 409。
 - 整机归档解压执行累计限制（50,000 条目、展开 16 GiB、路径长度/深度、config/manifest/gzip 尾部上限），manifest 双向核对，并按记录的回滚清单逆序恢复。
 
+## 1.3.5 增量（主库仍为 v4，无迁移）
+
+主库 `memory.db` 的 `schema_version` 仍为 **4**，无需执行数据库迁移。以下表与语义以幂等方式增量补齐：
+
+### 独立 `forget-ledger.db` 新增表
+
+| 对象 | 字段 | 说明 |
+|---|---|---|
+| `ledger_keys` | `key_id`（主键）、`hmac_key`、`status`（默认 `'active'`）、`created_at`、`retired_at` | 保存当前活动与已退役的历史 HMAC 密钥，确保密钥轮换（`picoclaw memory rotate-ledger-key --yes`）后历史选择器仍可校验 |
+| `origin_retractions` | `seq`（自增主键）、`ledger_uuid`、`event_id`（唯一）、`domain_id`、`locator_digest`、`key_id`、`status`（默认 `'pending'`）、`created_at`、`updated_at`（索引 `ix_origin_retractions_status(status, seq)`） | 记录跨备份/还原同步的来源事件撤回义务，防止回滚后已撤回来源复活 |
+
+### 主库既有表新语义（无 DDL 变更）
+
+- `memory_dependencies`（`dependency_type='used_in'`）：持久化跨轮次与摘要的 `MemoryUseManifest` 依赖（记录生成回答或摘要所引用的条目、簇和关系键）。遗忘操作在删除前统计 `used_in` 依赖数，并在操作原因中记录 `used_in_deps=<n>` 及影响计数。
+- `memory_change_plans`：新增 `preference_add` 与 `preference_correct` 待审批提案动作，用于沟通偏好变更；与边界提案一致，必须经 owner 批准（校验 payload digest 与 `expected_revision` / `row_revision`）后才写入 `entries`。
+- 多域 `relationship_state` 与胶囊（`capsule`）复用既有表结构，不改变 `schema_version`，也无需 v5 迁移。
+
 ## 迁移前置
 
 1. 数据库 `schema_version = 3`：

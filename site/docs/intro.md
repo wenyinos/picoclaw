@@ -11,9 +11,9 @@ PicoClaw is a self-hosted personal AI assistant written in Go. It runs on a lapt
 home server or a small board, connects to the chat apps you already use, executes
 tools, and keeps a workspace you own.
 
-This documentation follows the **`wenyinos/picoclaw` fork** at release **1.3.1**. The
+This documentation follows the **`wenyinos/picoclaw` fork** at release **1.3.5**. The
 upstream project is [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw). The fork's
-0.7–1.3.1 version numbers are an independent release line and do not correspond to
+0.7–1.3.5 version numbers are an independent release line and do not correspond to
 upstream tags; upstream's latest release is v0.3.1.
 
 `dsh-im` refers to the IM channel plugin for DeepSeek Harness (DSH), an external
@@ -22,7 +22,7 @@ target; dsh-im is not a PicoClaw runtime dependency.
 
 ## Why this fork
 
-The 0.7–1.3.1 lines turn the memory V4 foundation into a governed, fail-closed memory
+The 0.7–1.3.5 lines turn the memory V4 foundation into a governed, fail-closed memory
 system and add the dsh-im IM capability surface:
 
 | Area | What you get |
@@ -35,6 +35,15 @@ system and add the dsh-im IM capability surface:
 | 🖥️ **Companion dashboard** | `/memory` provides overview, search, review, relationship/persona editing, settings, Database maintenance and the 0.7.26 upgrade wizard. |
 | 📦 **Portable workspace** | Relative paths, `memory.db` + `forget-ledger.db` as a pair, no machine-specific absolute paths. |
 | 💾 **Backup and migration** | Verified memory archives and full-installation archives with queued restores, rollback copies and post-restore health. |
+
+## What's new in 1.3.5
+
+1.3.5 delivers Phases 1–6 across provider streaming/caching, multimodal tools, memory governance, ops/observability, Pico Web, proactive care and routing (memory schema **v4**, config schema **v3**, no migration, existing `config.json` loads directly, **0 new dependencies**).
+
+- **Provider & Multimodal** — Anthropic native streaming and prompt caching, Gemini cache token usage, persistent streaming cooldowns, non-UTF-8 `web_fetch` decoding, the OOXML `read_office` tool, and Whisper/OpenAI TTS providers.
+- **Memory & Governance** — ledger HMAC key rotation (`ledger_keys`) and cross-backup `origin_retractions` sync, `/incognito` ephemeral no-memory sessions, persistent `MemoryUseManifest`, LLM and deterministic event-time extraction, B-stage topic suggestions/timeline, communication preference proposals, and enforced `summary_enabled` / `allow_tool_forwarding` guards.
+- **Ops, Observability & Pico Web** — persistent `todo` store, cron `gronx`/timezone validation with `run_now` and run history, outbox backoff and `/outbox` CLI, standalone token usage ledger with budget breaker, dynamic `/ready` and Gateway SSE, updater rollback, backup upload/download with export filters, MCP dynamic refresh, and Pico Web native approval cards, non-image uploads and session search/rename/export/fork.
+- **Proactive Care & Routing** — quiet hours, commitment proposals, birthday/anniversary scans, multi-target private proactive recall, `IdentityLinks` and `/whoami`, 4-channel `MediaResultSender`, multimodal routing fixes and opt-in intent weights.
 
 ## What's new in 1.3.1
 

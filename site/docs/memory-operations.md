@@ -11,6 +11,13 @@ damaged identity, an unresolved forget obligation or an incomplete cleanup all m
 long-term memory unavailable until an owner resolves them. Ordinary chat can continue
 without memory while the dashboard and CLI remain available for repair.
 
+## 1.3.5 ledger, backup and export updates
+
+- **HMAC key rotation & origin retractions**: `forget-ledger.db` gains `ledger_keys` for HMAC key rotation and `origin_retractions` to sync retractions across backups and restores.
+- **Persistent `MemoryUseManifest`**: memory dependencies are persisted across turns and summaries for auditable invalidation and replay.
+- **Backup upload/download & export filters**: the Dashboard supports uploading/downloading memory and full backup archives, plus filtered memory exports.
+- **Ephemeral `/incognito` sessions**: `/incognito` runs a temporary session without writing long-term memory or triggering extraction.
+
 ## Forget lifecycle
 
 `picoclaw memory forget` and the owner API follow this order:

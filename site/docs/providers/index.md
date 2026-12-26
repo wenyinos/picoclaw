@@ -11,6 +11,12 @@ launcher for the shortest setup path, or edit `config.json` directly.
 
 ![Web UI Model Setup](/img/providers/webuimodel.png)
 
+## 1.3.5 Updates
+
+- **Anthropic native streaming & prompt caching** — native streaming support and prompt-cache usage tracking for Anthropic models.
+- **Gemini cache token usage** — cached token counts are reported in usage records.
+- **Persistent streaming cooldowns** — provider streaming cooldown state persists across turns and feeds into the standalone token usage ledger.
+
 ## Model entries
 
 ```json

@@ -19,6 +19,12 @@ PicoClaw's tools configuration is located in the `tools` field of `config.json`.
 }
 ```
 
+## 1.3.5 Additions
+
+- **`read_office`** — reads OOXML Office documents (`.docx`, `.xlsx`, `.pptx`) inside the workspace without external runtimes.
+- **Non-UTF-8 `web_fetch` decoding** — decodes common non-UTF-8 charsets before returning page content.
+- **MCP dynamic refresh** — reload MCP server tools dynamically without restarting the gateway.
+
 ## Tool chat scope
 
 Each tool card has separate **Private** and **Group** switches; `enabled` is derived from them (either one on means enabled). Group covers group/public/channel-style chats.

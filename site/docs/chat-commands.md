@@ -14,6 +14,20 @@ Supported prefixes:
 
 Telegram-style `/command@botname` is also normalized to the command name.
 
+## 1.3.5 Commands
+
+### `/incognito`
+
+Toggles an ephemeral no-memory session. While active, the conversation does not write long-term memory or trigger extraction.
+
+### `/outbox`
+
+Inspects and manages failed outbound deliveries stored in the bounded outbox (with exponential backoff status).
+
+### `/whoami`
+
+Displays your resolved caller identity, channel context, and any linked `IdentityLinks` canonical identity.
+
 ## Command List
 
 ### `/start`

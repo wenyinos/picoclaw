@@ -53,6 +53,13 @@ picoclaw gateway
 
 旧版顶层 `channels` 与平铺通道结构会在加载版本 2 配置时迁移为 `channel_list` + `settings`。新配置应直接使用当前结构。
 
+## 1.3.5 新增
+
+- **Pico Web 升级**：原生审批卡片、非图片文件上传，以及会话搜索、重命名、导出与分叉。
+- **4 渠道 `MediaResultSender`**：在 4 个 IM 渠道统一投递媒体结果。
+- **Outbox 退避与 `/outbox`**：可重试出站失败采用指数退避，新增 `/outbox` 命令查看队列。
+- **`IdentityLinks` 与 `/whoami`**：跨渠道身份关联与 `/whoami` 查看。
+
 ## 1.3.1 新增
 
 - **引用消息上下文**：QQ 原生（群聊/C2C）、企业微信 AI Bot、微信个人号、WhatsApp Native、Telegram、Discord、飞书把一层引用快照附加到当前 turn；引用文字/作者进入 `<im_reply_to>` Prompt 块，引用图片下载并沿用现有图片限制，引用文件/语音/视频只保留类型和名称摘要。

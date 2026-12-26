@@ -74,7 +74,18 @@ PicoClaw does not perform voice cloning and ships no built-in voice list, becaus
 
 Voice Studio supports `preset` and `style`. Requests always use `format=mp3` and `sample_rate=24000`; `volume=50`, `rate=1.0` and `pitch=1.0` are fixed defaults. The API returns an audio URL; PicoClaw downloads it immediately, validates the actual MP3 content, stores it through the media store, and only then sends it to channels.
 
-All three providers output MP3.
+### OpenAI TTS (`openai`)
+
+`openai` connects to an OpenAI-compatible `/audio/speech` endpoint. It supports `preset` mode and defaults to MP3 output (`response_format=mp3`).
+
+| Field | Required | Notes |
+|---|---|---|
+| Base URL | yes | Full OpenAI-compatible API base, for example `https://api.openai.com/v1` |
+| Model | yes | Editable, default `tts-1` |
+| Default voice | yes | Editable, for example `alloy` |
+| API Key | yes | Write-only; stored in `.security.yml` |
+
+All four providers output MP3.
 
 ## Enable channels
 
@@ -193,10 +204,11 @@ PicoClaw supports two inbound speech-to-text paths:
 1. **Legacy model_list ASR** — set `voice.model_name` to an ASR-capable `model_list` entry (ElevenLabs, Whisper-compatible, or an audio-capable chat model). This is documented in `pkg/audio/asr/README.md` and still works unchanged when `transcribe_audio` is disabled.
 2. **Explicit speech provider** — enable the `transcribe_audio` tool card in **Tools**, then configure its provider on the **Voice → Speech recognition** card. When enabled, `tools.transcribe_audio.providers.<id>` takes precedence over `voice.model_name`.
 
-Two providers are pre-filled and editable; select one with `active_provider`:
+Three providers are pre-filled and editable; select one with `active_provider`:
 
 - `teleai` — TeleAI short speech recognition (2202011): `short_path` (default `/aipaas/voice/v1/asr/short`), `model` (`短语音识别(2202011)`), optional `device_uuid`; Base64 PCM submitted in 60-second chunks.
 - `mimo` — MiMo ASR (`mimo-v2.5-asr`): `base_url` `https://api.xiaomimimo.com/v1`, `model`, `language` (`auto`/`zh`/`en`); wav/mp3 sent as data URL (max 10 MB Base64).
+- `whisper` — OpenAI-compatible Whisper (`/audio/transcriptions`): editable `base_url`, `model` (default `whisper-1`), and optional `language`. Works with OpenAI or compatible self-hosted Whisper endpoints.
 
 Common fields: `timeout_seconds` (default 600). Credentials (`api_key`, optional `app_id`) are stored in `.security.yml` (0600), never in `config.json`. The `transcribe_audio` tool is **disabled by default** and private-only by default; the dashboard card reports `blocked` / `requires_asr_provider` until an API key is configured for the active provider.
 
@@ -217,7 +229,7 @@ The short speech API accepts Base64 PCM directly, so no public file URL is requi
 
 ## Output and cleanup
 
-- All three providers use non-streaming MP3.
+- All four providers use non-streaming MP3.
 - Every synthesized MP3 is structurally validated before caching or sending: ID3v2/ID3v1 tags are bounded, frame headers must be valid MPEG Layer III, frames must be contiguous and complete (CBR or VBR), and Xing/Info/VBRI headers must not be truncated. Invalid audio is not stored or delivered.
 - Provider HTTP failures are sanitized to provider, status, category (`auth`, `rate_limit`, `transient`, `request`) and an optional request ID; upstream response bodies and secrets are not echoed in errors, logs or the test endpoint.
 - Telegram uploads the MP3 directly through `SendVoice`; no audio transcoding is performed.

@@ -34,6 +34,7 @@ The agent-facing `cron` tool supports these actions:
 - `list`: show accessible job names, ids, and schedules.
 - `get`: fetch one accessible persisted job by `job_id`, including its saved payload.
 - `update`: partially update one accessible job by `job_id`; omitted fields are preserved.
+- `run_now`: trigger an existing accessible job immediately outside its regular schedule (also available via `POST /api/cron/jobs/{id}/run` in the dashboard API and `POST /api/internal/cron/run` on the gateway).
 - `remove`, `enable`, `disable`: existing management actions.
 
 When rescheduling an existing task, use `list -> get -> update`. Do not use
@@ -215,3 +216,5 @@ Notes:
 - recurring jobs stay in the store until removed
 - disabled jobs stay in the store and still appear in `picoclaw cron list`
 - job state records `lastStatus`, `lastError`, and the next/last run timestamps; execution failures are no longer reported as success
+- **Validation & timezones (1.3.5)**: cron expressions are validated with `gronx` and `tz` fields are checked as valid IANA timezone names before saving
+- **Run history & dashboard (1.3.5)**: each job keeps a ring buffer of up to 20 execution records (`State.History`); the `/cron` dashboard page supports editing `tz`, triggering **Run now**, and viewing execution history

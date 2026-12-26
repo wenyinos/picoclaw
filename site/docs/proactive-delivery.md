@@ -9,6 +9,12 @@ sidebar_label: Proactive Delivery
 Send text to a stable `bot_id + target_id` pair without platform-specific chat
 IDs. Disabled by default.
 
+## 1.3.5 Proactive Care
+
+- **Quiet hours** — configure quiet hours so proactive messages are deferred outside active windows.
+- **Commitment proposals & anniversary scans** — detect pending commitments as proposals and scan birthdays/anniversaries for timely outreach.
+- **Multi-target private proactive recall** — proactive recall can deliver to multiple configured private targets instead of a single chat.
+
 ## Enable
 
 ```json

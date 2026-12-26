@@ -5,7 +5,17 @@ title: 路线图与边界
 
 # 路线图与边界
 
-本页区分 1.3.1 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 起的记忆能力全部为 opt-in、默认关闭。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；其 5.13.0 渠道能力面是对齐目标，不是运行时依赖。
+本页区分 1.3.5 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 起的记忆能力全部为 opt-in、默认关闭。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；其 5.13.0 渠道能力面是对齐目标，不是运行时依赖。
+
+## 1.3.5 已交付
+
+- **Phase 1 — Provider 与多模态**：Anthropic 原生流式与提示词缓存、Gemini cache token 统计、流式冷却持久化、非 UTF-8 `web_fetch` 解码、OOXML `read_office` 工具与 Whisper/OpenAI TTS 提供商。
+- **Phase 2 — 记忆与治理**：Seahorse 配置/`sessionKey` 修复、Evolution 清理器、`/incognito` 临时无记忆会话、零迁移多域关系状态与 capsules、账本 HMAC 密钥轮换（`ledger_keys`）、跨备份 `origin_retractions` 同步、持久化 `MemoryUseManifest`、LLM + 确定性事件时间抽取、B 阶段主题建议/时间线、沟通偏好提案，以及已生效的 `summary_enabled` / `allow_tool_forwarding` 守卫。
+- **Phase 3 — Cron、Todo、渠道与 CLI**：`todo` 持久化存储、Cron `gronx`/时区校验、`run_now` 与运行历史、Outbox 退避与 `/outbox`、4 渠道 `MediaResultSender`、`IdentityLinks`、`/whoami`，以及基于共享校验器/探测器的无头运维 CLI。
+- **Phase 4 — 用量、可观测性与运维**：独立 Token 用量账本与预算熔断（`UsageBudgetConfig`）、Gateway SSE 可观测性、动态 `/ready`、更新器回滚、备份上传/下载、记忆导出筛选与 MCP 动态刷新。
+- **Phase 5 — Pico Web**：会话搜索/重命名/导出/分叉、非图片文件上传与原生 Pico Web 审批卡片。
+- **Phase 6 — 主动关怀与路由**：勿扰时段、承诺提议、生日纪念日扫描、多目标私聊主动召回、多模态路由修复与可选意图权重。
+- 主库 Schema **v4**、配置 Schema **v3** 不变；无需迁移，**0 新增依赖**。
 
 ## 1.3.1 已交付
 
@@ -192,7 +202,7 @@ title: 路线图与边界
 ### 新工具边界
 
 - `question` 待回答 15 分钟后过期，不自动续跑。
-- `todo` 仅存在于内存，重启后清空，不写入长期记忆。
+- `todo` 已在 1.3.5 实现重启持久化（仍独立于受治理的长期记忆）。
 - 表情包是普通 GIF/PNG/WebP 图片，不提供原生 sticker API。
 - Sogou 不再使用；`tools.web.sogou` 仅为旧配置加载保留。
 - 不接入 Bing Image Search。
@@ -202,28 +212,25 @@ title: 路线图与边界
 
 ## IM 渠道后续计划
 
-1.3.1 保留上述能力；以下为剩余后续项。
+1.3.5 保留上述能力；以下为剩余后续项。
 
 后续计划：
 
 - Matrix 加密 UX：设备验证、密钥备份/SSSS 与交叉签名 UI。1.0.1 已覆盖
-  text、notice 与媒体事件并延续至 1.3.1。
+  text、notice 与媒体事件并延续至 1.3.5。
 - 上述渠道的真实账号验收；当前测试均使用 mock 传输。
-- Discord/Telegram/飞书/QQ 之外渠道的原生审批按钮（Pico Web 按钮拆至后续 Wave 3.4；其他渠道使用文字回退）。
+- Discord/Telegram/飞书/QQ/Pico Web 之外渠道的原生审批按钮（其他 IM 渠道使用文字回退）。
 - Slack、OneBot、Matrix、钉钉、企业微信自建应用、Email、LINE 的引用消息接入（见 `docs/design/im-reply-reference-followup.zh.md`）。
 - Office Connector 明确不在范围内：它是 AI Office 云端连接器，不是 IM 渠道。
 
 ## 已预留但未接线
 
-以下内容以配置字段、表或 API 形式存在，但在 1.3.1 中不是生产可用能力：
+以下内容以配置字段、表或 API 形式存在，但在 1.3.5 中不是生产可用能力：
 
 - 在 PicoClaw 内上传参考音频做音色克隆（Voice Studio 克隆音色在平台控制台创建后用音色 ID 引用）、Qwen3-TTS 与 Qwen 内联音色设计。
 - 每条回复自动转语音，以及超长音频自动拆分。
-- 完整的持久化 `MemoryUseManifest`。
-- 临时无记忆会话。
 - **群聊上下文自动回复**：群内仍只有 `mention_only`、`prefixes` 或“回复所有完整群消息”的默认行为；最近上下文缓冲、规则/模型判定、每群限频、免打扰时段与默认纯文本尚未实现。
-- 超出确定性相对时间解析器的事件时间抽取。
-- `summary_enabled`（外部摘要）与 `allow_tool_forwarding` 仍是不生效字段；`sensitivity_capture` 默认 `explicit_only`。
+- `sensitivity_capture` 默认 `explicit_only`。（在 1.3.5 中，`todo` 持久化、Pico Web 原生审批卡片、持久化 `MemoryUseManifest`、`/incognito` 临时无记忆会话、LLM + 确定性事件时间抽取、`summary_enabled` 与 `allow_tool_forwarding` 均已落地。）
 
 ## 明确边界
 

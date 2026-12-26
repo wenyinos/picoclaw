@@ -63,6 +63,16 @@ PicoClaw 支持多种聊天平台，使您的 Agent 能够连接到任何地方�
 | 工具调用原文防护 | 无需配置 | 开启 | 最终回复、流式更新与 message 工具都会拦截 `<run_code>`、`<function_calls>`、`antml:` 等工具协议原文 |
 | 出站失败补发 | 无需配置 | 开启 | 最终发送失败写入 `<workspace>/state/outbound-failed.json`（0600）；每聊天最多 4 条、最多重试 3 次。只有确认成功才删除记录；`unknown` 与 `partial` 结果会保留，不自动重放 |
 
+### 1.3.5 新增 IM 能力
+
+| 能力 | 配置 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| Outbox 指数退避重放与 `/outbox` | 内建 | 开启 | 明确失败的出站记录会在后台按指数退避自动重放。`/outbox [list \| retry <id> \| drop <id>]` 支持查看、手动重试或丢弃队列项（仅限私聊，群聊拦截）；`unknown`/`partial` 仍不自动重放 |
+| 4 渠道 `MediaResultSender` | 内建 | 开启 | Discord、Telegram、飞书与微信个人号的媒体出站统一报告确认终态结果 |
+| 统一 `IdentityLinks` 与 `/whoami` | `identity_links` | 空 | 将跨渠道用户身份映射到统一身份；`/whoami` 显示当前调用者解析后的身份与路由元数据 |
+| 渠道管理 CLI | CLI | 可用 | `picoclaw channel list [--json]` 列出所有已配置渠道（含 `type`、`enabled`、`dm_policy`）；`picoclaw channel test [name] [--json]` 探测指定或全部已启用渠道的连通性 |
+| Pico Web 增强与原生审批卡片 | Pico Web 内建 | 开启 | 新增非图片附件上传、会话搜索/重命名/导出/分叉/截断，以及原生审批卡片（`POST /pico/approval` 与 WebSocket `approval.resolve`） |
+
 ### 1.3.1 新增 IM 能力
 
 | 能力 | 配置 | 默认 | 说明 |

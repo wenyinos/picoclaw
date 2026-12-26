@@ -8,6 +8,13 @@ sidebar_label: 运维与恢复
 
 长期记忆采用故障关闭策略。缺对象的数据库、身份损坏的账本、未解决的遗忘义务或不完整的清理，都会让长期记忆在 owner 处理前不可用。普通聊天可以在无记忆状态下继续，dashboard 与 CLI 仍可用于修复。
 
+## 1.3.5 账本、备份与导出更新
+
+- **HMAC 密钥轮换与撤回同步**：`forget-ledger.db` 新增 `ledger_keys`（HMAC 密钥轮换）与 `origin_retractions`（跨备份与还原的撤回同步）。
+- **持久化 `MemoryUseManifest`**：记忆依赖跨回合与摘要持久化，便于审计失效与重放。
+- **备份上传/下载与导出筛选**：Dashboard 支持上传/下载记忆与整机备份归档，并提供按条件筛选的记忆导出。
+- **`/incognito` 临时无记忆会话**：开启后该会话不写入长期记忆，也不触发记忆抽取。
+
 ## 遗忘流程
 
 `picoclaw memory forget` 与 owner API 按以下顺序执行：

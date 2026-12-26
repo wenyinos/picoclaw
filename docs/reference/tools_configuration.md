@@ -1012,3 +1012,19 @@ Note: Nested map-style config (for example `tools.mcp.servers.<name>.*`) is conf
 environment variables.
 
 For MCP tools, `tools.mcp.max_inline_text_chars` controls how much text result is kept inline in model context. The threshold is counted in Unicode characters (Go runes), not bytes. For example, `16384` means up to 16,384 characters inline, which may occupy more than 16 KB for multibyte text such as CJK. Above this threshold, PicoClaw saves the MCP text result as a local artifact in the agent workspace and gives the model a short note plus a structured `[file:...]` artifact path instead of injecting the full payload into context.
+
+## 1.3.5 Tool & CLI Additions
+
+- **`read_office` (`tools.read_office`)**: zero-dependency OOXML document text extractor for `.docx`, `.xlsx`, and `.pptx` files within the workspace (`defaultReadOfficeMaxChars=50000`, `maxReadOfficeChars=200000`). Rejects non-standard ZIP paths, excessive entry counts, and oversized entries.
+- **`web_fetch` non-UTF-8 decoding**: automatically detects and decodes non-UTF-8 webpage charsets into valid UTF-8 text.
+- **Persistent `todo` store**: `todo` items are persisted to `<workspace>/state/todos.json` instead of memory-only state.
+- **`memory` tool new actions & time parameters**:
+  - `action=propose_commitment` (`text`, optional `due_at`, `due_timezone`)
+  - `action=list_commitments` (optional `include_closed`)
+  - `action=propose_preference` (`text`, optional `id`, `facet`, `layer`, `value`) — creates a pending owner-approved proposal in `memory_change_plans` (`preference_add` / `preference_correct`)
+  - Event-time parameters: `event_start`, `event_end`, `event_time_precision`, `event_timezone`
+- **MCP dynamic refresh & artifact TTL cleanup**: MCP tool lists support dynamic refresh, and stale files under `<workspace>/.artifacts/mcp/` are cleaned up by modification-time TTL.
+- **Headless ops CLI commands**:
+  - `picoclaw config validate` / `picoclaw config show`
+  - `picoclaw doctor`
+  - `picoclaw gateway status` / `picoclaw gateway reload` / `picoclaw gateway stop`

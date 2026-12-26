@@ -17,6 +17,10 @@ PicoClaw can perform periodic tasks automatically. Create a `HEARTBEAT.md` file 
 
 The agent reads this file every 30 minutes (configurable) and executes any tasks using available tools.
 
+## 1.3.5 Quiet Hours & Proactive Care
+
+Heartbeat and proactive checks respect configured **quiet hours** so non-urgent outreach is deferred outside active windows, and support commitment proposals, birthday/anniversary scans and multi-target private proactive recall.
+
 ## Configuration
 
 ```json

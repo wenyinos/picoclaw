@@ -561,6 +561,19 @@ picoclaw agent -m "你好"
 
 ---
 
+## 1.3.5 运行时与可观测性更新
+
+- **Anthropic 原生流式、缓存与 Thinking**：`protocol == "anthropic"` 统一走原生 Anthropic Messages SSE 流式适配器，支持 Prompt Caching 与 Thinking 内容块。
+- **`alibaba-coding-anthropic` 缓存默认关闭**：默认设置 `DisablePromptCache: true`，避免阿里云 Coding Plan Anthropic 兼容端点拒绝缓存控制字段。
+- **Gemini 缓存 Token 统计**：响应中的 `CachedContentTokenCount` 现已纳入用量统计。
+- **流式冷却状态持久化**：流式 fallback 的冷却状态持久化至 `<workspace>/state/provider-cooldown.json`，重启 Gateway 后仍保留。
+- **独立 Token 用量账本与预算熔断**：Token 用量写入独立数据库 `<PICOCLAW_HOME>/state/token-usage.db`（与主记忆库分离）。可选配置 `usage_budget`（`UsageBudgetConfig`）支持在 `enabled: true` 时启用 `daily_token_limit` 与 `per_turn_token_limit` 熔断（默认关闭/零值兼容旧行为）。
+- **模型管理 CLI**：
+  - `picoclaw model test <name>` — 探测指定已配置模型的连通性与延迟。
+  - `picoclaw model remove <name>` — 从 `model_list` 移除模型并清理默认/fallback 引用。
+
+---
+
 ## 📝 API Key 对比
 
 | 服务 | 价格 | 适用场景 |

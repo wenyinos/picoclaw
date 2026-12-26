@@ -906,3 +906,19 @@ Skills 工具用于通过仓库源发现和安装 Skill，支持 ClawHub 与 Git
 | `github.base_url` | string | `https://github.com` | 已废弃 |
 | `github.proxy` | string | `""` | 已废弃 |
 | `github.token` | string | `""` | 已废弃 |
+
+## 1.3.5 工具与 CLI 新增项
+
+- **`read_office`（`tools.read_office`）**：零依赖 OOXML 文档文本提取工具，支持 workspace 内的 `.docx`、`.xlsx` 与 `.pptx`（默认上限 `50000` 字符，最高 `200000` 字符），拒绝非标准 ZIP 路径、过多条目与超大条目。
+- **`web_fetch` 非 UTF-8 解码**：自动识别并将非 UTF-8 网页字符集解码为有效 UTF-8 文本。
+- **持久化 `todo` 存储**：`todo` 任务持久化至 `<workspace>/state/todos.json`，不再仅保存在内存中。
+- **`memory` 工具新动作与时间参数**：
+  - `action=propose_commitment`（`text`，可选 `due_at`、`due_timezone`）
+  - `action=list_commitments`（可选 `include_closed`）
+  - `action=propose_preference`（`text`，可选 `id`、`facet`、`layer`、`value`）——在 `memory_change_plans` 中创建待 owner 审批的提案（`preference_add` / `preference_correct`）
+  - 事件时间参数：`event_start`、`event_end`、`event_time_precision`、`event_timezone`
+- **MCP 动态刷新与产物 TTL 清理**：支持 MCP 工具列表动态刷新，并按修改时间 TTL 清理 `<workspace>/.artifacts/mcp/` 下的过期产物。
+- **无头运维 CLI 命令**：
+  - `picoclaw config validate` / `picoclaw config show`
+  - `picoclaw doctor`
+  - `picoclaw gateway status` / `picoclaw gateway reload` / `picoclaw gateway stop`

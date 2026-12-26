@@ -1,8 +1,8 @@
 # PicoClaw 代码审计整改后续计划
 
-> 文档状态：后续计划（1.2.7 整改完成后整理；1.3.0 Wave 1.3 已额外收口 C-2、C-4、G-4、G-5、G-10；v1.3.1 源码复核确认下述 13 项未处理条目仍有效）
+> 文档状态：后续计划（1.2.7 整改完成后整理；1.3.0 Wave 1.3 收口 C-2、C-4、G-4、G-5、G-10；1.3.5 Phase 5B 收口 X-7；v1.3.5 源码复核确认下述 12 项未处理条目仍有效）
 > 审计基线：`picoclaw-code-audit-report.md`（2026-12-24，HEAD `3c9556ef`）
-> 代码基线：`v1.3.1`（含 `v1.2.7` 整改与 `v1.3.0` Wave 1.3 提交 `8e5183ff`，`v1.3.1` 未变更下述 13 项），主库 Schema v4、配置 Schema v3 不变
+> 代码基线：`v1.3.5`（含 `v1.2.7` 整改、`v1.3.0` Wave 1.3 提交 `8e5183ff` 与 `v1.3.5` Phase 5B 提交 `23c64fc7`），主库 Schema v4、配置 Schema v3 不变
 > 适用对象：开发、评审与发布人员
 
 ## 0. 结论
@@ -38,6 +38,7 @@ M-4/M-5 经复核为非问题；M-6/M-7 为已知权衡且失败会返回错误�
 | C-2 | `8e5183ff`（v1.3.0）：`pkg/resourcelock/lock.go` 新增 `ReleaseErr` 保留首个错误，`Release` 记录告警日志 |
 | C-4 | `8e5183ff`（v1.3.0）：`pkg/cron/service.go` 引入 `runningJobs` 与 `commitStoreLocked` 收口任务运行态与持久化单一所有权 |
 | G-4、G-5、G-10 | `8e5183ff`（v1.3.0）：新增 `pkg/channels/bounded_cache.go` 共享有界缓存，接入 `pkg/channels/qq/qq.go` 与 `pkg/channels/weixin/quota.go` |
+| X-7 | `23c64fc7`（v1.3.5）：清除 `web/backend/api/update.go` 中忽略的 `json.NewEncoder(w).Encode` 错误，统一使用响应写入辅助函数 |
 
 G-8 经代码核实为不实条目：微信 context token 与 state 已通过 `fileutil.WriteFileAtomic` 写入（0600），无需修复。
 
@@ -79,7 +80,6 @@ G-8 经代码核实为不实条目：微信 context token 与 state 已通过 `f
 | I-11 | `pkg/skills/installer.go` | 技能包下载无来源签名校验 | 需要定义技能包签名格式与信任根，涉及供应链设计 |
 | X-1 | `pkg/channels/deltachat/rpc.go` | `exec.Command` 未绑定 context，已有 Kill() 兜底 | 改用 `exec.CommandContext` 需核对调用生命周期 |
 | X-2 | `pkg/agent/hook_process.go` | `exec.Command` 未绑定 context，已有 Close 超时 Kill 兜底 | 同上，注意不能提前杀死正常长任务 |
-| X-7 | `web/backend/api/update.go` | 多处 `_ = json.NewEncoder(w).Encode(...)` 忽略编码错误 | 统一响应写入辅助函数并记录写失败 |
 
 ## 3. 约束与验证说明
 

@@ -6,7 +6,7 @@ sidebar_label: Schema v4 与迁移
 
 # 记忆 Schema v4 与迁移
 
-PicoClaw 主库 Schema 为 **v4**。0.7.0 引入唯一的 `v3 → v4` 迁移段。从 0.7.25 到 1.3.1 都不改变主库版本，只给独立 `forget-ledger.db` 增加表与列。
+PicoClaw 主库 Schema 为 **v4**。0.7.0 引入唯一的 `v3 → v4` 迁移段。从 0.7.25 到 1.3.5 都不改变主库版本，只给独立 `forget-ledger.db` 增加表与列。1.3.5 在账本中新增 `ledger_keys`（HMAC 密钥轮换）与 `origin_retractions`（跨备份撤回同步），多域关系状态与 capsules 复用现有 v4 表，保持零迁移。
 
 旧的 `v1 → v2 → v3` 链已移除。v1 或 v2 数据库会被明确拒绝，必须先用 0.6.x 构建打开一次升级到 v3。
 

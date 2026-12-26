@@ -5,7 +5,18 @@ title: 更新日志
 
 # 更新日志
 
-## 1.3.1（当前稳定版）
+## 1.3.5（当前稳定版）
+
+1.3.5 完成 Phase 1–6，涵盖 Provider 流式/缓存、多模态工具、记忆治理、运维可观测性、Pico Web、主动关怀与路由。主库 Schema 保持 **v4**、配置 Schema 保持 **v3**，旧 `config.json` 可直接加载，无需数据库迁移，**0 新增依赖**。
+
+- **Phase 1 — Provider 与多模态**：Anthropic 原生流式与提示词缓存、Gemini cache token 用量统计、流式冷却持久化、非 UTF-8 `web_fetch` 解码、OOXML `read_office` 文档读取工具、Whisper/OpenAI TTS 提供商。
+- **Phase 2 — 记忆与治理**：Seahorse 配置与 `sessionKey` 修复、Evolution 清理器、`/incognito` 临时无记忆会话、零迁移多域关系状态与 capsules、账本 HMAC 密钥轮换（`ledger_keys`）与跨备份 `origin_retractions` 同步、跨回合与摘要持久化 `MemoryUseManifest`、LLM + 确定性事件时间抽取、B 阶段主题建议/时间线、沟通偏好提案，以及生效的 `summary_enabled` / `allow_tool_forwarding` 守卫。
+- **Phase 3 — 可靠性、Cron、Todo 与渠道**：`todo` 持久化存储、Cron `gronx`/时区校验与 `run_now`/运行历史、Outbox 指数退避与 `/outbox` 命令、4 渠道 `MediaResultSender`、`IdentityLinks`、`/whoami`，以及基于共享校验器/探测器的无头运维 CLI 命令。
+- **Phase 4 — 用量、可观测性与运维**：独立 Token 用量账本与预算熔断（`UsageBudgetConfig`）、Gateway SSE 可观测性、动态 `/ready`、更新器回滚、备份上传/下载、记忆导出筛选与 MCP 动态刷新。
+- **Phase 5 — Pico Web**：会话搜索/重命名/导出/分叉、非图片文件上传与原生 Pico Web 审批卡片。
+- **Phase 6 — 主动关怀与路由**：勿扰时段、承诺提议、生日纪念日扫描、多目标私聊主动召回、多模态路由修复与可选意图权重。
+
+## 1.3.1（上一稳定版）
 
 1.3.1 新增 `send_image` 的 DeepSeek 图片搜索与以图搜图，并把 QQ 原生、企业微信 AI Bot、微信个人号、WhatsApp Native、Telegram、Discord、飞书的入站引用消息统一接入 Agent Prompt。主库 Schema 保持 **v4**、配置 Schema 保持 **v3**，旧 `config.json` 可直接加载，未删除或重命名任何已发布 JSON 配置字段，未新增依赖。
 

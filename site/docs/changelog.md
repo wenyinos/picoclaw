@@ -5,7 +5,18 @@ title: Changelog
 
 # Changelog
 
-## 1.3.1 — current stable
+## 1.3.5 — current stable
+
+1.3.5 completes Phases 1–6 spanning provider streaming/caching, multimodal tools, memory governance, operations/observability, Pico Web UX, proactive care and routing. Memory schema stays **v4**, config schema stays **v3**, existing `config.json` files load directly, no migration is required, and **0 new dependencies** were added.
+
+- **Phase 1 — Provider & Multimodal**: Anthropic native streaming and prompt caching, Gemini cache token usage reporting, persistent streaming cooldowns, non-UTF-8 `web_fetch` decoding, OOXML `read_office` document reader, and Whisper/OpenAI TTS providers.
+- **Phase 2 — Memory & Governance**: Seahorse config/`sessionKey` fixes, Evolution cleaner, `/incognito` ephemeral no-memory sessions, zero-migration multi-domain relationship state and capsules, ledger HMAC key rotation (`ledger_keys`) and cross-backup `origin_retractions` sync, persistent `MemoryUseManifest` across turns and summaries, LLM + deterministic event-time extraction, B-stage topic suggestions/timeline, communication preference proposals, and enforced `summary_enabled` / `allow_tool_forwarding` guards.
+- **Phase 3 — Reliability, Cron, Todo & Channels**: persistent `todo` store, cron `gronx`/timezone validation with `run_now` and run history, outbox exponential backoff and `/outbox` command, 4-channel `MediaResultSender`, `IdentityLinks`, `/whoami`, and headless ops CLI commands backed by shared validators/probes.
+- **Phase 4 — Usage, Observability & Ops**: standalone token usage ledger with budget breaker (`UsageBudgetConfig`), Gateway SSE observability, dynamic `/ready`, updater rollback, backup upload/download, memory export filtering, and MCP dynamic refresh.
+- **Phase 5 — Pico Web**: session search/rename/export/fork, non-image file uploads, and native Pico Web approval cards.
+- **Phase 6 — Proactive Care & Routing**: quiet hours, commitment proposals, birthday/anniversary scans, multi-target private proactive recall, multimodal routing fixes, and opt-in intent weights.
+
+## 1.3.1 — previous stable
 
 1.3.1 adds DeepSeek image search and reverse image search to `send_image` and a unified quoted-message context across QQ native, WeCom AI Bot, Weixin, WhatsApp Native, Telegram, Discord and Feishu. Memory schema stays **v4**, config schema stays **v3**, existing `config.json` files load directly, and no published JSON config fields or dependencies changed.
 

@@ -23,7 +23,7 @@
 
 > **Fork 声明：** 本仓库是 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)
 > 的 `wenyinos/picoclaw` fork。Fork 创建于 2026 年 9 月，基线是上游 `main` 分支，
-> 当时上游最新 tag 为 v0.3.1。本仓库的版本号（0.7 到 1.3.1）属于 fork 自己的发布线，
+> 当时上游最新 tag 为 v0.3.1。本仓库的版本号（0.7 到 1.3.5）属于 fork 自己的发布线，
 > 与上游 tag 不对应。Fork 保留上游 Go module 路径（`github.com/sipeed/picoclaw`）
 > 以兼容既有 import，因此不支持 `go install github.com/wenyinos/picoclaw/...@<版本>`；
 > 请使用 release 二进制，或在仓库内执行 `make build`。
@@ -32,7 +32,7 @@
 
 PicoClaw 是一个可以运行在笔记本、家庭服务器或十美元开发板上的自托管 AI 助手。它接入你现有的聊天应用和模型服务，能执行工具，并把数据保存在你自己的 workspace 里。
 
-**1.3.1 是当前稳定版本。** 本版本新增 `send_image` 的 DeepSeek 图片搜索与以图搜图，并把 QQ 原生、企业微信 AI Bot、微信个人号、WhatsApp Native、Telegram、Discord、飞书的入站引用消息统一接入 Agent Prompt；引用图片下载并按现有图片流程处理，引用文件/语音/视频只保留类型与名称摘要。同时保留 1.3.0 的 Wave 1（1.0–1.4）全部能力：按渠道独立 DM 配对码（`dm_policy` 默认 `pairing`，Dashboard 审批与 5 语言引导文案）、14 个高危/跨会话命令 `DirectOnly` 作用域保护与群菜单自动隐藏、工具审批去盲批脱敏摘要与 Telegram/飞书/QQ 原生按钮（与 Discord 并列）、群历史早退前旁路归档（支持钉钉与多 Bot 实例）与企微多实例隔离、5 项并发审计遗留收口（C-2/C-4/G-4/G-5/G-10）、静态 WebP/BMP 解码（`golang.org/x/image v0.49.0`，BMP 发模型强制转 JPEG，动画 WebP 自动回退），以及 `generate_image` 生成前先将润色后的提示词回复到原渠道。主库 Schema 仍为 v4，配置 Schema 仍为 v3；旧 `config.json` 可直接加载，未删除/重命名任何已发布 JSON 配置字段。升级说明见 [1.3.1 发布说明](../releases/v1.3.1.md)、[1.3.0 发布说明](../releases/v1.3.0.md)、[1.2.7 发布说明](../releases/v1.2.7.md) 及更早版本发布说明。
+**1.3.5 是当前稳定版本。** 本版本基于 `v1.3.1`（`81d9795b`）完整交付 **Phase 1 → Phase 6** 全部 14 个子项（提交 `957b6645`）：Anthropic 原生流式与路由统一（决策 1B，`alibaba-coding-anthropic` 默认 `DisablePromptCache: true`）、Gemini `CachedContentTokenCount`、流式冷却持久化、`web_fetch` 非 UTF-8 解码、零依赖 OOXML `read_office` 工具、Whisper ASR 与 OpenAI TTS（默认 MP3）；Seahorse 配置透传与异步 `sessionKey` 修复、Evolution `resourcelock` 清理、`/incognito` 无痕会话模式、零迁移多域 `relationship_state` 与 `capsule`、`forget-ledger.db` 多密钥轮换（`ledger_keys`）与来源撤回（`origin_retractions`）；完整持久 `MemoryUseManifest`、LLM/确定性事件时间抽取、B 段自动主题聚类建议与共同经历时间线、`summary_enabled` 外部摘要与 `allow_tool_forwarding` 防泄露守卫（决策 2A）；Cron `gronx`/IANA 时区校验/`RunJobNow`/20 条环形历史、持久化 `TodoTool`、Outbox `resourcelock`/退避重放/`/outbox`、4 渠道 `MediaResultSender`、统一 `IdentityLinks` 与 `/whoami`、共享校验/探测下沉与无头运维 CLI；独立 `token-usage.db`（`0600`）覆盖 15 处 LLM 调用点与预算熔断、Gateway 认证 SSE 与 Launcher 代理/观测页、Updater 回滚（严守 S-4，修复 X-7）、备份归档下载/上传与 `/api/memory/export` 筛选、动态 `/ready`、`POST /api/gateway/reload`、`bwrap` 隔离状态、MCP `ToolListChangedHandler` 动态刷新与 `.artifacts/mcp/` TTL 清理、Pico Web 非图片附件/会话管理/原生审批按钮；勿扰时段、承诺提议/查询、纪念日年度扫描、多目标私聊主动关怀、沟通偏好提案审批、纯图与引用图片路由修复（`HasReplyMedia`）及可选情感/复杂意图路由。主库 Schema 保持 **v4**，配置 Schema 保持 **v3**，无迁移、0 新增依赖。升级说明见 [1.3.5 发布说明](../releases/v1.3.5.md)、[1.3.1 发布说明](../releases/v1.3.1.md)、[1.3.0 发布说明](../releases/v1.3.0.md)、[1.2.7 发布说明](../releases/v1.2.7.md) 及更早版本发布说明。
 
 ### 版本进度
 
@@ -41,7 +41,8 @@ PicoClaw 是一个可以运行在笔记本、家庭服务器或十美元开发�
 
 | 版本 | 状态 | 主要内容 |
 |---|---|---|
-| 1.3.1 | 当前稳定版 | `send_image` 接入 DeepSeek 图片搜索与以图搜图（`image` 支持 URL、`media://` 或 workspace 路径，本地 Base64，DeepSeek `text_to_image`/`image_to_image`）；QQ 原生、企业微信 AI Bot、微信个人号、WhatsApp Native、Telegram、Discord、飞书统一引用消息，图片下载、文件/语音/视频仅摘要；Schema/配置不变、无新依赖 |
+| 1.3.5 | 当前稳定版 | 完整交付 Phase 1–6（`957b6645`）：Anthropic 原生流式/路由（1B）、冷却持久化、`web_fetch` 非 UTF-8、`read_office`、Whisper/OpenAI TTS；Seahorse/Evolution 隔离、`/incognito`、零迁移多域 `relationship_state`/`capsule`、`forget-ledger.db` 多密钥轮换与来源撤回；持久 `MemoryUseManifest`、事件时间抽取、主题建议/时间线、`summary_enabled`/`allow_tool_forwarding`（2A）；Cron 校验/历史/`RunJobNow`、持久化 `TodoTool`、Outbox 重放/`MediaResultSender`、`IdentityLinks`/`/whoami`、无头运维 CLI；`token-usage.db` + Gateway SSE、Updater 回滚（S-4，修复 X-7）、备份下载/上传、MCP 动态刷新、Pico Web 深化与原生审批按钮；勿扰时段、承诺/纪念日、偏好提案审批、媒体路由与情感意图路由。Schema v4/v3 不变、0 新依赖 |
+| 1.3.1 | 上一稳定版 | `send_image` 接入 DeepSeek 图片搜索与以图搜图（`image` 支持 URL、`media://` 或 workspace 路径，本地 Base64，DeepSeek `text_to_image`/`image_to_image`）；QQ 原生、企业微信 AI Bot、微信个人号、WhatsApp Native、Telegram、Discord、飞书统一引用消息，图片下载、文件/语音/视频仅摘要；Schema/配置不变、无新依赖 |
 | 1.3.0 | 上一稳定版 | 按渠道 DM 配对码（`dm_policy` 默认 `pairing`）、14 个 `DirectOnly` 命令作用域与群菜单隐藏、脱敏审批摘要 + Telegram/飞书/QQ 原生按钮、群历史早退归档/钉钉与多 Bot/企微隔离 + 审计修复（C-2/C-4/G-4/G-5/G-10）、WebP/BMP 解码（`golang.org/x/image v0.49.0`）、生图润色提示词先回发原渠道 |
 | 1.2.7 | 上一稳定版 | Agnes Image 2.5 Flash 图片渠道（`apihub.agnes-ai.cn`，与 TeleAI 切换）、`generate_image` 提示词 LLM 润色、独立 `generate-image-*` 图片缓存与手动清理、TeleAI 短语音 ASR + MiMo ASR、代码审计整改、聊天列表虚拟化（`@tanstack/react-virtual`）、五语言文案与文档/站点同步 |
 | 1.2.6 | 上一稳定版 | 可选 `generate_image`（TeleAI Xing-Image2.0）与 `transcribe_audio`（TeleAI Xing-Audio4.0）工具，默认禁用且仅私聊：后台「媒体与语音」可编辑 Provider 配置、`.security.yml` 存凭据且 GET 脱敏、默认总超时 600 秒、本地音频 ffmpeg 解码与 60 秒切片、五语言文案与文档/站点同步 |
@@ -89,7 +90,7 @@ PicoClaw 是一个可以运行在笔记本、家庭服务器或十美元开发�
 
 </details>
 
-v4 之后没有主库 Schema 变更。1.3.1 新增 `send_image` DeepSeek 图片搜索/以图搜图与统一引用消息（QQ 原生、企业微信 AI Bot、微信个人号、WhatsApp Native、Telegram、Discord、飞书；图片下载、文件/语音/视频仅摘要）；1.3.0 新增按渠道 DM 配对码（`dm_policy`）、14 个 `DirectOnly` 命令作用域、脱敏审批摘要与 Telegram/飞书/QQ 原生按钮、群历史早退归档与多 Bot 支持、企微多实例隔离、5 项并发审计收口（C-2/C-4/G-4/G-5/G-10）、WebP/BMP 解码及生图润色提示词先回发且不改主库/配置 Schema；1.2.7 新增 Agnes 图片渠道、提示词润色、图片缓存清理、短语音 ASR/MiMo ASR、审计整改与聊天虚拟化且不改主库/配置 Schema；1.2.6 新增可选图片生成与语音识别工具（`generate_image`、`transcribe_audio`）且不改主库/配置 Schema；1.2.5 新增可选本机 CLI 工具（`bilibili`、`xiaohongshu`）且不改主库/配置 Schema；1.2.0 完成 Phase 1–5 安全、并发、性能、重构与 CI 门禁全面整改，1.1.7 增加 boundary 提案审批，1.1.6 修复配置/Cron 跨进程并发，1.1.5 完成安全与可靠性整改，1.1.3 增加备份/整机迁移，1.1.2 删除 SILK 出站，1.0.1 新增 Matrix E2EE 加密媒体（AES-256-CTR、SHA-256 校验、拒绝明文媒体）。1.0.0 在不改动主库 Schema 的前提下补齐 IM 能力：企业微信应用、邮件、Matrix（goolm 文本 E2EE）、iMessage 附件、群历史与 `group_history`/`group_file` 工具、可选群上下文注入、排队/插话持久化与重启提示、主动投递与 `/delivery` 会话同步、上下文增强、入站图片限制、工具审批（Discord/Telegram/飞书/QQ 原生按钮）、多实例控制台，以及飞书/钉钉/QQ/Slack/Discord/WhatsApp/微信原生能力。保留 0.9.35 的检索证据门槛与 0.9.33 的分块语义索引、查询分流、MMR 与 realm/profile 配额。与 schema 相邻的新增仍是可选表 `entry_embeddings`、`entry_embedding_chunks`（显式 migrate 或设置页按钮创建，缺表不阻塞启动）与 required 修复列 `personas.domain_id`（旧 v4 库缺列时 fail-closed，显式迁移补列，旧行回填 `legacy_unassigned`）。
+v4 之后没有主库 Schema 变更。1.3.5 基于 1.3.1 完整交付 Phase 1–6（提交 `957b6645`，PR CI `51950761571` 6/6 全绿、`build` `51950761153` 与 `Deploy Pages` `51948965326` 通过），0 新增依赖，仅增加两处主库外独立存储扩展（`forget-ledger.db` 的 `ledger_keys`/`origin_retractions` 与独立 `token-usage.db`）；1.3.1 新增 `send_image` DeepSeek 图片搜索/以图搜图与统一引用消息（QQ 原生、企业微信 AI Bot、微信个人号、WhatsApp Native、Telegram、Discord、飞书；图片下载、文件/语音/视频仅摘要）；1.3.0 新增按渠道 DM 配对码（`dm_policy`）、14 个 `DirectOnly` 命令作用域、脱敏审批摘要与 Telegram/飞书/QQ 原生按钮、群历史早退归档与多 Bot 支持、企微多实例隔离、5 项并发审计收口（C-2/C-4/G-4/G-5/G-10）、WebP/BMP 解码及生图润色提示词先回发且不改主库/配置 Schema；1.2.7 新增 Agnes 图片渠道、提示词润色、图片缓存清理、短语音 ASR/MiMo ASR、审计整改与聊天虚拟化且不改主库/配置 Schema；1.2.6 新增可选图片生成与语音识别工具（`generate_image`、`transcribe_audio`）且不改主库/配置 Schema；1.2.5 新增可选本机 CLI 工具（`bilibili`、`xiaohongshu`）且不改主库/配置 Schema；1.2.0 完成 Phase 1–5 安全、并发、性能、重构与 CI 门禁全面整改，1.1.7 增加 boundary 提案审批，1.1.6 修复配置/Cron 跨进程并发，1.1.5 完成安全与可靠性整改，1.1.3 增加备份/整机迁移，1.1.2 删除 SILK 出站，1.0.1 新增 Matrix E2EE 加密媒体（AES-256-CTR、SHA-256 校验、拒绝明文媒体）。1.0.0 在不改动主库 Schema 的前提下补齐 IM 能力：企业微信应用、邮件、Matrix（goolm 文本 E2EE）、iMessage 附件、群历史与 `group_history`/`group_file` 工具、可选群上下文注入、排队/插话持久化与重启提示、主动投递与 `/delivery` 会话同步、上下文增强、入站图片限制、工具审批（Discord/Telegram/飞书/QQ 原生按钮）、多实例控制台，以及飞书/钉钉/QQ/Slack/Discord/WhatsApp/微信原生能力。保留 0.9.35 的检索证据门槛与 0.9.33 的分块语义索引、查询分流、MMR 与 realm/profile 配额。与 schema 相邻的新增仍是可选表 `entry_embeddings`、`entry_embedding_chunks`（显式 migrate 或设置页按钮创建，缺表不阻塞启动）与 required 修复列 `personas.domain_id`（旧 v4 库缺列时 fail-closed，显式迁移补列，旧行回填 `legacy_unassigned`）。
 
 明确边界：
 
@@ -99,14 +100,15 @@ v4 之后没有主库 Schema 变更。1.3.1 新增 `send_image` DeepSeek 图片�
 - OAuth 凭据不迁移。
 - 1.0.1 的 Matrix E2EE 支持加密的 text/notice 与媒体，但设备验证、密钥备份/SSSS、交叉签名 UI 未提供。
 - Office Connector 不是 IM 渠道。
-- 各平台真实账号仍需部署验收；Pico Web 原生审批按钮留待后续 Wave 3.4。
+- 各平台真实账号仍需部署验收。
+- Slack、OneBot、Matrix、钉钉、企业微信自建应用、Email、LINE 仍未接入入站引用消息。
+- Wave 4.3 长期扩展池尚未立项/实施。
 - 动画 WebP 暂不支持解码，自动回退其他候选格式。
-- `/cron` 只展示已保存任务，不提供逐回合执行历史。
 - `question` 待回答 15 分钟后过期。
-- `todo` 仅存在于内存。
 - 图片搜索不提供原生表情消息。
 - Sogou 与 Bing Image Search 不使用。
-- 音色克隆、Qwen3-TTS、每条回复自动语音、长音频拆分、完整持久 `MemoryUseManifest`、临时无记忆会话与时间抽取仍未接线。
+- 严禁重新引入 SILK 出站，严守 S-4 不重加更新器签名校验。
+- 音色克隆、Qwen3-TTS、每条回复自动语音、长音频拆分仍未实现。
 
 可选能力默认关闭。模型抽取在 `review_required` 时全部候选进入审核且只写 `profile`/`episodic`。语义检索会把记忆正文发送给所配置的 Embedding Provider。主动联系共享每日上限与话题冷却、群聊/公开渠道整体跳过。域没有自己的 active persona 时回退 `legacy_unassigned` 全局默认。0.9.20 的 QQ 传输层（GoQQBot）已于 2026-12-07 完成部署验证：上线后 10 小时窗口内 `4004`/`9005` 错误为 0。
 

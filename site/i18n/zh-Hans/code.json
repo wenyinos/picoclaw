@@ -1,6 +1,6 @@
 {
   "homepage.badge": {
-    "message": "v1.3.1 · 当前稳定版"
+    "message": "v1.3.5 · 当前稳定版"
   },
   "homepage.title": {
     "message": "PicoClaw"
@@ -30,10 +30,10 @@
     "message": "版本重点"
   },
   "release.title": {
-    "message": "1.3.1 新特性"
+    "message": "1.3.5 新特性"
   },
   "release.subtitle": {
-    "message": "1.3.1 新增 DeepSeek 图片搜索/以图搜图与统一引用消息上下文；保留 Wave 1 全部能力。主库 Schema v4、配置 Schema v3 保持不变，无需数据库迁移，无需新增配置字段。"
+    "message": "1.3.5 完成 Phase 1–6：Provider 流式与缓存、read_office 与 Whisper/OpenAI TTS、账本轮换与 /incognito 会话、todo 持久化与 Cron 历史、独立用量账本与预算熔断、Pico Web 审批卡片与上传、勿扰时段与可选意图路由。主库 Schema v4、配置 Schema v3 不变，无需迁移，0 新增依赖。"
   },
   "release.matrix-media.title": {
     "message": "Matrix 加密媒体"
@@ -279,7 +279,7 @@
     "message": "项目链接"
   },
   "community.body": {
-    "message": "本站文档对应 wenyinos/picoclaw fork 的 1.3.1 版本。上游项目为 sipeed/picoclaw。"
+    "message": "本站文档对应 wenyinos/picoclaw fork 的 1.3.5 版本。上游项目为 sipeed/picoclaw。"
   },
   "community.issues": {
     "message": "问题反馈"
@@ -674,28 +674,28 @@
     "message": "新增可选的 `run_program` 工具，用 argv 数组执行 allowlist 程序，不经过 shell；`exec` 仍是私聊 shell 维护脚本入口。"
   },
   "release.backup-verified.title": {
-    "message": "DeepSeek 图片搜索"
+    "message": "Provider 与多模态"
   },
   "release.backup-verified.body": {
-    "message": "send_image 通过现有 tools.web.deepseek_search 配置接入 DeepSeek text_to_image 与 image_to_image；image 参数接受公网 URL、media:// 引用或 workspace 本地路径，本地图片以 Base64 提交。以图搜图仅使用 DeepSeek。"
+    "message": "Anthropic 原生流式与提示词缓存、Gemini cache token 统计、流式冷却持久化、非 UTF-8 web_fetch 解码、OOXML read_office 文档读取工具，以及 Whisper/OpenAI TTS 提供商。"
   },
   "release.full-migration.title": {
-    "message": "统一引用消息"
+    "message": "记忆与治理"
   },
   "release.full-migration.body": {
-    "message": "QQ 原生、企业微信 AI Bot、微信个人号、WhatsApp Native、Telegram、Discord、飞书把一层引用快照附加到当前 turn；引用文字/作者进入命令安全的 im_reply_to 块，引用图片下载并沿用现有图片限制。"
+    "message": "账本 HMAC 密钥轮换（ledger_keys）与跨备份 origin_retractions 同步、/incognito 临时无记忆会话、持久化 MemoryUseManifest、事件时间抽取、主题建议/时间线、偏好提案，以及 summary_enabled/allow_tool_forwarding 守卫。"
   },
   "release.restore-safety.title": {
-    "message": "图片读取，文件摘要"
+    "message": "运维、可观测性与 Pico Web"
   },
   "release.restore-safety.body": {
-    "message": "引用图片下载到 MediaStore 并进入当前消息图片流程；引用文件、语音和视频只保留类型/名称摘要，不下载实体；引用内容不参与命令、审批、问题回答或批量输入。"
+    "message": "todo 持久化、Cron gronx/tz 校验与运行历史、Outbox 退避与 /outbox 命令、独立用量账本与预算熔断、动态 /ready 与 Gateway SSE、更新器回滚、备份上传下载，以及 Pico Web 审批卡片/非图片上传/会话操作。"
   },
   "release.backup-policy.title": {
-    "message": "Schema 不变，无新依赖"
+    "message": "主动关怀与路由"
   },
   "release.backup-policy.body": {
-    "message": "主库 Schema v4、配置 Schema v3 不变；旧 config.json 可直接加载，无需迁移或新增 JSON 配置字段。Slack、OneBot、Matrix、钉钉、企业微信自建应用、Email、LINE 的引用消息仍记录在后续计划中。"
+    "message": "勿扰时段、承诺提议、生日纪念日扫描、多目标私聊主动召回、IdentityLinks 与 /whoami、4 渠道 MediaResultSender、多模态路由修复及可选意图权重。主库 Schema v4、配置 Schema v3 不变，0 新增依赖。"
   },
   "release.silk.title": {
     "message": "SILK 语音条"

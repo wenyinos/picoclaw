@@ -5,11 +5,21 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 1.3.1 from what is explicitly not wired. A
+This page separates what is shipped in 1.3.5 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
 capability added since 0.9.15 is opt-in and off by default. `dsh-im` is the IM channel
 plugin for DeepSeek Harness (DSH), an external project; its 5.13.0 channel surface is
 the parity target, not a runtime dependency.
+
+## Shipped in 1.3.5
+
+- **Phase 1 — Provider & Multimodal**: Anthropic native streaming and prompt caching, Gemini cache token usage, persistent streaming cooldowns, non-UTF-8 `web_fetch` decoding, OOXML `read_office`, and Whisper/OpenAI TTS providers.
+- **Phase 2 — Memory & Governance**: Seahorse config/`sessionKey` fixes, Evolution cleaner, `/incognito` ephemeral no-memory sessions, zero-migration multi-domain relationship state and capsules, ledger HMAC key rotation (`ledger_keys`), cross-backup `origin_retractions` sync, persistent `MemoryUseManifest`, LLM + deterministic event-time extraction, B-stage topic suggestions/timeline, communication preference proposals, and enforced `summary_enabled` / `allow_tool_forwarding` guards.
+- **Phase 3 — Cron, Todo, Channels & CLI**: persistent `todo` store, cron `gronx`/timezone validation, `run_now` and run history, outbox backoff and `/outbox`, 4-channel `MediaResultSender`, `IdentityLinks`, `/whoami`, and headless ops CLI commands with shared validators/probes.
+- **Phase 4 — Usage, Observability & Ops**: standalone token usage ledger with budget breaker (`UsageBudgetConfig`), Gateway SSE observability, dynamic `/ready`, updater rollback, backup upload/download, memory export filtering, and MCP dynamic refresh.
+- **Phase 5 — Pico Web**: session search/rename/export/fork, non-image file uploads, and native Pico Web approval cards.
+- **Phase 6 — Proactive Care & Routing**: quiet hours, commitment proposals, birthday/anniversary scans, multi-target private proactive recall, multimodal routing fixes, and opt-in intent weights.
+- Memory schema **v4** and config schema **v3** unchanged; no migration and **0 new dependencies**.
 
 ## Shipped in 1.3.1
 
@@ -306,7 +316,7 @@ the parity target, not a runtime dependency.
 ### Boundaries for the new tools
 
 - `question` pending answers expire after 15 minutes and do not resume automatically.
-- `todo` is in-memory and cleared on restart; it is not long-term memory.
+- `todo` is persisted across restarts in 1.3.5 (still separate from governed long-term memory).
 - Stickers are ordinary GIF/PNG/WebP images; no native sticker API is used.
 - Sogou is not used; `tools.web.sogou` remains only for legacy config loading.
 - Bing Image Search is not included.
@@ -318,15 +328,15 @@ the parity target, not a runtime dependency.
 
 ## IM channel parity follow-ups
 
-1.3.1 retains these capabilities; the items below are the remaining follow-ups.
+1.3.5 retains these capabilities; the items below are the remaining follow-ups.
 
 Deferred:
 
 - Matrix encryption UX: device verification, key backup/SSSS and cross-signing
-  UI. 1.0.1 introduced encrypted text, notice and media events, which remain active in 1.3.1.
+  UI. 1.0.1 introduced encrypted text, notice and media events, which remain active in 1.3.5.
 - Real-account acceptance for the channels above; current tests use mock
   transports.
-- Native approval buttons beyond Discord/Telegram/Feishu/QQ (Pico Web buttons are planned for Wave 3.4; other channels use text fallback).
+- Native approval buttons beyond Discord/Telegram/Feishu/QQ/Pico Web (other IM channels use text fallback).
 - Quoted-message context for Slack, OneBot, Matrix, DingTalk, WeCom App, Email and LINE (see `docs/design/im-reply-reference-followup.zh.md`).
 - Office Connector is explicitly out of scope: it is an AI Office cloud
   connector, not an IM channel.
@@ -334,21 +344,17 @@ Deferred:
 ## Reserved but not wired
 
 The following exist as configuration fields, tables or APIs, but are not active
-production capabilities in 1.3.1:
+production capabilities in 1.3.5:
 
 - Reference-audio voice cloning inside PicoClaw (Voice Studio clones are created in its
   console and referenced by voice ID), Qwen3-TTS and Qwen inline voice design.
 - Automatic voice conversion of every assistant reply and automatic long-audio
   splitting.
-- Full persistent `MemoryUseManifest`.
-- Temporary no-memory sessions.
-- Event-time extraction beyond the deterministic relative-time parser.
 - **Contextual group auto-reply**: group replies still use `mention_only`, `prefixes`,
   or the permissive "reply to every full group message" default. A recent-context
   buffer with a rule/model reply gate, per-group rate limits, quiet hours and
   text-only defaults is not implemented.
-- `summary_enabled` (external summarisation) and `allow_tool_forwarding` remain
-  non-enforcing fields; `sensitivity_capture` defaults to `explicit_only`.
+- `sensitivity_capture` defaults to `explicit_only`. (In 1.3.5, `todo` persistence, Pico Web native approval cards, persistent `MemoryUseManifest`, `/incognito` no-memory sessions, LLM + deterministic event-time extraction, `summary_enabled` and `allow_tool_forwarding` are all implemented.)
 
 ## Explicit boundaries
 

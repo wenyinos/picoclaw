@@ -61,6 +61,16 @@ Group history is never read automatically unless `inject_into_context` is enable
 | Raw tool-call guard | No configuration | On | Final replies, streaming updates and the message tool strip `<run_code>`, `<function_calls>`, `antml:` and similar protocol markup |
 | Outbound failure outbox | No configuration | On | Final-send failures are written to `<workspace>/state/outbound-failed.json` (0600); up to 4 entries per chat, at most 3 retries. Only a confirmed delivery removes an entry; `unknown` and `partial` results stay recorded and are not replayed automatically |
 
+## New IM capabilities in 1.3.5
+
+| Feature | Configuration | Default | Notes |
+| --- | --- | --- | --- |
+| Outbox backoff replay & `/outbox` | Built-in | On | Definite-failure outbox entries are replayed in the background with exponential backoff. `/outbox [list \| retry <id> \| drop <id>]` inspects, manually retries, or drops queued items (direct-only; blocked in group chats). `unknown`/`partial` entries still are not auto-replayed |
+| 4-channel `MediaResultSender` | Built-in | On | Discord, Telegram, Feishu and Weixin report confirmed terminal delivery results for outbound media sends |
+| Unified `IdentityLinks` & `/whoami` | `identity_links` | Empty | Maps cross-channel user identities to a unified identity. `/whoami` reports the caller's resolved identity and routing metadata |
+| Channel CLI probes | CLI | Available | `picoclaw channel list [--json]` lists configured channels with `type`, `enabled` and `dm_policy`; `picoclaw channel test [name] [--json]` probes one channel (or all enabled channels) |
+| Pico Web upgrades & native approval cards | Built-in for Pico Web | On | Adds non-image file uploads, session search/rename/export/fork/truncate, and native in-chat approval cards via `POST /pico/approval` and WebSocket `approval.resolve` |
+
 ## New IM capabilities in 1.3.1
 
 | Feature | Configuration | Default | Notes |

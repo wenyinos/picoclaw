@@ -1,6 +1,6 @@
 # PicoClaw Hook 系统设计（基于 `refactor/agent`）
 
-> 当前状态（`v1.3.1` 复核）：本文是 hook 系统的早期设计记录，正文保留供设计追溯。
+> 当前状态（`v1.3.5` 复核）：本文是 hook 系统的早期设计记录，正文保留供设计追溯。
 > - **已落地**：`HookManager`、进程内挂载（`pkg/agent/hooks.go`、`pkg/agent/hook_mount.go`）、`stdio` IPC 进程外挂载（`pkg/agent/hook_process.go`）、`pkg/events.Event` / `RuntimeEventObserver` 观察型 hook（及进程 hook `hook.runtime_event`）、`before_llm` / `after_llm` / `before_tool` / `after_tool` / `approve_tool` 拦截审批，以及 sub-turn 事件（`agent.subturn.spawn` / `end` / `result_delivered` / `orphan`）接入 runtime event bus。旧 `agent.Event`、`EventKind`、`hook.event` 兼容层已删除。
 > - **仍未实施**（文中“可后置 / Phase 4”）：`ReadOnlyIndicator` 只读并行工具执行策略、hook CLI 管理命令、hook 自动发现、Unix socket / named pipe transport、webhook 统一入站映射。
 

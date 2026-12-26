@@ -58,6 +58,13 @@ The legacy top-level `channels` key and the flat channel layout are migrated to
 `channel_list` + `settings` when a version 2 config is loaded. New configs should use
 the current shape directly.
 
+## New in 1.3.5
+
+- **Pico Web upgrades** — native approval cards, non-image file uploads, and session search, rename, export and fork.
+- **4-channel `MediaResultSender`** — unified media result delivery across 4 IM channels.
+- **Outbox backoff & `/outbox`** — exponential backoff for retryable failed deliveries and a `/outbox` command to inspect queued items.
+- **`IdentityLinks` & `/whoami`** — cross-channel identity linking and `/whoami` inspection.
+
 ## New in 1.3.1
 
 - **Quoted-message context** — QQ native (group/C2C), WeCom AI Bot, Weixin, WhatsApp Native, Telegram, Discord and Feishu attach a one-level quoted-message snapshot to the current turn. Quoted text and author enter an `<im_reply_to>` prompt block; quoted images are downloaded and processed through the normal image limits, while quoted files/audio/video stay type/name summaries.

@@ -356,6 +356,9 @@ picoclaw memory cleanup          # drains forget_cleanup; gateway also runs it a
 picoclaw memory requeue-job <job-id> --yes   # successor for blocked/failed/cancelled cleanup
 picoclaw memory recovery-status             # readiness; exits non-zero when not ready
 picoclaw memory ledger-verify --backup <ledger snapshot>
+picoclaw memory rotate-ledger-key [--yes]
+picoclaw memory backfill-embeddings [--max-batches <n>]
+picoclaw memory search <query> [--limit 20 --domain <id>]
 picoclaw memory capsule --preset t0_compact
 picoclaw memory import --from /path/to/old-workspace
 picoclaw memory audit
@@ -366,6 +369,20 @@ picoclaw memory render   # optional Markdown export, never read back
 ```
 
 `memory import` is the only command that reads a legacy `MEMORY.md`, and it is CLI-only; HTTP `POST /api/memory/import` returns 410. Imported content defaults to `private`, `pending` and `legacy_unassigned`. `memory forget` without `--yes` is a dry run; a real delete also requires the `--expected-revision` from the preview. `memory replay-forget` is dry-run by default and needs `--yes` to follow ledger manifests. `memory cleanup` refuses to run while a gateway PID is live and covers both JSONL and Seahorse; it returns non-zero for `unavailable/outcome_unknown`, a missing locator receipt, or pending/running/blocked/cancelled backlog. `memory requeue-job` creates a successor for a blocked/failed/cancelled cleanup and marks the old row `superseded`. `memory recovery-status` prints readiness and exits non-zero when not ready. `memory forget-audit` is report-only.
+
+## 1.3.5 additions
+
+- **`/incognito` mode**: toggles an incognito session where turns do not write long-term memory entries, trigger auto-extraction, or persist Seahorse/evolution artifacts for that session.
+- **Multi-domain `relationship_state` and `capsule`**: relationship state and capsule views are isolated per memory domain with zero schema migration (main database remains v4).
+- **Ledger HMAC key rotation (`ledger_keys`)**: `picoclaw memory rotate-ledger-key` previews the active and historical key IDs; passing `--yes` retires the active key and generates a new 32-byte HMAC key while preserving historical keys in `ledger_keys` so old ledger selectors remain verifiable.
+- **Cross-backup origin retractions (`origin_retractions`)**: source-event retractions are stored in `forget-ledger.db` (`origin_retractions`) and synchronized across backups and restores so retracted origins stay suppressed after rollback.
+- **Persistent `MemoryUseManifest`**: turns and summaries record their referenced entries, clusters, and relationship keys in `memory_dependencies` (`dependency_type='used_in'`). Forget operations count these dependencies before deletion (`used_in_deps=<n>`).
+- **Event-time extraction**: LLM and deterministic event-time extraction validate timestamps, timezone, and precision before writing `event_start`/`event_end` fields.
+- **B-stage topic suggestions & shared-experience timeline**: supports automatic topic-cluster suggestions (also exposed via CLI/API) and a chronological shared-experience timeline view.
+- **Summary & tool-forwarding guards**: `memory.summary_enabled` gates LLM-backed summary generation (falling back when disabled); `memory.allow_tool_forwarding` (default `false`) blocks private memory content from being forwarded to external tools unless explicitly allowed.
+- **Commitments & communication preference proposals**: adds `propose_commitment` / `list_commitments` tool actions for tracked promises, and communication preference proposals (`preference_add` / `preference_correct` in `memory_change_plans`) requiring owner approval before writing `entries`.
+- **Backup upload/download & filtered export**: adds `GET /api/memory/backups/{name}/download` and `POST /api/memory/backups/upload`, plus query filters on `GET /api/memory/export` (`q`, `realm`, `layer`, `status`, `audience`, `scope`).
+- **Additional CLI commands**: `picoclaw memory backfill-embeddings [--max-batches <n>]` and `picoclaw memory search <query> [--limit 20 --domain <id>]`.
 
 ## 0.7.25 completeness and recovery fixes
 
@@ -431,6 +448,8 @@ GET    /api/memory/settings
 PUT    /api/memory/settings
 GET    /api/memory/backups
 POST   /api/memory/backups
+GET    /api/memory/backups/{name}/download
+POST   /api/memory/backups/upload
 POST   /api/memory/backups/restore
 DELETE /api/memory/backups/restore
 POST   /api/memory/compact

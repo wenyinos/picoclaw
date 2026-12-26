@@ -13,6 +13,16 @@ title: 完整配置参考
 
 ![Web UI 模型配置](/img/providers/webuimodel.png)
 
+## 1.3.5 新增可选配置
+
+配置 Schema 仍为 **`"version": 3`**，现有 `config.json` 可直接加载。1.3.5 新增以下可选配置支持：
+
+- **`read_office` 工具**：`tools` 下的 OOXML 文档读取工具。
+- **Whisper / OpenAI TTS 提供商**：`voice` 下可选的语音提供商。
+- **勿扰时段（Quiet Hours）**：`heartbeat` 与主动联系的静默时段延后控制。
+- **`UsageBudgetConfig`**：独立 Token 用量账本与预算熔断阈值。
+- **可选意图路由权重**：opt-in 意图权重（默认关闭）。
+
 ```json
 {
   "version": 3,

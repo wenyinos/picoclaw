@@ -19,6 +19,12 @@ title: 工具配置
 }
 ```
 
+## 1.3.5 新增
+
+- **`read_office`**：在 workspace 内读取 OOXML Office 文档（`.docx`、`.xlsx`、`.pptx`），无需外部运行时。
+- **非 UTF-8 `web_fetch` 解码**：在返回网页正文前解码常见非 UTF-8 字符集。
+- **MCP 动态刷新**：支持在不重启 Gateway 的情况下动态刷新 MCP Server 工具。
+
 ## 工具聊天范围
 
 每个工具卡片有**私聊**和**群聊**两个独立开关；`enabled` 由两者推导（任一开启即启用）。群聊覆盖 group/public/channel 类会话。

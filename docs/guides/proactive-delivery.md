@@ -102,6 +102,36 @@ is exactly `HEARTBEAT_OK` (after trimming whitespace) is treated as silent.
 Normal heartbeat replies use the same confirmed delivery path as other sends, so
 `partial`, `failed` and `unknown` are not reported as sent.
 
+### Quiet hours (`heartbeat.quiet_hours`)
+
+Suppress proactive heartbeat checks and outreach during a daily local-time window:
+
+```json
+{
+  "heartbeat": {
+    "quiet_hours": {
+      "enabled": true,
+      "start": "23:00",
+      "end": "07:30",
+      "timezone": "Asia/Shanghai"
+    }
+  }
+}
+```
+
+`start` and `end` use `HH:MM` (`00:00`-`23:59`, overnight ranges allowed).
+`timezone` is an optional IANA timezone name; when empty it defaults to the
+host's local timezone.
+
+### Multi-target private outreach and anniversary scans (1.3.5)
+
+- **Multi-target private proactive recall**: proactive recall evaluates eligible
+  private/direct targets instead of only a single last channel. Group, channel,
+  empty/unknown chat type and internal channels are always excluded.
+- **Annual birthday/anniversary scans**: recurring birthday and anniversary
+  entries are scanned annually, with optional advance reminders controlled by
+  `memory.proactive_anniversary_advance_days`.
+
 ## Limitations
 
 - Delivery is at-least-once in failure/restart scenarios; do not retry an

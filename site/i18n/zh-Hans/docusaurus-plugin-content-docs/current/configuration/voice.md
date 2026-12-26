@@ -2,6 +2,10 @@
 
 PicoClaw 保留全局语音合成配置页和渠道级语音授权，并修正 Telegram 的语音投递：`send_tts` 生成的 MP3 作为原生语音气泡发送，不需要转码。语音仍是显式能力：开启渠道语音不会把所有回复自动转成音频，只有模型调用 `send_tts` 工具时才合成。
 
+## 1.3.5 新增提供商
+
+1.3.5 在现有 MiMo、Qwen-Audio-TTS 与 Voice Studio 档案之外，新增 **Whisper** 与 **OpenAI TTS** 提供商支持。严禁 SILK 出站编码；QQ 继续发送 MP3（`file_type=3`），微信继续将 MP3 作为文件附件发送。
+
 ## 配置服务渠道
 
 在后台打开“语音”。MiMo、Qwen-Audio-TTS 与 Voice Studio 保存独立配置档案，但同时只有一个活动渠道。
