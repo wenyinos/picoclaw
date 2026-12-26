@@ -301,4 +301,4 @@ func boolArg(args map[string]any, key string) bool {
 	return value
 }
 
-const userAgentForDownload = "Mozilla/5.0 (compatible; picoclaw; +https://github.com/sipeed/picoclaw)"
+const userAgentForDownload = "Mozilla/5.0 (compatible; picoclaw; +https://github.com/wenyinos/picoclaw)"
