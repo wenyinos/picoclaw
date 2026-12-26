@@ -1514,3 +1514,114 @@ func TestCronTool_AddImmediateJobExecutesWithCompletePayload(t *testing.T) {
 		t.Fatal("timed out waiting for immediate cron job execution")
 	}
 }
+
+func TestCronTool_AddWithAtTimeAndTZ(t *testing.T) {
+	tool := newTestCronTool(t)
+	ctx := WithToolContext(context.Background(), "cli", "direct")
+
+	// Past at_time must fail.
+	past := time.Now().Add(-time.Hour).Format(time.RFC3339)
+	if res := tool.Execute(ctx, map[string]any{
+		"action":  "add",
+		"message": "past",
+		"at_time": past,
+	}); !res.IsError {
+		t.Fatalf("expected past at_time to fail, got: %s", res.ForLLM)
+	}
+
+	// Future at_time succeeds.
+	future := time.Now().Add(time.Hour).Format(time.RFC3339)
+	if res := tool.Execute(ctx, map[string]any{
+		"action":  "add",
+		"message": "future reminder",
+		"at_time": future,
+	}); res.IsError {
+		t.Fatalf("expected future at_time to succeed, got: %s", res.ForLLM)
+	}
+
+	// Invalid cron_expr fails.
+	if res := tool.Execute(ctx, map[string]any{
+		"action":    "add",
+		"message":   "bad cron",
+		"cron_expr": "bad expr",
+	}); !res.IsError {
+		t.Fatalf("expected invalid cron_expr to fail, got: %s", res.ForLLM)
+	}
+
+	// Invalid tz fails.
+	if res := tool.Execute(ctx, map[string]any{
+		"action":    "add",
+		"message":   "bad tz",
+		"cron_expr": "0 9 * * *",
+		"tz":        "No/Such_Zone",
+	}); !res.IsError {
+		t.Fatalf("expected invalid tz to fail, got: %s", res.ForLLM)
+	}
+
+	// Valid cron_expr + tz succeeds.
+	if res := tool.Execute(ctx, map[string]any{
+		"action":    "add",
+		"message":   "shanghai morning",
+		"cron_expr": "0 9 * * *",
+		"tz":        "Asia/Shanghai",
+	}); res.IsError {
+		t.Fatalf("expected valid cron_expr+tz to succeed, got: %s", res.ForLLM)
+	}
+}
+
+func TestCronTool_ListIncludeDisabled(t *testing.T) {
+	tool := newTestCronTool(t)
+	ctx := WithToolContext(context.Background(), "cli", "direct")
+
+	enabledJob := addTestCronJob(t, tool, "enabled-job", "cli", "direct", "")
+	disabledJob := addTestCronJob(t, tool, "disabled-job", "cli", "direct", "")
+	tool.cronService.EnableJob(disabledJob.ID, false)
+
+	resDefault := tool.Execute(ctx, map[string]any{"action": "list"})
+	if resDefault.IsError {
+		t.Fatalf("list failed: %s", resDefault.ForLLM)
+	}
+	if !strings.Contains(resDefault.ForLLM, enabledJob.ID) || strings.Contains(resDefault.ForLLM, disabledJob.ID) {
+		t.Fatalf("default list output unexpected: %s", resDefault.ForLLM)
+	}
+
+	resAll := tool.Execute(ctx, map[string]any{"action": "list", "include_disabled": true})
+	if resAll.IsError {
+		t.Fatalf("list include_disabled failed: %s", resAll.ForLLM)
+	}
+	if !strings.Contains(resAll.ForLLM, enabledJob.ID) || !strings.Contains(resAll.ForLLM, disabledJob.ID) {
+		t.Fatalf("include_disabled list output unexpected: %s", resAll.ForLLM)
+	}
+}
+
+func TestCronTool_RunNowAndHistory(t *testing.T) {
+	tool := newTestCronTool(t)
+	tool.cronService.SetOnJob(func(job *cron.CronJob) (string, error) {
+		return "ok", nil
+	})
+	ctx := WithToolContext(context.Background(), "cli", "direct")
+	job := addTestCronJob(t, tool, "manual-run", "cli", "direct", "")
+
+	runRes := tool.Execute(ctx, map[string]any{
+		"action": "run_now",
+		"job_id": job.ID,
+	})
+	if runRes.IsError {
+		t.Fatalf("run_now failed: %s", runRes.ForLLM)
+	}
+
+	histRes := tool.Execute(ctx, map[string]any{
+		"action": "history",
+		"job_id": job.ID,
+	})
+	if histRes.IsError {
+		t.Fatalf("history failed: %s", histRes.ForLLM)
+	}
+	var records []cron.CronRunRecord
+	if err := json.Unmarshal([]byte(histRes.ForLLM), &records); err != nil {
+		t.Fatalf("failed to parse history JSON %q: %v", histRes.ForLLM, err)
+	}
+	if len(records) != 1 || records[0].Status != "ok" {
+		t.Fatalf("unexpected history records: %+v", records)
+	}
+}

@@ -1744,7 +1744,14 @@
     "cronExpr": "Výraz cron",
     "runAt": "Spustit v",
     "deliver": "Odeslat zprávu přímo",
-    "deliverHint": "Přeskočí tah agenta a odešle uloženou zprávu tak, jak je."
+    "deliverHint": "Přeskočí tah agenta a odešle uloženou zprávu tak, jak je.",
+    "tz": "Časové pásmo",
+    "tzPlaceholder": "Europe/Prague",
+    "runNow": "Spustit nyní",
+    "runNowSuccess": "Naplánovaná úloha byla spuštěna.",
+    "history": "Nedávná historie",
+    "historyEmpty": "Zatím žádná historie spuštění.",
+    "historyDuration": "{{ms}} ms"
   },
   "auth": {
     "serviceUnavailable": "Ověřovací služba není dostupná. Obnovte úložiště hesla nástěnky a restartujte aplikaci.",

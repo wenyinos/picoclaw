@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/adhocore/gronx"
 	"github.com/google/uuid"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
@@ -181,9 +182,11 @@ func (t *CronTool) Parameters() map[string]any {
 		"type": "object",
 		"properties": map[string]any{
 			"action": map[string]any{
-				"type":        "string",
-				"enum":        []string{"add", "list", "get", "update", "remove", "enable", "disable"},
-				"description": "Action to perform. Use 'get' before editing and 'update' to change existing jobs without losing their payload. Remote channels can only list/get/update jobs for the current channel/chat_id.",
+				"type": "string",
+				"enum": []string{
+					"add", "list", "get", "update", "remove", "enable", "disable", "run_now", "history",
+				},
+				"description": "Action to perform. Use 'get' before editing and 'update' to change existing jobs without losing their payload. Use 'run_now' to trigger a job immediately and 'history' to inspect recent run records. Remote channels can only access jobs for the current channel/chat_id.",
 			},
 			"name": map[string]any{
 				"type":        "string",
@@ -209,6 +212,10 @@ func (t *CronTool) Parameters() map[string]any {
 				"type":        "integer",
 				"description": "One-time reminder: seconds from now when to trigger (e.g., 600 for 10 minutes later). Use this for one-time reminders like 'remind me in 10 minutes'.",
 			},
+			"at_time": map[string]any{
+				"type":        "string",
+				"description": "One-time reminder at an absolute RFC3339 timestamp in the future (e.g., '2026-06-01T09:00:00+08:00').",
+			},
 			"every_seconds": map[string]any{
 				"type":        "integer",
 				"description": "Recurring interval in seconds (e.g., 3600 for every hour). Use this ONLY for recurring tasks like 'every 2 hours' or 'daily reminder'.",
@@ -217,9 +224,17 @@ func (t *CronTool) Parameters() map[string]any {
 				"type":        "string",
 				"description": "Cron expression for complex recurring schedules (e.g., '0 9 * * *' for daily at 9am). Use this for complex recurring schedules.",
 			},
+			"tz": map[string]any{
+				"type":        "string",
+				"description": "Optional IANA timezone for cron expressions (e.g., 'Asia/Shanghai', 'UTC').",
+			},
+			"include_disabled": map[string]any{
+				"type":        "boolean",
+				"description": "For action='list': include disabled jobs (default false).",
+			},
 			"job_id": map[string]any{
 				"type":        "string",
-				"description": "Job ID (for get/update/remove/enable/disable)",
+				"description": "Job ID (for get/update/remove/enable/disable/run_now/history)",
 			},
 		},
 		"required": []string{"action"},
@@ -237,7 +252,7 @@ func (t *CronTool) Execute(ctx context.Context, args map[string]any) *ToolResult
 	case "add":
 		return t.addJob(ctx, args)
 	case "list":
-		return t.listJobs(ctx)
+		return t.listJobs(ctx, args)
 	case "get":
 		return t.getJob(ctx, args)
 	case "update":
@@ -248,6 +263,10 @@ func (t *CronTool) Execute(ctx context.Context, args map[string]any) *ToolResult
 		return t.enableJob(ctx, args, true)
 	case "disable":
 		return t.enableJob(ctx, args, false)
+	case "run_now":
+		return t.runJobNow(ctx, args)
+	case "history":
+		return t.jobHistory(ctx, args)
 	default:
 		return ErrorResult(fmt.Sprintf("unknown action: %s", action))
 	}
@@ -272,37 +291,71 @@ func (t *CronTool) addJob(ctx context.Context, args map[string]any) *ToolResult 
 
 	var schedule cron.CronSchedule
 
-	// Check for at_seconds (one-time), every_seconds (recurring), or cron_expr
+	// Check for at_time, at_seconds (one-time), every_seconds (recurring), or cron_expr
+	atTimeStr, _, tzErr := optionalString(args, "at_time")
+	if tzErr != nil {
+		return tzErr
+	}
+	atTimeStr = strings.TrimSpace(atTimeStr)
+	tzStr, _, tzErr := optionalString(args, "tz")
+	if tzErr != nil {
+		return tzErr
+	}
+	tzStr = strings.TrimSpace(tzStr)
+	if tzStr != "" {
+		if _, err := time.LoadLocation(tzStr); err != nil {
+			return ErrorResult(fmt.Sprintf("invalid timezone %q: %v", tzStr, err))
+		}
+	}
+
 	atSeconds, hasAt := args["at_seconds"].(float64)
 	everySeconds, hasEvery := args["every_seconds"].(float64)
 	cronExpr, hasCron := args["cron_expr"].(string)
+	cronExpr = strings.TrimSpace(cronExpr)
 
 	// Fix: type assertions return true for zero values, need additional validity checks
 	// This prevents LLMs that fill unused optional parameters with defaults (0) from triggering wrong type
+	hasAtTime := atTimeStr != ""
 	hasAt = hasAt && atSeconds > 0
 	hasEvery = hasEvery && everySeconds > 0
 	hasCron = hasCron && cronExpr != ""
 
-	// Priority: at_seconds > every_seconds > cron_expr
-	if hasAt {
+	// Priority: at_time > at_seconds > every_seconds > cron_expr
+	if hasAtTime {
+		atMS, errResult := parseFutureAtTime(atTimeStr)
+		if errResult != nil {
+			return errResult
+		}
+		schedule = cron.CronSchedule{
+			Kind: "at",
+			AtMS: &atMS,
+			TZ:   tzStr,
+		}
+	} else if hasAt {
 		atMS := time.Now().UnixMilli() + int64(atSeconds)*1000
 		schedule = cron.CronSchedule{
 			Kind: "at",
 			AtMS: &atMS,
+			TZ:   tzStr,
 		}
 	} else if hasEvery {
 		everyMS := int64(everySeconds) * 1000
 		schedule = cron.CronSchedule{
 			Kind:    "every",
 			EveryMS: &everyMS,
+			TZ:      tzStr,
 		}
 	} else if hasCron {
+		if !gronx.New().IsValid(cronExpr) {
+			return ErrorResult(fmt.Sprintf("invalid cron_expr %q", cronExpr))
+		}
 		schedule = cron.CronSchedule{
 			Kind: "cron",
 			Expr: cronExpr,
+			TZ:   tzStr,
 		}
 	} else {
-		return ErrorResult("one of at_seconds, every_seconds, or cron_expr is required")
+		return ErrorResult("one of at_time, at_seconds, every_seconds, or cron_expr is required")
 	}
 
 	// GHSA-pv8c-p6jf-3fpp: command scheduling requires internal channel. When
@@ -350,8 +403,12 @@ func (t *CronTool) addJob(ctx context.Context, args map[string]any) *ToolResult 
 	return SilentResult(fmt.Sprintf("Cron job added: %s (id: %s)", job.Name, job.ID))
 }
 
-func (t *CronTool) listJobs(ctx context.Context) *ToolResult {
-	jobs := t.cronService.ListJobs(false)
+func (t *CronTool) listJobs(ctx context.Context, args map[string]any) *ToolResult {
+	includeDisabled, _, errResult := optionalBool(args, "include_disabled")
+	if errResult != nil {
+		return errResult
+	}
+	jobs := t.cronService.ListJobs(includeDisabled)
 
 	var accessibleJobs []cron.CronJob
 	for _, job := range jobs {
@@ -373,15 +430,66 @@ func (t *CronTool) listJobs(ctx context.Context) *ToolResult {
 			scheduleInfo = fmt.Sprintf("every %ds", *j.Schedule.EveryMS/1000)
 		} else if j.Schedule.Kind == "cron" {
 			scheduleInfo = j.Schedule.Expr
+			if j.Schedule.TZ != "" {
+				scheduleInfo += " tz=" + j.Schedule.TZ
+			}
 		} else if j.Schedule.Kind == "at" {
 			scheduleInfo = "one-time"
 		} else {
 			scheduleInfo = "unknown"
 		}
+		if !j.Enabled {
+			scheduleInfo += ", disabled"
+		}
 		result.WriteString(fmt.Sprintf("- %s (id: %s, %s)\n", j.Name, j.ID, scheduleInfo))
 	}
 
 	return SilentResult(result.String())
+}
+
+func (t *CronTool) runJobNow(ctx context.Context, args map[string]any) *ToolResult {
+	jobID, errResult := requiredCronJobID(args, "run_now")
+	if errResult != nil {
+		return errResult
+	}
+
+	job, ok := t.cronService.GetJob(jobID)
+	if !ok {
+		return ErrorResult(fmt.Sprintf("Job %s not found", jobID))
+	}
+	if !t.canAccessJob(ctx, job) {
+		return ErrorResult(fmt.Sprintf("Job %s is not accessible from this channel", jobID))
+	}
+
+	updated, err := t.cronService.RunJobNow(ctx, jobID)
+	if err != nil {
+		return ErrorResult(fmt.Sprintf("Error running job %s: %v", jobID, err))
+	}
+	return SilentResult(fmt.Sprintf("Cron job executed:\n%s", formatCronJobJSON(updated)))
+}
+
+func (t *CronTool) jobHistory(ctx context.Context, args map[string]any) *ToolResult {
+	jobID, errResult := requiredCronJobID(args, "history")
+	if errResult != nil {
+		return errResult
+	}
+
+	job, ok := t.cronService.GetJob(jobID)
+	if !ok {
+		return ErrorResult(fmt.Sprintf("Job %s not found", jobID))
+	}
+	if !t.canAccessJob(ctx, job) {
+		return ErrorResult(fmt.Sprintf("Job %s is not accessible from this channel", jobID))
+	}
+
+	if len(job.State.History) == 0 {
+		return SilentResult(fmt.Sprintf("No execution history for job %s", jobID))
+	}
+	data, err := json.Marshal(job.State.History)
+	if err != nil {
+		return ErrorResult(fmt.Sprintf("Error encoding job history: %v", err))
+	}
+	return SilentResult(string(data))
 }
 
 func (t *CronTool) getJob(ctx context.Context, args map[string]any) *ToolResult {
@@ -435,13 +543,30 @@ func (t *CronTool) updateJob(ctx context.Context, args map[string]any) *ToolResu
 		patches++
 	}
 
+	tz, tzPresent, errResult := optionalString(args, "tz")
+	if errResult != nil {
+		return errResult
+	}
+	tz = strings.TrimSpace(tz)
+	if tzPresent && tz != "" {
+		if _, err := time.LoadLocation(tz); err != nil {
+			return ErrorResult(fmt.Sprintf("invalid timezone %q: %v", tz, err))
+		}
+	}
+
 	schedule, hasSchedule, errResult := schedulePatch(args)
 	if errResult != nil {
 		return errResult
 	}
 	if hasSchedule {
+		if tzPresent {
+			schedule.TZ = tz
+		}
 		job.Schedule = schedule
 		job.DeleteAfterRun = schedule.Kind == "at"
+		patches++
+	} else if tzPresent {
+		job.Schedule.TZ = tz
 		patches++
 	}
 
@@ -548,9 +673,38 @@ func optionalBool(args map[string]any, key string) (bool, bool, *ToolResult) {
 	return flag, true, nil
 }
 
+func parseFutureAtTime(raw string) (int64, *ToolResult) {
+	parsed, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return 0, ErrorResult(fmt.Sprintf("at_time must be a valid RFC3339 timestamp: %v", err))
+	}
+	atMS := parsed.UnixMilli()
+	if atMS <= time.Now().UnixMilli() {
+		return 0, ErrorResult("at_time must be in the future")
+	}
+	return atMS, nil
+}
+
 func schedulePatch(args map[string]any) (cron.CronSchedule, bool, *ToolResult) {
 	var schedule cron.CronSchedule
 	patches := 0
+
+	if _, present := args["at_time"]; present {
+		atTimeStr, ok := args["at_time"].(string)
+		if !ok {
+			return cron.CronSchedule{}, false, ErrorResult("at_time must be a string")
+		}
+		atTimeStr = strings.TrimSpace(atTimeStr)
+		if atTimeStr == "" {
+			return cron.CronSchedule{}, false, ErrorResult("at_time cannot be empty")
+		}
+		atMS, errResult := parseFutureAtTime(atTimeStr)
+		if errResult != nil {
+			return cron.CronSchedule{}, false, errResult
+		}
+		schedule = cron.CronSchedule{Kind: "at", AtMS: &atMS}
+		patches++
+	}
 
 	if _, present := args["at_seconds"]; present {
 		seconds, errResult := positiveSeconds(args, "at_seconds")
@@ -577,15 +731,21 @@ func schedulePatch(args map[string]any) (cron.CronSchedule, bool, *ToolResult) {
 		if !ok {
 			return cron.CronSchedule{}, false, ErrorResult("cron_expr must be a string")
 		}
-		if strings.TrimSpace(cronExpr) == "" {
+		cronExpr = strings.TrimSpace(cronExpr)
+		if cronExpr == "" {
 			return cron.CronSchedule{}, false, ErrorResult("cron_expr cannot be empty")
+		}
+		if !gronx.New().IsValid(cronExpr) {
+			return cron.CronSchedule{}, false, ErrorResult(fmt.Sprintf("invalid cron_expr %q", cronExpr))
 		}
 		schedule = cron.CronSchedule{Kind: "cron", Expr: cronExpr}
 		patches++
 	}
 
 	if patches > 1 {
-		return cron.CronSchedule{}, false, ErrorResult("only one of at_seconds, every_seconds, or cron_expr can be set")
+		return cron.CronSchedule{}, false, ErrorResult(
+			"only one of at_time, at_seconds, every_seconds, or cron_expr can be set",
+		)
 	}
 	return schedule, patches == 1, nil
 }

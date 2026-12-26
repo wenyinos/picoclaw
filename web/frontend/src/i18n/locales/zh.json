@@ -1744,7 +1744,14 @@
     "cronExpr": "Cron 表达式",
     "runAt": "执行时间",
     "deliver": "直接发送消息",
-    "deliverHint": "跳过智能体回合，按原样发送已保存的消息。"
+    "deliverHint": "跳过智能体回合，按原样发送已保存的消息。",
+    "tz": "时区",
+    "tzPlaceholder": "Asia/Shanghai",
+    "runNow": "立即运行",
+    "runNowSuccess": "定时任务已触发执行。",
+    "history": "近期执行历史",
+    "historyEmpty": "暂无执行历史。",
+    "historyDuration": "{{ms}} 毫秒"
   },
   "auth": {
     "serviceUnavailable": "认证服务不可用。请重置控制台密码存储后重启应用。",

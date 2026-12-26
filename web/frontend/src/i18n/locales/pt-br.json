@@ -1744,7 +1744,14 @@
     "cronExpr": "Expressão cron",
     "runAt": "Executar em",
     "deliver": "Enviar mensagem diretamente",
-    "deliverHint": "Pula o turno do agente e envia a mensagem salva como está."
+    "deliverHint": "Pula o turno do agente e envia a mensagem salva como está.",
+    "tz": "Fuso horário",
+    "tzPlaceholder": "America/Sao_Paulo",
+    "runNow": "Executar agora",
+    "runNowSuccess": "Tarefa agendada executada.",
+    "history": "Histórico recente",
+    "historyEmpty": "Nenhum histórico de execução ainda.",
+    "historyDuration": "{{ms}} ms"
   },
   "auth": {
     "serviceUnavailable": "Serviço de autenticação indisponível. Redefina o armazenamento de senha do painel e reinicie o aplicativo.",

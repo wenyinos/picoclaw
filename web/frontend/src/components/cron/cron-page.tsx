@@ -1,6 +1,9 @@
 import {
+  IconChevronDown,
+  IconChevronUp,
   IconClock,
   IconPencil,
+  IconPlayerPlay,
   IconPlus,
   IconRefresh,
   IconTrash,
@@ -19,6 +22,7 @@ import {
   createCronJob,
   deleteCronJob,
   listCronJobs,
+  runCronJob,
   updateCronJob,
 } from "@/api/cron"
 import { PageHeader } from "@/components/page-header"
@@ -141,8 +145,12 @@ function describeSchedule(
       return t("cron.scheduleEvery", {
         interval: formatEvery(job.schedule.everyMs, t),
       })
-    case "cron":
-      return t("cron.scheduleCron", { expr: job.schedule.expr || "" })
+    case "cron": {
+      const expr = job.schedule.expr || ""
+      return job.schedule.tz
+        ? `${t("cron.scheduleCron", { expr })} (${job.schedule.tz})`
+        : t("cron.scheduleCron", { expr })
+    }
     default:
       return job.schedule.kind
   }
@@ -159,6 +167,9 @@ export function CronPage() {
   const [saving, setSaving] = useState(false)
   const [busyID, setBusyID] = useState("")
   const [deletingJob, setDeletingJob] = useState<CronJob | null>(null)
+  const [expandedHistoryIDs, setExpandedHistoryIDs] = useState<
+    Record<string, boolean>
+  >({})
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -312,6 +323,26 @@ export function CronPage() {
     }
   }
 
+  const handleRunNow = async (job: CronJob) => {
+    setBusyID(job.id)
+    try {
+      await runCronJob(job.id)
+      toast.success(t("cron.runNowSuccess"))
+      await load()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusyID("")
+    }
+  }
+
+  const toggleHistory = (jobID: string) => {
+    setExpandedHistoryIDs((current) => ({
+      ...current,
+      [jobID]: !current[jobID],
+    }))
+  }
+
   const handleDelete = (job: CronJob) => {
     setDeletingJob(job)
   }
@@ -415,6 +446,16 @@ export function CronPage() {
                         <Button
                           variant="outline"
                           size="icon"
+                          disabled={busyID === job.id}
+                          onClick={() => void handleRunNow(job)}
+                          aria-label={t("cron.runNow")}
+                          title={t("cron.runNow")}
+                        >
+                          <IconPlayerPlay className="size-4" />
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="icon"
                           onClick={() => openEdit(job)}
                           aria-label={t("cron.editJob")}
                         >
@@ -479,6 +520,69 @@ export function CronPage() {
                         {t("cron.lastError")}: {job.state.lastError}
                       </div>
                     )}
+                    <div className="md:col-span-2">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-auto px-0 py-1 text-xs"
+                        onClick={() => toggleHistory(job.id)}
+                      >
+                        {expandedHistoryIDs[job.id] ? (
+                          <IconChevronUp className="size-3.5" />
+                        ) : (
+                          <IconChevronDown className="size-3.5" />
+                        )}
+                        {t("cron.history")} ({job.state.history?.length ?? 0})
+                      </Button>
+                      {expandedHistoryIDs[job.id] && (
+                        <div className="bg-muted/40 mt-2 rounded-md border p-3">
+                          {!job.state.history ||
+                          job.state.history.length === 0 ? (
+                            <p className="text-muted-foreground text-xs">
+                              {t("cron.historyEmpty")}
+                            </p>
+                          ) : (
+                            <div className="space-y-2">
+                              {[...job.state.history]
+                                .reverse()
+                                .map((record, index) => (
+                                  <div
+                                    key={`${record.startedAtMs}-${index}`}
+                                    className="flex flex-wrap items-center justify-between gap-2 text-xs"
+                                  >
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="font-mono">
+                                        {dayjs(record.startedAtMs).format(
+                                          "YYYY-MM-DD HH:mm:ss",
+                                        )}
+                                      </span>
+                                      <Badge
+                                        variant={
+                                          record.status === "ok"
+                                            ? "secondary"
+                                            : "destructive"
+                                        }
+                                      >
+                                        {record.status}
+                                      </Badge>
+                                      <span className="text-muted-foreground">
+                                        {t("cron.historyDuration", {
+                                          ms: record.durationMs,
+                                        })}
+                                      </span>
+                                    </div>
+                                    {record.error && (
+                                      <span className="text-destructive break-all">
+                                        {record.error}
+                                      </span>
+                                    )}
+                                  </div>
+                                ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </CardContent>
                 </Card>
               ))}
@@ -600,16 +704,27 @@ export function CronPage() {
             )}
 
             {draft.scheduleKind === "cron" && (
-              <div className="grid gap-2">
-                <Label htmlFor="cron-expr">{t("cron.cronExpr")}</Label>
-                <Input
-                  id="cron-expr"
-                  value={draft.cronExpr}
-                  onChange={(event) =>
-                    updateDraft("cronExpr", event.target.value)
-                  }
-                  placeholder="0 9 * * *"
-                />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-2">
+                  <Label htmlFor="cron-expr">{t("cron.cronExpr")}</Label>
+                  <Input
+                    id="cron-expr"
+                    value={draft.cronExpr}
+                    onChange={(event) =>
+                      updateDraft("cronExpr", event.target.value)
+                    }
+                    placeholder="0 9 * * *"
+                  />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="cron-tz">{t("cron.tz")}</Label>
+                  <Input
+                    id="cron-tz"
+                    value={draft.tz}
+                    onChange={(event) => updateDraft("tz", event.target.value)}
+                    placeholder={t("cron.tzPlaceholder")}
+                  />
+                </div>
               </div>
             )}
 

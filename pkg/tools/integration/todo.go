@@ -2,28 +2,165 @@ package integrationtools
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
+	"time"
+
+	"github.com/sipeed/picoclaw/pkg/fileutil"
+	"github.com/sipeed/picoclaw/pkg/resourcelock"
 )
 
 const (
-	todoMaxItems = 50
+	todoMaxItems    = 100
+	todoMaxSessions = 200
+	todoLockTimeout = 5 * time.Second
 )
 
 type TodoItem struct {
-	Content  string
-	Status   string
-	Priority string
+	Content   string `json:"content"`
+	Status    string `json:"status"`
+	Priority  string `json:"priority"`
+	UpdatedAt int64  `json:"updated_at"`
+}
+
+type todoStoreData struct {
+	Sessions map[string][]TodoItem `json:"sessions"`
 }
 
 type TodoTool struct {
-	mu       sync.Mutex
-	sessions map[string][]TodoItem
+	mu        sync.Mutex
+	storePath string
+	sessions  map[string][]TodoItem
+	now       func() time.Time
 }
 
 func NewTodoTool() *TodoTool {
-	return &TodoTool{sessions: make(map[string][]TodoItem)}
+	return &TodoTool{
+		sessions: make(map[string][]TodoItem),
+		now:      time.Now,
+	}
+}
+
+func NewTodoToolWithStorePath(storePath string) *TodoTool {
+	t := &TodoTool{
+		storePath: strings.TrimSpace(storePath),
+		sessions:  make(map[string][]TodoItem),
+		now:       time.Now,
+	}
+	if t.storePath != "" {
+		_ = t.loadLocked()
+	}
+	return t
+}
+
+func (t *TodoTool) currentTime() time.Time {
+	if t.now != nil {
+		return t.now()
+	}
+	return time.Now()
+}
+
+func (t *TodoTool) lockStore(ctx context.Context) (*resourcelock.Handle, error) {
+	if t.storePath == "" {
+		return nil, nil
+	}
+	lockDir := filepath.Join(filepath.Dir(t.storePath), ".locks")
+	handle, err := resourcelock.Acquire(
+		ctx,
+		lockDir,
+		todoLockTimeout,
+		resourcelock.PathSpec(t.storePath, resourcelock.Exclusive),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("lock todo store: %w", err)
+	}
+	return handle, nil
+}
+
+func (t *TodoTool) loadLocked() error {
+	if t.storePath == "" {
+		return nil
+	}
+	data, err := os.ReadFile(t.storePath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			t.sessions = make(map[string][]TodoItem)
+			return nil
+		}
+		return fmt.Errorf("read todo store: %w", err)
+	}
+	if len(strings.TrimSpace(string(data))) == 0 {
+		t.sessions = make(map[string][]TodoItem)
+		return nil
+	}
+	var store todoStoreData
+	if err := json.Unmarshal(data, &store); err != nil {
+		return fmt.Errorf("decode todo store: %w", err)
+	}
+	if store.Sessions == nil {
+		store.Sessions = make(map[string][]TodoItem)
+	}
+	t.sessions = store.Sessions
+	return nil
+}
+
+func (t *TodoTool) saveLocked() error {
+	if t.storePath == "" {
+		return nil
+	}
+	store := todoStoreData{
+		Sessions: t.sessions,
+	}
+	data, err := json.MarshalIndent(store, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode todo store: %w", err)
+	}
+	if err := fileutil.WriteFileAtomic(t.storePath, data, 0o600); err != nil {
+		return fmt.Errorf("write todo store: %w", err)
+	}
+	return nil
+}
+
+func sessionLastUpdated(items []TodoItem) int64 {
+	var maxTS int64
+	for _, item := range items {
+		if item.UpdatedAt > maxTS {
+			maxTS = item.UpdatedAt
+		}
+	}
+	return maxTS
+}
+
+func evictOldestSessionsLocked(sessions map[string][]TodoItem, maxSessions int) {
+	if maxSessions <= 0 || len(sessions) <= maxSessions {
+		return
+	}
+	type entry struct {
+		key       string
+		updatedAt int64
+	}
+	entries := make([]entry, 0, len(sessions))
+	for k, items := range sessions {
+		entries = append(entries, entry{
+			key:       k,
+			updatedAt: sessionLastUpdated(items),
+		})
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].updatedAt != entries[j].updatedAt {
+			return entries[i].updatedAt < entries[j].updatedAt
+		}
+		return entries[i].key < entries[j].key
+	})
+	toRemove := len(sessions) - maxSessions
+	for i := range toRemove {
+		delete(sessions, entries[i].key)
+	}
 }
 
 func (t *TodoTool) Name() string { return "todo" }
@@ -133,13 +270,37 @@ func (t *TodoTool) Execute(ctx context.Context, args map[string]any) *ToolResult
 		return ErrorResult("at most one todo item may be in_progress")
 	}
 
+	nowMS := t.currentTime().UnixMilli()
+	for i := range items {
+		items[i].UpdatedAt = nowMS
+	}
+
 	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	if t.storePath != "" {
+		lock, err := t.lockStore(ctx)
+		if err != nil {
+			return ErrorResult(fmt.Sprintf("failed to lock todo store: %v", err))
+		}
+		defer lock.Release()
+		if err := t.loadLocked(); err != nil {
+			return ErrorResult(fmt.Sprintf("failed to load todo store: %v", err))
+		}
+	}
+
 	if len(items) == 0 {
 		delete(t.sessions, sessionKey)
 	} else {
 		t.sessions[sessionKey] = append([]TodoItem(nil), items...)
+		evictOldestSessionsLocked(t.sessions, todoMaxSessions)
 	}
-	t.mu.Unlock()
+
+	if t.storePath != "" {
+		if err := t.saveLocked(); err != nil {
+			return ErrorResult(fmt.Sprintf("failed to save todo store: %v", err))
+		}
+	}
 
 	if len(items) == 0 {
 		return NewToolResult("Todo list cleared.")

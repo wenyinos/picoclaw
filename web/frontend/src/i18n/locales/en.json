@@ -1744,7 +1744,14 @@
     "cronExpr": "Cron expression",
     "runAt": "Run at",
     "deliver": "Deliver message directly",
-    "deliverHint": "Skip the agent turn and send the stored message as-is."
+    "deliverHint": "Skip the agent turn and send the stored message as-is.",
+    "tz": "Timezone",
+    "tzPlaceholder": "Asia/Shanghai",
+    "runNow": "Run now",
+    "runNowSuccess": "Scheduled task executed.",
+    "history": "Recent history",
+    "historyEmpty": "No execution history yet.",
+    "historyDuration": "{{ms}} ms"
   },
   "auth": {
     "serviceUnavailable": "Auth service unavailable. Reset dashboard password storage and restart the application.",

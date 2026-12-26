@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -542,6 +543,62 @@ func proactiveAuthorize(token string) proactive.Authorize {
 	}
 }
 
+func newInternalCronRunHandler(runningServices *services, authToken string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
+		supplied := ""
+		if strings.HasPrefix(authHeader, "Bearer ") {
+			supplied = strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
+		}
+		if authToken == "" || supplied == "" || subtle.ConstantTimeCompare([]byte(supplied), []byte(authToken)) != 1 {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if runningServices == nil || runningServices.CronService == nil {
+			http.Error(w, "cron service unavailable", http.StatusServiceUnavailable)
+			return
+		}
+
+		var req struct {
+			ID string `json:"id"`
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "invalid request body", http.StatusBadRequest)
+			return
+		}
+		jobID := strings.TrimSpace(req.ID)
+		if jobID == "" {
+			http.Error(w, "id is required", http.StatusBadRequest)
+			return
+		}
+
+		job, err := runningServices.CronService.RunJobNow(r.Context(), jobID)
+		if err != nil {
+			status := http.StatusInternalServerError
+			errMsg := err.Error()
+			switch {
+			case strings.Contains(errMsg, "not found"):
+				status = http.StatusNotFound
+			case strings.Contains(errMsg, "already running"):
+				status = http.StatusConflict
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": errMsg})
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(map[string]any{"job": job})
+	})
+}
+
 func openGroupHistory(cfg *config.Config) (*grouphistory.Store, error) {
 	workspace := cfg.WorkspacePath()
 	root := filepath.Join(workspace, "group-history")
@@ -662,6 +719,11 @@ func setupAndStartServices(
 		listenResult.Listeners,
 		listenAddr,
 		runningServices.HealthServer,
+	)
+
+	runningServices.ChannelManager.RegisterHTTPHandler(
+		"/api/internal/cron/run",
+		newInternalCronRunHandler(runningServices, authToken),
 	)
 
 	if runningServices.Proactive != nil {

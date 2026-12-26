@@ -37,11 +37,22 @@ type CronPayload struct {
 	Deliver  bool   `json:"deliver,omitempty"`
 }
 
+const maxCronRunHistory = 20
+
+type CronRunRecord struct {
+	StartedAtMS  int64  `json:"startedAtMs"`
+	FinishedAtMS int64  `json:"finishedAtMs"`
+	Status       string `json:"status"`
+	Error        string `json:"error,omitempty"`
+	DurationMS   int64  `json:"durationMs"`
+}
+
 type CronJobState struct {
-	NextRunAtMS *int64 `json:"nextRunAtMs,omitempty"`
-	LastRunAtMS *int64 `json:"lastRunAtMs,omitempty"`
-	LastStatus  string `json:"lastStatus,omitempty"`
-	LastError   string `json:"lastError,omitempty"`
+	NextRunAtMS *int64          `json:"nextRunAtMs,omitempty"`
+	LastRunAtMS *int64          `json:"lastRunAtMs,omitempty"`
+	LastStatus  string          `json:"lastStatus,omitempty"`
+	LastError   string          `json:"lastError,omitempty"`
+	History     []CronRunRecord `json:"history,omitempty"`
 }
 
 type CronJob struct {
@@ -457,6 +468,19 @@ func (cs *CronService) persistJobResultLocked(
 		job.State.LastError = ""
 	}
 
+	record := CronRunRecord{
+		StartedAtMS:  startTime,
+		FinishedAtMS: now,
+		Status:       job.State.LastStatus,
+		Error:        job.State.LastError,
+		DurationMS:   execDuration,
+	}
+	job.State.History = append(job.State.History, record)
+	if len(job.State.History) > maxCronRunHistory {
+		trimmed := job.State.History[len(job.State.History)-maxCronRunHistory:]
+		job.State.History = append([]CronRunRecord(nil), trimmed...)
+	}
+
 	// Compute next run time. A failed one-time job is kept disabled so the
 	// failure is visible and can be retried; deleting it would hide the error.
 	var nextRunStr string
@@ -759,6 +783,28 @@ func (cs *CronService) AddJob(
 	})
 }
 
+func (cs *CronService) validateSchedule(schedule CronSchedule) error {
+	if tz := strings.TrimSpace(schedule.TZ); tz != "" {
+		if _, err := time.LoadLocation(tz); err != nil {
+			return fmt.Errorf("invalid schedule timezone %q: %w", tz, err)
+		}
+	}
+	if schedule.Kind == "cron" {
+		expr := strings.TrimSpace(schedule.Expr)
+		if expr == "" {
+			return fmt.Errorf("schedule.expr is required")
+		}
+		g := cs.gronx
+		if g == nil {
+			g = gronx.New()
+		}
+		if !g.IsValid(expr) {
+			return fmt.Errorf("invalid cron expression %q", expr)
+		}
+	}
+	return nil
+}
+
 // AddJobWithPayload creates a job with its complete payload in one atomic
 // store commit. The job is only published to the in-memory store and the
 // scheduler after the persistence succeeds.
@@ -768,6 +814,9 @@ func (cs *CronService) AddJobWithPayload(
 	payload CronPayload,
 	enabled ...bool,
 ) (*CronJob, error) {
+	if err := cs.validateSchedule(schedule); err != nil {
+		return nil, err
+	}
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 
@@ -858,6 +907,9 @@ func (cs *CronService) GetJob(jobID string) (*CronJob, bool) {
 }
 
 func (cs *CronService) UpdateJob(job *CronJob) error {
+	if err := cs.validateSchedule(job.Schedule); err != nil {
+		return err
+	}
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 
@@ -921,7 +973,70 @@ func cloneCronJob(job CronJob) CronJob {
 		lastRunAtMS := *job.State.LastRunAtMS
 		clone.State.LastRunAtMS = &lastRunAtMS
 	}
+	if len(job.State.History) > 0 {
+		clone.State.History = make([]CronRunRecord, len(job.State.History))
+		copy(clone.State.History, job.State.History)
+	}
 	return clone
+}
+
+// RunJobNow immediately executes the specified job if it exists and is not
+// already running, persisting its updated state and execution history.
+func (cs *CronService) RunJobNow(ctx context.Context, id string) (*CronJob, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil, fmt.Errorf("job id is required")
+	}
+
+	cs.mu.Lock()
+	lock, err := cs.lockStore()
+	if err != nil {
+		cs.mu.Unlock()
+		return nil, err
+	}
+	if err := cs.reloadStoreForWriteLocked(); err != nil {
+		lock.Release()
+		cs.mu.Unlock()
+		return nil, fmt.Errorf("load cron store: %w", err)
+	}
+	var (
+		found    bool
+		snapshot CronJob
+	)
+	if cs.store != nil {
+		for i := range cs.store.Jobs {
+			if cs.store.Jobs[i].ID == id {
+				found = true
+				snapshot = cloneCronJob(cs.store.Jobs[i])
+				break
+			}
+		}
+	}
+	if !found {
+		lock.Release()
+		cs.mu.Unlock()
+		return nil, fmt.Errorf("job %s not found", id)
+	}
+	if cs.isJobRunningLocked(id) {
+		lock.Release()
+		cs.mu.Unlock()
+		return nil, fmt.Errorf("job %s is already running", id)
+	}
+	cs.markJobRunningLocked(id)
+	lock.Release()
+	cs.mu.Unlock()
+
+	cs.executeJob(snapshot)
+
+	if updated, ok := cs.GetJob(id); ok {
+		return updated, nil
+	}
+	return &snapshot, nil
 }
 
 func sameSchedule(a, b CronSchedule) bool {

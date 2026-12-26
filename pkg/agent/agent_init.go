@@ -279,7 +279,7 @@ func registerSharedTools(
 			agent.Tools.Register(questionTool)
 		}
 		if cfg.Tools.IsToolEnabled("todo") {
-			agent.Tools.Register(tools.NewTodoTool())
+			agent.Tools.Register(tools.NewTodoToolWithStorePath(filepath.Join(agent.Workspace, "state", "todos.json")))
 		}
 
 		// Send file tool (outbound media via MediaStore — store injected later by SetMediaStore)

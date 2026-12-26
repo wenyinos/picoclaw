@@ -20,11 +20,20 @@ export interface CronPayload {
   deliver?: boolean
 }
 
+export interface CronRunRecord {
+  startedAtMs: number
+  finishedAtMs: number
+  status: string
+  error?: string
+  durationMs: number
+}
+
 export interface CronJobState {
   nextRunAtMs?: number
   lastRunAtMs?: number
   lastStatus?: string
   lastError?: string
+  history?: CronRunRecord[]
 }
 
 export interface CronJob {
@@ -84,4 +93,12 @@ export async function deleteCronJob(id: string): Promise<void> {
     `/api/cron/jobs/${encodeURIComponent(id)}`,
     { method: "DELETE" },
   )
+}
+
+export async function runCronJob(id: string): Promise<CronJob> {
+  const data = await requestJson<{ job: CronJob }>(
+    `/api/cron/jobs/${encodeURIComponent(id)}/run`,
+    { method: "POST" },
+  )
+  return data.job
 }

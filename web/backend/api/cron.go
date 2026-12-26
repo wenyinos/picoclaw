@@ -1,15 +1,22 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/adhocore/gronx"
+
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/cron"
+	ppid "github.com/sipeed/picoclaw/pkg/pid"
 )
 
 type cronJobCreateRequest struct {
@@ -43,6 +50,7 @@ func (h *Handler) registerCronRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/cron/jobs", h.handleCreateCronJob)
 	mux.HandleFunc("PATCH /api/cron/jobs/{id}", h.handleUpdateCronJob)
 	mux.HandleFunc("DELETE /api/cron/jobs/{id}", h.handleDeleteCronJob)
+	mux.HandleFunc("POST /api/cron/jobs/{id}/run", h.handleRunCronJob)
 }
 
 func (h *Handler) loadCronService() (*cron.CronService, error) {
@@ -262,6 +270,51 @@ func (h *Handler) handleDeleteCronJob(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
+func (h *Handler) handleRunCronJob(w http.ResponseWriter, r *http.Request) {
+	jobID := strings.TrimSpace(r.PathValue("id"))
+	if jobID == "" {
+		writeError(w, http.StatusBadRequest, "job id is required")
+		return
+	}
+
+	pidData := ppid.ReadPidFileWithCheck(globalConfigDir())
+	if pidData == nil || pidData.Token == "" {
+		writeError(w, http.StatusServiceUnavailable, "gateway is not running")
+		return
+	}
+
+	payload, err := json.Marshal(map[string]string{"id": jobID})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, fmt.Sprintf("marshal request: %v", err))
+		return
+	}
+
+	host := pidData.Host
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	targetURL := "http://" + net.JoinHostPort(host, strconv.Itoa(pidData.Port)) + "/api/internal/cron/run"
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, targetURL, bytes.NewReader(payload))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, fmt.Sprintf("build gateway request: %v", err))
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+pidData.Token)
+
+	client := &http.Client{Timeout: 60 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, fmt.Sprintf("failed to reach gateway: %v", err))
+		return
+	}
+	defer resp.Body.Close()
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(resp.StatusCode)
+	_, _ = io.Copy(w, resp.Body)
+}
+
 func decodeCronRequest(w http.ResponseWriter, r *http.Request, target any) error {
 	body, err := readBodyWithLimit(w, r, defaultMaxJSONBodyBytes)
 	if err != nil {
@@ -280,6 +333,11 @@ func validateCronSchedule(schedule *cron.CronSchedule) error {
 	if schedule == nil {
 		return fmt.Errorf("schedule is required")
 	}
+	if tz := strings.TrimSpace(schedule.TZ); tz != "" {
+		if _, err := time.LoadLocation(tz); err != nil {
+			return fmt.Errorf("invalid schedule.tz %q: %w", tz, err)
+		}
+	}
 	switch schedule.Kind {
 	case "at":
 		if schedule.AtMS == nil || *schedule.AtMS <= time.Now().UnixMilli() {
@@ -290,8 +348,12 @@ func validateCronSchedule(schedule *cron.CronSchedule) error {
 			return fmt.Errorf("schedule.everyMs must be positive")
 		}
 	case "cron":
-		if strings.TrimSpace(schedule.Expr) == "" {
+		expr := strings.TrimSpace(schedule.Expr)
+		if expr == "" {
 			return fmt.Errorf("schedule.expr is required")
+		}
+		if !gronx.New().IsValid(expr) {
+			return fmt.Errorf("invalid cron expression %q", expr)
 		}
 	default:
 		return fmt.Errorf("schedule.kind must be at, every or cron")

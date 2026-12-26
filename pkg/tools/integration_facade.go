@@ -81,6 +81,10 @@ func NewTodoTool() *TodoTool {
 	return integrationtools.NewTodoTool()
 }
 
+func NewTodoToolWithStorePath(storePath string) *TodoTool {
+	return integrationtools.NewTodoToolWithStorePath(storePath)
+}
+
 func NewGroupHistoryTool(store *grouphistory.Store) *GroupHistoryTool {
 	return integrationtools.NewGroupHistoryTool(store)
 }

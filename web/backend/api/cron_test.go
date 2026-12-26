@@ -3,9 +3,13 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"testing"
 
 	"github.com/sipeed/picoclaw/pkg/cron"
+	ppid "github.com/sipeed/picoclaw/pkg/pid"
 )
 
 func TestCronAPI_JobLifecycle(t *testing.T) {
@@ -87,5 +91,100 @@ func TestCronAPI_RejectsPastOneTimeSchedule(t *testing.T) {
 	})
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCronAPI_RejectsInvalidCronAndTZ(t *testing.T) {
+	h, _ := newMemoryTestHandler(t)
+	mux := http.NewServeMux()
+	h.registerCronRoutes(mux)
+
+	badExpr := doJSON(t, mux, http.MethodPost, "/api/cron/jobs", map[string]any{
+		"name":     "bad expr",
+		"message":  "ping",
+		"channel":  "qq",
+		"chat_id":  "6A1B2C",
+		"schedule": map[string]any{"kind": "cron", "expr": "not-valid"},
+	})
+	if badExpr.Code != http.StatusBadRequest {
+		t.Fatalf("badExpr status = %d, body=%s", badExpr.Code, badExpr.Body.String())
+	}
+
+	badTZ := doJSON(t, mux, http.MethodPost, "/api/cron/jobs", map[string]any{
+		"name":     "bad tz",
+		"message":  "ping",
+		"channel":  "qq",
+		"chat_id":  "6A1B2C",
+		"schedule": map[string]any{"kind": "cron", "expr": "0 9 * * *", "tz": "Invalid/TZ"},
+	})
+	if badTZ.Code != http.StatusBadRequest {
+		t.Fatalf("badTZ status = %d, body=%s", badTZ.Code, badTZ.Body.String())
+	}
+}
+
+func TestCronAPI_RunJobReturns503WhenGatewayStopped(t *testing.T) {
+	t.Setenv("PICOCLAW_HOME", t.TempDir())
+	h, _ := newMemoryTestHandler(t)
+	mux := http.NewServeMux()
+	h.registerCronRoutes(mux)
+
+	rec := doJSON(t, mux, http.MethodPost, "/api/cron/jobs/job-123/run", nil)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503, body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCronAPI_RunJobProxiesToGateway(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("PICOCLAW_HOME", home)
+
+	var (
+		gotAuth string
+		gotID   string
+	)
+	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/internal/cron/run" || r.Method != http.MethodPost {
+			http.NotFound(w, r)
+			return
+		}
+		gotAuth = r.Header.Get("Authorization")
+		var body struct {
+			ID string `json:"id"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		gotID = body.ID
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"job": map[string]any{"id": body.ID}})
+	}))
+	defer gw.Close()
+
+	parsed, err := url.Parse(gw.URL)
+	if err != nil {
+		t.Fatalf("parse gw url: %v", err)
+	}
+	port, err := strconv.Atoi(parsed.Port())
+	if err != nil {
+		t.Fatalf("parse gw port: %v", err)
+	}
+	writeTestPidFile(t, ppid.PidFileData{
+		PID:   12345,
+		Host:  parsed.Hostname(),
+		Port:  port,
+		Token: "secret-gw-token",
+	})
+
+	h, _ := newMemoryTestHandler(t)
+	mux := http.NewServeMux()
+	h.registerCronRoutes(mux)
+
+	rec := doJSON(t, mux, http.MethodPost, "/api/cron/jobs/job-42/run", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	if gotAuth != "Bearer secret-gw-token" {
+		t.Fatalf("Authorization = %q, want Bearer secret-gw-token", gotAuth)
+	}
+	if gotID != "job-42" {
+		t.Fatalf("forwarded id = %q, want job-42", gotID)
 	}
 }

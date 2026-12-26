@@ -1,7 +1,9 @@
 package cron
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -1218,4 +1220,115 @@ func TestCronService_RemoveAndEnableSaveFailureKeepStateAndDoNotNotify(t *testin
 		t.Fatalf("job mutated in memory after failed EnableJob: %+v, ok=%v", got, ok)
 	}
 	assertNoWakeNotification(t, cs)
+}
+
+func TestCronService_ValidateScheduleRejectsInvalidCronAndTZ(t *testing.T) {
+	cs, _ := setupService(t, nil)
+
+	if _, err := cs.AddJobWithPayload("bad cron", CronSchedule{Kind: "cron", Expr: "invalid-expr"}, CronPayload{
+		Kind:    "agent_turn",
+		Message: "ping",
+	}); err == nil {
+		t.Fatal("expected invalid cron expression to be rejected")
+	}
+
+	if _, err := cs.AddJobWithPayload("bad tz", CronSchedule{
+		Kind: "cron",
+		Expr: "0 9 * * *",
+		TZ:   "Invalid/Zone",
+	}, CronPayload{
+		Kind:    "agent_turn",
+		Message: "ping",
+	}); err == nil {
+		t.Fatal("expected invalid timezone to be rejected")
+	}
+
+	valid, err := cs.AddJobWithPayload("valid tz", CronSchedule{
+		Kind: "cron",
+		Expr: "0 9 * * *",
+		TZ:   "Asia/Shanghai",
+	}, CronPayload{
+		Kind:    "agent_turn",
+		Message: "ping",
+	})
+	if err != nil {
+		t.Fatalf("expected valid cron+tz to succeed, got error: %v", err)
+	}
+
+	valid.Schedule.Expr = "not a cron"
+	if err := cs.UpdateJob(valid); err == nil {
+		t.Fatal("expected UpdateJob to reject invalid cron expression")
+	}
+
+	valid.Schedule.Expr = "0 9 * * *"
+	valid.Schedule.TZ = "Mars/Olympus"
+	if err := cs.UpdateJob(valid); err == nil {
+		t.Fatal("expected UpdateJob to reject invalid timezone")
+	}
+}
+
+func TestCronService_RunJobNowAndHistoryRingBuffer(t *testing.T) {
+	var runs atomic.Int32
+	cs, _ := setupService(t, func(job *CronJob) (string, error) {
+		n := runs.Add(1)
+		if n%2 == 0 {
+			return "", errors.New("boom")
+		}
+		return "ok", nil
+	})
+
+	job, err := cs.AddJob("hist", CronSchedule{Kind: "every", EveryMS: int64Ptr(60_000)}, "msg", "cli", "direct")
+	if err != nil {
+		t.Fatalf("AddJob failed: %v", err)
+	}
+
+	var latest *CronJob
+	for i := range maxCronRunHistory + 5 {
+		latest, err = cs.RunJobNow(context.Background(), job.ID)
+		if err != nil {
+			t.Fatalf("RunJobNow iteration %d failed: %v", i, err)
+		}
+	}
+
+	if latest == nil {
+		t.Fatal("expected RunJobNow to return job")
+	}
+	if len(latest.State.History) != maxCronRunHistory {
+		t.Fatalf("history len = %d, want %d", len(latest.State.History), maxCronRunHistory)
+	}
+	if got := latest.State.History[len(latest.State.History)-1]; got.Status != "ok" {
+		t.Fatalf("last history status = %q, want ok", got.Status)
+	}
+	if prev := latest.State.History[len(latest.State.History)-2]; prev.Status != "error" || prev.Error != "boom" {
+		t.Fatalf("prev history record = %+v, want error boom", prev)
+	}
+
+	// Verify RunJobNow rejects unknown job IDs.
+	if _, err := cs.RunJobNow(context.Background(), "missing"); err == nil {
+		t.Fatal("expected error for missing job")
+	}
+
+	// Verify re-entrancy guard rejects concurrent RunJobNow calls.
+	started := make(chan struct{})
+	release := make(chan struct{})
+	cs.SetOnJob(func(job *CronJob) (string, error) {
+		close(started)
+		<-release
+		return "ok", nil
+	})
+
+	done := make(chan error, 1)
+	go func() {
+		_, runErr := cs.RunJobNow(context.Background(), job.ID)
+		done <- runErr
+	}()
+	<-started
+
+	if _, err := cs.RunJobNow(context.Background(), job.ID); err == nil {
+		t.Fatal("expected re-entrant RunJobNow to fail")
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatalf("first concurrent RunJobNow failed: %v", err)
+	}
 }
