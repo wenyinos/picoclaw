@@ -13,9 +13,10 @@ import (
 // LocatorCleaner removes forgotten conversation evidence from task-records.jsonl
 // under the evolution store's cross-process resource lock.
 type LocatorCleaner struct {
-	paths  Paths
-	store  *Store
-	digest func(string) string
+	paths     Paths
+	store     *Store
+	digest    func(string) string
+	keyDigest func(keyID, text string) (string, bool)
 }
 
 // NewLocatorCleaner constructs a memstore.MessageCleaner targeting the
@@ -27,6 +28,14 @@ func NewLocatorCleaner(workspace string, digestFn func(string) string) *LocatorC
 		store:  NewStore(paths),
 		digest: digestFn,
 	}
+}
+
+// SetKeyDigestFunc enables multi-key HMAC resolution for rotated ledger keys.
+func (c *LocatorCleaner) SetKeyDigestFunc(fn func(keyID, text string) (string, bool)) {
+	if c == nil {
+		return
+	}
+	c.keyDigest = fn
 }
 
 // CleanLocators deletes task records whose SessionKey and content HMAC match
@@ -82,7 +91,7 @@ func (c *LocatorCleaner) CleanLocators(
 			})
 			continue
 		}
-		if c.digest == nil {
+		if c.digest == nil && c.keyDigest == nil {
 			outcome.Unavailable++
 			outcome.Receipts = append(outcome.Receipts, memstore.LocatorReceipt{
 				Backend:    "evolution",
@@ -101,7 +110,7 @@ func (c *LocatorCleaner) CleanLocators(
 			if loc.SessionKey != "" && rec.SessionKey != loc.SessionKey {
 				continue
 			}
-			if recordMatchesEvidence(rec, hmac, c.digest) {
+			if c.recordMatchesEvidence(rec, loc, hmac) {
 				deleted[i] = true
 				matched++
 				changed = true
@@ -143,12 +152,25 @@ func (c *LocatorCleaner) CleanLocators(
 	return outcome, nil
 }
 
-func recordMatchesEvidence(rec LearningRecord, targetHMAC string, digest func(string) string) bool {
+func (c *LocatorCleaner) recordMatchesEvidence(
+	rec LearningRecord,
+	loc memstore.SourceLocator,
+	targetHMAC string,
+) bool {
 	for _, field := range []string{rec.UserGoal, rec.FinalOutput, rec.Summary} {
 		if strings.TrimSpace(field) == "" {
 			continue
 		}
-		if digest(field) == targetHMAC {
+		var (
+			digest string
+			ok     bool
+		)
+		if loc.KeyID != "" && c.keyDigest != nil {
+			digest, ok = c.keyDigest(loc.KeyID, field)
+		} else if c.digest != nil {
+			digest, ok = c.digest(field), true
+		}
+		if ok && digest == targetHMAC {
 			return true
 		}
 	}

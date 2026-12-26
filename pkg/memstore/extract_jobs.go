@@ -72,10 +72,10 @@ func (s *Store) MatchExtractionSource(payload ExtractionJobPayload, text string)
 		payload.SourceDigest == "" || payload.KeyID == "" {
 		return false
 	}
-	if payload.KeyID != s.ledger.KeyID() {
+	digest, keyID, version, ok := s.ledger.DigestWithKey(payload.KeyID, text)
+	if !ok {
 		return false
 	}
-	digest, keyID, version := s.ledger.Digest(text)
 	return digest == payload.SourceDigest && keyID == payload.KeyID &&
 		(version == payload.HashVersion || payload.HashVersion == "")
 }

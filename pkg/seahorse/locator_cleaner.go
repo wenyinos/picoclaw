@@ -11,12 +11,31 @@ import (
 // LocatorCleaner removes Seahorse messages whose complete content, reasoning
 // or structured part matches the versioned digest recorded at forget time.
 type LocatorCleaner struct {
-	engine *Engine
-	digest func(string) string
+	engine    *Engine
+	digest    func(string) string
+	keyDigest func(keyID, text string) (string, bool)
 }
 
 func NewLocatorCleaner(engine *Engine, digest func(string) string) *LocatorCleaner {
 	return &LocatorCleaner{engine: engine, digest: digest}
+}
+
+// SetKeyDigestFunc enables multi-key HMAC resolution for rotated ledger keys.
+func (c *LocatorCleaner) SetKeyDigestFunc(fn func(keyID, text string) (string, bool)) {
+	if c == nil {
+		return
+	}
+	c.keyDigest = fn
+}
+
+func (c *LocatorCleaner) digestForLocator(loc memstore.SourceLocator, text string) (string, bool) {
+	if loc.KeyID != "" && c.keyDigest != nil {
+		return c.keyDigest(loc.KeyID, text)
+	}
+	if c.digest == nil {
+		return "", false
+	}
+	return c.digest(text), true
 }
 
 func (c *LocatorCleaner) CleanLocators(
@@ -24,7 +43,7 @@ func (c *LocatorCleaner) CleanLocators(
 	locators []memstore.SourceLocator,
 ) (memstore.CleanupOutcome, error) {
 	out := memstore.CleanupOutcome{Backend: "seahorse"}
-	if c == nil || c.engine == nil || c.digest == nil {
+	if c == nil || c.engine == nil || (c.digest == nil && c.keyDigest == nil) {
 		return out, fmt.Errorf("seahorse: cleaner is not configured")
 	}
 	bySession := map[string][]memstore.SourceLocator{}
@@ -112,14 +131,18 @@ func (c *LocatorCleaner) CleanLocators(
 			for i, loc := range locs {
 				switch loc.RootType {
 				case "seahorse.text":
-					if m.content != "" && c.digest(m.content) == loc.EvidenceHMAC {
-						remove[m.id] = true
-						matched[i] = true
+					if m.content != "" {
+						if d, ok := c.digestForLocator(loc, m.content); ok && d == loc.EvidenceHMAC {
+							remove[m.id] = true
+							matched[i] = true
+						}
 					}
 				case "seahorse.reasoning":
-					if m.reasoning != "" && c.digest(m.reasoning) == loc.EvidenceHMAC {
-						remove[m.id] = true
-						matched[i] = true
+					if m.reasoning != "" {
+						if d, ok := c.digestForLocator(loc, m.reasoning); ok && d == loc.EvidenceHMAC {
+							remove[m.id] = true
+							matched[i] = true
+						}
 					}
 				case "seahorse.tool_use_args", "seahorse.tool_result":
 					for _, part := range partsByMsg[m.id] {
@@ -135,9 +158,11 @@ func (c *LocatorCleaner) CleanLocators(
 							}
 							text = part.Text
 						}
-						if text != "" && c.digest(text) == loc.EvidenceHMAC {
-							remove[m.id] = true
-							matched[i] = true
+						if text != "" {
+							if d, ok := c.digestForLocator(loc, text); ok && d == loc.EvidenceHMAC {
+								remove[m.id] = true
+								matched[i] = true
+							}
 						}
 					}
 				}

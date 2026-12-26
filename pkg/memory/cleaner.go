@@ -18,13 +18,24 @@ import (
 // The digest function must be the forget ledger's Digest, so the comparison
 // uses the same key and normalization the locator was created with.
 type LocatorCleaner struct {
-	store  Store
-	digest func(string) string
+	store     Store
+	digest    func(string) string
+	keyDigest func(keyID, text string) (string, bool)
 }
 
 // NewLocatorCleaner builds a cleaner over a session store.
 func NewLocatorCleaner(store Store, digest func(string) string) *LocatorCleaner {
 	return &LocatorCleaner{store: store, digest: digest}
+}
+
+// SetKeyDigestFunc enables multi-key HMAC resolution for rotated ledger keys.
+// When a locator carries a KeyID, unknown keys are rejected without falling
+// back to the active digest function.
+func (c *LocatorCleaner) SetKeyDigestFunc(fn func(keyID, text string) (string, bool)) {
+	if c == nil {
+		return
+	}
+	c.keyDigest = fn
 }
 
 // CleanLocators implements memstore.MessageCleaner.
@@ -33,7 +44,7 @@ func (c *LocatorCleaner) CleanLocators(
 	locators []memstore.SourceLocator,
 ) (memstore.CleanupOutcome, error) {
 	out := memstore.CleanupOutcome{}
-	if c == nil || c.store == nil || c.digest == nil {
+	if c == nil || c.store == nil || (c.digest == nil && c.keyDigest == nil) {
 		return out, fmt.Errorf("memory: cleaner is not configured")
 	}
 	mutator, ok := c.store.(HistoryMutator)
@@ -128,41 +139,72 @@ func rootLabel(loc memstore.SourceLocator) string {
 	return "legacy-content"
 }
 
+type keyedDigestBucket struct {
+	keyID  string
+	byHash map[string][]int
+}
+
+type locatorFieldIndex struct {
+	defaultMap map[string][]int
+	byKey      map[string]*keyedDigestBucket
+}
+
+func (f *locatorFieldIndex) empty() bool {
+	return len(f.defaultMap) == 0 && len(f.byKey) == 0
+}
+
+func (f *locatorFieldIndex) add(keyID, want string, pos int) {
+	if keyID != "" {
+		if f.byKey == nil {
+			f.byKey = make(map[string]*keyedDigestBucket)
+		}
+		bucket := f.byKey[keyID]
+		if bucket == nil {
+			bucket = &keyedDigestBucket{
+				keyID:  keyID,
+				byHash: make(map[string][]int),
+			}
+			f.byKey[keyID] = bucket
+		}
+		bucket.byHash[want] = append(bucket.byHash[want], pos)
+		return
+	}
+	if f.defaultMap == nil {
+		f.defaultMap = make(map[string][]int)
+	}
+	f.defaultMap[want] = append(f.defaultMap[want], pos)
+}
+
 type locatorIndex struct {
-	content   map[string][]int
-	reasoning map[string][]int
-	toolArgs  map[string][]int
-	toolText  map[string][]int
+	content   locatorFieldIndex
+	reasoning locatorFieldIndex
+	toolArgs  locatorFieldIndex
+	toolText  locatorFieldIndex
 }
 
 func buildLocatorIndex(locs []memstore.SourceLocator) locatorIndex {
 	var idx locatorIndex
-	add := func(m *map[string][]int, want string, pos int) {
-		if *m == nil {
-			*m = make(map[string][]int)
-		}
-		(*m)[want] = append((*m)[want], pos)
-	}
 	for i, loc := range locs {
 		want := loc.EvidenceHMAC
 		if want == "" {
 			continue
 		}
+		keyID := strings.TrimSpace(loc.KeyID)
 		switch loc.RootType {
 		case "jsonl.reasoning":
-			add(&idx.reasoning, want, i)
+			idx.reasoning.add(keyID, want, i)
 		case "jsonl.tool_args":
-			add(&idx.toolArgs, want, i)
+			idx.toolArgs.add(keyID, want, i)
 		case "jsonl.tool_text":
-			add(&idx.toolText, want, i)
+			idx.toolText.add(keyID, want, i)
 		case "jsonl.tool_result":
-			add(&idx.content, want, i)
+			idx.content.add(keyID, want, i)
 		default:
 			// Legacy locators were built from the whole evidence text. Match
 			// complete message fields; never compare a fragment with a longer field.
-			add(&idx.content, want, i)
-			add(&idx.reasoning, want, i)
-			add(&idx.toolArgs, want, i)
+			idx.content.add(keyID, want, i)
+			idx.reasoning.add(keyID, want, i)
+			idx.toolArgs.add(keyID, want, i)
 		}
 	}
 	return idx
@@ -179,36 +221,60 @@ func markMatched(table map[string][]int, digest string, matched []bool) bool {
 	return true
 }
 
+func (c *LocatorCleaner) matchField(field locatorFieldIndex, text string, matched []bool) bool {
+	if field.empty() || text == "" {
+		return false
+	}
+	remove := false
+	if len(field.defaultMap) > 0 && c.digest != nil {
+		if markMatched(field.defaultMap, c.digest(text), matched) {
+			remove = true
+		}
+	}
+	for keyID, bucket := range field.byKey {
+		var (
+			digest string
+			ok     bool
+		)
+		if c.keyDigest != nil {
+			digest, ok = c.keyDigest(keyID, text)
+		} else if c.digest != nil {
+			digest, ok = c.digest(text), true
+		}
+		if !ok {
+			continue
+		}
+		if markMatched(bucket.byHash, digest, matched) {
+			remove = true
+		}
+	}
+	return remove
+}
+
 func (c *LocatorCleaner) matchMessage(msg providers.Message, idx locatorIndex, matched []bool) bool {
 	remove := false
-	if len(idx.content) > 0 && msg.Content != "" {
-		if markMatched(idx.content, c.digest(msg.Content), matched) {
-			remove = true
-		}
+	if c.matchField(idx.content, msg.Content, matched) {
+		remove = true
 	}
-	if len(idx.reasoning) > 0 && msg.ReasoningContent != "" {
-		if markMatched(idx.reasoning, c.digest(msg.ReasoningContent), matched) {
-			remove = true
-		}
+	if c.matchField(idx.reasoning, msg.ReasoningContent, matched) {
+		remove = true
 	}
-	if (len(idx.toolArgs) > 0 || len(idx.toolText) > 0) && len(msg.ToolCalls) > 0 {
+	if (!idx.toolArgs.empty() || !idx.toolText.empty()) && len(msg.ToolCalls) > 0 {
 		for _, call := range msg.ToolCalls {
 			if call.Function == nil || call.Function.Arguments == "" {
 				continue
 			}
-			if len(idx.toolArgs) > 0 {
-				if markMatched(idx.toolArgs, c.digest(call.Function.Arguments), matched) {
-					remove = true
-				}
+			if c.matchField(idx.toolArgs, call.Function.Arguments, matched) {
+				remove = true
 			}
-			if len(idx.toolText) > 0 {
+			if !idx.toolText.empty() {
 				var args map[string]any
 				if err := json.Unmarshal([]byte(call.Function.Arguments), &args); err != nil {
 					continue
 				}
 				for _, value := range args {
 					if text, ok := value.(string); ok && text != "" {
-						if markMatched(idx.toolText, c.digest(text), matched) {
+						if c.matchField(idx.toolText, text, matched) {
 							remove = true
 						}
 					}

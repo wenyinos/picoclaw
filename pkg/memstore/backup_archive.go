@@ -193,7 +193,8 @@ func verifyBackupContents(dir string, extracted extractedBackup, migrate bool) (
 	if err != nil {
 		return LedgerSnapshotProof{}, fmt.Errorf("memstore: backup ledger: %w", err)
 	}
-	if ledgerSnap.UUID != manifest.LedgerUUID || ledgerSnap.KeyID != manifest.LedgerKeyID {
+	if ledgerSnap.UUID != manifest.LedgerUUID ||
+		!keySetContains(effectiveKeyIDs(ledgerSnap.KeyID, ledgerSnap.KeyIDs), manifest.LedgerKeyID) {
 		return LedgerSnapshotProof{}, fmt.Errorf("memstore: backup ledger identity does not match its manifest")
 	}
 	if manifest.PairingVersion > 0 {

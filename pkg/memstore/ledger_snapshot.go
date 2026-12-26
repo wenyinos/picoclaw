@@ -36,6 +36,7 @@ type LedgerObligationProof struct {
 type LedgerSnapshotProof struct {
 	UUID             string                  `json:"ledger_uuid"`
 	KeyID            string                  `json:"ledger_key_id"`
+	KeyIDs           []string                `json:"key_ids,omitempty"`
 	MaxSeq           int64                   `json:"max_seq"`
 	Pending          int64                   `json:"pending"`
 	Blocked          int64                   `json:"blocked"`
@@ -46,13 +47,14 @@ type LedgerSnapshotProof struct {
 
 // LedgerPairingProof is the compact ledger side of a backup pairing proof.
 type LedgerPairingProof struct {
-	UUID             string `json:"ledger_uuid"`
-	KeyID            string `json:"ledger_key_id"`
-	MaxSeq           int64  `json:"max_seq"`
-	Pending          int64  `json:"pending"`
-	Blocked          int64  `json:"blocked"`
-	Applied          int64  `json:"applied"`
-	ObligationDigest string `json:"obligation_digest,omitempty"`
+	UUID             string   `json:"ledger_uuid"`
+	KeyID            string   `json:"ledger_key_id"`
+	KeyIDs           []string `json:"key_ids,omitempty"`
+	MaxSeq           int64    `json:"max_seq"`
+	Pending          int64    `json:"pending"`
+	Blocked          int64    `json:"blocked"`
+	Applied          int64    `json:"applied"`
+	ObligationDigest string   `json:"obligation_digest,omitempty"`
 }
 
 // MemoryPairProof records that the memory snapshot and ledger snapshot were
@@ -63,18 +65,65 @@ type MemoryPairProof struct {
 	Ledger         LedgerPairingProof `json:"ledger"`
 }
 
+func effectiveKeyIDs(activeKeyID string, keyIDs []string) []string {
+	if len(keyIDs) == 0 {
+		if activeKeyID == "" {
+			return nil
+		}
+		return []string{activeKeyID}
+	}
+	seen := make(map[string]bool, len(keyIDs)+1)
+	out := make([]string, 0, len(keyIDs)+1)
+	for _, id := range keyIDs {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	if activeKeyID != "" && !seen[activeKeyID] {
+		out = append(out, activeKeyID)
+	}
+	return out
+}
+
+func keySetContains(keyIDs []string, target string) bool {
+	target = strings.TrimSpace(target)
+	if target == "" {
+		return false
+	}
+	for _, id := range keyIDs {
+		if strings.TrimSpace(id) == target {
+			return true
+		}
+	}
+	return false
+}
+
 func (s LedgerSnapshotProof) Pairing() LedgerPairingProof {
 	return LedgerPairingProof{
-		UUID: s.UUID, KeyID: s.KeyID, MaxSeq: s.MaxSeq,
+		UUID: s.UUID, KeyID: s.KeyID, KeyIDs: append([]string(nil), s.KeyIDs...), MaxSeq: s.MaxSeq,
 		Pending: s.Pending, Blocked: s.Blocked, Applied: s.Applied,
 		ObligationDigest: s.ObligationDigest,
 	}
 }
 
 func (p LedgerPairingProof) matches(s LedgerSnapshotProof) bool {
-	return p.UUID == s.UUID && p.KeyID == s.KeyID && p.MaxSeq == s.MaxSeq &&
-		p.Pending == s.Pending && p.Blocked == s.Blocked && p.Applied == s.Applied &&
-		(p.ObligationDigest == "" || p.ObligationDigest == s.ObligationDigest)
+	if p.UUID != s.UUID || p.KeyID != s.KeyID || p.MaxSeq != s.MaxSeq ||
+		p.Pending != s.Pending || p.Blocked != s.Blocked || p.Applied != s.Applied ||
+		(p.ObligationDigest != "" && p.ObligationDigest != s.ObligationDigest) {
+		return false
+	}
+	if len(p.KeyIDs) > 0 {
+		snapKeys := effectiveKeyIDs(s.KeyID, s.KeyIDs)
+		for _, id := range p.KeyIDs {
+			if !keySetContains(snapKeys, id) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func obligationDigest(obligations []LedgerObligationProof) string {
@@ -99,7 +148,12 @@ func (l *ForgetLedger) Snapshot(ctx context.Context) (LedgerSnapshotProof, error
 		return LedgerSnapshotProof{}, err
 	}
 	defer rows.Close()
-	out := LedgerSnapshotProof{UUID: l.uuid, KeyID: l.keyID, Obligations: []LedgerObligationProof{}}
+	out := LedgerSnapshotProof{
+		UUID:        l.uuid,
+		KeyID:       l.keyID,
+		KeyIDs:      l.keyIDsLocked(),
+		Obligations: []LedgerObligationProof{},
+	}
 	for rows.Next() {
 		var o LedgerObligationProof
 		if err := rows.Scan(&o.Seq, &o.RequestID, &o.DomainID, &o.ScopeJSON, &o.SelectorType,
@@ -165,14 +219,28 @@ func sameObligationIdentity(a, b LedgerObligationProof) bool {
 		a.KeyID == b.KeyID && a.TargetManifest == b.TargetManifest && a.CreatedAt == b.CreatedAt
 }
 
-// CompareLedgerSnapshots verifies that archive carries the same ledger
-// identity/key and every active obligation at an equal or newer state.
+// CompareLedgerSnapshots verifies that archive carries the same ledger UUID,
+// a key id present in the active ledger keyring, and every active obligation
+// at an equal or newer state.
 func CompareLedgerSnapshots(archive, active LedgerSnapshotProof) error {
 	if archive.UUID == "" || archive.KeyID == "" {
 		return fmt.Errorf("memstore: archive ledger has no usable identity")
 	}
-	if archive.UUID != active.UUID || archive.KeyID != active.KeyID {
+	if archive.UUID != active.UUID {
 		return fmt.Errorf("memstore: backup forget ledger identity differs from the active ledger")
+	}
+	activeKeys := effectiveKeyIDs(active.KeyID, active.KeyIDs)
+	if !keySetContains(activeKeys, archive.KeyID) {
+		return fmt.Errorf("memstore: backup forget ledger identity differs from the active ledger")
+	}
+	for _, obligation := range archive.Obligations {
+		if obligation.KeyID != "" && !keySetContains(activeKeys, obligation.KeyID) {
+			return fmt.Errorf(
+				"memstore: backup forget ledger obligation %d references unknown key %q",
+				obligation.Seq,
+				obligation.KeyID,
+			)
+		}
 	}
 	bySeq := make(map[int64]LedgerObligationProof, len(archive.Obligations))
 	for _, obligation := range archive.Obligations {
@@ -566,7 +634,8 @@ func ValidateRestoreLedgerAgainstActive(
 	if err != nil {
 		return false, fmt.Errorf("memstore: active forget ledger unavailable: %w", err)
 	}
-	if activeSnap.UUID == archive.UUID && activeSnap.KeyID == archive.KeyID {
+	if activeSnap.UUID == archive.UUID &&
+		keySetContains(effectiveKeyIDs(activeSnap.KeyID, activeSnap.KeyIDs), archive.KeyID) {
 		if err := CompareLedgerSnapshots(archive, activeSnap); err != nil {
 			return false, err
 		}

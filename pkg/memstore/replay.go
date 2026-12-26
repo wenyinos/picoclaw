@@ -226,6 +226,10 @@ func (s *Store) buildForgetReplayPlanLocked(ctx context.Context) (*ForgetReplayP
 	preview := &ForgetReplayPreview{Scanned: len(intents)}
 	plans := make([]replayIntentPlan, 0, len(intents))
 	for _, intent := range intents {
+		if intent.SelectorType == "origin_event" {
+			preview.Scanned--
+			continue
+		}
 		item := ForgetReplayIntentPreview{
 			Seq: intent.Seq, RequestID: intent.RequestID, Status: intent.Status,
 			DomainID: strings.TrimSpace(intent.DomainID),
@@ -321,7 +325,11 @@ func (s *Store) buildForgetReplayPlanLocked(ctx context.Context) (*ForgetReplayP
 			} else {
 				digest := ""
 				if s.ledger != nil {
-					digest, _, _ = s.ledger.Digest(text)
+					var ok bool
+					digest, _, _, ok = s.ledger.DigestWithKey(intent.KeyID, text)
+					if !ok {
+						digest = ""
+					}
 				}
 				if digest == "" || digest != intent.SelectorDigest {
 					tp.State, tp.ReasonCode = ReplayStateBlocked, "content_proof_mismatch"

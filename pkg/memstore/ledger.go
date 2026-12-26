@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -31,8 +32,24 @@ type ForgetLedger struct {
 	uuid      string
 	keyID     string
 	key       []byte
-	mu        sync.Mutex
+	keys      map[string][]byte
+	mu        sync.RWMutex
 	changeSeq atomic.Int64
+}
+
+// OriginRetraction is a durable journal record proving a trusted source event
+// was retracted. Replaying it on restore keeps older backups from resurrecting
+// retracted origins.
+type OriginRetraction struct {
+	Seq           int64  `json:"seq"`
+	LedgerUUID    string `json:"ledger_uuid"`
+	EventID       string `json:"event_id"`
+	DomainID      string `json:"domain_id,omitempty"`
+	LocatorDigest string `json:"locator_digest,omitempty"`
+	KeyID         string `json:"key_id,omitempty"`
+	Status        string `json:"status"`
+	CreatedAt     int64  `json:"created_at"`
+	UpdatedAt     int64  `json:"updated_at,omitempty"`
 }
 
 // ChangeSeq increases after every committed write to forget_journal or
@@ -188,6 +205,25 @@ func openForgetLedger(path string, allowCreate bool) (*ForgetLedger, error) {
 		)`,
 		`CREATE INDEX IF NOT EXISTS ix_forget_receipts_request ON forget_receipts(request_id, state)`,
 		`CREATE INDEX IF NOT EXISTS ix_forget_receipts_state ON forget_receipts(state, updated_at)`,
+		`CREATE TABLE IF NOT EXISTS ledger_keys (
+			key_id TEXT PRIMARY KEY,
+			hmac_key TEXT NOT NULL,
+			status TEXT NOT NULL DEFAULT 'active',
+			created_at INTEGER NOT NULL,
+			retired_at INTEGER NOT NULL DEFAULT 0
+		)`,
+		`CREATE TABLE IF NOT EXISTS origin_retractions (
+			seq INTEGER PRIMARY KEY AUTOINCREMENT,
+			ledger_uuid TEXT NOT NULL,
+			event_id TEXT NOT NULL UNIQUE,
+			domain_id TEXT NOT NULL DEFAULT '',
+			locator_digest TEXT NOT NULL DEFAULT '',
+			key_id TEXT NOT NULL DEFAULT '',
+			status TEXT NOT NULL DEFAULT 'pending',
+			created_at INTEGER NOT NULL,
+			updated_at INTEGER NOT NULL DEFAULT 0
+		)`,
+		`CREATE INDEX IF NOT EXISTS ix_origin_retractions_status ON origin_retractions(status, seq)`,
 	} {
 		if _, err := db.Exec(stmt); err != nil {
 			_ = db.Close()
@@ -281,8 +317,51 @@ func (l *ForgetLedger) loadOrCreateIdentity(allowCreate bool) error {
 				"memstore: forget ledger identity is corrupt (unreadable HMAC key); restore the ledger backup",
 			)
 		}
-		l.uuid, l.keyID, l.key = uuid, keyID, key
-		return tx.Rollback()
+		keyRing := map[string][]byte{keyID: key}
+		rows, err := tx.Query(`SELECT key_id, hmac_key FROM ledger_keys`)
+		if err != nil {
+			return fmt.Errorf("memstore: load ledger keys: %w", err)
+		}
+		hasActiveRow := false
+		for rows.Next() {
+			var rowKeyID, rowKeyB64 string
+			if err := rows.Scan(&rowKeyID, &rowKeyB64); err != nil {
+				_ = rows.Close()
+				return fmt.Errorf("memstore: scan ledger key: %w", err)
+			}
+			rowKey, err := base64.StdEncoding.DecodeString(rowKeyB64)
+			if err != nil || len(rowKey) != 32 {
+				_ = rows.Close()
+				return fmt.Errorf("memstore: forget ledger key %q is corrupt", rowKeyID)
+			}
+			keyRing[rowKeyID] = rowKey
+			if rowKeyID == keyID {
+				hasActiveRow = true
+			}
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("memstore: iterate ledger keys: %w", err)
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		if allowCreate && !hasActiveRow {
+			if _, err := tx.Exec(
+				`INSERT OR IGNORE INTO ledger_keys(key_id, hmac_key, status, created_at, retired_at)
+				 VALUES(?, ?, 'active', ?, 0)`,
+				keyID, keyB64, time.Now().UnixMilli(),
+			); err != nil {
+				return fmt.Errorf("memstore: backfill active ledger key: %w", err)
+			}
+			if err := tx.Commit(); err != nil {
+				return err
+			}
+		} else if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
+			return err
+		}
+		l.uuid, l.keyID, l.key, l.keys = uuid, keyID, key, keyRing
+		return nil
 	}
 	if uuid != "" || keyB64 != "" || keyID != "" {
 		return fmt.Errorf("memstore: forget ledger identity is incomplete; restore the ledger backup")
@@ -306,21 +385,31 @@ func (l *ForgetLedger) loadOrCreateIdentity(allowCreate bool) error {
 		return fmt.Errorf("memstore: ledger key: %w", err)
 	}
 	newKeyID := "k_" + newUUID[:8]
+	now := time.Now().UnixMilli()
+	newKeyB64 := base64.StdEncoding.EncodeToString(newKey)
 	for k, v := range map[string]string{
 		"ledger_uuid": newUUID,
-		"hmac_key":    base64.StdEncoding.EncodeToString(newKey),
+		"hmac_key":    newKeyB64,
 		"key_id":      newKeyID,
-		"created_at":  fmt.Sprintf("%d", time.Now().UnixMilli()),
+		"created_at":  fmt.Sprintf("%d", now),
 	} {
 		if _, err := tx.Exec(
 			`INSERT INTO ledger_meta(key,value) VALUES(?,?)`, k, v); err != nil {
 			return err
 		}
 	}
+	if _, err := tx.Exec(
+		`INSERT INTO ledger_keys(key_id, hmac_key, status, created_at, retired_at)
+		 VALUES(?, ?, 'active', ?, 0)`,
+		newKeyID, newKeyB64, now,
+	); err != nil {
+		return fmt.Errorf("memstore: persist initial ledger key: %w", err)
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
 	l.uuid, l.keyID, l.key = newUUID, newKeyID, newKey
+	l.keys = map[string][]byte{newKeyID: newKey}
 	return nil
 }
 
@@ -340,14 +429,205 @@ func (l *ForgetLedger) Path() string { return l.path }
 func (l *ForgetLedger) UUID() string { return l.uuid }
 
 // KeyID returns the active HMAC key id, recorded in each tombstone.
-func (l *ForgetLedger) KeyID() string { return l.keyID }
+func (l *ForgetLedger) KeyID() string {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return l.keyID
+}
 
-// Digest returns the versioned HMAC of normalized text. The digest is what
-// Add uses to block re-learning; the text itself is never stored.
+// KeyIDs returns all known HMAC key ids (active and retired) in sorted order.
+func (l *ForgetLedger) KeyIDs() []string {
+	if l == nil {
+		return nil
+	}
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return l.keyIDsLocked()
+}
+
+func (l *ForgetLedger) keyIDsLocked() []string {
+	if len(l.keys) == 0 {
+		if l.keyID == "" {
+			return nil
+		}
+		return []string{l.keyID}
+	}
+	out := make([]string, 0, len(l.keys))
+	for id := range l.keys {
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Digest returns the versioned HMAC of normalized text using the active key.
+// The digest is what Add uses to block re-learning; the text itself is never stored.
 func (l *ForgetLedger) Digest(text string) (digest, keyID, hashVersion string) {
-	mac := hmac.New(sha256.New, l.key)
+	l.mu.RLock()
+	key := l.key
+	activeID := l.keyID
+	l.mu.RUnlock()
+	mac := hmac.New(sha256.New, key)
 	mac.Write([]byte(Normalize(text)))
-	return hex.EncodeToString(mac.Sum(nil)), l.keyID, "hmac-sha256-v1"
+	return hex.EncodeToString(mac.Sum(nil)), activeID, "hmac-sha256-v1"
+}
+
+// DigestWithKey computes the versioned HMAC of normalized text using the
+// specified key id from the ledger keyring. An empty keyID selects the active
+// key; an unknown keyID returns ok=false.
+func (l *ForgetLedger) DigestWithKey(keyID, text string) (digest, resolvedKeyID, hashVersion string, ok bool) {
+	if l == nil {
+		return "", "", "", false
+	}
+	l.mu.RLock()
+	resolvedKeyID = strings.TrimSpace(keyID)
+	if resolvedKeyID == "" {
+		resolvedKeyID = l.keyID
+	}
+	key, exists := l.keys[resolvedKeyID]
+	if !exists && resolvedKeyID == l.keyID && len(l.key) > 0 {
+		key = l.key
+		exists = true
+	}
+	l.mu.RUnlock()
+	if !exists || len(key) == 0 {
+		return "", "", "", false
+	}
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(Normalize(text)))
+	return hex.EncodeToString(mac.Sum(nil)), resolvedKeyID, "hmac-sha256-v1", true
+}
+
+// HasDigestAcrossKeys reports whether text matches any forgotten digest created
+// with any active or retired key in the ledger keyring.
+func (l *ForgetLedger) HasDigestAcrossKeys(ctx context.Context, text string) (bool, error) {
+	if l == nil || l.db == nil {
+		return false, nil
+	}
+	norm := []byte(Normalize(text))
+	l.mu.RLock()
+	digests := make([]string, 0, len(l.keys)+1)
+	seen := map[string]bool{}
+	for _, key := range l.keys {
+		if len(key) == 0 {
+			continue
+		}
+		mac := hmac.New(sha256.New, key)
+		mac.Write(norm)
+		d := hex.EncodeToString(mac.Sum(nil))
+		if !seen[d] {
+			seen[d] = true
+			digests = append(digests, d)
+		}
+	}
+	if len(digests) == 0 && len(l.key) > 0 {
+		mac := hmac.New(sha256.New, l.key)
+		mac.Write(norm)
+		digests = append(digests, hex.EncodeToString(mac.Sum(nil)))
+	}
+	l.mu.RUnlock()
+	if len(digests) == 0 {
+		return false, nil
+	}
+	placeholders := make([]string, len(digests))
+	args := make([]any, len(digests))
+	for i, d := range digests {
+		placeholders[i] = "?"
+		args[i] = d
+	}
+	var one int
+	err := l.db.QueryRowContext(
+		ctx,
+		`SELECT 1 FROM forget_journal WHERE selector_digest IN (`+strings.Join(placeholders, ",")+`) LIMIT 1`,
+		args...,
+	).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// RotateKey retires the current active HMAC key and generates a new 32-byte
+// active key in one transaction. All retired keys remain in ledger_keys so
+// historical tombstones, replay proofs and backups stay verifiable.
+func (l *ForgetLedger) RotateKey(ctx context.Context) (oldKeyID, newKeyID string, err error) {
+	if l == nil || l.db == nil {
+		return "", "", fmt.Errorf("memstore: forget ledger unavailable")
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	oldKeyID = l.keyID
+	oldKey := l.key
+	newKey := make([]byte, 32)
+	if _, err := rand.Read(newKey); err != nil {
+		return "", "", fmt.Errorf("memstore: generate rotated ledger key: %w", err)
+	}
+	for {
+		candidate := "k_" + randomUUID()[:8]
+		if _, exists := l.keys[candidate]; !exists && candidate != oldKeyID {
+			newKeyID = candidate
+			break
+		}
+	}
+	now := time.Now().UnixMilli()
+	oldKeyB64 := base64.StdEncoding.EncodeToString(oldKey)
+	newKeyB64 := base64.StdEncoding.EncodeToString(newKey)
+
+	tx, err := l.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", "", fmt.Errorf("memstore: begin key rotation: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(
+		ctx,
+		`INSERT OR IGNORE INTO ledger_keys(key_id, hmac_key, status, created_at, retired_at)
+		 VALUES(?, ?, 'retired', ?, ?)`,
+		oldKeyID, oldKeyB64, now, now,
+	); err != nil {
+		return "", "", fmt.Errorf("memstore: preserve old ledger key: %w", err)
+	}
+	if _, err := tx.ExecContext(
+		ctx,
+		`UPDATE ledger_keys SET status='retired', retired_at=? WHERE key_id=? AND status='active'`,
+		now, oldKeyID,
+	); err != nil {
+		return "", "", fmt.Errorf("memstore: retire old ledger key: %w", err)
+	}
+	if _, err := tx.ExecContext(
+		ctx,
+		`INSERT INTO ledger_keys(key_id, hmac_key, status, created_at, retired_at)
+		 VALUES(?, ?, 'active', ?, 0)`,
+		newKeyID, newKeyB64, now,
+	); err != nil {
+		return "", "", fmt.Errorf("memstore: insert new ledger key: %w", err)
+	}
+	if _, err := tx.ExecContext(
+		ctx,
+		`UPDATE ledger_meta SET value=? WHERE key='hmac_key'`, newKeyB64,
+	); err != nil {
+		return "", "", fmt.Errorf("memstore: update ledger hmac_key: %w", err)
+	}
+	if _, err := tx.ExecContext(
+		ctx,
+		`UPDATE ledger_meta SET value=? WHERE key='key_id'`, newKeyID,
+	); err != nil {
+		return "", "", fmt.Errorf("memstore: update ledger key_id: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return "", "", fmt.Errorf("memstore: commit key rotation: %w", err)
+	}
+	if l.keys == nil {
+		l.keys = map[string][]byte{}
+	}
+	l.keys[oldKeyID] = oldKey
+	l.keys[newKeyID] = newKey
+	l.keyID = newKeyID
+	l.key = newKey
+	l.changeSeq.Add(1)
+	return oldKeyID, newKeyID, nil
 }
 
 // RecordIntent persists a forget obligation before the main database is
@@ -362,9 +642,6 @@ func (l *ForgetLedger) RecordIntent(ctx context.Context, in ForgetIntent) (Forge
 	if in.HashVersion == "" {
 		in.HashVersion = "hmac-sha256-v1"
 	}
-	if in.KeyID == "" {
-		in.KeyID = l.keyID
-	}
 	if in.ScopeJSON == "" {
 		in.ScopeJSON = "{}"
 	}
@@ -377,6 +654,9 @@ func (l *ForgetLedger) RecordIntent(ctx context.Context, in ForgetIntent) (Forge
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if in.KeyID == "" {
+		in.KeyID = l.keyID
+	}
 	tx, err := l.db.BeginTx(ctx, nil)
 	if err != nil {
 		return ForgetIntent{}, err
@@ -749,7 +1029,9 @@ func (s *Store) VerifyLedgerBackup(backupPath string) (map[string]any, error) {
 		return nil, err
 	}
 	defer backup.Close()
-	match := backup.UUID() == s.ledger.UUID() && backup.KeyID() == s.ledger.KeyID()
+	activeKeyIDs := s.ledger.KeyIDs()
+	backupKeyIDs := backup.KeyIDs()
+	match := backup.UUID() == s.ledger.UUID() && keySetContains(activeKeyIDs, backup.KeyID())
 	backupSeq, backupApplied, backupPending, err := backup.watermark(context.Background())
 	if err != nil {
 		return nil, err
@@ -761,11 +1043,13 @@ func (s *Store) VerifyLedgerBackup(backupPath string) (map[string]any, error) {
 	out := map[string]any{
 		"backup_uuid":        backup.UUID(),
 		"backup_key_id":      backup.KeyID(),
+		"backup_key_ids":     backupKeyIDs,
 		"backup_max_seq":     backupSeq,
 		"backup_applied_seq": backupApplied,
 		"backup_pending":     backupPending,
 		"active_uuid":        s.ledger.UUID(),
 		"active_key_id":      s.ledger.KeyID(),
+		"active_key_ids":     activeKeyIDs,
 		"active_max_seq":     activeSeq,
 		"active_applied_seq": activeApplied,
 		"active_pending":     activePending,
@@ -863,6 +1147,7 @@ func (s *Store) LedgerHealth(ctx context.Context) (map[string]any, error) {
 	out["path"] = s.ledger.Path()
 	out["ledger_uuid"] = s.ledger.UUID()
 	out["key_id"] = s.ledger.KeyID()
+	out["key_ids"] = s.ledger.KeyIDs()
 	pending, err := s.ledger.Pending(ctx)
 	if err != nil {
 		out["available"] = false
@@ -928,4 +1213,133 @@ func ParseManifest(raw string) (ForgetTargetManifest, error) {
 	}
 	m.EntryIDs = entryIDs
 	return m, nil
+}
+
+// RecordOriginRetraction persists a source retraction obligation before the
+// main database is mutated. Replaying the same event_id is idempotent.
+func (l *ForgetLedger) RecordOriginRetraction(
+	ctx context.Context,
+	eventID, domainID, locatorDigest, keyID string,
+) (OriginRetraction, error) {
+	if l == nil || l.db == nil {
+		return OriginRetraction{}, fmt.Errorf("memstore: forget ledger unavailable")
+	}
+	eventID = strings.TrimSpace(eventID)
+	if eventID == "" {
+		return OriginRetraction{}, fmt.Errorf("memstore: origin retraction needs event id")
+	}
+	domainID = strings.TrimSpace(domainID)
+	if domainID == "" {
+		domainID = DomainLegacyUnassigned
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if strings.TrimSpace(keyID) == "" {
+		keyID = l.keyID
+	}
+	now := time.Now().UnixMilli()
+	tx, err := l.db.BeginTx(ctx, nil)
+	if err != nil {
+		return OriginRetraction{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(
+		ctx,
+		`INSERT OR IGNORE INTO origin_retractions
+		 (ledger_uuid, event_id, domain_id, locator_digest, key_id, status, created_at, updated_at)
+		 VALUES(?, ?, ?, ?, ?, 'pending', ?, ?)`,
+		l.uuid, eventID, domainID, strings.TrimSpace(locatorDigest), strings.TrimSpace(keyID), now, now,
+	)
+	if err != nil {
+		return OriginRetraction{}, fmt.Errorf("memstore: record origin retraction: %w", err)
+	}
+	inserted, _ := res.RowsAffected()
+	var out OriginRetraction
+	if err := tx.QueryRowContext(
+		ctx,
+		`SELECT seq, ledger_uuid, event_id, domain_id, locator_digest, key_id, status, created_at, updated_at
+		 FROM origin_retractions WHERE event_id=?`,
+		eventID,
+	).Scan(
+		&out.Seq, &out.LedgerUUID, &out.EventID, &out.DomainID,
+		&out.LocatorDigest, &out.KeyID, &out.Status, &out.CreatedAt, &out.UpdatedAt,
+	); err != nil {
+		return OriginRetraction{}, fmt.Errorf("memstore: load origin retraction: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return OriginRetraction{}, err
+	}
+	if inserted > 0 {
+		l.changeSeq.Add(1)
+	}
+	return out, nil
+}
+
+// MarkOriginRetractionApplied marks a recorded retraction as applied to the
+// active main database.
+func (l *ForgetLedger) MarkOriginRetractionApplied(ctx context.Context, eventID string) error {
+	if l == nil || l.db == nil {
+		return fmt.Errorf("memstore: forget ledger unavailable")
+	}
+	eventID = strings.TrimSpace(eventID)
+	if eventID == "" {
+		return fmt.Errorf("memstore: origin retraction needs event id")
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	res, err := l.db.ExecContext(
+		ctx,
+		`UPDATE origin_retractions SET status='applied', updated_at=? WHERE event_id=?`,
+		time.Now().UnixMilli(), eventID,
+	)
+	if err != nil {
+		return fmt.Errorf("memstore: mark origin retraction applied: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		l.changeSeq.Add(1)
+	}
+	return nil
+}
+
+// ListOriginRetractions returns origin retractions ordered by seq. An empty
+// status returns both pending and applied retractions.
+func (l *ForgetLedger) ListOriginRetractions(ctx context.Context, status string) ([]OriginRetraction, error) {
+	if l == nil || l.db == nil {
+		return nil, fmt.Errorf("memstore: forget ledger unavailable")
+	}
+	status = strings.TrimSpace(status)
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if status == "" {
+		rows, err = l.db.QueryContext(
+			ctx,
+			`SELECT seq, ledger_uuid, event_id, domain_id, locator_digest, key_id, status, created_at, updated_at
+			 FROM origin_retractions ORDER BY seq`,
+		)
+	} else {
+		rows, err = l.db.QueryContext(
+			ctx,
+			`SELECT seq, ledger_uuid, event_id, domain_id, locator_digest, key_id, status, created_at, updated_at
+			 FROM origin_retractions WHERE status=? ORDER BY seq`,
+			status,
+		)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("memstore: list origin retractions: %w", err)
+	}
+	defer rows.Close()
+	out := []OriginRetraction{}
+	for rows.Next() {
+		var r OriginRetraction
+		if err := rows.Scan(
+			&r.Seq, &r.LedgerUUID, &r.EventID, &r.DomainID,
+			&r.LocatorDigest, &r.KeyID, &r.Status, &r.CreatedAt, &r.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("memstore: scan origin retraction: %w", err)
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }

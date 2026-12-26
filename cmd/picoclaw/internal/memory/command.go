@@ -67,6 +67,7 @@ func NewMemoryCommand() *cobra.Command {
 		newRequeueJobCommand(),
 		newRecoveryStatusCommand(),
 		newLedgerVerifyCommand(),
+		newRotateLedgerKeyCommand(),
 		newCapsuleCommand(),
 		newImportCommand(),
 		newAuditCommand(),
@@ -591,16 +592,26 @@ func newCleanupCommand() *cobra.Command {
 				value, _, _ := ledger.Digest(text)
 				return value
 			}
+			keyDigest := func(keyID, text string) (string, bool) {
+				value, _, _, ok := ledger.DigestWithKey(keyID, text)
+				return value, ok
+			}
+			sessionCleaner := sessionmem.NewLocatorCleaner(sessionStore, digest)
+			sessionCleaner.SetKeyDigestFunc(keyDigest)
+			evolutionCleaner := evolution.NewLocatorCleaner(cfg.Agents.Defaults.Workspace, digest)
+			evolutionCleaner.SetKeyDigestFunc(keyDigest)
 			cleaners := cliCleanerGroup{
-				sessionmem.NewLocatorCleaner(sessionStore, digest),
-				evolution.NewLocatorCleaner(cfg.Agents.Defaults.Workspace, digest),
+				sessionCleaner,
+				evolutionCleaner,
 			}
 			seahorseEngine, seahorseErr := seahorse.NewEngine(seahorse.Config{
 				DBPath: filepath.Join(cfg.Agents.Defaults.Workspace, "sessions", "seahorse.db"),
 			}, nil)
 			if seahorseErr == nil && seahorseEngine != nil {
 				defer seahorseEngine.Close()
-				cleaners = append(cleaners, seahorse.NewLocatorCleaner(seahorseEngine, digest))
+				seahorseCleaner := seahorse.NewLocatorCleaner(seahorseEngine, digest)
+				seahorseCleaner.SetKeyDigestFunc(keyDigest)
+				cleaners = append(cleaners, seahorseCleaner)
 			}
 			outcome, err := store.RunCleanupJobs(context.Background(), cleaners, maxJobs)
 			if err != nil {
@@ -721,6 +732,47 @@ func newLedgerVerifyCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&backup, "backup", "", "path to a forget-ledger.db backup")
+	return cmd
+}
+
+func newRotateLedgerKeyCommand() *cobra.Command {
+	var yes bool
+	cmd := &cobra.Command{
+		Use:   "rotate-ledger-key",
+		Short: "Rotate the active HMAC key in forget-ledger.db while preserving historical keys",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			store, _, err := openStore()
+			if err != nil {
+				return err
+			}
+			defer store.Close()
+			ledger := store.ForgetLedgerRef()
+			if ledger == nil {
+				return fmt.Errorf("forget ledger unavailable")
+			}
+			if !yes {
+				return encodeJSON(cmd, map[string]any{
+					"mode":          "preview",
+					"ledger_uuid":   ledger.UUID(),
+					"active_key_id": ledger.KeyID(),
+					"key_ids":       ledger.KeyIDs(),
+					"note":          "pass --yes to retire the active key and generate a new 32-byte HMAC key",
+				})
+			}
+			oldKeyID, newKeyID, err := ledger.RotateKey(context.Background())
+			if err != nil {
+				return err
+			}
+			return encodeJSON(cmd, map[string]any{
+				"mode":        "rotated",
+				"ledger_uuid": ledger.UUID(),
+				"old_key_id":  oldKeyID,
+				"new_key_id":  newKeyID,
+				"key_ids":     ledger.KeyIDs(),
+			})
+		},
+	}
+	cmd.Flags().BoolVar(&yes, "yes", false, "execute key rotation; without it this is a dry-run preview")
 	return cmd
 }
 

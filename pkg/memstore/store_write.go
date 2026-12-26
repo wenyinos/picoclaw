@@ -74,12 +74,7 @@ func (s *Store) forgottenTx(ctx context.Context, tx *sql.Tx, hash, text string) 
 		return true, nil
 	}
 	if s.ledger != nil {
-		digest, _, _ := s.ledger.Digest(text)
-		ok, err := s.ledger.HasDigest(ctx, digest)
-		if err != nil {
-			return false, err
-		}
-		return ok, nil
+		return s.ledger.HasDigestAcrossKeys(ctx, text)
 	}
 	return false, nil
 }

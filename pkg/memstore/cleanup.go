@@ -166,10 +166,24 @@ func (s *Store) originEventIDsLocked(ctx context.Context, entryID string) ([]str
 // sourceLocatorsLocked collects locating hints for an entry's sources before
 // the rows are deleted. The evidence digest uses the active ledger key.
 func (s *Store) sourceLocatorsLocked(ctx context.Context, entryID string) ([]SourceLocator, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT session_key,conversation_id,message_id,origin_event_id,evidence_text,
-		        evidence_root,LENGTH(evidence_text)
-		 FROM sources WHERE entry_id=?`, entryID)
+	return s.querySourceLocatorsLocked(ctx, "entry_id", entryID)
+}
+
+func (s *Store) querySourceLocatorsLocked(ctx context.Context, whereColumn, value string) ([]SourceLocator, error) {
+	var query string
+	switch whereColumn {
+	case "entry_id":
+		query = `SELECT session_key,conversation_id,message_id,origin_event_id,evidence_text,
+		                evidence_root,LENGTH(evidence_text)
+		         FROM sources WHERE entry_id=?`
+	case "origin_event_id":
+		query = `SELECT session_key,conversation_id,message_id,origin_event_id,evidence_text,
+		                evidence_root,LENGTH(evidence_text)
+		         FROM sources WHERE origin_event_id=?`
+	default:
+		return nil, fmt.Errorf("memstore: unsupported source locator filter %q", whereColumn)
+	}
+	rows, err := s.db.QueryContext(ctx, query, value)
 	if err != nil {
 		return nil, err
 	}

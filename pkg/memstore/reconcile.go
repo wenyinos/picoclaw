@@ -11,11 +11,12 @@ import (
 
 // PendingReconcileReport summarizes a background reconciliation pass.
 type PendingReconcileReport struct {
-	Scanned            int `json:"scanned"`
-	AppliedBookkeeping int `json:"applied_bookkeeping"`
-	Replayed           int `json:"replayed"`
-	Blocked            int `json:"blocked"`
-	SkippedUnapproved  int `json:"skipped_unapproved"`
+	Scanned                   int `json:"scanned"`
+	AppliedBookkeeping        int `json:"applied_bookkeeping"`
+	Replayed                  int `json:"replayed"`
+	Blocked                   int `json:"blocked"`
+	SkippedUnapproved         int `json:"skipped_unapproved"`
+	OriginRetractionsReplayed int `json:"origin_retractions_replayed,omitempty"`
 }
 
 type pendingScope struct {
@@ -253,5 +254,78 @@ func (s *Store) ReconcilePendingIntents(ctx context.Context, dryRun bool) (Pendi
 		}
 		report.Replayed++
 	}
+	replayedOrigins, err := s.reconcileOriginRetractions(ctx, dryRun)
+	if err != nil {
+		return report, err
+	}
+	report.OriginRetractionsReplayed = replayedOrigins
 	return report, nil
+}
+
+// reconcileOriginRetractions replays durable origin_retractions from the
+// independent ledger against memory.db so restoring an older database backup
+// cannot resurrect a retracted source event.
+func (s *Store) reconcileOriginRetractions(ctx context.Context, dryRun bool) (int, error) {
+	if s.ledger == nil {
+		return 0, nil
+	}
+	retractions, err := s.ledger.ListOriginRetractions(ctx, "")
+	if err != nil {
+		return 0, fmt.Errorf("memstore: list origin retractions for reconcile: %w", err)
+	}
+	replayed := 0
+	for _, ret := range retractions {
+		var available int
+		err := s.db.QueryRowContext(
+			ctx,
+			`SELECT available FROM memory_origin_events WHERE event_id=?`,
+			ret.EventID,
+		).Scan(&available)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return replayed, fmt.Errorf("memstore: inspect origin event %q: %w", ret.EventID, err)
+		}
+		if available != 1 {
+			if !dryRun && ret.Status != "applied" {
+				if err := s.ledger.MarkOriginRetractionApplied(ctx, ret.EventID); err != nil {
+					return replayed, fmt.Errorf("memstore: mark origin retraction applied: %w", err)
+				}
+			}
+			continue
+		}
+		if dryRun {
+			replayed++
+			continue
+		}
+		s.mu.Lock()
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			s.mu.Unlock()
+			return replayed, err
+		}
+		applied, err := s.markOriginUnavailableTx(ctx, tx, ret.EventID, s.now())
+		if err != nil {
+			_ = tx.Rollback()
+			s.mu.Unlock()
+			return replayed, fmt.Errorf("memstore: replay origin retraction %q: %w", ret.EventID, err)
+		}
+		if applied {
+			if err := tx.Commit(); err != nil {
+				s.mu.Unlock()
+				return replayed, err
+			}
+		} else {
+			_ = tx.Rollback()
+		}
+		s.mu.Unlock()
+		if err := s.ledger.MarkOriginRetractionApplied(ctx, ret.EventID); err != nil {
+			return replayed, fmt.Errorf("memstore: mark replayed origin retraction applied: %w", err)
+		}
+		if applied {
+			replayed++
+		}
+	}
+	return replayed, nil
 }
