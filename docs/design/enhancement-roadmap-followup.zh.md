@@ -282,12 +282,12 @@ Wave 1（1.0–1.4）已全部交付；**本文第 3 节的 Phase 1 → Phase 6 
 | 阶段 | 涵盖范围 | 状态 | 配置增量 | 存储 / 依赖增量 | 主库 Schema | 事前审批重点 |
 |---|---|---|---|---|---|---|
 | **Wave 1** | 1.0–1.4 | **已完成（v1.3.0，CI 全绿）** | +1 `dm_policy` | +`golang.org/x/image` | v4 不变 | 已获批完成 |
-| **Phase 1** | Wave 2.1 + 2.4 | 待实施（决策 **1B** 已定） | 极低（可选兼容开关） | 0 新依赖 | v4 不变 | **1A**：`anthropic` 切换原生协议 RISK AUDIT |
-| **Phase 2** | Wave 2.2 + 多域 Capsule + HMAC 轮换与撤回 | 待实施 | 0 | `forget-ledger.db` 增 2 表 / 0 新依赖 | v4 不变 | **2C**：账本表结构与备份证明 RISK AUDIT |
-| **Phase 3** | MemoryUseManifest + 时间抽取 + B 段 + 两保留字段 | 待实施（决策 **2A** 已定） | 复用既有字段 | 0 新依赖 | v4 不变 | **3C**：工具转发守卫与外部摘要 RISK AUDIT |
-| **Phase 4** | Wave 2.3 + Wave 3.1 | 待实施 | 0 | 0 新依赖 | v4 不变 | **4A**：`IdentityLinks` 鉴权路径 RISK AUDIT |
-| **Phase 5** | Wave 3.3 → 3.2 → 3.4 | 待实施 | 仅 5A 预算/单价配置 | 独立 `token-usage.db` / 0 新依赖 | v4 不变 | **5A**：Gateway SSE 鉴权；**5C**：Pico 协议改造 |
-| **Phase 6** | Wave 4.1 + Wave 4.2 | 待实施 | 少量勿扰/路由字段 | 0 新依赖 | v4 不变 | 普通评估 |
+| **Phase 1** | Wave 2.1 + 2.4 | **已实施（`5056a4a6`/`66eb40e6`，待 CI 验收）** | 极低（可选兼容开关） | 0 新依赖 | v4 不变 | **1A**：`anthropic` 切换原生协议 RISK AUDIT |
+| **Phase 2** | Wave 2.2 + 多域 Capsule + HMAC 轮换与撤回 | **已实施（`17cff587`/`f8b818aa`/`8d0ba031`，待 CI 验收）** | 0 | `forget-ledger.db` 增 2 表 / 0 新依赖 | v4 不变 | **2C**：账本表结构与备份证明 RISK AUDIT |
+| **Phase 3** | MemoryUseManifest + 时间抽取 + B 段 + 两保留字段 | **已实施（`391aaed6`/`d63916cc`/`f7c6a8e7`，待 CI 验收）** | 复用既有字段 | 0 新依赖 | v4 不变 | **3C**：工具转发守卫与外部摘要 RISK AUDIT |
+| **Phase 4** | Wave 2.3 + Wave 3.1 | **已实施（`890adb41`/`4a233c7a`/`e560c416`，待 CI 验收）** | 0 | 0 新依赖 | v4 不变 | **4A**：`IdentityLinks` 鉴权路径 RISK AUDIT |
+| **Phase 5** | Wave 3.3 → 3.2 → 3.4 | **已实施（`77f028f4`/`23c64fc7`/`212ed6cd`，待 CI 验收）** | 仅 5A 预算配置 | 独立 `token-usage.db` / 0 新依赖 | v4 不变 | **5A**：Gateway SSE 鉴权；**5C**：Pico 协议改造 |
+| **Phase 6** | Wave 4.1 + Wave 4.2 | **已实施（`39b3fdd9`/`28f27636`，待 CI 验收）** | 少量勿扰/路由字段 | 0 新依赖 | v4 不变 | 普通评估 |
 | **Wave 4.3** | 长期扩展池 | 按需单独立项 | 按子项立项 | 按子项评估 | v4 不变 | 每项单独立项评估 |
 
 ### 统一验收门槛
