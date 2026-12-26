@@ -1,40 +1,61 @@
-# PicoClaw 增强路线图与后续执行方案
+# PicoClaw 增强路线图与综合实施计划（Phase 1 → Phase 6）
 
-> 文档状态：Wave 1（1.0–1.4）已全部完成并随 v1.3.0 发布（PR CI 51707906606 6/6 与 build CI 51707863244 2/2 全绿）；v1.3.1 已补充交付 DeepSeek 图片搜索/以图搜图与 IM 统一引用消息；Wave 2–4 留待后续单独立项
+> 文档状态：Wave 1（1.0–1.4）已全部完成并随 `v1.3.0` 发布（PR CI `51707906606` 6/6 与 build CI `51707863244` 2/2 全绿）；`v1.3.1` 已交付 DeepSeek 图片搜索/以图搜图与 IM 统一引用消息；2026-12-26 完成全仓源码深度核实并整合 **Wave 2、Wave 3、Wave 4.1–4.2 及全部 5 项剩余记忆系统**为 **Phase 1 → Phase 6 综合实施计划**（已纳入主人拍板的架构决策 **1B** 与 **2A**）
 > 代码基线：`v1.3.1`（含 `v1.3.0` Wave 1 提交与 `v1.3.1` 图片搜索/引用消息提交）
-> Schema 约束：主库 Schema v4、配置 Schema v3 不变（无迁移链）
-> 关联文档：[code-audit-remediation-followup.zh.md](./code-audit-remediation-followup.zh.md)、[im-reply-reference-followup.zh.md](./im-reply-reference-followup.zh.md)
+> Schema 约束：主库 `memory.db` 保持 Schema v4、配置保持 Schema v3（无迁移链）；仅允许两处主库外独立存储扩展（Phase 2C 独立遗忘账本 `forget-ledger.db` 多密钥环/撤回表、Phase 5A 独立 `token-usage.db`）
+> 关联文档：[code-audit-remediation-followup.zh.md](./code-audit-remediation-followup.zh.md)、[im-reply-reference-followup.zh.md](./im-reply-reference-followup.zh.md)、[memory-system-completeness-remediation-plan.zh.md](./memory-system-completeness-remediation-plan.zh.md)
 > 适用对象：开发、评审与发布人员
 
-## 0. 结论与全局硬约束
+## 0. 结论、全局硬约束与已拍板架构决策
 
-**Wave 1（1.0–1.4 与后台配置页补齐）已全部完成并随 `v1.3.0` 发布**（PR CI `51707906606` 6/6 与 build CI `51707863244` 2/2 全绿）；**`v1.3.1` 另行交付 DeepSeek 图片搜索/以图搜图与 IM 统一引用消息**。**Wave 2、Wave 3、Wave 4 均为后续执行方案，本文不代表相关功能已实现。**
+Wave 1（1.0–1.4）已全部交付；**本文第 3 节的 Phase 1 → Phase 6 均为待实施计划，不代表相关功能已实现。**
 
-全局硬约束（所有波次共同遵守）：
+### 0.1 全局硬约束（所有阶段共同遵守）
 
-1. **零主库 Schema 迁移**：主库保持 Schema v4、配置保持 Schema v3，不新增迁移链，不删除或重命名已发布 JSON 配置字段。
+1. **主库零 Schema 迁移**：主库 `memory.db` 保持 Schema v4、配置保持 Schema v3，不新增迁移链，不删除或重命名已发布 JSON 配置字段。仅允许两处主库外独立存储扩展：
+   - Phase 2C：独立遗忘账本 `forget-ledger.db` 新增 `ledger_keys`（多密钥环）与 `origin_retractions`（来源撤回义务）；
+   - Phase 5A：新建独立 `<PICOCLAW_HOME>/state/token-usage.db` 用量账本库。
 2. **严禁 SILK 出站**：遵循 `AGENTS.md` 硬约束，禁止重新引入 SILK 出站编码。
 3. **严守 S-4 既有取舍**：遵守 [code-audit-remediation-followup.zh.md](./code-audit-remediation-followup.zh.md) 中的 S-4 决策，**不重加更新器 minisign 签名校验**。
 4. **零多余权限配置**：不新增 `owner_only` 或细粒度子动作审批规则配置，复用既有 `ChatType`（`bus.IsPrivateChatType`）与 `tools.approval`。
-5. **本地禁编译与验收路径**：禁止在本机执行 `go build`、`go test`、`make build`、`make test`；本地仅做只读核查、`gofmt -e`、`git --no-pager diff --check`、`golangci-lint`（`run`/`fmt`）、前端离线 `eslint`/`prettier`/`tsc --noEmit` 与 `./scripts/lint-docs.sh`。完整构建、全量单测与 `-race` 统一由 GitHub CI（`build.yml` 与手动触发 `pr.yml`）验收。
-6. **高风险操作审批**：涉及 `go.mod` / `package.json` 依赖变更、公共 API 签名变更、跨 5 个以上文件重构或核心调度/认证/数据库改动前，必须先输出 RISK AUDIT 报告并取得明确授权。
+5. **本地禁编译与验收路径**：禁止在本机执行 `go build`、`go test`、`make build`、`make test`；本地仅做只读核查、`gofmt -e`、`git --no-pager diff --check`、`golangci-lint`（`run`/`fmt`）、前端离线 `eslint`/`prettier`/`tsc --noEmit`/`check:i18n` 与 `./scripts/lint-docs.sh`。完整构建、全量单测与 `-race` 统一由 GitHub CI（`build.yml` 与手动触发 `pr.yml`）验收。
+6. **高风险操作审批**：涉及 `go.mod` / `package.json` 依赖变更、协议默认路由变更、独立账本表结构与备份证明、公共 API/WS 协议签名变更、跨 5 个以上文件重构或鉴权/外发策略改动前，必须先输出 RISK AUDIT 报告并取得明确授权。
+
+### 0.2 已拍板架构决策（2026-12-26 确认）
+
+1. **决策 1B：`protocol == "anthropic"` 统一切换为原生 `anthropic_messages`**
+   - 先在 `pkg/providers/anthropic_messages` 补齐 SSE 流式（`StreamingProvider` / `StreamingEventProvider`）、`SystemParts` / `cache_control` 块（含兼容端点如 `alibaba-coding-anthropic` 的可选关闭开关）、`msg.Media` 多模态图片块、`cfg.ExtraBody` 透传、`thinking` 参数与缓存读写 Token 计数；
+   - 再在 `pkg/providers/factory_provider.go` 将 `case "anthropic"` 与 `"anthropic-messages"` 统一路由至原生 `anthropic_messages`（保留 `"anthropic-messages"` 协议名与 base URL 归一化向后兼容）；
+   - 原先借 `anthropic/` 前缀访问纯 OpenAI 兼容中转站的用户需改用 `openai/`；动工前须在 RISK AUDIT 与后续发布说明中显式提示。
+2. **决策 2A：`allow_tool_forwarding = false` 采用精准防泄露守卫**
+   - 保持默认 `false`；
+   - 仅当本轮通过 `MemoryUseManifest` 注入了 `audience=private` 记忆且 `allow_tool_forwarding=false` 时，对外发类工具（`web_search`、`web_fetch`、跨会话 `message`、外部 MCP、subagent）执行系统硬约束 + 参数级私密记忆特征/指纹检测拦截，并返回可解释错误；
+   - 显式设为 `true` 时放行并记录审计指标，不放宽既有 `allowed_chat_recipients` 发送点门禁。
 
 ---
 
-## 1. 源码核实纠偏基准（6 条防踩坑记录）
+## 1. 源码核实防踩坑基准（9 条）
 
-以下结论均来自全仓源码逐行核实，后续各波次立项与实施必须以此为准：
+以下结论均来自 `v1.3.1` 全仓源码逐行核实，各阶段立项与实施必须以此为准：
 
-1. **更新器不重加签名（S-4）**：[code-audit-remediation-followup.zh.md](./code-audit-remediation-followup.zh.md) 已记录移除 minisign 以避免发布摩擦；`pkg/updater/updater_apply.go` 已自动保留 `<exe>.old`。Wave 3.2 仅接入 `/api/update` 与基于 `.old` 的一键回滚，不引入签名校验。
-2. **沟通偏好提案不走 Evolution**：`pkg/evolution/draft_review.go` 无人工审批门禁（`mode=apply` 直接写文件），且 `pkg/evolution/authorization.go` 显式禁止私聊记录发给外部 LLM。Wave 4.2 沟通偏好提案必须走 `memstore` + 既有 `memory_change_plans` 审批表，禁止塞入 Evolution。
-3. **多域伴侣状态无需升 Schema v5**：`pkg/memstore/store.go` 的 `relationship_state` 表已包含 `domain_id` 列且主键为 `TEXT`。非默认域将物理 `key` 编码为 `d:<domain_id>:<logical_key>` 即可在 Schema v4 零迁移下隔离多域状态。
-4. **Launcher 与 Gateway 为独立进程**：实时日志流、`RuntimeEventBus` 事件与全链路 Token 用量观测不能在 `web/backend` 直读内存，必须经由 Gateway 鉴权 HTTP/SSE 代理转发至 Dashboard。
-5. **Anthropic 协议分叉与流式冷却丢失**：`protocol == "anthropic"` 实际走 `openai_compat`，仅 `anthropic-messages` 走 `pkg/providers/anthropic_messages` 原生包。`pkg/agent/pipeline_streaming.go` 在首包前无可见输出失败时未调用 `MarkFailure`，退回 `FallbackChain` 会重复非流式重打同一主候选；`pkg/agent/agent.go` 热重载会清空内存中的 5h–24h Billing 冷却状态。
-6. **依赖与附件能力边界**：
-   - `go.mod` 已包含 `golang.org/x/text`，`web_fetch` 非 UTF-8 网页转码**零新依赖**。
-   - OOXML（DOCX/XLSX/PPTX）可用标准库 `archive/zip` + `encoding/xml` **零新依赖**提取文本。
-   - WebP/BMP 解码已在 `v1.3.0`（Wave 1.4）引入官方扩展库 `golang.org/x/image v0.49.0`；后续 Wave 2–3 均为 0 新依赖。
-   - Pico Web 出站非图片附件已在 `pkg/channels/pico/pico.go` 打通，仅缺**入站**非图片附件上传。
+1. **更新器 S-4 决策（不重加签名）**：`pkg/updater/updater_apply.go` 已自动保留 `<exe>.old`，但全仓无 `Rollback()`、`GET /api/update/check` 与前端 UI；Phase 5B 仅接入检查、更新与基于 `.old` 的一键回滚，不引入 minisign 签名校验。
+2. **沟通偏好提案不走 Evolution**：`pkg/evolution/draft_review.go` 无人工审批门禁且 `pkg/evolution/authorization.go` 显式禁止私聊记录发给外部 LLM。Phase 6B 沟通偏好提案必须复用 `memstore` + 既有 `memory_change_plans` 审批表。
+3. **零迁移多域扩展（无需升 Schema v5）**：
+   - `relationship_state` 为单列主键 `key TEXT PRIMARY KEY`（`pkg/memstore/store.go:189`），非 `legacy_unassigned` 域编码为 `d:<domain_id>:<raw_key>` 即可零迁移隔离多域伴侣状态；
+   - `memory_clusters` 已有 `domain_id` 列（`pkg/memstore/migrate_v4.go:383`），多域 `capsule` 只需在 `Store`/`MemoryService` 增加按域校验并用域前缀 preset ID 解析，即可在 Schema v4 零迁移下解除 fail-closed。
+4. **`anthropic` 协议分叉与原生包能力缺口**：`pkg/providers/factory_provider.go:241-293` 中 `case "anthropic"` 走 `openai_compat`（会剥离 `SystemParts`），仅 `anthropic-messages` / `alibaba-coding-anthropic` 走 `pkg/providers/anthropic_messages/provider.go`；后者目前不仅无流式、无 `cache_control`、无缓存 Token 计数，连 `msg.Media` 图片块与 `ExtraBody` 也未序列化。
+5. **Evolution `MessageCleaner` 严禁覆盖 JSONL 主回执**：`pkg/memstore/cleanup.go:237-271` 的 `normalizeCleanupReceipts` 按 locator 合并回执，且 `Unavailable` 优先级高于 `Removed`。大多数消息不在 `task-records.jsonl` 内，必须使用独立 `backend="evolution"` 且未命中返回 `ReceiptVerifiedAbsent`；同时 `pkg/evolution/store.go:29` 仅用进程内 `sync.Map` 锁，须补 `resourcelock`。
+6. **Gateway 共享 `http.Server` 硬编码 30 秒 `WriteTimeout`**：`pkg/channels/manager_lifecycle.go:244-249` 设了 `ReadTimeout: 30s, WriteTimeout: 30s`。Phase 5A 挂载 SSE 端点必须在 handler 内调用 `http.NewResponseController(w).SetWriteDeadline(time.Time{})` 并加定期心跳保活。
+7. **Launcher 与 Gateway 双进程边界**：
+   - `web/backend/api/cron.go:48-59` 直接读写磁盘 `jobs.json`（回调为 `nil`）→ `run_now` 须经 Gateway 内部鉴权端点触发；
+   - `web/backend/api/gateway_logs.go:115-164` 仅读自启进程 stdout pipe 200 行 → attach 外部 Gateway 时日志为空，需改为代理 Gateway SSE 读取 `<home>/logs/gateway.log`；
+   - `web/backend/api/session.go:1005-1050` 直接删盘不通知 Gateway → Phase 5C 编辑重发/删除须与 Gateway 会话缓存和 Seahorse 协调；
+   - `validateConfig`（`web/backend/api/config.go:366`）、`channel_probe.go`、`models_fetch.go:587` 目前均为 Launcher 私有，Phase 4B 须先下沉至 `pkg/` 供 CLI 与 Dashboard 共用。
+8. **微信 `MediaResultSender` 双重重试风险**：`pkg/channels/weixin/media.go:1085-1101` 遇配额错误已自行 `enqueueOutbound` 排剩余 parts；接入 `MediaResultSender` 时须与 `pkg/channels/manager_media.go` 协同去重，避免双重发送。
+9. **记忆时间来源 Bug、来源撤回边界与工程门禁**：
+   - `pkg/memstore/store_write.go:53-59` 仅判断 `SourceInferred`，漏判 `SourceLLMInferred` 导致 LLM 抽取时间错落为 `"user_stated"`；
+   - 来源撤回须严守 `AGENTS.md` §4.3：不删除主库条目（仅置 `unsupported`/`stale`），通过独立账本防旧备份复活及可选清理任务同步副本；
+   - 新增模型工具必须同步 `web/backend/api/tools.go` 工具卡片与配置签名；前端改动必须同步 `en`/`zh`/`pt-BR`/`bn-IN`/`cs` 五套 locale 并通过 `check:i18n`。
 
 ---
 
@@ -42,160 +63,205 @@
 
 | 子项 | 状态 | 范围与核心要点 | 关键源码锚点 | 配置 / 依赖 / Schema |
 |---|---|---|---|---|
-| **1.0 按渠道独立 DM 配对码** | **已完成（PR CI 全绿）** | 提交 `89c15a17`、`2a277998`（run `51697861272` 全绿）。新增 `dm_policy`（默认 `pairing`，豁免 `pico`/`pico_client`/`maixcam`/`mqtt`/`slack_webhook`/`teams_webhook`）、`PICOCLAW_HOME/state/pairing.json`（`0600` + `resourcelock` + `mtime` 热重载）、5 语言 `pairing.dm_prompt` 引导文案、19 个 IM 渠道入口前置拦截（不下载附件、不写持久会话表）、Dashboard 渠道页批准/拒绝/撤销。 | `pkg/config/config_channel.go`、`pkg/bottext/bottext.go`、`pkg/channels/pairing.go`、`pkg/channels/base.go`、`web/backend/api/channel_pairing.go`、`web/frontend/src/components/channels/channel-pairing-panel.tsx` | +1 可选字段 `dm_policy` / **0 依赖** / **0 Schema** |
-| **1.1 命令作用域保护** | **已完成（CI 全绿）** | 提交 `8e5183ff`、`5ff21293`（PR CI `51704355217` 全绿）。内建 `DirectOnly bool` 拦截 14 个高危/跨会话命令（`reload`/`model`/`switch`/`workspace`/`delivery`/`session`/`subagents`/`list`/`show`/`check`/`use`/`batch`/`send`/`cancel`）；封堵 `applyExplicitSkillCommand` `/use` 绕过与 `batch_input.go` 空 `ChatType` fail-open；补齐飞书卡片回调 `ChatType`；Telegram 分作用域注册命令，飞书/QQ/钉钉/企微群聊菜单隐藏 `DirectOnly` 命令。 | `pkg/commands/definition.go`、`pkg/commands/request.go`、`pkg/commands/executor.go`、`pkg/commands/cmd_session.go`、`pkg/agent/agent_command.go`、`pkg/agent/batch_input.go`、`pkg/channels/feishu/menu.go`、`pkg/channels/qq/menu.go`、`pkg/channels/telegram/command_registration.go` | **0 配置** / **0 依赖** / **0 Schema** |
-| **1.2 工具审批去盲批 + 缺陷修复 + IM 原生按钮** | **已完成（CI 全绿）** | 提交 `8e5183ff`（PR CI `51704355217` 全绿）。扩展 `ApprovalPrompter.SendApproval(..., summary string)`（白名单参数键摘要 + 敏感键掩码 + URL query/userinfo 脱敏 + `FilterSensitiveData` + 截断）；修复文本回退丢 `InboundContext`（防 WeCom 提前终结轮次）、Discord `approvalRequesters` 超时泄漏（共享 `ApprovalRequesterStore`）、并发 `byChat` 覆盖与 `DetectCapabilities` 自动推导；补齐 Telegram（`CallbackQuery` + 分域只读校验）、飞书（无条件注册卡片回调 + `UserID > OpenID` 对齐 + 原地更新卡）、QQ（`dto.TextMsg` + `PermissionTypeSpecifyUserIDs` + `ClickLimit: 1` + 自动降级）原生按钮（统一经 `PublishDirectInbound` 绕过 `HandleInboundContext`）。 | `pkg/agent/approval.go`、`pkg/channels/approval_store.go`、`pkg/channels/capabilities.go`、`pkg/channels/discord/approval.go`、`pkg/channels/telegram/approval.go`、`pkg/channels/feishu/approval.go`、`pkg/channels/qq/approval.go` | **0 配置** / **0 依赖** / **0 Schema** |
-| **1.3 群历史 / 企微多实例 / 审计并发收口** | **已完成（CI 全绿）** | 提交 `8e5183ff`、`5ff21293`（PR CI `51704355217` 全绿）。6 个渠道 + `whatsapp_native` 在 `ShouldRespondInGroup` 早退前旁路落库群历史；解除 `grouphistory/store.go` 7 通道硬编码（修钉钉与多 Bot 别名），撤掉 `weixin` 误声明；修复 `wecom`/`wecomapp` 硬编码 `Name()` 与 `wecom` 跳群触发及实例 `reqid_store` 隔离；收口 5 项审计遗留（C-2 `resourcelock` `ReleaseErr`、C-4 `cron` `runningJobs` 单一所有权、G-4/G-5/G-10 共享 `BoundedCache`）。 | `pkg/grouphistory/store.go`、`pkg/channels/bounded_cache.go`、`pkg/channels/wecom/wecom.go`、`pkg/channels/wecomapp/wecomapp.go`、`pkg/resourcelock/lock.go`、`pkg/cron/service.go`、`pkg/channels/qq/qq.go`、`pkg/channels/weixin/quota.go` | **0 配置** / **0 依赖** / **0 Schema** |
-| **1.4 WebP / BMP 解码修复** | **已完成（CI 全绿）** | 提交 `ac14d1d7`（PR CI `51704355217` 全绿）。引入官方 `golang.org/x/image v0.49.0`（仅使用 `webp` 与 `bmp` 子包）注册解码，打通 `send_image`/`generate_image`/`load_image` 与入站图像素头校验；`PrepareModelImage` 对 `image/bmp` 强制转码 JPEG（同步修复 `maxBytes <= 0` 与编码失败 fail-closed）；更新 `load_image.go` 文案与 `image_policy_test.go`（动画 WebP 仍返回不支持并自动回退 GIF/PNG/JPG）。 | `go.mod`、`go.sum`、`pkg/media/image_policy.go`、`pkg/media/image_policy_test.go`、`pkg/tools/fs/load_image.go` | **0 配置** / **+1 官方依赖 `golang.org/x/image`** / **0 Schema** |
+| **1.0 按渠道独立 DM 配对码** | **已完成（PR CI 全绿）** | 提交 `89c15a17`、`2a277998`（run `51697861272` 全绿）。新增 `dm_policy`（默认 `pairing`，豁免 `pico`/`pico_client`/`maixcam`/`mqtt`/`slack_webhook`/`teams_webhook`）、`PICOCLAW_HOME/state/pairing.json`（`0600` + `resourcelock` + `mtime` 热重载）、5 语言 `pairing.dm_prompt` 引导文案、19 个 IM 渠道入口前置拦截、Dashboard 渠道页批准/拒绝/撤销。 | `pkg/config/config_channel.go`、`pkg/bottext/bottext.go`、`pkg/channels/pairing.go`、`pkg/channels/base.go`、`web/backend/api/channel_pairing.go`、`web/frontend/src/components/channels/channel-pairing-panel.tsx` | +1 可选字段 `dm_policy` / **0 依赖** / **0 Schema** |
+| **1.1 命令作用域保护** | **已完成（CI 全绿）** | 提交 `8e5183ff`、`5ff21293`（PR CI `51704355217` 全绿）。内建 `DirectOnly bool` 拦截 14 个高危/跨会话命令；封堵 `/use` 绕过与 `batch_input.go` 空 `ChatType` fail-open；补齐飞书卡片回调 `ChatType`；Telegram 分作用域注册，飞书/QQ/钉钉/企微群菜单隐藏。 | `pkg/commands/definition.go`、`pkg/commands/request.go`、`pkg/commands/executor.go`、`pkg/commands/cmd_session.go`、`pkg/agent/agent_command.go`、`pkg/agent/batch_input.go`、`pkg/channels/feishu/menu.go`、`pkg/channels/qq/menu.go`、`pkg/channels/telegram/command_registration.go` | **0 配置** / **0 依赖** / **0 Schema** |
+| **1.2 工具审批去盲批 + 缺陷修复 + IM 原生按钮** | **已完成（CI 全绿）** | 提交 `8e5183ff`（PR CI `51704355217` 全绿）。扩展 `ApprovalPrompter.SendApproval(..., summary string)`；修复文本回退丢 `InboundContext`、Discord 超时泄漏、并发 `byChat` 覆盖；补齐 Telegram、飞书、QQ 原生按钮（统一经 `PublishDirectInbound`）。 | `pkg/agent/approval.go`、`pkg/channels/approval_store.go`、`pkg/channels/capabilities.go`、`pkg/channels/discord/approval.go`、`pkg/channels/telegram/approval.go`、`pkg/channels/feishu/approval.go`、`pkg/channels/qq/approval.go` | **0 配置** / **0 依赖** / **0 Schema** |
+| **1.3 群历史 / 企微多实例 / 审计并发收口** | **已完成（CI 全绿）** | 提交 `8e5183ff`、`5ff21293`（PR CI `51704355217` 全绿）。6 个渠道 + `whatsapp_native` 早退前旁路归档群历史；解除 `grouphistory/store.go` 7 通道硬编码；撤掉 `weixin` 误声明；修复 `wecom`/`wecomapp` 实例隔离；收口审计遗留 C-2、C-4、G-4/G-5/G-10。 | `pkg/grouphistory/store.go`、`pkg/channels/bounded_cache.go`、`pkg/channels/wecom/wecom.go`、`pkg/channels/wecomapp/wecomapp.go`、`pkg/resourcelock/lock.go`、`pkg/cron/service.go`、`pkg/channels/qq/qq.go`、`pkg/channels/weixin/quota.go` | **0 配置** / **0 依赖** / **0 Schema** |
+| **1.4 WebP / BMP 解码修复** | **已完成（CI 全绿）** | 提交 `ac14d1d7`（PR CI `51704355217` 全绿）。引入官方 `golang.org/x/image v0.49.0`（`webp`/`bmp` 子包），`PrepareModelImage` 对 `image/bmp` 强制转码 JPEG（动画 WebP 仍返回不支持并自动回退）。 | `go.mod`、`go.sum`、`pkg/media/image_policy.go`、`pkg/media/image_policy_test.go`、`pkg/tools/fs/load_image.go` | **0 配置** / **+1 官方依赖 `golang.org/x/image`** / **0 Schema** |
 
-> 备注：Wave 1.2（`ApprovalPrompter` 公共接口签名变化）与 Wave 1.4（引入 `golang.org/x/image v0.49.0`）的 RISK AUDIT 均已获批并随 `v1.3.0` 完成；Pico Web 原生审批按钮因涉及前后端约 16 个文件且须处理 `typing.stop` 副作用，仍拆至 **Wave 3.4** 独立落地。
+> 备注：Pico Web 原生审批按钮因涉及前后端约 16 个文件且须处理 `typing.stop` 副作用，拆至 **Phase 5C（Wave 3.4）** 独立落地。
 
 ---
 
-## 3. 后续执行方案：Wave 2（模型降本提速、伴侣隐私闭环与工具提效）
+## 3. 综合实施蓝图：Phase 1 → Phase 6
 
-### 3.1 2.1 Anthropic 原生流式 + 跨 Provider Prompt Cache + 流式熔断
+按代码依赖拓扑与改造成本重排为 6 个阶段，每个阶段可拆分为 2–5 个独立 PR 并经 GitHub CI 验收。
 
-- **目标**：降低多轮对话与长上下文调用成本和首字延迟，消除流式失败重打主候选与热重载丢失长冷却的问题。
-- **核心源码锚点**：
+### 3.1 Phase 1：模型降本提速与零依赖多模态（Wave 2.1 + Wave 2.4）
+
+#### 1A. Anthropic 原生流式、Prompt Cache、路由统一（决策 1B）与流式熔断
+- **目标**：降低多轮长上下文成本与首字延迟；按决策 **1B** 消除 `anthropic` 伪走 OpenAI 兼容层的分叉；杜绝流式失败重复撞墙与热重载清空冷却。
+- **源码锚点**：
   - `pkg/providers/anthropic_messages/provider.go`
-  - `pkg/providers/httpapi/gemini_provider.go`
-  - `pkg/agent/pipeline_streaming.go`
-  - `pkg/agent/agent.go`
+  - `pkg/providers/factory_provider.go:241-293`
+  - `pkg/providers/httpapi/gemini_provider.go:482-596, 824-828`
+  - `pkg/providers/protocoltypes/types.go:56-83`
+  - `pkg/providers/fallback.go`、`pkg/providers/cooldown.go`
+  - `pkg/agent/pipeline_streaming.go:17-163`、`pkg/agent/agent.go:514`
 - **实施方案**：
-  1. 为 `anthropic_messages` 补齐 SSE 流式解析、`SystemParts` / `cache_control` 透传以及缓存读写 Token 计数（兼容端点如 `alibaba-coding-anthropic` 需保留开关控制是否启用 `cache_control`）。
-  2. 为 `gemini_provider.go` 补充缓存 Token 计数解析，对齐统一用量字段。
-  3. 在 `pipeline_streaming.go` 首包前接入 `FallbackChain` 冷却/限流判断；当流式在无可见输出时失败，立即调用 `MarkFailure`，防止回退链路重复非流式请求同一故障主候选。
-  4. 将 Billing 级长冷却（5h–24h）落盘至轻量状态文件，修复 `agent.go` 热重载清空冷却的问题。
-- **已核实坑点**：`protocol == "anthropic"` 实走 `openai_compat`，改造前须确认目标端点实际走哪条 Provider 路径。
-- **配置 / 依赖 / Schema 影响**：仅需极低可选兼容开关（关闭兼容端点缓存标记）；**0 新依赖**；**0 主库 Schema 变更**。
-- **验收要点**：SSE 正常/中断/限流模拟单测、无可见输出失败不重复重打断言、热重载后冷却保留断言、GitHub CI 全量单测与 `-race`。
+  1. **补齐 `anthropic_messages` 完整原生能力**：实现 `StreamingProvider` / `StreamingEventProvider`（SSE `message_start`/`content_block_delta`/`message_delta`）；按 `msg.SystemParts` 序列化 `cache_control` 块（保留兼容端点如 `alibaba-coding-anthropic` 的可选关闭开关）；补齐 `msg.Media` 图片块序列化、`cfg.ExtraBody` 透传与 `thinking` 参数；解析 `cache_creation_input_tokens` / `cache_read_input_tokens` 写入 `UsageInfo`。
+  2. **路由统一（决策 1B，需事前 RISK AUDIT）**：上述能力验收后，在 `factory_provider.go` 将 `case "anthropic"` 与 `"anthropic-messages"` 统一路由至原生 `anthropic_messages`（保留 `"anthropic-messages"` 协议名及 base URL 归一化向后兼容）；文档与发布说明明确提示纯 OpenAI 兼容中转改用 `openai/`。
+  3. **Gemini 缓存计数**：在 `gemini_provider.go` 补充 `cachedContentTokenCount` 解析（同步与流式双路径）。
+  4. **流式熔断与冷却落盘**：`FallbackChain` 暴露冷却状态检查与 `MarkFailure`/`MarkSuccess`；`tryConfiguredStreamingLLM` 入口先判主候选冷却，首包前无可见输出失败立即 `ClassifyError` + `MarkFailure`，流式成功调 `MarkSuccess`；将 Billing 长冷却（5h–24h）落盘至 `<workspace>/state/provider-cooldown.json`（`0600` 原子写），`agent.go:514` 热重载保留既有未过期冷却。
+- **影响**：极低可选兼容开关；**0 新依赖**；**0 Schema 变更**。
+- **验收要点**：SSE 正常/中断/限流模拟单测、多模态图片序列化测试、无可见输出失败不重复重打断言、热重载冷却保留断言、`anthropic`/`anthropic-messages` 路由单测。
 
-### 3.2 2.2 伴侣隐私、长程摘要与多域零迁移隔离
-
-- **目标**：补齐无痕会话与 Evolution 遗忘闭环，激活 Seahorse 多 Agent 隔离与独立摘要模型，并在 Schema v4 零迁移下隔离多域伴侣状态。
-- **核心源码锚点**：
-  - `pkg/agent/context_seahorse.go`
-  - `pkg/seahorse/short_compaction.go`
-  - `pkg/evolution/`（`task-records.jsonl` 清理接口）
-  - `pkg/agent/turn_coord.go`
-  - `pkg/memstore/store.go`
-  - `pkg/proactive/`（`Registry`）
+#### 1B. 零依赖多模态小修（Wave 2.4）
+- **目标**：不引入新外部库补齐非 UTF-8 网页抓取、常见 Office 文档提取及已有音视频 Provider 纳管。
+- **源码锚点**：
+  - `pkg/tools/integration/web_fetch.go:219-245, 327`
+  - `pkg/audio/asr/whisper_transcriber.go`、`pkg/audio/asr/mimo.go:286-298`
+  - `pkg/audio/tts/openai_tts.go`、`pkg/audio/tts/configured.go`、`pkg/audio/tts/tts.go:124-138`
+  - `web/backend/api/tools.go`、`web/backend/api/voice.go`、`web/backend/api/media_tools.go`
 - **实施方案**：
-  1. 新增 `/incognito` 无痕会话模式：不写长期记忆、不记录常规会话历史，并同步屏蔽 `turn_coord.go` 发往 Evolution 的事件。
-  2. 为 `evolution` 实现 `MessageCleaner`，将 `state/evolution/task-records.jsonl` 纳入 `runForgetCleanup` 遗忘清理闭环。
-  3. Seahorse 启用已定义但此前被丢弃的 `ContextManagerConfig`，实现按 Agent 隔离 SQLite 库、支持独立廉价 `summary_model` 与伴侣对话摘要模板；同步修复 `short_compaction.go` 异步 condensed 压缩丢失 `sessionKey` 的 Bug。
-  4. 伴侣状态表 `relationship_state` 在非默认域采用物理 key 编码 `d:<domain_id>:<logical_key>` 实现逻辑隔离（不改表结构）；复用 `proactive.Registry` 扩展多目标主动关怀。
-- **配置 / 依赖 / Schema 影响**：**0 顶层新增配置**（复用 `context_manager_config` / `domain_routes`）；**0 新依赖**；**0 主库 Schema 变更**。
-- **验收要点**：无痕轮次结束后验证记忆库/会话/Evolution 均无新增记录；遗忘重放后验证 `task-records.jsonl` 对应条目清除；多域伴侣状态互不串扰；异步 condensed 压缩保留 `sessionKey`。
-
-### 3.3 2.3 Cron + 持久化待办 + Outbox / 身份贯通
-
-- **目标**：补齐定时任务与待办工具的完整可用性，完善出站失败重试与跨平台身份一致性。
-- **核心源码锚点**：
-  - `pkg/cron/`、`pkg/tools/`（cron 工具）与前端 Cron 弹窗
-  - `pkg/tools/integration/todo.go`
-  - `pkg/channels/`（outbox 与 `MediaResultSender`）
-  - `pkg/identity/` 与 `Session.IdentityLinks`
-- **实施方案**：
-  1. `cron` 工具与前端弹窗补齐 `tz`、`at_time`、`include_disabled`、`gronx` 入库语法校验、`run_now` 立即触发与执行历史查询。
-  2. 将 `todo.go` 内存态改为落盘持久化（原子写 + 跨进程安全），重启后保留待办清单。
-  3. Outbox 补齐运行期退避重放与 `/outbox` 管理命令；为 Telegram、飞书、微信、Discord 补齐 `MediaResultSender`（与现有 `unknown/partial` 不自动重放的安全约束保持一致）。
-  4. 将 `Session.IdentityLinks` 贯通至白名单判定、审批人校验与记忆主体映射，新增只读 `/whoami` 命令便于排查当前规范化身份。
-- **配置 / 依赖 / Schema 影响**：**0 新配置**；**0 新依赖**；**0 主库 Schema 变更**。
-- **验收要点**：非法 cron 表达式入库拒收、跨重启 `todo` 保留、Outbox 退避重放且不重放 `unknown/partial`、`IdentityLinks` 关联身份一致性单测。
-
-### 3.4 2.4 零依赖多模态小修
-
-- **目标**：用现有依赖和标准库补齐网页编码、常见 Office 文档提取及已有音视频 Provider 纳管。
-- **核心源码锚点**：
-  - `pkg/tools/`（`web_fetch`）
-  - OOXML 解析辅助（标准库 `archive/zip` + `encoding/xml`）
-  - 现有 `WhisperTranscriber`、`OpenAITTSProvider` 与语音配置页
-- **实施方案**：
-  1. `web_fetch` 复用 `go.mod` 中已有的 `golang.org/x/text`，自动识别并转码 GBK/Shift-JIS 等非 UTF-8 网页。
-  2. 新增零依赖 OOXML 文本提取工具，支持读取 DOCX / XLSX / PPTX 核心正文与表格文本（须设解压字节上限防 zip bomb）。
-  3. 将源码中已存在但未进统一配置的 `WhisperTranscriber` 与 `OpenAITTSProvider` 纳管进既有语音配置体系。
-- **配置 / 依赖 / Schema 影响**：复用已有 `x/text` 与标准库，**0 新依赖**；**0 主库 Schema 变更**。
-- **验收要点**：非 UTF-8 编码 fixture 正确解码、超大压缩比 OOXML 被安全拦截、常见 DOCX/XLSX/PPTX 正常提取文本。
+  1. `web_fetch` 复用 `go.mod` 已有的 `golang.org/x/net/html/charset` + `x/text` 自动嗅探并转码 GBK/GB18030/Shift_JIS 等非 UTF-8 网页；顺修 L327 `<!doctype` 大小写漏判。
+  2. 新增零依赖 OOXML 文本提取工具（标准库 `archive/zip` + `encoding/xml` 支持 DOCX/XLSX/PPTX，强限单条目/总解压字节数防 zip bomb），同步 `tools.go` 工具卡片、签名及 5 语言文案。
+  3. 纳管 `WhisperTranscriber`（实现 `FileTranscriber`，新增 `NewWhisperProviderFromConfig` 接入 `tools.transcribe_audio` 的 `NewProviderFromConfig`）与 `OpenAITTSProvider`（接入 `voice.tts` 预设白名单与 `NewProviderFromProfile`），同步后端校验与前端 5 语言表单。
+- **影响**：**0 新依赖**；**0 Schema 变更**。
+- **验收要点**：非 UTF-8 fixture 解码、超大压缩比 OOXML 拦截、Whisper/OpenAI TTS 配置热加载与请求单测。
 
 ---
 
-## 4. 后续执行方案：Wave 3（自托管运维、可观测性与 Pico Web 体验）
+### 3.2 Phase 2：记忆隐私底座、多域完整化与账本轮换（Wave 2.2 + 多域 Capsule + 账本 HMAC 轮换与来源撤回）
 
-### 4.1 3.1 CLI 预检与无头运维
-
-- **目标**：补齐无头部署与故障排查所需的一站式 CLI 能力。
-- **核心源码锚点**：
-  - `pkg/config/diagnostics.go`
-  - `cmd/picoclaw/` 各子命令包
+#### 2A. Seahorse 隔离、Evolution 清理与 `/incognito` 无痕闭环
+- **源码锚点**：
+  - `pkg/agent/context_seahorse.go:42-58`、`pkg/seahorse/short_compaction.go:83-101`
+  - `pkg/evolution/store.go:29`、`pkg/agent/memory_cleanup.go:115-147`、`cmd/picoclaw/internal/memory/command.go:586-593`
+  - `pkg/agent/agent.go:653-684`、`pkg/agent/turn_coord.go:39-78`、`pkg/agent/evolution_bridge.go:218-274`、`pkg/tools/memory.go:240-442`、`pkg/memstore/retrieve_context.go:442`
 - **实施方案**：
-  1. 复用 `diagnostics.go` 增加 `config validate`、脱敏 `config show`（严禁回显密钥）与全链路 `doctor`（检测 `ffmpeg`、`bwrap`、`bili`、`xhs` 等依赖矩阵）。
-  2. 补齐 `gateway status|reload|stop`、`channel list|test`、`model test|remove`、`memory backfill-embeddings|search`。
-- **配置 / 依赖 / Schema 影响**：**0 新配置** / **0 新依赖** / **0 Schema 变更**。
-- **验收要点**：`config show` 脱敏回归测试、`doctor` 缺依赖时输出明确状态与提示、非法配置 `config validate` 返回非零退出码。
+  1. `newSeahorseContextManager` 解析并透传 `ContextManagerConfig`（按 Agent 隔离 `seahorse.db`、独立廉价 `summary_model`、伴侣摘要模板、`IgnoreSessionPatterns`/`StatelessSessionPatterns`）；在 `pkg/seahorse` 导出 `WithSessionKey`/`SessionKeyFromContext` 修复 `short_compaction.go:100` 异步 condensed 丢 `sessionKey` 的 Bug。
+  2. `evolution.Store` 补充 `resourcelock`；实现独立 `backend="evolution"` 的 `MessageCleaner` 清理 `task-records.jsonl`（按 `SessionKey` + 摘要匹配，未命中返回 `ReceiptVerifiedAbsent`，严禁覆盖 JSONL 主回执），同步挂载至 Gateway 与 CLI `cleanup`。
+  3. 新增 `/incognito` 无痕会话模式，拦截全部 5 类写入点：① JSONL 历史、`ensureSessionMetadata`（`agent.go:679`）与 `RecordLastChannel`/`RecordLastChatType`（`agent.go:653`）；② Seahorse `ingest`/assemble/compact；③ 记忆抽取、伴侣状态、`pkg/tools/memory.go` 写入/提案及 `RecordUsage`（`retrieve_context.go:442`）；④ `turn_coord.go:39` → `evolution_bridge.go` 事件；⑤ `mirrorProactiveUser`/`finishProactiveTurn`。
+- **影响**：复用已有 `context_manager_config`；**0 新依赖**；**0 主库 Schema 变更**。
+- **验收要点**：无痕轮次结束后 5 类存储零写入；Evolution 清理未命中不阻塞 JSONL receipt；异步 condensed 压缩保留 `sessionKey`。
 
-### 4.2 3.2 Dashboard 运维、更新回滚与 MCP / 审计闭环
-
-- **目标**：将后端已具备的更新、记忆审计导出、MCP 与隔离状态完整接到 Web 控制台。
-- **核心源码锚点**：
-  - `pkg/updater/updater_apply.go`、`web/backend/api/update.go`
-  - `pkg/health/server.go`
-  - `/api/memory/ops`、`/api/memory/export` 前端页面
-  - MCP 客户端与 `.artifacts/mcp/`
+#### 2B. 零迁移多域 `relationship_state` 与多域 `capsule` 解除 fail-closed
+- **源码锚点**：
+  - `pkg/memstore/relationship.go:116-118`、`pkg/memstore/companion_state.go:313-398`
+  - `pkg/memstore/relation.go:231-351`、`pkg/memstore/service.go`、`pkg/memstore/summary.go:626-639`
+  - `pkg/tools/memory.go:470-485`、`web/backend/api/memory_governance.go:361-472`、`web/backend/api/memory_maintenance.go:505`、`cmd/picoclaw/internal/memory/command.go:502`
 - **实施方案**：
-  1. 前端接入既有 `/api/update` 与基于 `<exe>.old` 的一键回滚（**严守 S-4，不增加签名校验**）。
-  2. 备份管理增加浏览器端归档上传/下载（保留现有累计解压预算与路径校验）。
-  3. 将 `health/server.go` 静态检查改为动态依赖探针（`/ready`）。
-  4. 前端接入既有 `/api/memory/ops` 与 `/api/memory/export` 审计导出，增加配置热重载触发按钮与 `bwrap` 隔离状态卡片。
-  5. MCP 客户端补齐 `ToolListChangedHandler` 动态刷新、控制台调试面板以及 `.artifacts/mcp/` TTL 自动清理。
-- **配置 / 依赖 / Schema 影响**：**0 新配置** / **0 新依赖** / **0 Schema 变更**。
-- **验收要点**：回滚失败恢复原二进制断言、动态 `/ready` 探针随依赖故障翻转、审计导出脱敏无泄露、`.artifacts/mcp/` 过期清理单测。
+  1. **多域 `relationship_state`**：非 `legacy_unassigned` 域物理键编码为 `d:<domain_id>:<raw_key>`（`legacy_unassigned` 保留裸 key 兼容老数据），同步更新 `relationship.go`、`companion.go`、`companion_state.go`、`retrieve_context.go` 渲染剥离、`governance.go` 清理及 Dashboard API `domain_id` 透传。
+  2. **多域 `capsule`**：利用 `memory_clusters` 已有 `domain_id` 列，新增 `Store.LoadCapsuleForDomain`（非 legacy 严格匹配 `c.DomainID == domainID` 与成员 `e.DomainID == domainID`，不匹配统一返回 not found 防枚举）；保留 `LoadCapsuleFor` 委托 `DomainLegacyUnassigned` 兼容旧调用；新增 `MemoryService.LoadCapsule` 走 `authorizeRead` 并让工具、Dashboard API、CLI 改经 `MemoryService`；非 legacy 域将 preset `t0`/`t0_compact` 解析为 `capsule:<domain_id>:fictional_t0[_compact]`，`ListClusters` 支持按域过滤。
+- **影响**：**0 配置增量**；**0 新依赖**；**0 主库 Schema 变更**。
+- **验收要点**：双域同时写入伴侣状态与加载同名 preset capsule 互不串扰、跨域访问返回 not found。
 
-### 4.3 3.3 全链路 Token 账本、预算熔断与 SSE 实时观测
-
-- **目标**：打通主循环及全部后台 LLM 调用的成本统计、预算控制与实时运行观测。
-- **核心源码锚点**：
-  - `pkg/agent/`（`turnState.tokenBudget`）
-  - 全部后台 LLM 调用点（抽取、Seahorse 摘要、Evolution、生图提示词润色）
-  - Gateway HTTP/SSE 路由、`web/backend/api/` 代理与前端观测页
+#### 2C. 独立账本 HMAC 密钥轮换与来源撤回跨会话/备份同步 *(⚠️ 需事前 RISK AUDIT)*
+- **源码锚点**：
+  - `pkg/memstore/ledger.go:28-36, 157-351, 670-684, 752`
+  - `pkg/memstore/ledger_snapshot.go:75, 174, 340-414, 569`
+  - `pkg/memstore/backup_archive.go:196`、`pkg/statebackup/restore.go:425-445`
+  - `pkg/memstore/store_write.go:76-83`、`pkg/memstore/extract_jobs.go:75`、`pkg/memstore/replay.go:324`
+  - `pkg/memory/cleaner.go:22`、`pkg/seahorse/locator_cleaner.go:15`
+  - `pkg/memstore/origin.go:117-194`
 - **实施方案**：
-  1. 真正落地 `turnState.tokenBudget` 扣减逻辑。
-  2. 新建**独立 SQLite 用量账本库**（不改主库 Schema v4），聚合主循环多轮工具及所有后台 LLM 调用 Token 用量，支持按日/月/渠道/模型统计及超限熔断或降级。
-  3. 通过 Gateway 鉴权 HTTP/SSE 代理向 Launcher Dashboard 提供实时日志流（筛选、下载、历史回看）与 `RuntimeEventBus` 用量/事件追踪面板（严禁 `web/backend` 试图直读 Gateway 内存）。
-- **配置 / 依赖 / Schema 影响**：需少量可选预算/单价配置；**0 新依赖**；**0 主库 Schema 变更**（使用独立账本库）。
-- **验收要点**：跨多轮工具与后台调用账本汇总准确、预算触发熔断/降级可验证、未鉴权 SSE 连接返回 401。
-
-### 4.4 3.4 Pico Web 聊天深化 + 原生审批按钮
-
-- **目标**：提升内置 Web 聊天的日常效率，并独立落地与旧客户端兼容的原生审批卡片。
-- **核心源码锚点**：
-  - `pkg/channels/pico/pico.go`
-  - `web/frontend/public/site.webmanifest`
-  - Pico 聊天前后端组件（约 16 个文件）
-- **实施方案**：
-  1. 补齐会话搜索、重命名、Markdown/JSON 导出、消息编辑重发、Fork 分支以及**入站**非图片附件上传（出站已打通）；修复 `site.webmanifest` 占位符文案（`MyWebSite`）。
-  2. 独立落地 Pico 原生审批按钮：复用 `message.create` 携带可读文本 + `kind: "approval"`（兼容旧客户端降级显示）；审批回调走独立 `/approval` 端点直投 bus，规避误触发 `typing.stop` 副作用；补齐决断态 `message.update` 广播与断线重连 pending 重放。
-- **配置 / 依赖 / Schema 影响**：**0 新配置** / **0 新依赖** / **0 Schema 变更**。
-- **验收要点**：旧版消息渲染向后兼容、审批点击不中断主轮次、重连后 pending 卡片仍可正常操作与同步已决态。
+  1. **HMAC 密钥轮换**：
+     - 在独立 `forget-ledger.db` 新增 `ledger_keys(key_id PK, hmac_key, status, created_at, retired_at)`（向后兼容自动迁入原 `ledger_meta` 密钥，旧账本只读兼容）；
+     - `ForgetLedger` 改为多密钥环，新增 `RotateKey()`、`DigestWithKey(keyID, text)`、`HasDigestAcrossKeys(ctx, text)`；
+     - 改造 `forgottenTx`、`MatchExtractionSource`、`replay.go` 与 JSONL/Seahorse `LocatorCleaner` 按 `key_id` 路由校验，确保轮换后旧遗忘条目永不复活；
+     - 升级 `MemoryPairProof` 与 `CompareLedgerSnapshots`：从单 `KeyID` 判等升级为 `ledger_uuid` 一致 + 密钥环连续/超集校验；新增 `picoclaw memory rotate-ledger-key --yes`。
+  2. **来源撤回跨会话/备份同步**：
+     - 严守 `AGENTS.md` §4.3：来源撤回不删除主库条目（保持 `unsupported`/`stale`）；
+     - 在 `forget-ledger.db` 新增 `origin_retractions` 义务表（只存 `event_id`/`locator_digest`/`key_id`，无正文），恢复旧备份时由 `RecoveryPreflight`/Replay 自动重放来源不可用状态；
+     - 级联标记引用该 `source_event_id` 的 `relationship_state`/`memory_commitments`/`memory_recalls` 为待复核/失效；
+     - 新增显式 `origin_cleanup` 清理任务（复用分后端 `forget_receipts` 清理 JSONL/Seahorse/Evolution 中原消息副本并如实汇报终态）。
+- **影响**：独立 `forget-ledger.db` 增 2 表；**主库 Schema v4 不变**；**0 新依赖**。
+- **验收要点**：轮换后旧遗忘正文仍被拦截、轮换前后备份互通校验通过、恢复早于撤回时间的旧备份不会复活已撤回来源、`origin_cleanup` 分后端回执准确。
 
 ---
 
-## 5. 后续执行方案：Wave 4（按需单点立项的产品扩展池）
+### 3.3 Phase 3：MemoryUseManifest、自动时间抽取与 B 段理解闭环
 
-Wave 4 涉及新增产品配置、独立子系统或可选外部依赖，不建议整包推进，应按实际需求**单点立项**：
+#### 3A. 完整持久 `MemoryUseManifest`
+- **源码锚点**：`pkg/memstore/retrieve_context.go`、`pkg/agent/context_messages.go:200-261`、`pkg/memory/jsonl_history.go`、`pkg/seahorse/short_engine.go`、`pkg/seahorse/short_compaction.go`、`pkg/memstore/governance.go`
+- **实施方案**：
+  1. `BuildFixedContextForDomain` 与 `BuildRetrievalContextForWithEmbedding` 返回结构化 `MemoryUseManifest`（`UsedEntries[{ID, RowRevision, DomainID, Audience}]`、`Persona`、`RelationshipKeys`、`PolicyRevision`、`Purpose`）。
+  2. 复用主库 `memory_dependencies` 记录 `parent_kind='entry'|'persona'|'relationship' -> child_kind='turn'|'seahorse_summary' (dependency_type='used_in')`；JSONL/Seahorse 侧仅记轻量 `turn_id`/`manifest_ref`（不含记忆正文，向前兼容旧 JSONL）。
+  3. 遗忘与撤权时按 `memory_dependencies` 精准反查受影响 `turn` / Seahorse 摘要，执行摘要失效或保守整轮隔离。
+- **影响**：复用既有 `memory_dependencies` 表；**0 新依赖**；**0 主库 Schema 变更**。
 
-### 5.1 4.1 主动关怀勿扰时段（Quiet Hours）+ 承诺/纪念日闭环
+#### 3B. 自动事件时间抽取
+- **源码锚点**：`pkg/memstore/store_write.go:15-61`、`pkg/memstore/temporal.go:1-99`、`pkg/memstore/extract.go:138-254, 452-465`、`pkg/agent/memory_extraction_llm.go:131-209`、`pkg/tools/memory.go:83-186`
+- **实施方案**：
+  1. 修复 `store_write.go:53-59` 漏判 `SourceLLMInferred` 导致时间错标 `user_stated` 的 Bug。
+  2. 补齐入库校验：`EventTimePrecision` 合法枚举、`EventStart <= EventEnd`、`ValidFrom <= ValidTo`、有效 IANA `EventTimezone`、时间戳合理界限校验，并禁止 `approximate`/`narrative` 填充虚构精确单点时间。
+  3. 扩展 `temporal.go` 确定性解析（无年份月日、星期、常见英文相对表达），并作为 LLM 抽取失败时的兜底。
+  4. `memory_extraction_llm.go` Prompt 注入消息基准时间与时区，抽取 ISO-8601 `event_at`/`event_start`/`event_end`/`event_time_precision`/`event_timezone` 由 Go 侧确定性解析；同步在 `pkg/tools/memory.go` 补齐 `event_at` 等时间入参。
+- **影响**：**0 新依赖**；**0 主库 Schema 变更**。
 
-- 仅在单一配置位置新增勿扰时段（起止时间 + 时区）。
-- 打通 `memory_commitments` 自动提议流程，为 `memory` 工具补齐 `event_at` 入参，实现纪念日/承诺节点主动关怀扫描（须严格遵守勿扰时段与心跳 private/direct 限制）。
+#### 3C. B 段自动主题建议 / 共同经历时间线 + 两保留字段接线 *(⚠️ 需事前 RISK AUDIT)*
+- **源码锚点**：`pkg/memstore/summary.go`、`pkg/config/config.go:113, 127`、`pkg/agent/pipeline_execute.go`、`web/backend/api/memory_governance.go:59-157`、`web/frontend/src/lib/memory-api.ts:388, 400`
+- **实施方案**：
+  1. **自动主题建议与共同经历时间线**：新增可选后台 `memory_jobs`（`topic_cluster_suggest`）按同域 `entries` 的主题/时间窗/向量聚合生成 `status='proposed'` 候选簇（owner 审批后转 `active`，不覆写手工簇）；基于 `entries` 时间字段与 `memory_clusters.stage_start`/`stage_end` 新增域隔离的 `ListTimeline` API/CLI/Dashboard 时间线视图（支持证据展开与删除竞态处理）。
+  2. **`summary_enabled` 接线**：透传至 `memstore.Config`（默认 `false`）；开启后仅在通过 `allowed_chat_recipients` egress 校验且受成本上限约束下，允许 `GenerateSummary` 调外部 LLM 生成带逐条 `memory_summary_evidence` 绑定的 `review_status='pending'` 摘要（未开启仍走 `ruleSummarizer`）；仅 `approved` 且未失效摘要可作为非权威视图参与检索。
+  3. **`allow_tool_forwarding` 接线（决策 2A）**：透传至 `memstore.Config`（默认 `false`）；依托 3A 的 `MemoryUseManifest`，仅当本轮注入 `audience=private` 记忆且 `allow_tool_forwarding=false` 时，在 `pipeline_execute.go` 出口对外发工具（`web_search`/`web_fetch`/跨会话 `message`/外部 MCP/subagent）执行系统硬约束 + 参数级私密记忆特征/指纹拦截并返回可解释错误；显式设为 `true` 时放行并记录审计指标，不放宽 `allowed_chat_recipients`。
+  4. 前端记忆设置页同步开放两开关（5 语言 `check:i18n`）。
+- **影响**：复用已有 `summary_enabled`/`allow_tool_forwarding` 字段；**0 新依赖**；**0 主库 Schema 变更**。
 
-### 5.2 4.2 沟通偏好提案 + 情感意图路由
+---
 
-- **沟通偏好提案**：基于 `memstore` + 既有 `memory_change_plans` 审批流生成偏好变更提案（owner 在控制台批准后生效），**绝不走 Evolution**（见第 1 节第 2 条）。
-- **情感意图感知模型路由**：增加可选路由配置按复杂度/情感意图切换模型；顺带修复纯图片消息漏判 `HasAttachments` 的问题。
+### 3.4 Phase 4：任务可靠执行、身份贯通与 CLI 无头运维（Wave 2.3 + Wave 3.1）
 
-### 5.3 4.3 高频外延工具与重配置项（按需选用）
+#### 4A. Cron / Todo / Outbox / `IdentityLinks` & `/whoami`
+- **源码锚点**：
+  - `pkg/cron/service.go`、`pkg/tools/cron.go`、`web/backend/api/cron.go`、`web/frontend/src/components/cron/cron-page.tsx`
+  - `pkg/tools/integration/todo.go`、`pkg/agent/agent_init.go:278`
+  - `pkg/agent/outbound_outbox.go`、`pkg/channels/manager_media.go`、`pkg/channels/{discord,telegram,feishu,weixin}`
+  - `pkg/identity/identity.go`、`pkg/routing/route.go`、`pkg/session/key.go`、`pkg/channels/base.go`、`pkg/agent/approval.go`、`pkg/tools/memory.go`
+- **实施方案**：
+  1. **Cron**：`AddJobWithPayload`/`UpdateJob`/`validateCronSchedule` 强制 `gronx.IsValid` + `time.LoadLocation(tz)`；新增 `RunJobNow`（Web API 经 Gateway 内部鉴权端点触发）与有界环形执行历史；模型工具补 `tz`/`at_time`/`include_disabled`/`run_now`/`history`；前端补 `tz` 输入框、历史弹窗与立即运行按钮（5 语言）。
+  2. **Todo**：落盘至 `<workspace>/state/todos.json`（`0600` 原子写 + `resourcelock` + 会话/条目上限，保留 `NewTodoTool()` 测试兼容）。
+  3. **Outbox & `MediaResultSender`**：运行期增加后台定期退避重放（严守绝不自动重放 `unknown`/`partial`）、补 `resourcelock`、增 `/outbox` 管理命令；按复杂度依次为 Discord、Telegram、飞书、微信实现 `MediaResultSender`（修复前 3 者静默跳过错误，微信与内部 `enqueueOutbound` 去重协同）。
+  4. **`IdentityLinks` & `/whoami` *(⚠️ 鉴权相关，需事前 RISK AUDIT)***：将 `routing`/`session` 中重复的 `IdentityLinks` 解析统一收口到 `pkg/identity`，贯通白名单/DM 配对、工具审批人比对、记忆 `MemoryContext.ActorID` 与域路由；新增只读 `/whoami` 命令。
+- **影响**：**0 新依赖**；**0 Schema 变更**。
+
+#### 4B. 下沉共享校验与补齐 CLI 无头运维（Wave 3.1）
+- **源码锚点**：`pkg/config/diagnostics.go`、`web/backend/api/config.go:366-536`、`web/backend/api/channel_probe.go`、`web/backend/api/models_fetch.go:587`、`cmd/picoclaw/internal/*`、`pkg/agent/memory_embedding.go:262`
+- **实施方案**：
+  1. 下沉 `validateConfig` → `pkg/config`、`channel_probe` → `pkg/channels/probe`、`models_fetch` 探测 → `pkg/providers`，供 CLI 与 Dashboard 共用。
+  2. 补齐 CLI 命令：`config validate`、`config show`（强脱敏）、`doctor`（依赖矩阵 + 配置 + Gateway + memstore 恢复/账本诊断）、`gateway status|reload|stop`（保留裸 `picoclaw gateway` 默认前台启动兼容）、`channel list|test`、`model test|remove`、`memory backfill-embeddings`（直接复用 `agent.BackfillEmbeddingVectors`）、`memory search`（直接复用 `Store.Search`）。
+- **影响**：**0 新配置**；**0 新依赖**；**0 Schema 变更**。
+
+---
+
+### 3.5 Phase 5：Token 账本、SSE 观测、Dashboard 运维与 Pico Web（Wave 3.3 → 3.2 → 3.4）
+
+#### 5A. 全链路 Token 账本、预算熔断与 Gateway SSE 实时观测 *(⚠️ 需事前 RISK AUDIT)*
+- **源码锚点**：`pkg/agent/turn_state.go:257`、`pkg/agent/subturn.go:426-435`、全部 15 处非测试 LLM 调用点、`pkg/channels/manager_lifecycle.go:244-249`、`pkg/gateway/gateway.go:661-678`、`web/backend/api/gateway_logs.go`
+- **实施方案**：
+  1. 落地 `turnState.tokenBudget` 初始化（Root turn + SubTurn）、每次迭代原子扣减与归零熔断。
+  2. 新建独立 SQLite 账本 `<PICOCLAW_HOME>/state/token-usage.db`（`0600`），通过统一 recorder 覆盖全部 15 处非测试 LLM 调用点（主循环多候选/单 Provider/流式、`/btw`、Subagent 主路径与 legacy `toolloop.go`、记忆抽取、Seahorse/Legacy 摘要、Evolution `AuthorizedProvider`、生图提示词润色/语音设计、多模态 ASR），支持按日/月/渠道/模型统计及超限熔断/降级。
+  3. Gateway 新增鉴权（Bearer `pidData.Token`）SSE 端点 `/api/internal/events/stream`（订阅 `RuntimeEventBus`）与 `/api/internal/logs/stream`（实时 tail `<home>/logs/gateway.log` + 历史回看），**在 SSE handler 内调用 `http.NewResponseController(w).SetWriteDeadline(time.Time{})` 并加定期心跳保活**；Launcher 提供鉴权 SSE 代理与前端观测/Token 用量页（5 语言）。
+- **影响**：少量可选预算/单价配置；独立 `token-usage.db`；**主库 Schema v4 不变**；**0 新依赖**。
+
+#### 5B. Dashboard 运维、更新回滚、备份上传下载与 MCP 闭环（Wave 3.2）
+- **源码锚点**：`pkg/updater/updater_apply.go`、`web/backend/api/update.go`、`web/backend/api/memory_maintenance.go`、`pkg/health/server.go`、`pkg/mcp/manager.go:438`、`pkg/tools/integration/mcp_tool.go:455`、`web/backend/api/gateway.go`
+- **实施方案**：
+  1. `updater` 新增 `Rollback()` 与 `.old` 状态查询；API 新增 `GET /api/update/check`、`POST /api/update/rollback` 及前端更新/回滚 UI（**严守 S-4，不加签名校验**）。
+  2. `memory_maintenance.go` 新增备份归档下载（白名单文件名防穿越）与上传（强走 `VerifyBackup`/`VerifyArchive` + 大小上限）；前端接入既有 `/api/memory/ops` 与 `/api/memory/export`（补 `Content-Disposition` 附件头与筛选参数）。
+  3. `health.Server` 的 `RegisterCheck` 改为动态回调并注册 config/memstore/channels 探针；Launcher 新增 `POST /api/gateway/reload` 代理与 `bwrap` 隔离状态卡片。
+  4. MCP 客户端接入 `ToolListChangedHandler` 动态同步各 agent `ToolRegistry`/`ContextBuilder`、控制台调试面板及 `.artifacts/mcp/` TTL 自动清理（5 语言）。
+- **影响**：**0 新依赖**；**0 Schema 变更**。
+
+#### 5C. Pico Web 聊天深化与原生审批按钮 *(⚠️ 跨 16+ 文件协议改造，需事前 RISK AUDIT)*
+- **源码锚点**：`pkg/channels/pico/pico.go`、`pkg/channels/pico/protocol.go`、`web/backend/api/session.go`、`web/frontend/public/site.webmanifest`、`web/frontend/src/components/chat/*`、`web/frontend/src/features/chat/*`
+- **实施方案**：
+  1. 修正 `site.webmanifest` 占位符文案；前端 `protocol.ts` 解析并展示后端已下发的 `usage` 统计。
+  2. `pico.go` 扩展**入站**非图片附件（文档/音频/视频，带 MIME/体积安全边界）并放开前端上传；会话管理补 `SessionMeta.Title`、重命名 `PATCH`、搜索 `?q=`、Markdown/JSON 导出、Fork 分支，以及经 Gateway 协调的编辑重发/删除（避免内存/Seahorse 脱节）。
+  3. `PicoChannel` 实现 `ApprovalPrompter` + `ApprovalCleaner`：复用 `message.create` 携带可读文本 + `kind: "approval"` 兼容旧客户端；审批操作走独立鉴权端点直投 bus 规避 `typing.stop` 副作用；补决断态 `message.update` 广播与断线重连 pending 重放（5 语言）。
+- **影响**：**0 新依赖**；**0 Schema 变更**。
+
+---
+
+### 3.6 Phase 6：伴侣主动关怀闭环、沟通偏好提案与情感意图路由（Wave 4.1 + Wave 4.2）
+
+#### 6A. 勿扰时段（Quiet Hours）+ 承诺/纪念日闭环（Wave 4.1）
+- **源码锚点**：`pkg/config/config.go`、`pkg/heartbeat/service.go:220-347`、`pkg/agent/proactive_recall.go:30-336`、`pkg/tools/memory.go`、`pkg/proactive/registry.go`
+- **实施方案**：
+  1. 单一配置位新增勿扰时段（起止时间 + IANA 时区），接入 `heartbeat/service.go` 与 `proactive_recall.go`（仍严格限制 private/direct）。
+  2. `memory` 工具增加承诺提议/查询动作（模型仅可创建 `proposed`，owner 确认后参与到期扫描）；`proactive_recall.go` 新增生日/纪念日年度循环扫描与提前提醒窗口，并复用 `proactive.Registry` 扩展多目标私聊主动关怀。
+
+#### 6B. 沟通偏好提案 + 纯图 `HasAttachments` 修复 + 情感意图路由（Wave 4.2）
+- **源码锚点**：`pkg/memstore/service.go:446-970`、`pkg/routing/features.go`、`pkg/routing/classifier.go`、`pkg/agent/pipeline_setup.go:146`、`pkg/agent/llm_media.go:110-175`、`pkg/agent/turn_coord.go:474`
+- **实施方案**：
+  1. **沟通偏好提案**：复用 `memory_change_plans` 审批框架，新增 `preference_add`/`preference_correct` action（owner 在控制台批准后生效，**绝不走 Evolution**）。
+  2. **修复纯图漏判 `HasAttachments`**：改造 `ExtractFeatures`/`SelectModel` 显式感知结构化 `Media`/`Attachments`、`media://` 与引用图片，并分离真实 `history` 与当前消息（修复 `ConversationDepth` 偏差）；同步补全 `llm_media.go` 对 `msg.Attachments` 与 `/btw` 的覆盖。
+  3. **情感意图感知模型路由**：增加可选的情感/深共情/复杂分析意图权重（默认兼容原有结构评分），避免高情感短句错派轻模型。
+
+---
+
+## 4. Wave 4.3 长期扩展池（不在本轮 6 阶段内，按需单点立项）
 
 | 方向 | 依赖 / 配置评估 | 实施备注 |
 |---|---|---|
@@ -211,21 +277,22 @@ Wave 4 涉及新增产品配置、独立子系统或可选外部依赖，不建�
 
 ---
 
-## 6. 跨波次总览表与风险审批清单
+## 5. 跨阶段总览、高风险 RISK AUDIT 清单与统一验收门禁
 
-| 波次 | 子项 | 状态 | 配置增量 | 依赖增量 | 主库 Schema | 事前审批重点 |
+| 阶段 | 涵盖范围 | 状态 | 配置增量 | 存储 / 依赖增量 | 主库 Schema | 事前审批重点 |
 |---|---|---|---|---|---|---|
-| **Wave 1** | 1.0 DM 配对码 | **已完成（CI 全绿）**（`89c15a17`、`2a277998`） | +1 `dm_policy` | 0 | v4 不变 | 已获批完成 |
-| **Wave 1** | 1.1 命令 `DirectOnly` | **已完成（CI 全绿）**（`8e5183ff`、`5ff21293`） | 0 | 0 | v4 不变 | 已获批完成 |
-| **Wave 1** | 1.2 审批去盲批 + IM 按钮 | **已完成（CI 全绿）**（`8e5183ff`） | 0 | 0 | v4 不变 | 已获批完成 |
-| **Wave 1** | 1.3 群历史 / 企微 / 审计收口 | **已完成（CI 全绿）**（`8e5183ff`、`5ff21293`） | 0 | 0 | v4 不变 | 已获批完成 |
-| **Wave 1** | 1.4 WebP / BMP 解码 | **已完成（CI 全绿）**（`ac14d1d7`） | 0 | +`golang.org/x/image` | v4 不变 | 已获批完成 |
-| **Wave 2** | 2.1–2.4 | 后续方案 | 极低（仅 2.1 可选兼容开关） | 0 | v4 不变 | 流式回退与 `IdentityLinks` 鉴权路径确认 |
-| **Wave 3** | 3.1–3.4 | 后续方案 | 仅 3.3 预算配置 | 0 | v4 不变（3.3 独立账本库） | 跨进程 SSE 代理鉴权与 Pico 协议变更确认 |
-| **Wave 4** | 4.1–4.3 | 后续扩展池 | 按子项立项 | 按子项评估 | v4 不变 | 每项单独立项评估 |
+| **Wave 1** | 1.0–1.4 | **已完成（v1.3.0，CI 全绿）** | +1 `dm_policy` | +`golang.org/x/image` | v4 不变 | 已获批完成 |
+| **Phase 1** | Wave 2.1 + 2.4 | 待实施（决策 **1B** 已定） | 极低（可选兼容开关） | 0 新依赖 | v4 不变 | **1A**：`anthropic` 切换原生协议 RISK AUDIT |
+| **Phase 2** | Wave 2.2 + 多域 Capsule + HMAC 轮换与撤回 | 待实施 | 0 | `forget-ledger.db` 增 2 表 / 0 新依赖 | v4 不变 | **2C**：账本表结构与备份证明 RISK AUDIT |
+| **Phase 3** | MemoryUseManifest + 时间抽取 + B 段 + 两保留字段 | 待实施（决策 **2A** 已定） | 复用既有字段 | 0 新依赖 | v4 不变 | **3C**：工具转发守卫与外部摘要 RISK AUDIT |
+| **Phase 4** | Wave 2.3 + Wave 3.1 | 待实施 | 0 | 0 新依赖 | v4 不变 | **4A**：`IdentityLinks` 鉴权路径 RISK AUDIT |
+| **Phase 5** | Wave 3.3 → 3.2 → 3.4 | 待实施 | 仅 5A 预算/单价配置 | 独立 `token-usage.db` / 0 新依赖 | v4 不变 | **5A**：Gateway SSE 鉴权；**5C**：Pico 协议改造 |
+| **Phase 6** | Wave 4.1 + Wave 4.2 | 待实施 | 少量勿扰/路由字段 | 0 新依赖 | v4 不变 | 普通评估 |
+| **Wave 4.3** | 长期扩展池 | 按需单独立项 | 按子项立项 | 按子项评估 | v4 不变 | 每项单独立项评估 |
 
 ### 统一验收门槛
 
 每个切片完成后均须执行：
-1. 本地纯静态检查：`gofmt -e`、`golangci-lint fmt`、`golangci-lint run --build-tags=stdjson,goolm --new-from-rev=v1.3.1`、`golangci-lint run --no-config --build-tags=stdjson,goolm --default=none --enable=rowserrcheck,ineffassign,wastedassign,unused,nosprintfhostport,unconvert,musttag --new-from-rev=v1.3.1`；涉及前端时执行离线 `prettier --check`、`eslint` 与 `tsc --noEmit`；涉及文档时执行 `./scripts/lint-docs.sh`。
-2. 远端 GitHub Actions 验收：推送触发 `build.yml`（集成测试 + 全平台核心编译）；并在完成完整波次或涉及核心包/前端改动后手动触发 `pr.yml`（全量 `go test` + 核心包 `-race` + 前端检查构建 + Docker/Launcher 镜像构建 + `govulncheck`）。
+1. **本地纯静态检查**：`gofmt -e`、`golangci-lint fmt`、`golangci-lint run --build-tags=stdjson,goolm --new-from-rev=v1.3.1`、`golangci-lint run --no-config --build-tags=stdjson,goolm --default=none --enable=rowserrcheck,ineffassign,wastedassign,unused,nosprintfhostport,unconvert,musttag --new-from-rev=v1.3.1`；涉及前端时执行离线 `prettier --check`、`eslint`、`tsc --noEmit` 与 `pnpm run check:i18n`；涉及文档时执行 `./scripts/lint-docs.sh`。
+2. **远端 GitHub Actions 验收**：推送触发 `build.yml`（集成测试 + 全平台核心编译）；每个 Phase 结束或涉及核心包/前端改动后手动触发 `pr.yml`（全量 `go test` + 核心包 `-race` + 前端单测构建 + Docker/Launcher 镜像构建 + `govulncheck`）。
+3. **双端文档同步**：每个可发布里程碑同步仓库文档、`site/` 中英镜像页与 `CHANGELOG.md`（不自动打 tag/发 Release）。

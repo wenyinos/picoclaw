@@ -19,15 +19,15 @@
 - `1.1.7`：Pico Web 渠道 `boundary_add` / `boundary_correct` 提案审批（`memory_change_plans` pending 计划由 owner 在后台批准）。
 - `1.2.7`：`pinned_core` 的 `realm`/`layer` 可信 Force 守卫与 boundary supersede fail-closed。
 
-**截至 `v1.3.1` 仍未实现（留待后续独立立项）**
+**截至 `v1.3.1` 仍未实现（已并入 [enhancement-roadmap-followup.zh.md](./enhancement-roadmap-followup.zh.md) 综合实施计划）**
 
-- 完整持久 `MemoryUseManifest`。
-- 临时无记忆会话（`/incognito` 无痕模式，规划于 [enhancement-roadmap-followup.zh.md](./enhancement-roadmap-followup.zh.md) Wave 2.2）。
-- 多域 `relationship_state` 隔离（规划于 Wave 2.2 采用 `d:<domain_id>:<logical_key>` 零迁移编码）与多域 `capsule`（当前仍 fail-closed）。
-- 超越确定性相对时间解析器的自动事件时间抽取。
-- 来源撤回跨会话副本/备份同步与遗忘账本 HMAC 密钥轮换。
-- B/C 阶段完整产品能力（自动主题建议、共同经历时间线，以及承诺/纪念日自动提议与勿扰时段闭环，后者规划于 Wave 4.1）。
-- `summary_enabled` 与 `allow_tool_forwarding` 保留字段仍未接线。
+- 完整持久 `MemoryUseManifest`（→ **Phase 3A**）。
+- 临时无记忆会话 `/incognito` 无痕模式（→ **Phase 2A**）。
+- 多域 `relationship_state` 隔离（`d:<domain_id>:<raw_key>` 零迁移编码）与解除多域 `capsule` fail-closed（→ **Phase 2B**）。
+- 来源撤回跨会话副本/备份同步与遗忘账本 HMAC 密钥轮换（→ **Phase 2C**）。
+- 超越确定性相对时间解析器的自动事件时间抽取（→ **Phase 3B**）。
+- B 段自动主题建议、共同经历时间线与 `summary_enabled` / `allow_tool_forwarding` 保留字段接线（→ **Phase 3C**）。
+- 承诺/纪念日自动提议与勿扰时段闭环（→ **Phase 6A**）。
 
 ## 0.7.26 一次性升级向导（2026-11-28）
 
