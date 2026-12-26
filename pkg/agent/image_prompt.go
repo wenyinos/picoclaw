@@ -17,7 +17,17 @@ func generateImagePrompt(
 	model string,
 	request string,
 ) (string, error) {
-	return generateOneShotInstruction(
+	text, _, err := generateImagePromptWithUsage(ctx, provider, model, request)
+	return text, err
+}
+
+func generateImagePromptWithUsage(
+	ctx context.Context,
+	provider providers.LLMProvider,
+	model string,
+	request string,
+) (string, *providers.UsageInfo, error) {
+	return generateOneShotInstructionWithUsage(
 		ctx,
 		provider,
 		model,

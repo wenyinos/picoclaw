@@ -29,6 +29,27 @@ type ToolLoopConfig struct {
 	// This is optional and is mainly used by subagent legacy fallback execution
 	// so subagents can reuse the same multimodal media handling as the main loop.
 	MediaResolver func(messages []providers.Message) []providers.Message
+
+	// OnUsage optionally records token usage after each successful LLM call.
+	OnUsage func(model string, usage *providers.UsageInfo)
+}
+
+// LLMUsageRecorder receives token usage metadata after a successful LLM call.
+type LLMUsageRecorder func(model string, usage *providers.UsageInfo)
+
+type llmUsageRecorderCtxKey struct{}
+
+// WithLLMUsageRecorder attaches a usage accounting callback to a tool context.
+func WithLLMUsageRecorder(ctx context.Context, recorder LLMUsageRecorder) context.Context {
+	if recorder == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, llmUsageRecorderCtxKey{}, recorder)
+}
+
+func llmUsageRecorderFromContext(ctx context.Context) LLMUsageRecorder {
+	recorder, _ := ctx.Value(llmUsageRecorderCtxKey{}).(LLMUsageRecorder)
+	return recorder
 }
 
 // LLMCallGuard is checked before every provider call made by RunToolLoop.
@@ -121,6 +142,13 @@ func RunToolLoop(
 					"error":     err.Error(),
 				})
 			return nil, fmt.Errorf("LLM call failed: %w", err)
+		}
+		if response != nil && response.Usage != nil {
+			if config.OnUsage != nil {
+				config.OnUsage(config.Model, response.Usage)
+			} else if recorder := llmUsageRecorderFromContext(ctx); recorder != nil {
+				recorder(config.Model, response.Usage)
+			}
 		}
 
 		// 4. If no tool calls, we're done

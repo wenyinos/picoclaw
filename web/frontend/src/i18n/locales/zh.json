@@ -1290,7 +1290,26 @@
     "logs": {
       "log_level_error": "更新日志等级失败。",
       "clear": "清空日志",
-      "empty": "等待日志中..."
+      "empty": "等待日志中...",
+      "stream_toggle": "实时流",
+      "stream_live": "实时 (SSE)",
+      "stream_connecting": "连接中...",
+      "stream_fallback": "已回退轮询",
+      "usage_title": "Token 用量",
+      "usage_source_gateway": "Gateway",
+      "usage_source_local": "本地账本",
+      "usage_window_24h": "24小时",
+      "usage_window_7d": "7天",
+      "usage_window_30d": "30天",
+      "usage_window_all": "全部",
+      "usage_total": "总 Token",
+      "usage_prompt": "输入",
+      "usage_completion": "输出",
+      "usage_cache": "缓存",
+      "usage_by_model": "按模型分布",
+      "usage_by_purpose": "按用途分布",
+      "usage_empty": "暂无用量记录。",
+      "usage_error": "加载 Token 用量失败。"
     },
     "instructions": {
       "title": "系统提示词",

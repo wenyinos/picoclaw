@@ -259,7 +259,20 @@ func (p *Pipeline) CallLLM(
 			if err := p.checkMemoryEgressFor(candidate.Provider, candidate.Model, sessionDerived); err != nil {
 				return nil, err
 			}
-			return candidateProvider.Chat(ctx, messagesForCall, candidateTools, candidate.Model, callOpts)
+			if p.al != nil {
+				if err := p.al.checkTurnBudgets(ts); err != nil {
+					return nil, err
+				}
+			}
+			resp, chatErr := candidateProvider.Chat(ctx, messagesForCall, candidateTools, candidate.Model, callOpts)
+			if chatErr == nil && resp != nil && p.al != nil {
+				purpose := "chat"
+				if ts != nil && ts.depth > 0 {
+					purpose = "subagent"
+				}
+				p.al.recordTurnLLMUsage(ts, candidate.Provider, candidate.Model, purpose, resp)
+			}
+			return resp, chatErr
 		}
 
 		if len(exec.activeCandidates) > 1 && p.Fallback != nil {
@@ -313,7 +326,27 @@ func (p *Pipeline) CallLLM(
 		); err != nil {
 			return nil, err
 		}
-		return exec.activeProvider.Chat(providerCtx, messagesForCall, toolDefsForCall, exec.llmModel, exec.llmOpts)
+		if p.al != nil {
+			if err := p.al.checkTurnBudgets(ts); err != nil {
+				return nil, err
+			}
+		}
+		resp, chatErr := exec.activeProvider.Chat(
+			providerCtx,
+			messagesForCall,
+			toolDefsForCall,
+			exec.llmModel,
+			exec.llmOpts,
+		)
+		if chatErr == nil && resp != nil && p.al != nil {
+			providerName, _ := agentPrimaryRecipient(ts.agent)
+			purpose := "chat"
+			if ts != nil && ts.depth > 0 {
+				purpose = "subagent"
+			}
+			p.al.recordTurnLLMUsage(ts, providerName, exec.llmModel, purpose, resp)
+		}
+		return resp, chatErr
 	}
 
 	// Retry loop
@@ -335,6 +368,9 @@ func (p *Pipeline) CallLLM(
 			_ = ts.requestHardAbort()
 			exec.abortedByHardAbort = true
 			return ControlBreak, nil
+		}
+		if errors.Is(err, ErrTokenBudgetExceeded) || errors.Is(err, ErrDailyTokenBudgetExceeded) {
+			break
 		}
 		if isConfiguredStreamingVisibleError(err) {
 			break

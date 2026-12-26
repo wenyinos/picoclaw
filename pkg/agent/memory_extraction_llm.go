@@ -57,6 +57,9 @@ func (al *AgentLoop) extractWithLLM(
 	defer cancel()
 	now := time.Now()
 	tz := defaultExtractionTimezone(now)
+	if err := al.checkDailyTokenBudget(); err != nil {
+		return nil, modelID, err
+	}
 	response, err := provider.Chat(callCtx, buildExtractionMessagesAt(sourceText, now, tz), nil, modelID, nil)
 	if err != nil {
 		return nil, modelID, fmt.Errorf("extraction chat: %w", err)
@@ -64,6 +67,11 @@ func (al *AgentLoop) extractWithLLM(
 	if response == nil {
 		return nil, modelID, fmt.Errorf("extraction chat returned nil response")
 	}
+	agentID := ""
+	if agent != nil {
+		agentID = agent.ID
+	}
+	al.recordTokenUsage(providerName, modelID, agentID, "", "", "extract", response)
 	result, err := parseLLMExtractionResponse(response.Content)
 	if err != nil {
 		return nil, modelID, err

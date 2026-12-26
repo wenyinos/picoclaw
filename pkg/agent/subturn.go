@@ -420,11 +420,14 @@ func spawnSubTurn(
 	childTS.al = al                  // back-ref for hard abort cascade
 	childTS.session = ephemeralStore // same store as agent.Sessions
 
-	// Token budget initialization/inheritance
-	// If InitialTokenBudget is explicitly provided (e.g., by team tool), use it.
-	// Otherwise, inherit from parent's tokenBudget (for nested SubTurns).
+	// Token budget initialization/inheritance.
+	// Respect the tighter (smaller) budget when both explicit/default and parent budgets exist.
 	if cfg.InitialTokenBudget != nil {
-		childTS.tokenBudget = cfg.InitialTokenBudget
+		if parentTS.tokenBudget != nil && parentTS.tokenBudget.Load() < cfg.InitialTokenBudget.Load() {
+			childTS.tokenBudget = parentTS.tokenBudget
+		} else {
+			childTS.tokenBudget = cfg.InitialTokenBudget
+		}
 	} else if parentTS.tokenBudget != nil {
 		childTS.tokenBudget = parentTS.tokenBudget
 	} else if rtCfg.defaultTokenBudget > 0 {
@@ -433,6 +436,7 @@ func spawnSubTurn(
 		budget.Store(int64(rtCfg.defaultTokenBudget))
 		childTS.tokenBudget = budget
 	}
+	initTurnTokenBudget(childTS, al.GetConfig())
 
 	// IMPORTANT: Put childTS into childCtx so that code inside runTurn can retrieve it
 	childCtx = withTurnState(childCtx, childTS)

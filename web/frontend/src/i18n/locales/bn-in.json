@@ -1192,7 +1192,26 @@
     "logs": {
       "log_level_error": "লগ লেভেল আপডেট করতে ব্যর্থ।",
       "clear": "লগ পরিষ্কার করুন",
-      "empty": "লগের জন্য অপেক্ষা করা হচ্ছে..."
+      "empty": "লগের জন্য অপেক্ষা করা হচ্ছে...",
+      "stream_toggle": "লাইভ স্ট্রিম",
+      "stream_live": "লাইভ (SSE)",
+      "stream_connecting": "সংযোগ করা হচ্ছে...",
+      "stream_fallback": "পোলিংয়ে ফিরে গেছে",
+      "usage_title": "টোকেন ব্যবহার",
+      "usage_source_gateway": "Gateway",
+      "usage_source_local": "স্থানীয় ডেটাবেস",
+      "usage_window_24h": "24ঘ",
+      "usage_window_7d": "7দিন",
+      "usage_window_30d": "30দিন",
+      "usage_window_all": "সব",
+      "usage_total": "মোট টোকেন",
+      "usage_prompt": "প্রম্পট",
+      "usage_completion": "কমপ্লিশন",
+      "usage_cache": "ক্যাশ",
+      "usage_by_model": "মডেল অনুযায়ী",
+      "usage_by_purpose": "উদ্দেশ্য অনুযায়ী",
+      "usage_empty": "এখনও কোনো ব্যবহারের তথ্য নেই।",
+      "usage_error": "টোকেন ব্যবহার লোড করতে ব্যর্থ।"
     },
     "instructions": {
       "active": "সক্রিয় প্রিসেট",

@@ -31,6 +31,14 @@ type evolutionBridge struct {
 
 	scheduledMu         sync.Mutex
 	scheduledWorkspaces map[string]struct{}
+	authProvider        *evolution.AuthorizedProvider
+}
+
+func (b *evolutionBridge) setUsageRecorder(fn func(providerName, model string, usage *providers.UsageInfo)) {
+	if b == nil || b.authProvider == nil {
+		return
+	}
+	b.authProvider.SetUsageRecorder(fn)
 }
 
 const evolutionDirectDeliveryAttr = "evolution_direct_delivery"
@@ -46,6 +54,10 @@ func newEvolutionBridge(
 
 	modelID := resolvedEvolutionModelID(cfg, provider)
 	evoProvider := evolutionProviderForConfig(cfg, provider, modelID)
+	var authProvider *evolution.AuthorizedProvider
+	if ap, ok := evoProvider.(*evolution.AuthorizedProvider); ok {
+		authProvider = ap
+	}
 	runtime, err := evolution.NewRuntime(evolution.RuntimeOptions{
 		Config: cfg.Evolution,
 		PatternClusterer: evolution.NewLLMPatternClusterer(
@@ -71,11 +83,12 @@ func newEvolutionBridge(
 	bgCtx, cancel := context.WithCancel(context.Background())
 
 	bridge := &evolutionBridge{
-		cfg:      cfg.Evolution,
-		registry: registry,
-		runtime:  runtime,
-		bgCtx:    bgCtx,
-		cancel:   cancel,
+		cfg:          cfg.Evolution,
+		registry:     registry,
+		runtime:      runtime,
+		bgCtx:        bgCtx,
+		cancel:       cancel,
+		authProvider: authProvider,
 	}
 	if cfg.Evolution.RunsColdPathAutomatically() {
 		bridge.coldPathRunner = evolution.NewColdPathRunnerWithErrorHandler(runtime, func(err error) {

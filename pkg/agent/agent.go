@@ -31,6 +31,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/routing"
 	"github.com/sipeed/picoclaw/pkg/session"
 	"github.com/sipeed/picoclaw/pkg/state"
+	"github.com/sipeed/picoclaw/pkg/usage"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
@@ -99,6 +100,8 @@ type AgentLoop struct {
 	reloadFunc func() error
 
 	providerFactory func(*config.ModelConfig) (providers.LLMProvider, string, error)
+
+	usageLedger *usage.Ledger
 }
 
 // processOptions configures how a message is processed
@@ -407,6 +410,14 @@ func (al *AgentLoop) Close() {
 		al.hooks.Close()
 	}
 	al.closeRuntimeEventLogger()
+	if ledger := al.UsageLedger(); ledger != nil {
+		if err := ledger.Close(); err != nil {
+			logger.ErrorCF("agent", "Failed to close token usage ledger",
+				map[string]any{
+					"error": err.Error(),
+				})
+		}
+	}
 	if al.runtimeEvents != nil && al.ownsRuntimeEvents {
 		if err := al.runtimeEvents.Close(); err != nil {
 			logger.ErrorCF("agent", "Failed to close runtime event bus",
@@ -479,6 +490,9 @@ func (al *AgentLoop) ReloadProviderAndConfig(
 	if newEvolution != nil {
 		newEvolution.isIncognito = al.isIncognitoSession
 		newEvolution.setCurrentCheck(al.isCurrentEvolutionBridge)
+		newEvolution.setUsageRecorder(func(providerName, model string, usageInfo *providers.UsageInfo) {
+			al.recordUsageInfo(providerName, model, "", "", "", "evolution", usageInfo)
+		})
 		if err := newEvolution.subscribeRuntimeEvents(al.runtimeEvents.Channel()); err != nil {
 			logger.WarnCF("agent", "Failed to subscribe reloaded evolution bridge to runtime events",
 				map[string]any{"error": err.Error()})
@@ -705,6 +719,7 @@ func (al *AgentLoop) runAgentLoop(
 		newTurnContext(opts.Dispatch.InboundContext, opts.Dispatch.RouteResult, opts.Dispatch.SessionScope),
 	)
 	ts := newTurnState(agent, opts, turnScope)
+	initTurnTokenBudget(ts, al.GetConfig())
 	pipeline := NewPipeline(al)
 	result, err := al.runTurn(ctx, ts, pipeline)
 	if err != nil {

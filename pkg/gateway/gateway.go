@@ -67,6 +67,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/state"
 	"github.com/sipeed/picoclaw/pkg/statebackup"
 	"github.com/sipeed/picoclaw/pkg/tools"
+	"github.com/sipeed/picoclaw/pkg/usage"
 )
 
 const (
@@ -693,6 +694,24 @@ func setupAndStartServices(
 
 	transcriber := asr.DetectTranscriber(cfg)
 	if transcriber != nil {
+		if amt, ok := transcriber.(*asr.AudioModelTranscriber); ok {
+			amt.SetUsageRecorder(func(model string, info *providers.UsageInfo) {
+				if ledger := agentLoop.UsageLedger(); ledger != nil && info != nil {
+					total := info.TotalTokens
+					if total <= 0 {
+						total = info.PromptTokens + info.CompletionTokens
+					}
+					ledger.Record(usage.Record{
+						Model:            model,
+						Purpose:          "asr",
+						PromptTokens:     info.PromptTokens,
+						CompletionTokens: info.CompletionTokens,
+						TotalTokens:      total,
+						CacheReadTokens:  info.CachedPromptTokens(),
+					})
+				}
+			})
+		}
 		agentLoop.SetTranscriber(transcriber)
 		logger.InfoCF("voice", "Transcription enabled (agent-level)", map[string]any{"provider": transcriber.Name()})
 	}
@@ -724,6 +743,18 @@ func setupAndStartServices(
 	runningServices.ChannelManager.RegisterHTTPHandler(
 		"/api/internal/cron/run",
 		newInternalCronRunHandler(runningServices, authToken),
+	)
+	runningServices.ChannelManager.RegisterHTTPHandler(
+		"/api/internal/events/stream",
+		newInternalEventsStreamHandler(agentLoop, authToken),
+	)
+	runningServices.ChannelManager.RegisterHTTPHandler(
+		"/api/internal/logs/stream",
+		newInternalLogsStreamHandler(gatewayLogFilePath(), authToken),
+	)
+	runningServices.ChannelManager.RegisterHTTPHandler(
+		"/api/internal/usage/summary",
+		newInternalUsageSummaryHandler(agentLoop, authToken),
 	)
 
 	if runningServices.Proactive != nil {

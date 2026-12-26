@@ -2,6 +2,7 @@ import { useAtomValue } from "jotai"
 import { useEffect, useRef, useState } from "react"
 
 import { clearGatewayLogs, getGatewayLogs } from "@/api/gateway"
+import { createGatewayLogStreamUrl } from "@/api/observability"
 import { gatewayAtom } from "@/store/gateway"
 
 const MAX_LOG_LINES = 2000
@@ -28,6 +29,9 @@ function keepRecentLogs(logs: GatewayLogLine[]): GatewayLogLine[] {
 export function useGatewayLogs() {
   const [logs, setLogs] = useState<GatewayLogLine[]>([])
   const [clearing, setClearing] = useState(false)
+  const [streamEnabled, setStreamEnabled] = useState(false)
+  const [streamConnected, setStreamConnected] = useState(false)
+  const [streamFallback, setStreamFallback] = useState(false)
   const logOffsetRef = useRef(0)
   const logRunIdRef = useRef(-1)
   const syncTokenRef = useRef(0)
@@ -53,7 +57,69 @@ export function useGatewayLogs() {
   }
 
   useEffect(() => {
-    if (!ACTIVE_GATEWAY_STATUSES.includes(gateway.status)) {
+    if (
+      !streamEnabled ||
+      !ACTIVE_GATEWAY_STATUSES.includes(gateway.status) ||
+      typeof EventSource === "undefined"
+    ) {
+      setStreamConnected(false)
+      setStreamFallback(false)
+      return
+    }
+
+    let closed = false
+    const source = new EventSource(createGatewayLogStreamUrl(200), {
+      withCredentials: true,
+    })
+
+    source.onopen = () => {
+      if (closed) {
+        return
+      }
+      setStreamConnected(true)
+      setStreamFallback(false)
+      setLogs([])
+    }
+
+    source.onmessage = (event) => {
+      if (closed) {
+        return
+      }
+      let text = event.data
+      try {
+        const parsed = JSON.parse(event.data) as unknown
+        if (typeof parsed === "string") {
+          text = parsed
+        }
+      } catch {
+        // Keep raw payload if it is not JSON-encoded.
+      }
+      setLogs((prev) =>
+        keepRecentLogs([...prev, { id: nextLineIdRef.current++, text }]),
+      )
+    }
+
+    source.onerror = () => {
+      if (closed) {
+        return
+      }
+      setStreamConnected(false)
+      setStreamFallback(true)
+      source.close()
+    }
+
+    return () => {
+      closed = true
+      setStreamConnected(false)
+      source.close()
+    }
+  }, [gateway.status, streamEnabled])
+
+  useEffect(() => {
+    if (
+      !ACTIVE_GATEWAY_STATUSES.includes(gateway.status) ||
+      (streamEnabled && !streamFallback)
+    ) {
       return
     }
 
@@ -145,11 +211,15 @@ export function useGatewayLogs() {
       clearScheduledPoll()
       document.removeEventListener("visibilitychange", handleVisibilityChange)
     }
-  }, [gateway.status])
+  }, [gateway.status, streamEnabled, streamFallback])
 
   return {
     clearLogs,
     clearing,
     logs,
+    streamConnected,
+    streamEnabled,
+    streamFallback,
+    setStreamEnabled,
   }
 }

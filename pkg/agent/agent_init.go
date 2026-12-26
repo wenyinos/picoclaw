@@ -24,6 +24,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/skills"
 	"github.com/sipeed/picoclaw/pkg/state"
 	"github.com/sipeed/picoclaw/pkg/tools"
+	"github.com/sipeed/picoclaw/pkg/usage"
 )
 
 func NewAgentLoop(
@@ -110,8 +111,22 @@ func NewAgentLoop(
 		al.runtimeEvents = runtimeevents.NewBus()
 		al.ownsRuntimeEvents = true
 	}
+	if al.usageLedger == nil {
+		if home := config.GetHome(); home != "" {
+			if ledger, err := usage.Open(usage.DefaultDBPath(home)); err != nil {
+				logger.WarnCF("agent", "Failed to open token usage ledger", map[string]any{
+					"error": err.Error(),
+				})
+			} else {
+				al.usageLedger = ledger
+			}
+		}
+	}
 	if bridge != nil {
 		bridge.setCurrentCheck(al.isCurrentEvolutionBridge)
+		bridge.setUsageRecorder(func(providerName, model string, usageInfo *providers.UsageInfo) {
+			al.recordUsageInfo(providerName, model, "", "", "", "evolution", usageInfo)
+		})
 		if err := bridge.subscribeRuntimeEvents(al.runtimeEvents.Channel()); err != nil {
 			logger.WarnCF("agent", "Failed to subscribe evolution bridge to runtime events", map[string]any{
 				"error": err.Error(),
@@ -448,10 +463,26 @@ func registerSharedTools(
 			sendTTSTool := tools.NewSendTTSTool(ttsProvider, nil)
 			sendTTSTool.SetChannelGate(al.voiceChannelGate)
 			sendTTSTool.SetDescriptionGenerator(func(ctx context.Context, request string) (string, error) {
-				return generateVoiceDesignDescription(ctx, agent.Provider, agent.Model, request)
+				providerName, model := agentPrimaryRecipient(agent)
+				desc, usageInfo, err := generateVoiceDesignDescriptionWithUsage(
+					ctx,
+					agent.Provider,
+					agent.Model,
+					request,
+				)
+				al.recordUsageInfo(providerName, model, agent.ID, "", "", "voice_design", usageInfo)
+				return desc, err
 			})
 			sendTTSTool.SetStyleGenerator(func(ctx context.Context, request string) (string, error) {
-				return generateVoiceStyleInstruction(ctx, agent.Provider, agent.Model, request)
+				providerName, model := agentPrimaryRecipient(agent)
+				style, usageInfo, err := generateVoiceStyleInstructionWithUsage(
+					ctx,
+					agent.Provider,
+					agent.Model,
+					request,
+				)
+				al.recordUsageInfo(providerName, model, agent.ID, "", "", "voice_style", usageInfo)
+				return style, err
 			})
 			agent.Tools.Register(sendTTSTool)
 		}
@@ -481,7 +512,15 @@ func registerSharedTools(
 				} else {
 					generateImageTool.SetChannelGate(al.imageGenerationChannelGate)
 					generateImageTool.SetPromptRefiner(func(ctx context.Context, prompt string) (string, error) {
-						return generateImagePrompt(ctx, agent.Provider, agent.Model, prompt)
+						providerName, model := agentPrimaryRecipient(agent)
+						refined, usageInfo, err := generateImagePromptWithUsage(
+							ctx,
+							agent.Provider,
+							agent.Model,
+							prompt,
+						)
+						al.recordUsageInfo(providerName, model, agent.ID, "", "", "image_prompt", usageInfo)
+						return refined, err
 					})
 					generateImageTool.SetPromptNotifier(al.sendImagePromptNotice)
 					agent.Tools.Register(generateImageTool)

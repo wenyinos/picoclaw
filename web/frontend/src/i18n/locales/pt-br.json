@@ -1192,7 +1192,26 @@
     "logs": {
       "log_level_error": "Falha ao atualizar nível de log.",
       "clear": "Limpar logs",
-      "empty": "Aguardando logs..."
+      "empty": "Aguardando logs...",
+      "stream_toggle": "Tempo real",
+      "stream_live": "Ao vivo (SSE)",
+      "stream_connecting": "Conectando...",
+      "stream_fallback": "Alternado para polling",
+      "usage_title": "Uso de tokens",
+      "usage_source_gateway": "Gateway",
+      "usage_source_local": "BD local",
+      "usage_window_24h": "24h",
+      "usage_window_7d": "7d",
+      "usage_window_30d": "30d",
+      "usage_window_all": "Tudo",
+      "usage_total": "Total de tokens",
+      "usage_prompt": "Prompt",
+      "usage_completion": "Conclusão",
+      "usage_cache": "Cache",
+      "usage_by_model": "Por modelo",
+      "usage_by_purpose": "Por finalidade",
+      "usage_empty": "Nenhum dado de uso ainda.",
+      "usage_error": "Falha ao carregar o uso de tokens."
     },
     "instructions": {
       "active": "Predefinição ativa",

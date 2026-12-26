@@ -17,6 +17,15 @@ type AudioModelTranscriber struct {
 	provider providers.LLMProvider
 	modelID  string
 	prompt   string
+	onUsage  func(model string, usage *providers.UsageInfo)
+}
+
+// SetUsageRecorder attaches an optional callback invoked after each successful transcription call.
+func (t *AudioModelTranscriber) SetUsageRecorder(fn func(model string, usage *providers.UsageInfo)) {
+	if t == nil {
+		return
+	}
+	t.onUsage = fn
 }
 
 const (
@@ -79,6 +88,9 @@ func (t *AudioModelTranscriber) Transcribe(ctx context.Context, audioFilePath st
 	if err != nil {
 		logger.ErrorCF("voice", "Audio model transcription request failed", map[string]any{"error": err})
 		return nil, fmt.Errorf("transcription request failed: %w", err)
+	}
+	if resp != nil && resp.Usage != nil && t.onUsage != nil {
+		t.onUsage(t.modelID, resp.Usage)
 	}
 
 	text := strings.TrimSpace(resp.Content)

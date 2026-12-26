@@ -22,6 +22,15 @@ type AuthorizedProvider struct {
 	allowed         []string
 	providerName    string
 	configuredModel string
+	onUsage         func(providerName, model string, usage *providers.UsageInfo)
+}
+
+// SetUsageRecorder attaches an optional callback invoked after each authorized LLM call.
+func (p *AuthorizedProvider) SetUsageRecorder(fn func(providerName, model string, usage *providers.UsageInfo)) {
+	if p == nil {
+		return
+	}
+	p.onUsage = fn
 }
 
 func NewAuthorizedProvider(
@@ -122,7 +131,11 @@ func (p *AuthorizedProvider) Chat(
 	if !p.allowsTarget(model) {
 		return nil, fmt.Errorf("%w: provider %q model %q", ErrLLMReceiverNotAuthorized, p.providerName, model)
 	}
-	return p.inner.Chat(ctx, messages, tools, model, options)
+	resp, err := p.inner.Chat(ctx, messages, tools, model, options)
+	if err == nil && resp != nil && resp.Usage != nil && p.onUsage != nil {
+		p.onUsage(p.providerName, model, resp.Usage)
+	}
+	return resp, err
 }
 
 func (p *AuthorizedProvider) GetDefaultModel() string {

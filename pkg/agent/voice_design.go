@@ -20,7 +20,17 @@ func generateVoiceDesignDescription(
 	model string,
 	request string,
 ) (string, error) {
-	return generateVoiceInstruction(ctx, provider, model, voiceDesignSystemPrompt, request)
+	text, _, err := generateVoiceDesignDescriptionWithUsage(ctx, provider, model, request)
+	return text, err
+}
+
+func generateVoiceDesignDescriptionWithUsage(
+	ctx context.Context,
+	provider providers.LLMProvider,
+	model string,
+	request string,
+) (string, *providers.UsageInfo, error) {
+	return generateVoiceInstructionWithUsage(ctx, provider, model, voiceDesignSystemPrompt, request)
 }
 
 func generateVoiceStyleInstruction(
@@ -29,17 +39,27 @@ func generateVoiceStyleInstruction(
 	model string,
 	request string,
 ) (string, error) {
-	return generateVoiceInstruction(ctx, provider, model, voiceStyleSystemPrompt, request)
+	text, _, err := generateVoiceStyleInstructionWithUsage(ctx, provider, model, request)
+	return text, err
 }
 
-func generateVoiceInstruction(
+func generateVoiceStyleInstructionWithUsage(
+	ctx context.Context,
+	provider providers.LLMProvider,
+	model string,
+	request string,
+) (string, *providers.UsageInfo, error) {
+	return generateVoiceInstructionWithUsage(ctx, provider, model, voiceStyleSystemPrompt, request)
+}
+
+func generateVoiceInstructionWithUsage(
 	ctx context.Context,
 	provider providers.LLMProvider,
 	model string,
 	systemPrompt string,
 	request string,
-) (string, error) {
-	return generateOneShotInstruction(
+) (string, *providers.UsageInfo, error) {
+	return generateOneShotInstructionWithUsage(
 		ctx,
 		provider,
 		model,
@@ -67,12 +87,30 @@ func generateOneShotInstruction(
 	emptyRequestErr string,
 	emptyResponseErr string,
 ) (string, error) {
+	text, _, err := generateOneShotInstructionWithUsage(
+		ctx, provider, model, systemPrompt, request, timeout, maxTokens, temperature, emptyRequestErr, emptyResponseErr,
+	)
+	return text, err
+}
+
+func generateOneShotInstructionWithUsage(
+	ctx context.Context,
+	provider providers.LLMProvider,
+	model string,
+	systemPrompt string,
+	request string,
+	timeout time.Duration,
+	maxTokens int,
+	temperature float64,
+	emptyRequestErr string,
+	emptyResponseErr string,
+) (string, *providers.UsageInfo, error) {
 	request = strings.TrimSpace(request)
 	if request == "" {
-		return "", fmt.Errorf("%s", emptyRequestErr)
+		return "", nil, fmt.Errorf("%s", emptyRequestErr)
 	}
 	if provider == nil {
-		return "", fmt.Errorf("text provider is not configured")
+		return "", nil, fmt.Errorf("text provider is not configured")
 	}
 	if strings.TrimSpace(model) == "" {
 		model = provider.GetDefaultModel()
@@ -100,10 +138,14 @@ func generateOneShotInstruction(
 		options,
 	)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if response == nil || strings.TrimSpace(response.Content) == "" {
-		return "", fmt.Errorf("%s", emptyResponseErr)
+		var usageInfo *providers.UsageInfo
+		if response != nil {
+			usageInfo = response.Usage
+		}
+		return "", usageInfo, fmt.Errorf("%s", emptyResponseErr)
 	}
-	return strings.TrimSpace(response.Content), nil
+	return strings.TrimSpace(response.Content), response.Usage, nil
 }

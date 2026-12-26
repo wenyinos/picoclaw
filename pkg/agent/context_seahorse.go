@@ -177,6 +177,9 @@ func providerToCompleteFnWithModel(al *AgentLoop, summaryModel string) seahorse.
 		if err := checkMemoryEgressFor(al.GetConfig(), providerName, model, true); err != nil {
 			return "", err
 		}
+		if err := al.checkDailyTokenBudget(); err != nil {
+			return "", err
+		}
 		resp, err := agent.Provider.Chat(
 			ctx,
 			[]providers.Message{{Role: "user", Content: prompt}},
@@ -191,6 +194,7 @@ func providerToCompleteFnWithModel(al *AgentLoop, summaryModel string) seahorse.
 		if err != nil {
 			return "", err
 		}
+		al.recordTokenUsage(providerName, model, agent.ID, "", "", "summary", resp)
 		return resp.Content, nil
 	}
 }

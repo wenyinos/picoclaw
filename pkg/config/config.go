@@ -36,6 +36,8 @@ type Config struct {
 	Devices   DevicesConfig   `json:"devices"             yaml:"-"`
 	Voice     VoiceConfig     `json:"voice"               yaml:"voice"`
 	Memory    MemoryConfig    `json:"memory,omitempty"    yaml:"-"`
+	// UsageBudget configures optional token budget circuit breakers.
+	UsageBudget UsageBudgetConfig `json:"usage_budget,omitempty" yaml:"-"`
 	// ProactiveDelivery exposes a stable botId+targetId outbound API and the
 	// optional web-session mirror. Disabled by default.
 	ProactiveDelivery ProactiveDeliveryConfig `json:"proactive_delivery,omitempty" yaml:"-"`
@@ -62,6 +64,7 @@ type configPersistView struct {
 	Devices           DevicesConfig           `json:"devices"                      yaml:"-"`
 	Voice             VoiceConfig             `json:"voice"                        yaml:"voice"`
 	Memory            MemoryConfig            `json:"memory,omitempty"             yaml:"-"`
+	UsageBudget       UsageBudgetConfig       `json:"usage_budget,omitempty"       yaml:"-"`
 	ProactiveDelivery ProactiveDeliveryConfig `json:"proactive_delivery,omitempty" yaml:"-"`
 	BuildInfo         BuildInfo               `json:"build_info,omitempty"         yaml:"-"`
 }
@@ -83,9 +86,18 @@ func newConfigPersistView(cfg *Config, version int, models SecureModelList) conf
 		Devices:           cfg.Devices,
 		Voice:             cfg.Voice,
 		Memory:            cfg.Memory,
+		UsageBudget:       cfg.UsageBudget,
 		ProactiveDelivery: cfg.ProactiveDelivery,
 		BuildInfo:         cfg.BuildInfo,
 	}
+}
+
+// UsageBudgetConfig configures optional token budget circuit breakers.
+// Zero values leave budget enforcement disabled for backward compatibility.
+type UsageBudgetConfig struct {
+	Enabled           bool  `json:"enabled,omitempty"`
+	DailyTokenLimit   int64 `json:"daily_token_limit,omitempty"`
+	PerTurnTokenLimit int64 `json:"per_turn_token_limit,omitempty"`
 }
 
 // MemoryConfig controls the SQLite-backed long-term memory subsystem.

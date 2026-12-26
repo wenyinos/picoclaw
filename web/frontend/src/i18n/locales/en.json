@@ -1290,7 +1290,26 @@
     "logs": {
       "log_level_error": "Failed to update log level.",
       "clear": "Clear logs",
-      "empty": "Waiting for logs..."
+      "empty": "Waiting for logs...",
+      "stream_toggle": "Live stream",
+      "stream_live": "Live (SSE)",
+      "stream_connecting": "Connecting...",
+      "stream_fallback": "Polling fallback",
+      "usage_title": "Token usage",
+      "usage_source_gateway": "Gateway",
+      "usage_source_local": "Local DB",
+      "usage_window_24h": "24h",
+      "usage_window_7d": "7d",
+      "usage_window_30d": "30d",
+      "usage_window_all": "All",
+      "usage_total": "Total tokens",
+      "usage_prompt": "Prompt",
+      "usage_completion": "Completion",
+      "usage_cache": "Cache",
+      "usage_by_model": "By model",
+      "usage_by_purpose": "By purpose",
+      "usage_empty": "No usage data yet.",
+      "usage_error": "Failed to load token usage."
     },
     "instructions": {
       "title": "System prompt",

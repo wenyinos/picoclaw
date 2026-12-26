@@ -529,7 +529,20 @@ func (al *AgentLoop) askSideQuestion(
 				applyThinkingOption(callOpts, provider, settings, false, agent.ID)
 			}
 		}
-		return provider.Chat(ctx, callMessages, nil, model, callOpts)
+		if err := al.checkDailyTokenBudget(); err != nil {
+			return nil, err
+		}
+		resp, chatErr := provider.Chat(ctx, callMessages, nil, model, callOpts)
+		if chatErr == nil && resp != nil {
+			channel := ""
+			sessionKey := ""
+			if opts != nil {
+				channel = opts.Dispatch.Channel()
+				sessionKey = opts.Dispatch.SessionKey
+			}
+			al.recordTokenUsage(providerName, model, agent.ID, channel, sessionKey, "btw", resp)
+		}
+		return resp, chatErr
 	}
 
 	turnCtx := newTurnContext(nil, nil, nil)

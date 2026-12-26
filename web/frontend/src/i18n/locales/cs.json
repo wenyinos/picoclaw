@@ -1192,7 +1192,26 @@
     "logs": {
       "log_level_error": "Aktualizace úrovně logování selhala.",
       "clear": "Vymazat logy",
-      "empty": "Čekám na logy..."
+      "empty": "Čekám na logy...",
+      "stream_toggle": "Živý stream",
+      "stream_live": "Živě (SSE)",
+      "stream_connecting": "Připojování...",
+      "stream_fallback": "Záložní dotazování",
+      "usage_title": "Spotřeba tokenů",
+      "usage_source_gateway": "Gateway",
+      "usage_source_local": "Lokální DB",
+      "usage_window_24h": "24h",
+      "usage_window_7d": "7d",
+      "usage_window_30d": "30d",
+      "usage_window_all": "Vše",
+      "usage_total": "Celkem tokenů",
+      "usage_prompt": "Prompt",
+      "usage_completion": "Dokončení",
+      "usage_cache": "Mezipaměť",
+      "usage_by_model": "Podle modelu",
+      "usage_by_purpose": "Podle účelu",
+      "usage_empty": "Zatím žádná data o spotřebě.",
+      "usage_error": "Nepodařilo se načíst spotřebu tokenů."
     },
     "instructions": {
       "active": "Aktivní přednastavení",

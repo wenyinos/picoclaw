@@ -96,6 +96,11 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 	); err != nil {
 		return nil, true, err
 	}
+	if p.al != nil {
+		if err := p.al.checkTurnBudgets(ts); err != nil {
+			return nil, true, err
+		}
+	}
 	if eventProvider, ok := exec.activeProvider.(providers.StreamingEventProvider); ok {
 		response, streamErr = eventProvider.ChatStreamEvents(
 			ctx,
@@ -125,6 +130,14 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 				publisher.Update(ctx, accumulated)
 			},
 		)
+	}
+	if streamErr == nil && response != nil && p.al != nil {
+		providerName, _ := agentPrimaryRecipient(ts.agent)
+		purpose := "chat"
+		if ts != nil && ts.depth > 0 {
+			purpose = "subagent"
+		}
+		p.al.recordTurnLLMUsage(ts, providerName, exec.llmModel, purpose, response)
 	}
 	logConfiguredStreamingSummary(ts, exec, chunkCount, firstChunkAt, lastChunkAt, startedAt, streamErr)
 	if streamErr == nil {

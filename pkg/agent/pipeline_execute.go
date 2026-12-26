@@ -528,7 +528,20 @@ toolLoop:
 		)
 		execCtx = tools.WithLLMCallGuard(execCtx, func(_ context.Context, model string) error {
 			providerName, _ := agentPrimaryRecipient(ts.agent)
-			return checkMemoryEgressFor(p.Cfg, providerName, model, true)
+			if err := checkMemoryEgressFor(p.Cfg, providerName, model, true); err != nil {
+				return err
+			}
+			if p.al != nil {
+				return p.al.checkTurnBudgets(ts)
+			}
+			return nil
+		})
+		execCtx = tools.WithLLMUsageRecorder(execCtx, func(model string, usageInfo *providers.UsageInfo) {
+			if p.al == nil {
+				return
+			}
+			providerName, _ := agentPrimaryRecipient(ts.agent)
+			p.al.recordUsageInfo(providerName, model, ts.agentID, ts.channel, ts.sessionKey, "subagent", usageInfo)
 		})
 		toolResult := ts.agent.Tools.ExecuteWithContext(
 			execCtx,

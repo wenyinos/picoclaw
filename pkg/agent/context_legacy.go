@@ -306,6 +306,9 @@ func (m *legacyContextManager) retryLLMCall(
 		if checkErr := checkMemoryEgressFor(m.al.GetConfig(), providerName, model, true); checkErr != nil {
 			return nil, checkErr
 		}
+		if budgetErr := m.al.checkDailyTokenBudget(); budgetErr != nil {
+			return nil, budgetErr
+		}
 		m.al.activeRequestsInc()
 		resp, err = func() (*providers.LLMResponse, error) {
 			defer m.al.activeRequestsDec()
@@ -321,6 +324,9 @@ func (m *legacyContextManager) retryLLMCall(
 				},
 			)
 		}()
+		if err == nil && resp != nil {
+			m.al.recordTokenUsage(providerName, model, agent.ID, "", "", "summary", resp)
+		}
 
 		if err == nil && resp != nil && resp.Content != "" {
 			return resp, nil
