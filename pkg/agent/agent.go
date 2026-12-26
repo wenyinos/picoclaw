@@ -511,7 +511,11 @@ func (al *AgentLoop) ReloadProviderAndConfig(
 			}
 		}
 	}
-	al.fallback = providers.NewFallbackChain(providers.NewCooldownTracker(), newRL)
+	cooldown := al.fallback.Cooldown()
+	if cooldown == nil {
+		cooldown = providers.NewCooldownTracker()
+	}
+	al.fallback = providers.NewFallbackChain(cooldown, newRL)
 
 	al.mu.Unlock()
 

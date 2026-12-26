@@ -26,6 +26,15 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 	if !p.configuredStreamingEligible(ts, exec) {
 		return nil, false, nil
 	}
+	if p.Fallback != nil && len(exec.activeCandidates) > 0 &&
+		!p.Fallback.IsCandidateAvailable(exec.activeCandidates[0]) {
+		logger.DebugCF("agent", "configured streaming skipped; primary candidate in cooldown", map[string]any{
+			"agent_id": ts.agent.ID,
+			"channel":  ts.channel,
+			"model":    exec.activeModel,
+		})
+		return nil, false, nil
+	}
 	streamProvider, ok := exec.activeProvider.(providers.StreamingProvider)
 	if !ok {
 		logger.DebugCF("agent", "configured streaming not used", map[string]any{
@@ -140,6 +149,9 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 	}
 	if streamErr != nil {
 		if !publisher.Published() {
+			if p.Fallback != nil && len(exec.activeCandidates) > 0 && ctx.Err() == nil {
+				p.Fallback.MarkCandidateFailure(exec.activeCandidates[0], streamErr)
+			}
 			// Nothing visible was published: cancel the partial stream and let
 			// the normal fallback path run (it may select another candidate).
 			logger.WarnCF("agent", "ChatStream failed before visible output; falling back", map[string]any{
@@ -155,6 +167,9 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 		return nil, true, configuredStreamingVisibleError{err: streamErr}
 	}
 
+	if p.Fallback != nil && len(exec.activeCandidates) > 0 {
+		p.Fallback.MarkCandidateSuccess(exec.activeCandidates[0])
+	}
 	if response != nil {
 		exec.streamingPublisher = publisher
 	}

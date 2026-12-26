@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
+	anthropicmessages "github.com/sipeed/picoclaw/pkg/providers/anthropic_messages"
 )
 
 func TestExtractProtocol(t *testing.T) {
@@ -601,6 +602,9 @@ func TestCreateProviderFromConfig_Anthropic(t *testing.T) {
 	if modelID != "claude-sonnet-4.6" {
 		t.Errorf("modelID = %q, want %q", modelID, "claude-sonnet-4.6")
 	}
+	if _, ok := provider.(*anthropicmessages.Provider); !ok {
+		t.Fatalf("expected *anthropicmessages.Provider, got %T", provider)
+	}
 }
 
 func TestCreateProviderFromConfig_Gemini(t *testing.T) {
@@ -674,6 +678,9 @@ func TestCreateProviderFromConfig_ClaudeCLI(t *testing.T) {
 	}
 	if modelID != "claude-sonnet-4.6" {
 		t.Errorf("modelID = %q, want %q", modelID, "claude-sonnet-4.6")
+	}
+	if _, ok := provider.(*anthropicmessages.Provider); !ok {
+		t.Fatalf("expected *anthropicmessages.Provider, got %T", provider)
 	}
 }
 
@@ -968,9 +975,10 @@ func TestCreateProviderFromConfig_CodingPlanAnthropic(t *testing.T) {
 			if modelID != wantModelID {
 				t.Errorf("modelID = %q, want %q", modelID, wantModelID)
 			}
-			// alibaba-coding-anthropic uses Anthropic Messages provider
-			// Verify it's the anthropic messages provider by checking interface
-			var _ LLMProvider = provider
+			// alibaba-coding-anthropic uses native Anthropic Messages provider
+			if _, ok := provider.(*anthropicmessages.Provider); !ok {
+				t.Fatalf("expected *anthropicmessages.Provider, got %T", provider)
+			}
 		})
 	}
 }
@@ -1350,6 +1358,7 @@ func TestCreateProviderFromConfig_UserAgent(t *testing.T) {
 			apiKey:   "test-key",
 			response: anthropicResponse,
 			wantUA:   defaultUA,
+			chatOpts: map[string]any{"max_tokens": 1024},
 		},
 		{
 			name:     "anthropic-messages default user agent",

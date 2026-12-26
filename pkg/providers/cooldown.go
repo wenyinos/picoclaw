@@ -1,9 +1,15 @@
 package providers
 
 import (
+	"encoding/json"
 	"math"
+	"os"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/sipeed/picoclaw/pkg/fileutil"
+	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
 const (
@@ -11,21 +17,23 @@ const (
 )
 
 // CooldownTracker manages per-provider cooldown state for the fallback chain.
-// Thread-safe via sync.RWMutex. In-memory only (resets on restart).
+// Thread-safe via sync.RWMutex. Billing cooldown entries are persisted when a
+// store path is configured via NewCooldownTrackerWithStore.
 type CooldownTracker struct {
 	mu            sync.RWMutex
 	entries       map[string]*cooldownEntry
 	failureWindow time.Duration
 	nowFunc       func() time.Time // for testing
+	storePath     string
 }
 
 type cooldownEntry struct {
-	ErrorCount     int
-	FailureCounts  map[FailoverReason]int
-	CooldownEnd    time.Time      // standard cooldown expiry
-	DisabledUntil  time.Time      // billing-specific disable expiry
-	DisabledReason FailoverReason // reason for disable (billing)
-	LastFailure    time.Time
+	ErrorCount     int                    `json:"error_count"`
+	FailureCounts  map[FailoverReason]int `json:"failure_counts,omitempty"`
+	CooldownEnd    time.Time              `json:"cooldown_end,omitempty"`    // standard cooldown expiry
+	DisabledUntil  time.Time              `json:"disabled_until,omitempty"`  // billing-specific disable expiry
+	DisabledReason FailoverReason         `json:"disabled_reason,omitempty"` // reason for disable (billing)
+	LastFailure    time.Time              `json:"last_failure,omitempty"`
 }
 
 // NewCooldownTracker creates a tracker with default 24h failure window.
@@ -37,12 +45,113 @@ func NewCooldownTracker() *CooldownTracker {
 	}
 }
 
+// NewCooldownTrackerWithStore creates a tracker that persists unexpired billing
+// cooldown entries to path. Corrupted or unreadable store files are logged and
+// ignored so startup is never blocked.
+func NewCooldownTrackerWithStore(path string) *CooldownTracker {
+	ct := NewCooldownTracker()
+	ct.storePath = strings.TrimSpace(path)
+	if ct.storePath != "" {
+		ct.loadFromStore()
+	}
+	return ct
+}
+
+func (ct *CooldownTracker) loadFromStore() {
+	data, err := os.ReadFile(ct.storePath)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			logger.WarnCF("providers", "Failed to read cooldown store", map[string]any{
+				"path":  ct.storePath,
+				"error": err.Error(),
+			})
+		}
+		return
+	}
+	if len(strings.TrimSpace(string(data))) == 0 {
+		return
+	}
+
+	var stored map[string]*cooldownEntry
+	if err := json.Unmarshal(data, &stored); err != nil {
+		logger.WarnCF("providers", "Failed to parse cooldown store; starting empty", map[string]any{
+			"path":  ct.storePath,
+			"error": err.Error(),
+		})
+		return
+	}
+
+	now := ct.nowFunc()
+	ct.mu.Lock()
+	defer ct.mu.Unlock()
+	for key, entry := range stored {
+		if entry == nil || entry.DisabledReason != FailoverBilling {
+			continue
+		}
+		if entry.DisabledUntil.IsZero() || !now.Before(entry.DisabledUntil) {
+			continue
+		}
+		if entry.FailureCounts == nil {
+			entry.FailureCounts = make(map[FailoverReason]int)
+		}
+		ct.entries[key] = entry
+	}
+}
+
+// snapshotBillingEntriesLocked returns a JSON-ready snapshot of unexpired
+// billing cooldown entries. Caller must hold ct.mu (read or write).
+func (ct *CooldownTracker) snapshotBillingEntriesLocked(now time.Time) map[string]cooldownEntry {
+	out := make(map[string]cooldownEntry)
+	for key, entry := range ct.entries {
+		if entry == nil || entry.DisabledReason != FailoverBilling {
+			continue
+		}
+		if entry.DisabledUntil.IsZero() || !now.Before(entry.DisabledUntil) {
+			continue
+		}
+		counts := make(map[FailoverReason]int, len(entry.FailureCounts))
+		for k, v := range entry.FailureCounts {
+			counts[k] = v
+		}
+		out[key] = cooldownEntry{
+			ErrorCount:     entry.ErrorCount,
+			FailureCounts:  counts,
+			CooldownEnd:    entry.CooldownEnd,
+			DisabledUntil:  entry.DisabledUntil,
+			DisabledReason: entry.DisabledReason,
+			LastFailure:    entry.LastFailure,
+		}
+	}
+	return out
+}
+
+func (ct *CooldownTracker) persistSnapshot(snapshot map[string]cooldownEntry) {
+	if ct.storePath == "" {
+		return
+	}
+	data, err := json.MarshalIndent(snapshot, "", "  ")
+	if err != nil {
+		logger.WarnCF("providers", "Failed to marshal cooldown store", map[string]any{
+			"path":  ct.storePath,
+			"error": err.Error(),
+		})
+		return
+	}
+	if err := fileutil.WriteFileAtomic(ct.storePath, data, 0o600); err != nil {
+		logger.WarnCF("providers", "Failed to persist cooldown store", map[string]any{
+			"path":  ct.storePath,
+			"error": err.Error(),
+		})
+	}
+}
+
 // MarkFailure records a failure for a provider and sets appropriate cooldown.
 // Resets error counts if last failure was more than failureWindow ago.
 func (ct *CooldownTracker) MarkFailure(provider string, reason FailoverReason) {
-	ct.mu.Lock()
-	defer ct.mu.Unlock()
+	var snapshot map[string]cooldownEntry
+	shouldPersist := false
 
+	ct.mu.Lock()
 	now := ct.nowFunc()
 	entry := ct.getOrCreate(provider)
 
@@ -60,26 +169,47 @@ func (ct *CooldownTracker) MarkFailure(provider string, reason FailoverReason) {
 		billingCount := entry.FailureCounts[FailoverBilling]
 		entry.DisabledUntil = now.Add(calculateBillingCooldown(billingCount))
 		entry.DisabledReason = FailoverBilling
+		if ct.storePath != "" {
+			snapshot = ct.snapshotBillingEntriesLocked(now)
+			shouldPersist = true
+		}
 	} else {
 		entry.CooldownEnd = now.Add(calculateStandardCooldown(entry.ErrorCount))
+	}
+	ct.mu.Unlock()
+
+	if shouldPersist {
+		ct.persistSnapshot(snapshot)
 	}
 }
 
 // MarkSuccess resets all counters and cooldowns for a provider.
 func (ct *CooldownTracker) MarkSuccess(provider string) {
-	ct.mu.Lock()
-	defer ct.mu.Unlock()
+	var snapshot map[string]cooldownEntry
+	shouldPersist := false
 
+	ct.mu.Lock()
 	entry := ct.entries[provider]
 	if entry == nil {
+		ct.mu.Unlock()
 		return
 	}
 
+	hadBilling := entry.DisabledReason == FailoverBilling && !entry.DisabledUntil.IsZero()
 	entry.ErrorCount = 0
 	entry.FailureCounts = make(map[FailoverReason]int)
 	entry.CooldownEnd = time.Time{}
 	entry.DisabledUntil = time.Time{}
 	entry.DisabledReason = ""
+	if hadBilling && ct.storePath != "" {
+		snapshot = ct.snapshotBillingEntriesLocked(ct.nowFunc())
+		shouldPersist = true
+	}
+	ct.mu.Unlock()
+
+	if shouldPersist {
+		ct.persistSnapshot(snapshot)
+	}
 }
 
 // IsAvailable returns true if the provider is not in cooldown or disabled.

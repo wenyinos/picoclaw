@@ -15,7 +15,6 @@ import (
 	anthropicmessages "github.com/sipeed/picoclaw/pkg/providers/anthropic_messages"
 	"github.com/sipeed/picoclaw/pkg/providers/azure"
 	"github.com/sipeed/picoclaw/pkg/providers/bedrock"
-	"github.com/sipeed/picoclaw/pkg/providers/common"
 )
 
 // ExtractProtocol extracts the effective protocol and model identifier from a
@@ -238,40 +237,26 @@ func CreateProviderFromConfig(cfg *config.ModelConfig) (LLMProvider, string, err
 		provider.SetProviderName(protocol)
 		return finalizeProviderFromConfig(provider, modelID, cfg)
 
-	case "anthropic":
-		apiBase := common.NormalizeBaseURL(cfg.APIBase, "https://api.anthropic.com/v1", true)
-		if cfg.APIKey() == "" {
-			return nil, "", fmt.Errorf("api_key is required for anthropic protocol (model: %s)", cfg.Model)
-		}
-		provider := NewHTTPProviderWithMaxTokensFieldAndRequestTimeout(
-			cfg.APIKey(),
-			apiBase,
-			cfg.Proxy,
-			cfg.MaxTokensField,
-			userAgent,
-			cfg.RequestTimeout,
-			cfg.ExtraBody,
-			cfg.CustomHeaders,
-		)
-		provider.SetProviderName(protocol)
-		return finalizeProviderFromConfig(provider, modelID, cfg)
-
-	case "anthropic-messages":
+	case "anthropic", "anthropic-messages":
 		// Anthropic Messages API with native format (HTTP-based, no SDK)
 		apiBase := cfg.APIBase
 		if apiBase == "" {
 			apiBase = "https://api.anthropic.com/v1"
 		}
 		if cfg.APIKey() == "" {
-			return nil, "", fmt.Errorf("api_key is required for anthropic-messages protocol (model: %s)", cfg.Model)
+			return nil, "", fmt.Errorf("api_key is required for %s protocol (model: %s)", protocol, cfg.Model)
 		}
-		return finalizeProviderFromConfig(anthropicmessages.NewProviderWithOptions(
-			cfg.APIKey(),
-			apiBase,
-			cfg.Proxy,
-			userAgent,
-			cfg.RequestTimeout,
-			cfg.CustomHeaders,
+		return finalizeProviderFromConfig(anthropicmessages.NewProviderWithConfig(
+			anthropicmessages.ProviderOptions{
+				APIKey:             cfg.APIKey(),
+				APIBase:            apiBase,
+				Proxy:              cfg.Proxy,
+				UserAgent:          userAgent,
+				TimeoutSeconds:     cfg.RequestTimeout,
+				CustomHeaders:      cfg.CustomHeaders,
+				ExtraBody:          cfg.ExtraBody,
+				DisablePromptCache: false,
+			},
 		), modelID, cfg)
 
 	case "alibaba-coding-anthropic":
@@ -283,13 +268,17 @@ func CreateProviderFromConfig(cfg *config.ModelConfig) (LLMProvider, string, err
 		if cfg.APIKey() == "" {
 			return nil, "", fmt.Errorf("api_key is required for %q protocol (model: %s)", protocol, cfg.Model)
 		}
-		return finalizeProviderFromConfig(anthropicmessages.NewProviderWithOptions(
-			cfg.APIKey(),
-			apiBase,
-			cfg.Proxy,
-			userAgent,
-			cfg.RequestTimeout,
-			cfg.CustomHeaders,
+		return finalizeProviderFromConfig(anthropicmessages.NewProviderWithConfig(
+			anthropicmessages.ProviderOptions{
+				APIKey:             cfg.APIKey(),
+				APIBase:            apiBase,
+				Proxy:              cfg.Proxy,
+				UserAgent:          userAgent,
+				TimeoutSeconds:     cfg.RequestTimeout,
+				CustomHeaders:      cfg.CustomHeaders,
+				ExtraBody:          cfg.ExtraBody,
+				DisablePromptCache: true,
+			},
 		), modelID, cfg)
 
 	case "claude-cli":

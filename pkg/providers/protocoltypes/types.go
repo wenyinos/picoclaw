@@ -64,7 +64,8 @@ type UsageInfo struct {
 // UsageTokensDetails carries provider-side prompt cache accounting so callers
 // can verify whether prefix caching actually reduced billed input tokens.
 type UsageTokensDetails struct {
-	CachedTokens int `json:"cached_tokens,omitempty"`
+	CachedTokens        int `json:"cached_tokens,omitempty"`
+	CacheCreationTokens int `json:"cache_creation_tokens,omitempty"`
 }
 
 // CachedPromptTokens returns the cached input token count reported by the

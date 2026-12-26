@@ -931,3 +931,31 @@ func TestGeminiProvider_ChatAllowsMissingAPIKeyForCustomAPIBase(t *testing.T) {
 		t.Fatalf("Content = %q, want %q", resp.Content, "ok")
 	}
 }
+
+func TestGeminiProvider_CachedContentTokenCount(t *testing.T) {
+	resp := &geminiGenerateContentResponse{}
+	resp.UsageMetadata.PromptTokenCount = 100
+	resp.UsageMetadata.CandidatesTokenCount = 20
+	resp.UsageMetadata.TotalTokenCount = 120
+	resp.UsageMetadata.CachedContentTokenCount = 60
+
+	parsed := parseGeminiResponse(resp)
+	if parsed.Usage == nil || parsed.Usage.PromptTokensDetails == nil {
+		t.Fatalf("Usage/PromptTokensDetails is nil: %#v", parsed.Usage)
+	}
+	if parsed.Usage.PromptTokensDetails.CachedTokens != 60 {
+		t.Fatalf("CachedTokens = %d, want 60", parsed.Usage.PromptTokensDetails.CachedTokens)
+	}
+
+	sse := "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"ok\"}]},\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":50,\"candidatesTokenCount\":10,\"totalTokenCount\":60,\"cachedContentTokenCount\":25}}\n\ndata: [DONE]\n\n"
+	streamResp, err := parseGeminiStreamResponse(t.Context(), strings.NewReader(sse), nil)
+	if err != nil {
+		t.Fatalf("parseGeminiStreamResponse() error = %v", err)
+	}
+	if streamResp.Usage == nil || streamResp.Usage.PromptTokensDetails == nil {
+		t.Fatalf("stream Usage/PromptTokensDetails is nil: %#v", streamResp.Usage)
+	}
+	if streamResp.Usage.PromptTokensDetails.CachedTokens != 25 {
+		t.Fatalf("stream CachedTokens = %d, want 25", streamResp.Usage.PromptTokensDetails.CachedTokens)
+	}
+}

@@ -38,14 +38,28 @@ const (
 	maxResponseBodyBytes  = 32 << 20
 )
 
+// ProviderOptions configures an Anthropic Messages API provider.
+type ProviderOptions struct {
+	APIKey             string
+	APIBase            string
+	Proxy              string
+	UserAgent          string
+	TimeoutSeconds     int
+	CustomHeaders      map[string]string
+	ExtraBody          map[string]any
+	DisablePromptCache bool
+}
+
 // Provider implements Anthropic Messages API via HTTP (without SDK).
 // It supports custom endpoints that use Anthropic's native message format.
 type Provider struct {
-	apiKey        string
-	apiBase       string
-	httpClient    *http.Client
-	userAgent     string
-	customHeaders map[string]string
+	apiKey             string
+	apiBase            string
+	httpClient         *http.Client
+	userAgent          string
+	customHeaders      map[string]string
+	extraBody          map[string]any
+	disablePromptCache bool
 }
 
 // NewProvider creates a new Anthropic Messages API provider.
@@ -65,26 +79,41 @@ func NewProviderWithOptions(
 	timeoutSeconds int,
 	customHeaders map[string]string,
 ) *Provider {
-	baseURL := common.NormalizeBaseURL(apiBase, defaultBaseURL, true)
+	return NewProviderWithConfig(ProviderOptions{
+		APIKey:         apiKey,
+		APIBase:        apiBase,
+		Proxy:          proxy,
+		UserAgent:      userAgent,
+		TimeoutSeconds: timeoutSeconds,
+		CustomHeaders:  customHeaders,
+	})
+}
+
+// NewProviderWithConfig creates an Anthropic Messages API provider using the
+// provided ProviderOptions while reusing the shared HTTP transport pool.
+func NewProviderWithConfig(opts ProviderOptions) *Provider {
+	baseURL := common.NormalizeBaseURL(opts.APIBase, defaultBaseURL, true)
 	timeout := defaultRequestTimeout
-	if timeoutSeconds > 0 {
-		timeout = time.Duration(timeoutSeconds) * time.Second
+	if opts.TimeoutSeconds > 0 {
+		timeout = time.Duration(opts.TimeoutSeconds) * time.Second
 	}
 
 	httpClient := &http.Client{
 		Timeout:       timeout,
 		CheckRedirect: common.NewOriginBoundCheckRedirectForBase(baseURL),
 	}
-	if _, ok := http.DefaultTransport.(*http.Transport); ok || strings.TrimSpace(proxy) != "" {
-		httpClient.Transport = common.SharedHTTPTransport(proxy)
+	if _, ok := http.DefaultTransport.(*http.Transport); ok || strings.TrimSpace(opts.Proxy) != "" {
+		httpClient.Transport = common.SharedHTTPTransport(opts.Proxy)
 	}
 
 	return &Provider{
-		apiKey:        apiKey,
-		apiBase:       baseURL,
-		userAgent:     userAgent,
-		customHeaders: maps.Clone(customHeaders),
-		httpClient:    httpClient,
+		apiKey:             opts.APIKey,
+		apiBase:            baseURL,
+		userAgent:          opts.UserAgent,
+		customHeaders:      maps.Clone(opts.CustomHeaders),
+		extraBody:          maps.Clone(opts.ExtraBody),
+		disablePromptCache: opts.DisablePromptCache,
+		httpClient:         httpClient,
 	}
 }
 
@@ -101,43 +130,16 @@ func (p *Provider) Chat(
 	}
 
 	// Build request body
-	requestBody, err := buildRequestBody(messages, tools, model, options)
+	requestBody, err := buildRequestBodyWithConfig(
+		messages, tools, model, options, p.extraBody, p.disablePromptCache,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("building request body: %w", err)
 	}
 
-	// Serialize to JSON
-	jsonBody, err := json.Marshal(requestBody)
+	req, err := p.buildHTTPRequest(ctx, requestBody, options, false)
 	if err != nil {
-		return nil, fmt.Errorf("serializing request body: %w", err)
-	}
-
-	// Build request URL
-	endpointURL, err := url.JoinPath(p.apiBase, "messages")
-	if err != nil {
-		return nil, fmt.Errorf("building endpoint URL: %w", err)
-	}
-
-	// Create HTTP request
-	req, err := http.NewRequestWithContext(ctx, "POST", endpointURL, bytes.NewReader(jsonBody))
-	if err != nil {
-		return nil, fmt.Errorf("creating HTTP request: %w", err)
-	}
-
-	// Set headers
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-API-Key", p.apiKey) //nolint:canonicalheader // Anthropic API requires exact header name
-	req.Header.Set("Anthropic-Version", defaultAPIVersion)
-	if p.userAgent != "" {
-		req.Header.Set("User-Agent", p.userAgent)
-	}
-	sessionKey := common.ResolveSessionKey(options)
-	for k, v := range p.customHeaders {
-		if strings.TrimSpace(k) == "" {
-			continue
-		}
-		v = strings.ReplaceAll(v, common.SessionKeyPlaceholder, sessionKey)
-		req.Header.Set(k, v)
+		return nil, err
 	}
 
 	// Execute request
@@ -156,28 +158,76 @@ func (p *Provider) Chat(
 		return nil, fmt.Errorf("response body exceeds %d byte limit", maxResponseBodyBytes)
 	}
 
-	// Check for HTTP errors with detailed messages
-	switch resp.StatusCode {
-	case http.StatusUnauthorized:
-		return nil, fmt.Errorf("authentication failed (401): check your API key")
-	case http.StatusTooManyRequests:
-		return nil, fmt.Errorf("rate limited (429): %s", string(body))
-	case http.StatusBadRequest:
-		return nil, fmt.Errorf("bad request (400): %s", string(body))
-	case http.StatusNotFound:
-		return nil, fmt.Errorf("endpoint not found (404): %s", string(body))
-	case http.StatusInternalServerError:
-		return nil, fmt.Errorf("internal server error (500): %s", string(body))
-	case http.StatusServiceUnavailable:
-		return nil, fmt.Errorf("service unavailable (503): %s", string(body))
-	default:
-		if resp.StatusCode != http.StatusOK {
-			return nil, fmt.Errorf("API request failed with status %d: %s", resp.StatusCode, string(body))
-		}
+	if err := checkHTTPStatus(resp.StatusCode, body); err != nil {
+		return nil, err
 	}
 
 	// Parse response
 	return parseResponseBody(body)
+}
+
+func (p *Provider) buildHTTPRequest(
+	ctx context.Context,
+	requestBody map[string]any,
+	options map[string]any,
+	stream bool,
+) (*http.Request, error) {
+	jsonBody, err := json.Marshal(requestBody)
+	if err != nil {
+		return nil, fmt.Errorf("serializing request body: %w", err)
+	}
+
+	endpointURL, err := url.JoinPath(p.apiBase, "messages")
+	if err != nil {
+		return nil, fmt.Errorf("building endpoint URL: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpointURL, bytes.NewReader(jsonBody))
+	if err != nil {
+		return nil, fmt.Errorf("creating HTTP request: %w", err)
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-API-Key", p.apiKey) //nolint:canonicalheader // Anthropic API requires exact header name
+	req.Header.Set("Anthropic-Version", defaultAPIVersion)
+	if stream {
+		req.Header.Set("Accept", "text/event-stream")
+	}
+	if p.userAgent != "" {
+		req.Header.Set("User-Agent", p.userAgent)
+	}
+	sessionKey := common.ResolveSessionKey(options)
+	for k, v := range p.customHeaders {
+		if strings.TrimSpace(k) == "" {
+			continue
+		}
+		v = strings.ReplaceAll(v, common.SessionKeyPlaceholder, sessionKey)
+		req.Header.Set(k, v)
+	}
+
+	return req, nil
+}
+
+func checkHTTPStatus(statusCode int, body []byte) error {
+	switch statusCode {
+	case http.StatusUnauthorized:
+		return fmt.Errorf("authentication failed (401): check your API key")
+	case http.StatusTooManyRequests:
+		return fmt.Errorf("rate limited (429): %s", string(body))
+	case http.StatusBadRequest:
+		return fmt.Errorf("bad request (400): %s", string(body))
+	case http.StatusNotFound:
+		return fmt.Errorf("endpoint not found (404): %s", string(body))
+	case http.StatusInternalServerError:
+		return fmt.Errorf("internal server error (500): %s", string(body))
+	case http.StatusServiceUnavailable:
+		return fmt.Errorf("service unavailable (503): %s", string(body))
+	default:
+		if statusCode != http.StatusOK {
+			return fmt.Errorf("API request failed with status %d: %s", statusCode, string(body))
+		}
+		return nil
+	}
 }
 
 // GetDefaultModel returns the default model for this provider.
@@ -191,6 +241,17 @@ func buildRequestBody(
 	tools []ToolDefinition,
 	model string,
 	options map[string]any,
+) (map[string]any, error) {
+	return buildRequestBodyWithConfig(messages, tools, model, options, nil, false)
+}
+
+func buildRequestBodyWithConfig(
+	messages []Message,
+	tools []ToolDefinition,
+	model string,
+	options map[string]any,
+	extraBody map[string]any,
+	disablePromptCache bool,
 ) (map[string]any, error) {
 	// max_tokens is required and guaranteed by agent loop
 	maxTokens, ok := common.AsInt(options["max_tokens"])
@@ -209,18 +270,69 @@ func buildRequestBody(
 		result["temperature"] = temp
 	}
 
+	if thinking := buildThinkingConfig(options["thinking_level"], maxTokens); thinking != nil {
+		result["thinking"] = thinking
+	}
+
 	// Process messages
 	var systemPrompt string
+	var systemBlocks []map[string]any
+	hasSystemParts := false
 	var apiMessages []any
 
 	for _, msg := range messages {
 		switch msg.Role {
 		case "system":
-			// Accumulate system messages
-			if systemPrompt != "" {
-				systemPrompt += "\n\n" + msg.Content
-			} else {
-				systemPrompt = msg.Content
+			if len(msg.SystemParts) > 0 && !disablePromptCache {
+				hasSystemParts = true
+				for _, part := range msg.SystemParts {
+					if part.Text == "" {
+						continue
+					}
+					partType := part.Type
+					if strings.TrimSpace(partType) == "" {
+						partType = "text"
+					}
+					block := map[string]any{
+						"type": partType,
+						"text": part.Text,
+					}
+					if part.CacheControl != nil && strings.TrimSpace(part.CacheControl.Type) != "" {
+						block["cache_control"] = map[string]any{
+							"type": part.CacheControl.Type,
+						}
+					}
+					systemBlocks = append(systemBlocks, block)
+				}
+			} else if msg.Content != "" {
+				if hasSystemParts {
+					systemBlocks = append(systemBlocks, map[string]any{
+						"type": "text",
+						"text": msg.Content,
+					})
+				} else if systemPrompt != "" {
+					systemPrompt += "\n\n" + msg.Content
+				} else {
+					systemPrompt = msg.Content
+				}
+			} else if len(msg.SystemParts) > 0 && disablePromptCache {
+				var joined strings.Builder
+				for _, part := range msg.SystemParts {
+					if part.Text == "" {
+						continue
+					}
+					if joined.Len() > 0 {
+						joined.WriteString("\n\n")
+					}
+					joined.WriteString(part.Text)
+				}
+				if text := joined.String(); text != "" {
+					if systemPrompt != "" {
+						systemPrompt += "\n\n" + text
+					} else {
+						systemPrompt = text
+					}
+				}
 			}
 
 		case "user":
@@ -231,17 +343,18 @@ func buildRequestBody(
 					"tool_use_id": msg.ToolCallID,
 					"content":     msg.Content,
 				}
-				if len(apiMessages) > 0 {
-					if prev, ok := apiMessages[len(apiMessages)-1].(map[string]any); ok && prev["role"] == "user" {
-						if content, ok := prev["content"].([]map[string]any); ok {
-							prev["content"] = append(content, toolResultBlock)
-							continue
-						}
-					}
+				if mergeToolResultIntoPrevious(apiMessages, toolResultBlock) {
+					continue
 				}
 				apiMessages = append(apiMessages, map[string]any{
 					"role":    "user",
 					"content": []map[string]any{toolResultBlock},
+				})
+			} else if len(msg.Media) > 0 {
+				content := buildUserMediaContent(msg.Content, msg.Media)
+				apiMessages = append(apiMessages, map[string]any{
+					"role":    "user",
+					"content": content,
 				})
 			} else {
 				// Regular user message
@@ -309,13 +422,8 @@ func buildRequestBody(
 				"tool_use_id": msg.ToolCallID,
 				"content":     msg.Content,
 			}
-			if len(apiMessages) > 0 {
-				if prev, ok := apiMessages[len(apiMessages)-1].(map[string]any); ok && prev["role"] == "user" {
-					if content, ok := prev["content"].([]map[string]any); ok {
-						prev["content"] = append(content, toolResultBlock)
-						continue
-					}
-				}
+			if mergeToolResultIntoPrevious(apiMessages, toolResultBlock) {
+				continue
 			}
 			apiMessages = append(apiMessages, map[string]any{
 				"role":    "user",
@@ -327,7 +435,13 @@ func buildRequestBody(
 	result["messages"] = apiMessages
 
 	// Set system prompt if present
-	if systemPrompt != "" {
+	if hasSystemParts && len(systemBlocks) > 0 {
+		if systemPrompt != "" {
+			prefix := map[string]any{"type": "text", "text": systemPrompt}
+			systemBlocks = append([]map[string]any{prefix}, systemBlocks...)
+		}
+		result["system"] = systemBlocks
+	} else if systemPrompt != "" {
 		result["system"] = systemPrompt
 	}
 
@@ -336,7 +450,138 @@ func buildRequestBody(
 		result["tools"] = buildTools(tools)
 	}
 
+	// Merge extraBody without overriding core request keys.
+	for k, v := range extraBody {
+		switch k {
+		case "model", "messages", "stream":
+			continue
+		default:
+			result[k] = v
+		}
+	}
+
 	return result, nil
+}
+
+func mergeToolResultIntoPrevious(apiMessages []any, toolResultBlock map[string]any) bool {
+	if len(apiMessages) == 0 {
+		return false
+	}
+	prev, ok := apiMessages[len(apiMessages)-1].(map[string]any)
+	if !ok || prev["role"] != "user" {
+		return false
+	}
+	switch content := prev["content"].(type) {
+	case []map[string]any:
+		prev["content"] = append(content, toolResultBlock)
+		return true
+	case []any:
+		prev["content"] = append(content, toolResultBlock)
+		return true
+	default:
+		return false
+	}
+}
+
+func buildUserMediaContent(text string, media []string) any {
+	blocks := make([]any, 0, len(media)+1)
+	for _, raw := range media {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			continue
+		}
+		if mediaType, data, ok := parseBase64ImageDataURL(trimmed); ok {
+			blocks = append(blocks, map[string]any{
+				"type": "image",
+				"source": map[string]any{
+					"type":       "base64",
+					"media_type": mediaType,
+					"data":       data,
+				},
+			})
+			continue
+		}
+		if strings.HasPrefix(trimmed, "https://") || strings.HasPrefix(trimmed, "http://") {
+			blocks = append(blocks, map[string]any{
+				"type": "image",
+				"source": map[string]any{
+					"type": "url",
+					"url":  trimmed,
+				},
+			})
+		}
+	}
+	if len(blocks) == 0 {
+		return text
+	}
+	if text != "" {
+		blocks = append(blocks, map[string]any{
+			"type": "text",
+			"text": text,
+		})
+	}
+	return blocks
+}
+
+func parseBase64ImageDataURL(mediaURL string) (mediaType string, data string, ok bool) {
+	if !strings.HasPrefix(mediaURL, "data:") {
+		return "", "", false
+	}
+	payload := strings.TrimPrefix(mediaURL, "data:")
+	header, data, found := strings.Cut(payload, ",")
+	if !found {
+		return "", "", false
+	}
+	mediaType, params, _ := strings.Cut(header, ";")
+	mediaType = strings.ToLower(strings.TrimSpace(mediaType))
+	data = strings.TrimSpace(data)
+	if !strings.HasPrefix(mediaType, "image/") || data == "" {
+		return "", "", false
+	}
+	if !strings.Contains(strings.ToLower(params), "base64") {
+		return "", "", false
+	}
+	return mediaType, data, true
+}
+
+func buildThinkingConfig(raw any, maxTokens int) map[string]any {
+	level, ok := raw.(string)
+	if !ok {
+		return nil
+	}
+	level = strings.ToLower(strings.TrimSpace(level))
+	if level == "" || level == "off" || level == "minimal" {
+		return nil
+	}
+	if level == "adaptive" {
+		return map[string]any{"type": "adaptive"}
+	}
+	var budget int
+	switch level {
+	case "low":
+		budget = 1024
+	case "medium":
+		budget = 4096
+	case "high":
+		budget = 8192
+	case "xhigh":
+		budget = 16384
+	default:
+		return nil
+	}
+	if maxTokens <= 1024 {
+		return nil
+	}
+	if budget >= maxTokens {
+		budget = maxTokens - 1
+	}
+	if budget < 1024 {
+		return nil
+	}
+	return map[string]any{
+		"type":          "enabled",
+		"budget_tokens": budget,
+	}
 }
 
 // buildTools converts tool definitions to Anthropic format.
@@ -353,6 +598,36 @@ func buildTools(tools []ToolDefinition) []any {
 	return result
 }
 
+func buildUsageInfo(usage usageInfo) *UsageInfo {
+	promptTokens := int(usage.InputTokens + usage.CacheCreationInputTokens + usage.CacheReadInputTokens)
+	completionTokens := int(usage.OutputTokens)
+	info := &UsageInfo{
+		PromptTokens:     promptTokens,
+		CompletionTokens: completionTokens,
+		TotalTokens:      promptTokens + completionTokens,
+	}
+	if usage.CacheReadInputTokens > 0 || usage.CacheCreationInputTokens > 0 {
+		info.PromptTokensDetails = &protocoltypes.UsageTokensDetails{
+			CachedTokens:        int(usage.CacheReadInputTokens),
+			CacheCreationTokens: int(usage.CacheCreationInputTokens),
+		}
+	}
+	return info
+}
+
+func mapStopReason(stopReason string) string {
+	switch stopReason {
+	case "tool_use":
+		return "tool_calls"
+	case "max_tokens":
+		return "length"
+	case "end_turn", "stop_sequence":
+		return "stop"
+	default:
+		return "stop"
+	}
+}
+
 // parseResponseBody parses Anthropic Messages API response.
 func parseResponseBody(body []byte) (*LLMResponse, error) {
 	var resp anthropicMessageResponse
@@ -362,12 +637,15 @@ func parseResponseBody(body []byte) (*LLMResponse, error) {
 
 	// Extract content and tool calls
 	var content strings.Builder
+	var reasoning strings.Builder
 	toolCalls := make([]ToolCall, 0) // Initialize as empty slice (not nil) for consistent JSON serialization
 
 	for _, block := range resp.Content {
 		switch block.Type {
 		case "text":
 			content.WriteString(block.Text)
+		case "thinking":
+			reasoning.WriteString(block.Thinking)
 		case "tool_use":
 			argsJSON, _ := json.Marshal(block.Input)
 			toolCalls = append(toolCalls, ToolCall{
@@ -382,28 +660,12 @@ func parseResponseBody(body []byte) (*LLMResponse, error) {
 		}
 	}
 
-	// Map stop_reason
-	finishReason := "stop"
-	switch resp.StopReason {
-	case "tool_use":
-		finishReason = "tool_calls"
-	case "max_tokens":
-		finishReason = "length"
-	case "end_turn":
-		finishReason = "stop"
-	case "stop_sequence":
-		finishReason = "stop"
-	}
-
 	return &LLMResponse{
-		Content:      content.String(),
-		ToolCalls:    toolCalls,
-		FinishReason: finishReason,
-		Usage: &UsageInfo{
-			PromptTokens:     int(resp.Usage.InputTokens),
-			CompletionTokens: int(resp.Usage.OutputTokens),
-			TotalTokens:      int(resp.Usage.InputTokens + resp.Usage.OutputTokens),
-		},
+		Content:          content.String(),
+		ReasoningContent: reasoning.String(),
+		ToolCalls:        toolCalls,
+		FinishReason:     mapStopReason(resp.StopReason),
+		Usage:            buildUsageInfo(resp.Usage),
 	}, nil
 }
 
@@ -420,14 +682,17 @@ type anthropicMessageResponse struct {
 }
 
 type contentBlock struct {
-	Type  string         `json:"type"`
-	Text  string         `json:"text,omitempty"`
-	ID    string         `json:"id,omitempty"`
-	Name  string         `json:"name,omitempty"`
-	Input map[string]any `json:"input,omitempty"`
+	Type     string         `json:"type"`
+	Text     string         `json:"text,omitempty"`
+	Thinking string         `json:"thinking,omitempty"`
+	ID       string         `json:"id,omitempty"`
+	Name     string         `json:"name,omitempty"`
+	Input    map[string]any `json:"input,omitempty"`
 }
 
 type usageInfo struct {
-	InputTokens  int64 `json:"input_tokens"`
-	OutputTokens int64 `json:"output_tokens"`
+	InputTokens              int64 `json:"input_tokens"`
+	OutputTokens             int64 `json:"output_tokens"`
+	CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
+	CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
 }

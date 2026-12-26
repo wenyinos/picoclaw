@@ -486,6 +486,11 @@ func parseGeminiResponse(resp *geminiGenerateContentResponse) *LLMResponse {
 			CompletionTokens: resp.UsageMetadata.CandidatesTokenCount,
 			TotalTokens:      resp.UsageMetadata.TotalTokenCount,
 		}
+		if resp.UsageMetadata.CachedContentTokenCount > 0 {
+			usage.PromptTokensDetails = &protocoltypes.UsageTokensDetails{
+				CachedTokens: resp.UsageMetadata.CachedContentTokenCount,
+			}
+		}
 	}
 
 	return &LLMResponse{
@@ -592,6 +597,11 @@ func parseGeminiStreamResponse(
 				PromptTokens:     chunk.UsageMetadata.PromptTokenCount,
 				CompletionTokens: chunk.UsageMetadata.CandidatesTokenCount,
 				TotalTokens:      chunk.UsageMetadata.TotalTokenCount,
+			}
+			if chunk.UsageMetadata.CachedContentTokenCount > 0 {
+				usage.PromptTokensDetails = &protocoltypes.UsageTokensDetails{
+					CachedTokens: chunk.UsageMetadata.CachedContentTokenCount,
+				}
 			}
 		}
 	}
@@ -822,9 +832,10 @@ type geminiGenerateContentResponse struct {
 		FinishReason string `json:"finishReason"`
 	} `json:"candidates"`
 	UsageMetadata struct {
-		PromptTokenCount     int `json:"promptTokenCount"`
-		CandidatesTokenCount int `json:"candidatesTokenCount"`
-		TotalTokenCount      int `json:"totalTokenCount"`
+		PromptTokenCount        int `json:"promptTokenCount"`
+		CandidatesTokenCount    int `json:"candidatesTokenCount"`
+		TotalTokenCount         int `json:"totalTokenCount"`
+		CachedContentTokenCount int `json:"cachedContentTokenCount"`
 	} `json:"usageMetadata"`
 }
 

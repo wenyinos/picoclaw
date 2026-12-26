@@ -77,6 +77,47 @@ func NewFallbackChain(cooldown *CooldownTracker, rl *RateLimiterRegistry) *Fallb
 	return &FallbackChain{cooldown: cooldown, rl: rl}
 }
 
+// Cooldown returns the underlying CooldownTracker, or nil if unset.
+func (fc *FallbackChain) Cooldown() *CooldownTracker {
+	if fc == nil {
+		return nil
+	}
+	return fc.cooldown
+}
+
+// IsCandidateAvailable reports whether candidate is not currently in cooldown.
+func (fc *FallbackChain) IsCandidateAvailable(candidate FallbackCandidate) bool {
+	if fc == nil || fc.cooldown == nil {
+		return true
+	}
+	return fc.cooldown.IsAvailable(candidate.StableKey())
+}
+
+// MarkCandidateFailure classifies err for candidate and records a cooldown
+// entry when the error is retriable. Non-fallback errors and unclassified
+// errors do not poison cooldown state.
+func (fc *FallbackChain) MarkCandidateFailure(candidate FallbackCandidate, err error) *FailoverError {
+	if fc == nil || fc.cooldown == nil || err == nil || isNonFallbackError(err) {
+		return nil
+	}
+	failErr := ClassifyError(err, candidate.Provider, candidate.Model)
+	if failErr == nil {
+		return nil
+	}
+	if failErr.IsRetriable() {
+		fc.cooldown.MarkFailure(candidate.StableKey(), failErr.Reason)
+	}
+	return failErr
+}
+
+// MarkCandidateSuccess clears failure counters and cooldowns for candidate.
+func (fc *FallbackChain) MarkCandidateSuccess(candidate FallbackCandidate) {
+	if fc == nil || fc.cooldown == nil {
+		return
+	}
+	fc.cooldown.MarkSuccess(candidate.StableKey())
+}
+
 // ResolveCandidates parses model config into a deduplicated candidate list.
 func ResolveCandidates(cfg ModelConfig, defaultProvider string) []FallbackCandidate {
 	return ResolveCandidatesWithLookup(cfg, defaultProvider, nil)

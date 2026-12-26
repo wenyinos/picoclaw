@@ -794,6 +794,41 @@ func TestExecuteCandidate_NonFallbackErrorAbortsImmediately(t *testing.T) {
 	}
 }
 
+func TestFallback_CandidateCooldownHelpers(t *testing.T) {
+	ct := NewCooldownTracker()
+	fc := NewFallbackChain(ct, nil)
+	if fc.Cooldown() != ct {
+		t.Fatal("Cooldown() did not return underlying tracker")
+	}
+
+	candidate := FallbackCandidate{Provider: "openai", Model: "gpt-4o"}
+	if !fc.IsCandidateAvailable(candidate) {
+		t.Fatal("new candidate should be available")
+	}
+
+	// Non-fallback error must not poison cooldown.
+	if fe := fc.MarkCandidateFailure(candidate, testNonFallbackError{sentinel: errors.New("denied")}); fe != nil {
+		t.Fatalf("expected nil FailoverError for NonFallbackError, got %v", fe)
+	}
+	if !fc.IsCandidateAvailable(candidate) {
+		t.Fatal("NonFallbackError must not put candidate in cooldown")
+	}
+
+	// Retriable error puts candidate in cooldown.
+	fe := fc.MarkCandidateFailure(candidate, errors.New("rate limit exceeded"))
+	if fe == nil || fe.Reason != FailoverRateLimit {
+		t.Fatalf("MarkCandidateFailure() = %#v, want rate_limit FailoverError", fe)
+	}
+	if fc.IsCandidateAvailable(candidate) {
+		t.Fatal("candidate should be in cooldown after retriable failure")
+	}
+
+	fc.MarkCandidateSuccess(candidate)
+	if !fc.IsCandidateAvailable(candidate) {
+		t.Fatal("candidate should be available after MarkCandidateSuccess")
+	}
+}
+
 func TestFallbackExhaustedError_Unwrap(t *testing.T) {
 	errA := errors.New("err-a")
 	errB := errors.New("err-b")

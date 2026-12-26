@@ -1053,6 +1053,42 @@ func TestConfiguredStreamingToolCallsUseCompleteStreamResponse(t *testing.T) {
 	}
 }
 
+func TestConfiguredStreaming_PreVisibleFailureMarksCooldownAndSkipsOnNextAttempt(t *testing.T) {
+	cfg := newConfiguredStreamingTestConfig(t, true, true, []string{"fallback-model"})
+	provider := &configuredStreamingProvider{
+		streamPlan: []configuredStreamingCall{
+			{err: errors.New("rate limit exceeded")},
+		},
+		chatResponse: &providers.LLMResponse{Content: "fallback ok"},
+	}
+	msgBus := bus.NewMessageBus()
+	streamer := &recordingStreamer{}
+	msgBus.SetStreamDelegate(configuredStreamingDelegate{streamer: streamer})
+
+	al := NewAgentLoop(cfg, msgBus, provider)
+	got := runConfiguredStreamingTurn(t, al, "pico")
+	if got != "fallback ok" {
+		t.Fatalf("got = %q, want %q", got, "fallback ok")
+	}
+
+	agent := al.GetRegistry().GetDefaultAgent()
+	primary := agent.Candidates[0]
+	if al.fallback.IsCandidateAvailable(primary) {
+		t.Fatal("primary candidate should be marked in cooldown after pre-visible stream failure")
+	}
+	if len(provider.chatModels) == 0 || provider.chatModels[0] == primary.Model {
+		t.Fatalf("chat fallback should skip cooled primary %q, got chatModels=%v", primary.Model, provider.chatModels)
+	}
+
+	// Second turn while primary is in cooldown must skip streaming completely.
+	streamCallsBefore := provider.streamCalls
+	_ = runConfiguredStreamingTurn(t, al, "pico")
+	if provider.streamCalls != streamCallsBefore {
+		t.Fatalf("streamCalls = %d, want %d (primary in cooldown should skip streaming)",
+			provider.streamCalls, streamCallsBefore)
+	}
+}
+
 func newConfiguredStreamingTestConfig(
 	t *testing.T,
 	channelStreaming bool,

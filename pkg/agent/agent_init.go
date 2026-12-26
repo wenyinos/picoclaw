@@ -34,8 +34,19 @@ func NewAgentLoop(
 ) *AgentLoop {
 	registry := NewAgentRegistry(cfg, provider)
 
-	// Set up shared fallback chain with rate limiting.
-	cooldown := providers.NewCooldownTracker()
+	// Create state manager using default agent's workspace for channel recording
+	defaultAgent := registry.GetDefaultAgent()
+	var stateManager *state.Manager
+	var cooldownPath string
+	if defaultAgent != nil {
+		stateManager = state.NewManager(defaultAgent.Workspace)
+		if defaultAgent.Workspace != "" {
+			cooldownPath = filepath.Join(defaultAgent.Workspace, "state", "provider-cooldown.json")
+		}
+	}
+
+	// Set up shared fallback chain with persisted billing cooldown and rate limiting.
+	cooldown := providers.NewCooldownTrackerWithStore(cooldownPath)
 	rl := providers.NewRateLimiterRegistry()
 	// Register rate limiters for all agents' candidates so that RPM limits
 	// configured in ModelConfig are enforced before each LLM call.
@@ -49,13 +60,6 @@ func NewAgentLoop(
 		}
 	}
 	fallbackChain := providers.NewFallbackChain(cooldown, rl)
-
-	// Create state manager using default agent's workspace for channel recording
-	defaultAgent := registry.GetDefaultAgent()
-	var stateManager *state.Manager
-	if defaultAgent != nil {
-		stateManager = state.NewManager(defaultAgent.Workspace)
-	}
 
 	bridge, err := newEvolutionBridge(registry, cfg, provider)
 	if err != nil {

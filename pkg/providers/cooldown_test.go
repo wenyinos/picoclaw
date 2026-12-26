@@ -1,6 +1,8 @@
 package providers
 
 import (
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -265,5 +267,55 @@ func TestCooldown_MultipleProviders(t *testing.T) {
 	// groq was never touched
 	if !ct.IsAvailable("groq") {
 		t.Error("groq should be available")
+	}
+}
+
+func TestCooldown_BillingPersistenceLifecycle(t *testing.T) {
+	storePath := filepath.Join(t.TempDir(), "cooldown.json")
+	now := time.Now().Truncate(time.Second)
+
+	ct := NewCooldownTrackerWithStore(storePath)
+	ct.nowFunc = func() time.Time { return now }
+
+	// Standard cooldown is not persisted; billing cooldown is persisted.
+	ct.MarkFailure("openai", FailoverRateLimit)
+	ct.MarkFailure("anthropic", FailoverBilling)
+
+	reloaded := NewCooldownTrackerWithStore(storePath)
+	reloaded.nowFunc = func() time.Time { return now }
+	if !reloaded.IsAvailable("openai") {
+		t.Fatal("non-billing cooldown should not be persisted across reloads")
+	}
+	if reloaded.IsAvailable("anthropic") {
+		t.Fatal("billing cooldown should be persisted across reloads")
+	}
+
+	// Expired billing entries are ignored on load.
+	future := now.Add(6 * time.Hour)
+	expired := NewCooldownTracker()
+	expired.storePath = storePath
+	expired.nowFunc = func() time.Time { return future }
+	expired.loadFromStore()
+	if !expired.IsAvailable("anthropic") {
+		t.Fatal("expired billing cooldown should be ignored on load")
+	}
+
+	// MarkSuccess clears persisted billing cooldown.
+	reloaded.MarkSuccess("anthropic")
+	afterSuccess := NewCooldownTrackerWithStore(storePath)
+	afterSuccess.nowFunc = func() time.Time { return now }
+	if !afterSuccess.IsAvailable("anthropic") {
+		t.Fatal("MarkSuccess should clear persisted billing cooldown")
+	}
+}
+
+func TestCooldown_CorruptedStoreIgnored(t *testing.T) {
+	storePath := filepath.Join(t.TempDir(), "cooldown.json")
+	if err := os.WriteFile(storePath, []byte("{not-json"), 0o600); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+	ct := NewCooldownTrackerWithStore(storePath)
+	if !ct.IsAvailable("anthropic") {
+		t.Fatal("corrupted store should not block startup or mark providers unavailable")
 	}
 }
