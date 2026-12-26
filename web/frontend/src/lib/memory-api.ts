@@ -194,6 +194,23 @@ export interface MemoryCluster {
   created_at: number
   updated_at: number
   generation?: number
+  stage_start?: number
+  stage_end?: number
+}
+
+export interface MemoryTimelineItem {
+  kind: "entry" | "milestone" | "cluster"
+  timestamp: number
+  end_timestamp?: number
+  title?: string
+  text?: string
+  realm: string
+  layer?: string
+  audience?: string
+  domain_id: string
+  entry_id?: string
+  cluster_id?: string
+  evidence_count: number
 }
 
 export interface MemoryCommitment {
@@ -752,6 +769,46 @@ export const memoryApi = {
     }),
   clusters: (signal?: AbortSignal) =>
     request<{ clusters: MemoryCluster[] }>("/api/memory/clusters", { signal }),
+  suggestClusters: (domainId?: string, minMembers?: number) =>
+    request<{ clusters: MemoryCluster[] }>("/api/memory/clusters/suggest", {
+      method: "POST",
+      body: JSON.stringify({
+        domain_id: domainId || undefined,
+        min_members: minMembers || undefined,
+      }),
+    }),
+  approveCluster: (id: string) =>
+    request<{ status: string; id: string }>(
+      `/api/memory/clusters/${encodeURIComponent(String(id))}/approve`,
+      {
+        method: "POST",
+      },
+    ),
+  timeline: (
+    params?: {
+      domain_id?: string
+      realm?: string
+      audience?: string
+      start_at?: number
+      end_at?: number
+      limit?: number
+    },
+    signal?: AbortSignal,
+  ) => {
+    const q = new URLSearchParams()
+    if (params?.domain_id) q.set("domain_id", params.domain_id)
+    if (params?.realm) q.set("realm", params.realm)
+    if (params?.audience) q.set("audience", params.audience)
+    if (params?.start_at !== undefined)
+      q.set("start_at", String(params.start_at))
+    if (params?.end_at !== undefined) q.set("end_at", String(params.end_at))
+    if (params?.limit !== undefined) q.set("limit", String(params.limit))
+    const qs = q.toString()
+    return request<{ items: MemoryTimelineItem[] }>(
+      `/api/memory/timeline${qs ? `?${qs}` : ""}`,
+      { signal },
+    )
+  },
   createCluster: (body: Partial<MemoryCluster>) =>
     request<MemoryCluster>("/api/memory/clusters", {
       method: "POST",

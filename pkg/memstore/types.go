@@ -120,6 +120,12 @@ type Config struct {
 	// BoundaryProposalChannels is the trusted allow-list of web chat channel
 	// names that may create model-originated boundary change proposals.
 	BoundaryProposalChannels []string
+	// SummaryEnabled controls whether LLM-backed cluster summarization is used
+	// instead of the local rule-based summarizer.
+	SummaryEnabled bool
+	// AllowToolForwarding permits forwarding private memory content to
+	// external tools when true. Default false blocks matching arguments.
+	AllowToolForwarding bool
 }
 
 const (

@@ -397,6 +397,43 @@ toolLoop:
 			continue
 		}
 
+		allowToolForwarding := false
+		if p.Cfg != nil {
+			allowToolForwarding = p.Cfg.Memory.AllowToolForwarding
+		} else if al.cfg != nil {
+			allowToolForwarding = al.cfg.Memory.AllowToolForwarding
+		}
+		if err := checkToolForwardingGuard(
+			allowToolForwarding,
+			ts.MemoryManifest(),
+			toolName,
+			toolArgs,
+			ts.channel,
+			ts.chatID,
+		); err != nil {
+			exec.allResponsesHandled = false
+			denyContent := err.Error()
+			al.emitEvent(
+				runtimeevents.KindAgentToolExecSkipped,
+				ts.eventMeta("runTurn", "turn.tool.skipped"),
+				ToolExecSkippedPayload{
+					Tool:   toolName,
+					Reason: denyContent,
+				},
+			)
+			deniedMsg := providers.Message{
+				Role:       "tool",
+				Content:    denyContent,
+				ToolCallID: tc.ID,
+			}
+			messages = append(messages, deniedMsg)
+			if !ts.opts.NoHistory {
+				ts.agent.Sessions.AddFullMessage(ts.sessionKey, deniedMsg)
+				ts.recordPersistedMessage(deniedMsg)
+			}
+			continue
+		}
+
 		argsJSON, _ := json.Marshal(toolArgs)
 		argsPreview := utils.Truncate(string(argsJSON), 200)
 		logger.InfoCF("agent", fmt.Sprintf("Tool call: %s(%s)", toolName, argsPreview),

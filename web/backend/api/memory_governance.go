@@ -89,6 +89,83 @@ func (h *Handler) handleMemoryCreateCluster(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusCreated, c)
 }
 
+func (h *Handler) handleMemorySuggestClusters(w http.ResponseWriter, r *http.Request) {
+	store, _, err := h.memoryStore()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	in, err := decodeBody[struct {
+		DomainID   string `json:"domain_id"`
+		MinMembers int    `json:"min_members"`
+	}](w, r)
+	if err != nil {
+		status := http.StatusBadRequest
+		if isBodyTooLarge(err) {
+			status = http.StatusRequestEntityTooLarge
+		}
+		writeError(w, status, err.Error())
+		return
+	}
+	clusters, err := store.SuggestTopicClusters(r.Context(), in.DomainID, in.MinMembers)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"clusters": clusters})
+}
+
+func (h *Handler) handleMemoryApproveCluster(w http.ResponseWriter, r *http.Request) {
+	store, _, err := h.memoryStore()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if err := store.ApproveCluster(r.Context(), r.PathValue("id")); err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "active", "id": r.PathValue("id")})
+}
+
+func (h *Handler) handleMemoryTimeline(w http.ResponseWriter, r *http.Request) {
+	store, _, err := h.memoryStore()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	opts := memstore.TimelineOptions{
+		DomainID: q.Get("domain_id"),
+		Realm:    q.Get("realm"),
+		Audience: q.Get("audience"),
+		Limit:    limit,
+	}
+	if raw := strings.TrimSpace(q.Get("start_at")); raw != "" {
+		v, parseErr := strconv.ParseInt(raw, 10, 64)
+		if parseErr != nil {
+			writeError(w, http.StatusBadRequest, "invalid start_at")
+			return
+		}
+		opts.StartAt = &v
+	}
+	if raw := strings.TrimSpace(q.Get("end_at")); raw != "" {
+		v, parseErr := strconv.ParseInt(raw, 10, 64)
+		if parseErr != nil {
+			writeError(w, http.StatusBadRequest, "invalid end_at")
+			return
+		}
+		opts.EndAt = &v
+	}
+	items, err := store.ListTimeline(r.Context(), opts)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
 func (h *Handler) handleMemoryClusterMembers(w http.ResponseWriter, r *http.Request) {
 	svc, _, _, err := h.memoryService()
 	if err != nil {
@@ -319,6 +396,8 @@ func memoryConfigFrom(cfg *config.Config) memstore.Config {
 		NarrativeEnabled:           cfg.Memory.NarrativeEnabled,
 		BackupRetention:            cfg.Memory.EffectiveBackupRetention(),
 		BoundaryProposalChannels:   cfg.EffectiveBoundaryProposalChannels(),
+		SummaryEnabled:             cfg.Memory.SummaryEnabled,
+		AllowToolForwarding:        cfg.Memory.AllowToolForwarding,
 	}
 }
 

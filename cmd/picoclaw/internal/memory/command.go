@@ -75,6 +75,8 @@ func NewMemoryCommand() *cobra.Command {
 		newCompactCommand(),
 		newExportCommand(),
 		newRenderCommand(),
+		newTimelineCommand(),
+		newSuggestClustersCommand(),
 	)
 	return cmd
 }
@@ -552,6 +554,8 @@ func openStore() (*memstore.Store, *config.Config, error) {
 		RelationshipStageEnabled:   cfg.Memory.RelationshipStageEnabled,
 		NarrativeEnabled:           cfg.Memory.NarrativeEnabled,
 		BackupRetention:            cfg.Memory.EffectiveBackupRetention(),
+		SummaryEnabled:             cfg.Memory.SummaryEnabled,
+		AllowToolForwarding:        cfg.Memory.AllowToolForwarding,
 	})
 	if err != nil {
 		return nil, nil, err
@@ -1005,4 +1009,59 @@ func newRenderCommand() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+func newTimelineCommand() *cobra.Command {
+	var domainID, realm, audience string
+	var limit int
+	cmd := &cobra.Command{
+		Use:   "timeline",
+		Short: "List shared-experience timeline items (dated entries, milestones, clusters)",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			store, _, err := openStore()
+			if err != nil {
+				return err
+			}
+			defer store.Close()
+			items, err := store.ListTimeline(context.Background(), memstore.TimelineOptions{
+				DomainID: domainID,
+				Realm:    realm,
+				Audience: audience,
+				Limit:    limit,
+			})
+			if err != nil {
+				return err
+			}
+			return encodeJSON(cmd, items)
+		},
+	}
+	cmd.Flags().StringVar(&domainID, "domain", "", "filter by domain id")
+	cmd.Flags().StringVar(&realm, "realm", "", "filter by realm")
+	cmd.Flags().StringVar(&audience, "audience", "", "filter by audience")
+	cmd.Flags().IntVar(&limit, "limit", 100, "maximum items to return")
+	return cmd
+}
+
+func newSuggestClustersCommand() *cobra.Command {
+	var domainID string
+	var minMembers int
+	cmd := &cobra.Command{
+		Use:   "suggest-clusters",
+		Short: "Suggest proposed topic clusters from unclustered active entries",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			store, _, err := openStore()
+			if err != nil {
+				return err
+			}
+			defer store.Close()
+			clusters, err := store.SuggestTopicClusters(context.Background(), domainID, minMembers)
+			if err != nil {
+				return err
+			}
+			return encodeJSON(cmd, clusters)
+		},
+	}
+	cmd.Flags().StringVar(&domainID, "domain", "", "domain id to scan")
+	cmd.Flags().IntVar(&minMembers, "min-members", 3, "minimum unclustered entries per suggested cluster")
+	return cmd
 }

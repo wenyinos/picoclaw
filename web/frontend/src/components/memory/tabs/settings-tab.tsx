@@ -473,6 +473,30 @@ export function SettingsTab({
       </div>
       <div className="rounded-lg border p-3 text-sm">
         <div className="mb-1 font-medium">
+          {mt("settings.summaryAndForwardingTitle")}
+        </div>
+        <p className="text-muted-foreground mb-2 text-xs">
+          {mt("settings.summaryAndForwardingHint")}
+        </p>
+        <label className="flex items-center justify-between">
+          <span>{mt("settings.summaryEnabled")}</span>
+          <input
+            type="checkbox"
+            checked={settings.summary_enabled ?? false}
+            onChange={(e) => update("summary_enabled", e.target.checked)}
+          />
+        </label>
+        <label className="mt-2 flex items-center justify-between">
+          <span>{mt("settings.allowToolForwarding")}</span>
+          <input
+            type="checkbox"
+            checked={settings.allow_tool_forwarding ?? false}
+            onChange={(e) => update("allow_tool_forwarding", e.target.checked)}
+          />
+        </label>
+      </div>
+      <div className="rounded-lg border p-3 text-sm">
+        <div className="mb-1 font-medium">
           {mt("settings.domainRoutesTitle")}
         </div>
         <p className="text-muted-foreground mb-2 text-xs">

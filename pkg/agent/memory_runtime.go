@@ -2,6 +2,8 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 
@@ -9,6 +11,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/constants"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/memstore"
+	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
 func memstoreConfigFrom(cfg config.MemoryConfig) memstore.Config {
@@ -29,7 +32,152 @@ func memstoreConfigFrom(cfg config.MemoryConfig) memstore.Config {
 		RelationshipStageEnabled:   cfg.RelationshipStageEnabled,
 		NarrativeEnabled:           cfg.NarrativeEnabled,
 		BackupRetention:            cfg.EffectiveBackupRetention(),
+		SummaryEnabled:             cfg.SummaryEnabled,
+		AllowToolForwarding:        cfg.AllowToolForwarding,
 	}
+}
+
+const summaryLLMTimeout = 30 * time.Second
+
+type llmClusterSummarizer struct {
+	al    *AgentLoop
+	agent *AgentInstance
+}
+
+// NewLLMSummarizer returns a memstore.Summarizer backed by the configured LLM
+// provider when memory.summary_enabled is true. When disabled, it falls back
+// to local deterministic rule claims without performing any network call.
+// Callers persisting LLM output should use GenerateSummaryWithReview(..., "pending")
+// so drafts wait for owner approval.
+func NewLLMSummarizer(al *AgentLoop, agent *AgentInstance) memstore.Summarizer {
+	return &llmClusterSummarizer{al: al, agent: agent}
+}
+
+func (s *llmClusterSummarizer) Summarize(
+	ctx context.Context,
+	cluster memstore.Cluster,
+	entries []memstore.Entry,
+) ([]memstore.SummaryClaim, error) {
+	if len(entries) == 0 {
+		return nil, fmt.Errorf("summary: cluster %q has no entries", cluster.ID)
+	}
+	if s == nil || s.al == nil {
+		return localRuleSummaryClaims(entries), nil
+	}
+	cfg := s.al.GetConfig()
+	if cfg == nil || !cfg.Memory.SummaryEnabled {
+		return localRuleSummaryClaims(entries), nil
+	}
+	agent := s.agent
+	if agent == nil && s.al.registry != nil {
+		agent = s.al.registry.GetDefaultAgent()
+	}
+	provider, providerName, modelID, ok := s.al.extractionLLMProvider(agent)
+	if !ok {
+		return nil, fmt.Errorf("summary: no LLM provider available")
+	}
+	if err := checkMemoryEgressFor(cfg, providerName, modelID, true); err != nil {
+		return nil, err
+	}
+
+	callCtx, cancel := context.WithTimeout(ctx, summaryLLMTimeout)
+	defer cancel()
+	response, err := provider.Chat(callCtx, buildSummaryMessages(cluster, entries), nil, modelID, nil)
+	if err != nil {
+		return nil, fmt.Errorf("summary chat: %w", err)
+	}
+	if response == nil {
+		return nil, fmt.Errorf("summary chat returned nil response")
+	}
+	return parseSummaryClaimsResponse(response.Content, entries)
+}
+
+func localRuleSummaryClaims(entries []memstore.Entry) []memstore.SummaryClaim {
+	claims := make([]memstore.SummaryClaim, 0, len(entries))
+	for i, e := range entries {
+		claims = append(claims, memstore.SummaryClaim{
+			ClaimID:  fmt.Sprintf("c%d", i+1),
+			Text:     strings.TrimSpace(e.Text),
+			EntryIDs: []string{e.ID},
+		})
+	}
+	return claims
+}
+
+func buildSummaryMessages(cluster memstore.Cluster, entries []memstore.Entry) []providers.Message {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Cluster: %s (%s)\nEntries:\n", cluster.Title, cluster.Topic)
+	for _, e := range entries {
+		fmt.Fprintf(&b, "- [%s] %s\n", e.ID, strings.TrimSpace(e.Text))
+	}
+	system := `You summarize a cluster of personal long-term memory entries into concise, factual claims.
+
+Return ONLY a JSON object with this exact shape:
+{"claims":[{"claim_id":"c1","text":"...","entry_ids":["..."]}]}
+
+Rules:
+- Every claim MUST cite one or more exact entry_ids from the provided Entries list.
+- Do not invent facts, dates, or entry_ids.
+- Keep each claim concise and faithful to its cited entries.`
+	return []providers.Message{
+		{Role: "system", Content: system},
+		{Role: "user", Content: b.String()},
+	}
+}
+
+func parseSummaryClaimsResponse(content string, entries []memstore.Entry) ([]memstore.SummaryClaim, error) {
+	raw := strings.TrimSpace(content)
+	if start := strings.Index(raw, "{"); start >= 0 {
+		if end := strings.LastIndex(raw, "}"); end > start {
+			raw = raw[start : end+1]
+		}
+	}
+	var envelope struct {
+		Claims []memstore.SummaryClaim `json:"claims"`
+	}
+	if err := json.Unmarshal([]byte(raw), &envelope); err != nil {
+		return nil, fmt.Errorf("parse summary claims json: %w", err)
+	}
+	validIDs := make(map[string]struct{}, len(entries))
+	for _, e := range entries {
+		validIDs[e.ID] = struct{}{}
+	}
+	out := make([]memstore.SummaryClaim, 0, len(envelope.Claims))
+	for i, c := range envelope.Claims {
+		text := strings.TrimSpace(c.Text)
+		if text == "" {
+			return nil, fmt.Errorf("summary claim %d has empty text", i+1)
+		}
+		if len(c.EntryIDs) == 0 {
+			return nil, fmt.Errorf("summary claim %d has no entry_ids", i+1)
+		}
+		bound := make([]string, 0, len(c.EntryIDs))
+		seen := make(map[string]struct{}, len(c.EntryIDs))
+		for _, id := range c.EntryIDs {
+			id = strings.TrimSpace(id)
+			if _, ok := validIDs[id]; !ok {
+				return nil, fmt.Errorf("summary claim %d cites invalid entry_id %q", i+1, id)
+			}
+			if _, dup := seen[id]; dup {
+				continue
+			}
+			seen[id] = struct{}{}
+			bound = append(bound, id)
+		}
+		claimID := strings.TrimSpace(c.ClaimID)
+		if claimID == "" {
+			claimID = fmt.Sprintf("c%d", i+1)
+		}
+		out = append(out, memstore.SummaryClaim{
+			ClaimID:  claimID,
+			Text:     text,
+			EntryIDs: bound,
+		})
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("summary response contained no valid claims")
+	}
+	return out, nil
 }
 
 // sharedChatKind reports whether this turn arrived from a group or public

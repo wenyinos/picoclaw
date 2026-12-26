@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -73,8 +74,36 @@ func (s *Store) publishSummary(
 	model, promptVersion string,
 	expectedGeneration int,
 ) (*SummaryVersion, error) {
+	return s.publishSummaryWithReview(
+		ctx,
+		clusterID,
+		summary,
+		claims,
+		model,
+		promptVersion,
+		expectedGeneration,
+		"approved",
+	)
+}
+
+func (s *Store) publishSummaryWithReview(
+	ctx context.Context,
+	clusterID, summary string,
+	claims []SummaryClaim,
+	model, promptVersion string,
+	expectedGeneration int,
+	reviewStatus string,
+) (*SummaryVersion, error) {
 	if err := s.checkReady(); err != nil {
 		return nil, err
+	}
+	reviewStatus = strings.ToLower(strings.TrimSpace(reviewStatus))
+	switch reviewStatus {
+	case "pending", "approved", "rejected":
+	case "":
+		reviewStatus = "approved"
+	default:
+		return nil, fmt.Errorf("memstore: invalid review_status %q", reviewStatus)
 	}
 
 	if strings.TrimSpace(summary) == "" {
@@ -163,9 +192,9 @@ func (s *Store) publishSummary(
 		`INSERT INTO memory_summary_versions
 		 (cluster_id,version,summary,confidence,model,prompt_version,status,created_at,
 		  domain_id,generation,input_fingerprint,claims,review_status)
-		 VALUES(?,?,?,?,?,?,'active',?,?,?,?,?,'approved')`,
+		 VALUES(?,?,?,?,?,?,'active',?,?,?,?,?,?)`,
 		clusterID, version, strings.TrimSpace(summary), 0.8, model, promptVersion, now,
-		domainID, generation, fingerprint, string(claimsJSON))
+		domainID, generation, fingerprint, string(claimsJSON), reviewStatus)
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +230,7 @@ func (s *Store) publishSummary(
 		ID: summaryID, ClusterID: clusterID, DomainID: domainID, Version: version,
 		Generation: generation, Summary: strings.TrimSpace(summary), Claims: claims,
 		Confidence: 0.8, Model: model, PromptVersion: promptVersion,
-		InputFingerprint: fingerprint, Status: "active", ReviewStatus: "approved",
+		InputFingerprint: fingerprint, Status: "active", ReviewStatus: reviewStatus,
 		CreatedAt: now,
 	}, nil
 }
@@ -481,8 +510,24 @@ func (s *Store) ExpandSummaryEvidence(ctx context.Context, summaryVersionID int6
 // publishes them. A nil summarizer returns the deterministic rule-based draft
 // so the feature works without any external model (G5 default).
 func (s *Store) GenerateSummary(ctx context.Context, clusterID string, summarizer Summarizer) (*SummaryVersion, error) {
+	return s.GenerateSummaryWithReview(ctx, clusterID, summarizer, "approved")
+}
+
+// GenerateSummaryWithReview asks a Summarizer for draft claims for a cluster
+// and publishes them with the requested review_status ("pending", "approved",
+// or "rejected"). An empty reviewStatus defaults to "pending".
+func (s *Store) GenerateSummaryWithReview(
+	ctx context.Context,
+	clusterID string,
+	summarizer Summarizer,
+	reviewStatus string,
+) (*SummaryVersion, error) {
 	if err := s.checkReady(); err != nil {
 		return nil, err
+	}
+	reviewStatus = strings.ToLower(strings.TrimSpace(reviewStatus))
+	if reviewStatus == "" {
+		reviewStatus = "pending"
 	}
 
 	s.mu.Lock()
@@ -502,8 +547,10 @@ func (s *Store) GenerateSummary(ctx context.Context, clusterID string, summarize
 	if len(entries) == 0 {
 		return nil, fmt.Errorf("memstore: cluster %q has no members", clusterID)
 	}
+	model := "llm-summarizer"
 	if summarizer == nil {
 		summarizer = ruleSummarizer{}
+		model = "rule-summarizer"
 	}
 	claims, err := summarizer.Summarize(ctx,
 		Cluster{ID: clusterID, Realm: entries[0].Realm, DomainID: entries[0].DomainID},
@@ -511,15 +558,314 @@ func (s *Store) GenerateSummary(ctx context.Context, clusterID string, summarize
 	if err != nil {
 		return nil, err
 	}
-	var lines []string
+	lines := make([]string, 0, len(claims))
 	for _, c := range claims {
 		lines = append(lines, "· "+c.Text)
 	}
-	// Generation is re-checked inside PublishSummary via the expected
+	// Generation is re-checked inside publishSummaryWithReview via the expected
 	// generation and evidence fingerprints; a cluster that changed during
 	// summarization fails there.
-	return s.PublishSummaryAtGeneration(
-		ctx, clusterID, strings.Join(lines, "\n"), claims, "rule-summarizer", "v1", generation)
+	return s.publishSummaryWithReview(
+		ctx, clusterID, strings.Join(lines, "\n"), claims, model, "v1", generation, reviewStatus)
+}
+
+// ApprovedSummariesForContext returns only active, owner-approved, non-invalidated
+// summaries for one domain (and optional realm), trimmed to the token budget.
+func (s *Store) ApprovedSummariesForContext(
+	ctx context.Context,
+	domainID, realm string,
+	budget int,
+) ([]SummaryVersion, error) {
+	if err := s.checkReady(); err != nil {
+		return nil, err
+	}
+	domainID = normalizeCompanionDomain(domainID)
+	realm = strings.TrimSpace(realm)
+
+	var conds []string
+	var args []any
+	conds = append(conds, "status='active'", "review_status='approved'", "invalidated_at IS NULL")
+	if domainID == DomainLegacyUnassigned {
+		conds = append(conds, "(domain_id=? OR domain_id='')")
+		args = append(args, domainID)
+	} else {
+		conds = append(conds, "domain_id=?")
+		args = append(args, domainID)
+	}
+	if realm != "" {
+		conds = append(conds,
+			"EXISTS (SELECT 1 FROM memory_clusters c WHERE c.id=memory_summary_versions.cluster_id AND c.realm=?)")
+		args = append(args, realm)
+	}
+	query := `SELECT id,cluster_id,domain_id,version,generation,summary,claims,confidence,
+	                 model,prompt_version,input_fingerprint,status,review_status,created_at,invalidated_at
+	          FROM memory_summary_versions
+	          WHERE ` + strings.Join(conds, " AND ") + `
+	          ORDER BY created_at DESC, id DESC`
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("memstore: list approved summaries: %w", err)
+	}
+	defer rows.Close()
+
+	var out []SummaryVersion
+	usedTokens := 0
+	for rows.Next() {
+		var v SummaryVersion
+		var claims string
+		var invalidated sql.NullInt64
+		if err := rows.Scan(&v.ID, &v.ClusterID, &v.DomainID, &v.Version, &v.Generation,
+			&v.Summary, &claims, &v.Confidence, &v.Model, &v.PromptVersion,
+			&v.InputFingerprint, &v.Status, &v.ReviewStatus, &v.CreatedAt, &invalidated); err != nil {
+			return nil, fmt.Errorf("memstore: scan approved summary: %w", err)
+		}
+		_ = json.Unmarshal([]byte(claims), &v.Claims)
+		if invalidated.Valid {
+			ts := invalidated.Int64
+			v.InvalidatedAt = &ts
+		}
+		if budget > 0 {
+			cost := EstimateTokens(v.Summary)
+			if usedTokens+cost > budget {
+				continue
+			}
+			usedTokens += cost
+		}
+		out = append(out, v)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("memstore: iterate approved summaries: %w", err)
+	}
+	return out, nil
+}
+
+// SuggestTopicClusters scans unclustered active entries in one domain, groups
+// them by predicate/facet/topic keyword, and creates idempotent proposed
+// clusters for groups reaching minMembers (default 3). Existing clusters,
+// especially manual active ones, are never overwritten.
+func (s *Store) SuggestTopicClusters(ctx context.Context, domainID string, minMembers int) ([]Cluster, error) {
+	if err := s.checkReady(); err != nil {
+		return nil, err
+	}
+	domainID = normalizeCompanionDomain(domainID)
+	if minMembers <= 0 {
+		minMembers = 3
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var (
+		query string
+		args  []any
+	)
+	if domainID == DomainLegacyUnassigned {
+		query = `SELECT ` + entryColumns + ` FROM entries
+		         WHERE (domain_id=? OR domain_id='') AND status='active'
+		           AND NOT EXISTS (SELECT 1 FROM memory_cluster_members m WHERE m.entry_id=entries.id)
+		         ORDER BY created_at ASC, id ASC`
+		args = []any{domainID}
+	} else {
+		query = `SELECT ` + entryColumns + ` FROM entries
+		         WHERE domain_id=? AND status='active'
+		           AND NOT EXISTS (SELECT 1 FROM memory_cluster_members m WHERE m.entry_id=entries.id)
+		         ORDER BY created_at ASC, id ASC`
+		args = []any{domainID}
+	}
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("memstore: scan unclustered entries: %w", err)
+	}
+	var unclustered []Entry
+	for rows.Next() {
+		e, err := scanEntry(rows)
+		if err != nil {
+			_ = rows.Close()
+			return nil, fmt.Errorf("memstore: scan unclustered entry: %w", err)
+		}
+		unclustered = append(unclustered, e)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, fmt.Errorf("memstore: iterate unclustered entries: %w", err)
+	}
+	_ = rows.Close()
+
+	groups := make(map[string][]Entry)
+	for _, e := range unclustered {
+		key := suggestClusterTopicKey(e)
+		if key == "" {
+			continue
+		}
+		groups[key] = append(groups[key], e)
+	}
+
+	keys := make([]string, 0, len(groups))
+	for k, items := range groups {
+		if len(items) >= minMembers {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	if len(keys) == 0 {
+		return []Cluster{}, nil
+	}
+
+	now := s.now()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("memstore: suggest clusters begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	created := make([]Cluster, 0, len(keys))
+	changed := false
+	for _, topic := range keys {
+		items := groups[topic]
+		clusterID := "cluster:auto:" + ContentHash(domainID + "|" + topic)[:12]
+
+		var existingStatus string
+		err := tx.QueryRowContext(ctx, `SELECT status FROM memory_clusters WHERE id=?`, clusterID).
+			Scan(&existingStatus)
+		if err == nil {
+			// Idempotent: never overwrite existing active or proposed clusters.
+			continue
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("memstore: check existing cluster %q: %w", clusterID, err)
+		}
+
+		// Also avoid duplicating a manual active cluster with the exact same topic in the same domain.
+		var manualCount int
+		if err := tx.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM memory_clusters WHERE domain_id=? AND topic=? AND status='active'`,
+			domainID, topic).Scan(&manualCount); err != nil {
+			return nil, fmt.Errorf("memstore: check active cluster for topic %q: %w", topic, err)
+		}
+		if manualCount > 0 {
+			continue
+		}
+
+		var stageStart, stageEnd int64
+		for i, e := range items {
+			ts := entryTimelineTimestamp(e)
+			if i == 0 || ts < stageStart {
+				stageStart = ts
+			}
+			endTS := ts
+			if e.EventEnd != nil && *e.EventEnd > endTS {
+				endTS = *e.EventEnd
+			}
+			if i == 0 || endTS > stageEnd {
+				stageEnd = endTS
+			}
+		}
+
+		realm := items[0].Realm
+		if strings.TrimSpace(realm) == "" {
+			realm = RealmReal
+		}
+		title := topic
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO memory_clusters
+			 (id,realm,title,topic,status,created_at,updated_at,domain_id,generation,stage_start,stage_end)
+			 VALUES(?,?,?,?,'proposed',?,?,?,1,?,?)`,
+			clusterID, realm, title, topic, now, now, domainID, stageStart, stageEnd); err != nil {
+			return nil, fmt.Errorf("memstore: insert proposed cluster %q: %w", clusterID, err)
+		}
+		for i, e := range items {
+			if _, err := tx.ExecContext(ctx,
+				`INSERT OR IGNORE INTO memory_cluster_members(cluster_id,entry_id,ordinal) VALUES(?,?,?)`,
+				clusterID, e.ID, i+1); err != nil {
+				return nil, fmt.Errorf("memstore: insert proposed cluster member %q: %w", e.ID, err)
+			}
+		}
+		ss, se := stageStart, stageEnd
+		created = append(created, Cluster{
+			ID:         clusterID,
+			Realm:      realm,
+			Title:      title,
+			Topic:      topic,
+			Status:     "proposed",
+			CreatedAt:  now,
+			UpdatedAt:  now,
+			DomainID:   domainID,
+			Generation: 1,
+			StageStart: &ss,
+			StageEnd:   &se,
+		})
+		changed = true
+	}
+
+	if changed {
+		if err := s.bumpRevision(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("memstore: suggest clusters commit: %w", err)
+	}
+	return created, nil
+}
+
+// ApproveCluster promotes a proposed cluster to active status.
+func (s *Store) ApproveCluster(ctx context.Context, clusterID string) error {
+	if err := s.checkReady(); err != nil {
+		return err
+	}
+	clusterID = strings.TrimSpace(clusterID)
+	if clusterID == "" {
+		return fmt.Errorf("memstore: cluster id is required")
+	}
+	now := s.now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var status string
+	if err := s.db.QueryRowContext(ctx, `SELECT status FROM memory_clusters WHERE id=?`, clusterID).
+		Scan(&status); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("memstore: cluster %q not found", clusterID)
+		}
+		return fmt.Errorf("memstore: load cluster %q: %w", clusterID, err)
+	}
+	if status == "active" {
+		return nil
+	}
+	if status != "proposed" {
+		return fmt.Errorf("memstore: cluster %q has status %q, expected proposed", clusterID, status)
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE memory_clusters SET status='active', updated_at=? WHERE id=?`, now, clusterID); err != nil {
+		return fmt.Errorf("memstore: approve cluster %q: %w", clusterID, err)
+	}
+	return s.bumpRevisionLocked(ctx)
+}
+
+func suggestClusterTopicKey(e Entry) string {
+	if p := Normalize(e.Predicate); p != "" {
+		return p
+	}
+	if f := Normalize(e.Facet); f != "" {
+		return f
+	}
+	if t := strings.TrimSpace(e.TemplateKey); t != "" {
+		return Normalize(t)
+	}
+	tokens := strings.Fields(Normalize(e.Text))
+	if len(tokens) > 0 {
+		return tokens[0]
+	}
+	return ""
+}
+
+func entryTimelineTimestamp(e Entry) int64 {
+	if e.EventAt != nil {
+		return *e.EventAt
+	}
+	if e.EventStart != nil {
+		return *e.EventStart
+	}
+	return e.CreatedAt
 }
 
 // ruleSummarizer is the local, evidence-first default: one claim per entry.
