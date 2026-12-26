@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -209,6 +210,7 @@ type ServerConnection struct {
 type Manager struct {
 	servers          map[string]*ServerConnection
 	runtimeEvents    runtimeevents.Bus
+	onToolsChanged   func(serverName string, tools []*mcp.Tool)
 	baseCtx          context.Context
 	baseCancel       context.CancelFunc
 	mu               sync.RWMutex
@@ -230,6 +232,22 @@ func WithRuntimeEvents(eventBus runtimeevents.Bus) ManagerOption {
 	return func(m *Manager) {
 		m.runtimeEvents = eventBus
 	}
+}
+
+// WithToolsChangedHandler registers a callback invoked whenever an MCP server
+// sends notifications/tools/list_changed and its tool list is refreshed.
+func WithToolsChangedHandler(fn func(serverName string, tools []*mcp.Tool)) ManagerOption {
+	return func(m *Manager) {
+		m.onToolsChanged = fn
+	}
+}
+
+// SetToolsChangedHandler updates the callback invoked when an MCP server's
+// tool list changes dynamically.
+func (m *Manager) SetToolsChangedHandler(fn func(serverName string, tools []*mcp.Tool)) {
+	m.mu.Lock()
+	m.onToolsChanged = fn
+	m.mu.Unlock()
 }
 
 // ServerEventPayload describes MCP server connection events.
@@ -395,7 +413,7 @@ func (m *Manager) ConnectServer(
 	}
 	m.publishServerEvent(runtimeevents.KindMCPServerConnecting, name, cfg, 0, nil)
 	connCtx := m.ensureBaseContext()
-	conn, err := connectServerFunc(connCtx, name, cfg)
+	conn, err := m.connectWithHook(connCtx, name, cfg)
 	if err != nil {
 		m.publishServerEvent(runtimeevents.KindMCPServerFailed, name, cfg, 0, err)
 		return err
@@ -422,10 +440,89 @@ func (m *Manager) ConnectServer(
 	return nil
 }
 
+func (m *Manager) connectWithHook(
+	ctx context.Context,
+	name string,
+	cfg config.MCPServerConfig,
+) (*ServerConnection, error) {
+	if reflect.ValueOf(connectServerFunc).Pointer() != reflect.ValueOf(connectServer).Pointer() {
+		return connectServerFunc(ctx, name, cfg)
+	}
+	return connectServerWithNotify(ctx, name, cfg, m.makeToolListChangedHandler(name))
+}
+
+func (m *Manager) makeToolListChangedHandler(serverName string) func(context.Context, *mcp.ToolListChangedRequest) {
+	return func(_ context.Context, _ *mcp.ToolListChangedRequest) {
+		if m.closed.Load() {
+			return
+		}
+		go m.RefreshServerTools(serverName)
+	}
+}
+
+// RefreshServerTools re-queries the tool list from one connected MCP server
+// and notifies any registered tools-changed handler.
+func (m *Manager) RefreshServerTools(serverName string) {
+	if m.closed.Load() {
+		return
+	}
+	m.mu.RLock()
+	conn, ok := m.servers[serverName]
+	baseCtx := m.baseCtx
+	m.mu.RUnlock()
+	if !ok || conn == nil || conn.Session == nil {
+		return
+	}
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	refreshCtx, cancel := context.WithTimeout(baseCtx, 30*time.Second)
+	defer cancel()
+
+	initResult := conn.Session.InitializeResult()
+	tools, err := listServerTools(refreshCtx, serverName, conn.Session, initResult)
+	if err != nil {
+		logger.WarnCF("mcp", "Failed to refresh MCP server tools", map[string]any{
+			"server": serverName,
+			"error":  err.Error(),
+		})
+		return
+	}
+
+	m.mu.Lock()
+	if m.closed.Load() {
+		m.mu.Unlock()
+		return
+	}
+	current, stillPresent := m.servers[serverName]
+	if !stillPresent || current != conn {
+		m.mu.Unlock()
+		return
+	}
+	current.Tools = tools
+	handler := m.onToolsChanged
+	copied := make([]*mcp.Tool, len(tools))
+	copy(copied, tools)
+	m.mu.Unlock()
+
+	if handler != nil {
+		handler(serverName, copied)
+	}
+}
+
 func connectServer(
 	ctx context.Context,
 	name string,
 	cfg config.MCPServerConfig,
+) (*ServerConnection, error) {
+	return connectServerWithNotify(ctx, name, cfg, nil)
+}
+
+func connectServerWithNotify(
+	ctx context.Context,
+	name string,
+	cfg config.MCPServerConfig,
+	onToolListChanged func(context.Context, *mcp.ToolListChangedRequest),
 ) (*ServerConnection, error) {
 	logger.InfoCF("mcp", "Connecting to MCP server",
 		map[string]any{
@@ -435,10 +532,16 @@ func connectServer(
 		})
 
 	// Create client
+	var clientOpts *mcp.ClientOptions
+	if onToolListChanged != nil {
+		clientOpts = &mcp.ClientOptions{
+			ToolListChangedHandler: onToolListChanged,
+		}
+	}
 	client := mcp.NewClient(&mcp.Implementation{
 		Name:    "picoclaw",
 		Version: "1.0.0",
-	}, nil)
+	}, clientOpts)
 
 	// Create transport based on configuration
 	// Auto-detect transport type if not explicitly specified
@@ -737,7 +840,7 @@ func (m *Manager) reconnectServer(
 		return nil, ctx.Err()
 	}
 	connCtx := m.ensureBaseContext()
-	freshConn, err := connectServerFunc(connCtx, serverName, staleConn.Config)
+	freshConn, err := m.connectWithHook(connCtx, serverName, staleConn.Config)
 	if err != nil {
 		return nil, err
 	}

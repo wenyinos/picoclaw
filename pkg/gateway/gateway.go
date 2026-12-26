@@ -304,6 +304,40 @@ func Run(debug bool, homePath, configPath string, allowEmptyStartup bool) (runEr
 	if err != nil {
 		return err
 	}
+	// Register dynamic readiness probes evaluated on each GET /ready request.
+	runningServices.HealthServer.RegisterDynamicCheck("config", func(_ context.Context) (bool, string) {
+		info, statErr := os.Stat(configPath)
+		if statErr != nil {
+			return false, "config file unavailable: " + statErr.Error()
+		}
+		if info.IsDir() {
+			return false, "config path is a directory"
+		}
+		return true, "ok"
+	})
+	runningServices.HealthServer.RegisterDynamicCheck("channels", func(_ context.Context) (bool, string) {
+		if runningServices.ChannelManager == nil {
+			return false, "channel manager unavailable"
+		}
+		return true, fmt.Sprintf("%d enabled", len(runningServices.ChannelManager.GetEnabledChannels()))
+	})
+	runningServices.HealthServer.RegisterDynamicCheck("memstore", func(_ context.Context) (bool, string) {
+		if !cfg.Memory.Enabled {
+			return true, "disabled"
+		}
+		dbPath := memstore.ResolveDBPath(cfg.Agents.Defaults.Workspace, cfg.Memory.DBPath)
+		if _, statErr := os.Stat(dbPath); statErr != nil {
+			if os.IsNotExist(statErr) {
+				if _, dirErr := os.Stat(filepath.Dir(dbPath)); dirErr != nil {
+					return false, "memory dir unavailable: " + dirErr.Error()
+				}
+				return true, "not initialized"
+			}
+			return false, "memory db unavailable: " + statErr.Error()
+		}
+		return true, "ok"
+	})
+
 	// All services (channels + shared HTTP server) are up; mark the health
 	// server ready so GET /ready reports "ready". The health endpoints are
 	// mounted on the shared gateway mux, so Health.Server.Start() (which would

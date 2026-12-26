@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +17,13 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/memstore"
 	"github.com/sipeed/picoclaw/pkg/statebackup"
+)
+
+const (
+	maxBackupUploadBytes    int64 = 256 << 20 // 256 MiB
+	memoryBackupFilePrefix        = "memory-backup-"
+	fullBackupFilePrefix          = "full-backup-"
+	backupArchiveFileSuffix       = ".tar.gz"
 )
 
 func (h *Handler) handleMemoryLedgerHealth(w http.ResponseWriter, r *http.Request) {
@@ -292,6 +302,238 @@ func (h *Handler) handleMemoryCreateBackup(w http.ResponseWriter, r *http.Reques
 	})
 }
 
+func validateBackupArchiveName(name, scope string) (string, error) {
+	cleaned := strings.TrimSpace(name)
+	if cleaned == "" || cleaned == "." || cleaned == ".." {
+		return "", fmt.Errorf("invalid backup file name")
+	}
+	if filepath.Base(cleaned) != cleaned || strings.Contains(cleaned, "..") ||
+		strings.ContainsAny(cleaned, `/\`) {
+		return "", fmt.Errorf("invalid backup file name")
+	}
+	prefix := memoryBackupFilePrefix
+	if scope == "full" {
+		prefix = fullBackupFilePrefix
+	}
+	if !strings.HasPrefix(cleaned, prefix) || !strings.HasSuffix(cleaned, backupArchiveFileSuffix) {
+		return "", fmt.Errorf("invalid backup file name")
+	}
+	return cleaned, nil
+}
+
+func backupDirectoryForScope(cfg *config.Config, scope string) string {
+	if scope == "full" {
+		return filepath.Join(config.GetHome(), "backups")
+	}
+	return memstore.BackupDirFor(memstore.ResolveDBPath(cfg.Agents.Defaults.Workspace, cfg.Memory.DBPath))
+}
+
+func normalizeBackupScope(raw string) (string, error) {
+	scope := strings.ToLower(strings.TrimSpace(raw))
+	if scope == "" {
+		return "memory", nil
+	}
+	if scope != "memory" && scope != "full" {
+		return "", fmt.Errorf("scope must be memory or full")
+	}
+	return scope, nil
+}
+
+func (h *Handler) handleMemoryDownloadBackup(w http.ResponseWriter, r *http.Request) {
+	cfg, err := config.LoadConfig(h.configPath)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	scope, err := normalizeBackupScope(r.URL.Query().Get("scope"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	name, err := validateBackupArchiveName(r.PathValue("name"), scope)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	backupDir := filepath.Clean(backupDirectoryForScope(cfg, scope))
+	fullPath := filepath.Clean(filepath.Join(backupDir, name))
+	if filepath.Dir(fullPath) != backupDir {
+		writeError(w, http.StatusBadRequest, "invalid backup path")
+		return
+	}
+	info, err := os.Lstat(fullPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			writeError(w, http.StatusNotFound, "backup not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !info.Mode().IsRegular() {
+		writeError(w, http.StatusBadRequest, "backup path is not a regular file")
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/gzip")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, name))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	http.ServeFile(w, r, fullPath)
+}
+
+func (h *Handler) handleMemoryUploadBackup(w http.ResponseWriter, r *http.Request) {
+	cfg, err := config.LoadConfig(h.configPath)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, maxBackupUploadBytes)
+	if err := r.ParseMultipartForm(8 << 20); err != nil {
+		status := http.StatusBadRequest
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			status = http.StatusRequestEntityTooLarge
+		}
+		writeError(w, status, "invalid upload form: "+err.Error())
+		return
+	}
+	if r.MultipartForm != nil {
+		defer func() { _ = r.MultipartForm.RemoveAll() }()
+	}
+
+	scopeRaw := r.URL.Query().Get("scope")
+	if strings.TrimSpace(scopeRaw) == "" {
+		scopeRaw = r.FormValue("scope")
+	}
+	scope, err := normalizeBackupScope(scopeRaw)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "backup file field 'file' is required")
+		return
+	}
+	defer func() { _ = file.Close() }()
+
+	backupDir := backupDirectoryForScope(cfg, scope)
+	if err := os.MkdirAll(backupDir, 0o700); err != nil {
+		writeError(w, http.StatusInternalServerError, "create backup dir: "+err.Error())
+		return
+	}
+
+	tmp, err := os.CreateTemp(backupDir, ".upload-*.tar.gz")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "create temp upload file: "+err.Error())
+		return
+	}
+	tmpPath := tmp.Name()
+	keepFile := false
+	defer func() {
+		if !keepFile {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		writeError(w, http.StatusInternalServerError, "chmod upload file: "+err.Error())
+		return
+	}
+	written, err := io.Copy(tmp, io.LimitReader(file, maxBackupUploadBytes+1))
+	if err != nil {
+		_ = tmp.Close()
+		writeError(w, http.StatusInternalServerError, "write upload file: "+err.Error())
+		return
+	}
+	if written > maxBackupUploadBytes {
+		_ = tmp.Close()
+		writeError(w, http.StatusRequestEntityTooLarge, "backup archive exceeds size limit")
+		return
+	}
+	if written == 0 {
+		_ = tmp.Close()
+		writeError(w, http.StatusBadRequest, "uploaded backup archive is empty")
+		return
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		writeError(w, http.StatusInternalServerError, "sync upload file: "+err.Error())
+		return
+	}
+	if err := tmp.Close(); err != nil {
+		writeError(w, http.StatusInternalServerError, "close upload file: "+err.Error())
+		return
+	}
+
+	prefix := memoryBackupFilePrefix
+	if scope == "full" {
+		prefix = fullBackupFilePrefix
+	}
+	targetName := fmt.Sprintf(
+		"%supload-%s%s",
+		prefix,
+		time.Now().UTC().Format("20060102-150405"),
+		backupArchiveFileSuffix,
+	)
+	if header != nil {
+		if candidate, nameErr := validateBackupArchiveName(header.Filename, scope); nameErr == nil {
+			if _, statErr := os.Stat(filepath.Join(backupDir, candidate)); errors.Is(statErr, os.ErrNotExist) {
+				targetName = candidate
+			}
+		}
+	}
+	finalPath := filepath.Join(backupDir, targetName)
+	if _, statErr := os.Stat(finalPath); statErr == nil {
+		targetName = fmt.Sprintf(
+			"%supload-%d%s",
+			prefix,
+			time.Now().UTC().UnixNano(),
+			backupArchiveFileSuffix,
+		)
+		finalPath = filepath.Join(backupDir, targetName)
+	}
+
+	if scope == "full" {
+		if _, err := statebackup.VerifyArchive(tmpPath); err != nil {
+			writeError(w, http.StatusBadRequest, "backup verification failed: "+err.Error())
+			return
+		}
+		if err := os.Rename(tmpPath, finalPath); err != nil {
+			writeError(w, http.StatusInternalServerError, "store backup archive: "+err.Error())
+			return
+		}
+		keepFile = true
+		info, _ := statebackup.InspectArchive(finalPath)
+		backups, _ := statebackup.ListFullBackups(config.GetHome())
+		writeJSON(w, http.StatusOK, map[string]any{"full_backup": info, "full_backups": backups})
+		return
+	}
+
+	store, _, err := h.memoryStore()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	verified, err := store.VerifyBackupArchiveFile(r.Context(), tmpPath, false)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "backup verification failed: "+err.Error())
+		return
+	}
+	if err := os.Rename(tmpPath, finalPath); err != nil {
+		writeError(w, http.StatusInternalServerError, "store backup archive: "+err.Error())
+		return
+	}
+	keepFile = true
+	verified.Name = targetName
+	backups, _ := store.ListBackups()
+	writeJSON(w, http.StatusOK, map[string]any{"backup": verified, "backups": backups})
+}
+
 func (h *Handler) handleMemoryRestoreBackup(w http.ResponseWriter, r *http.Request) {
 	cfg, err := config.LoadConfig(h.configPath)
 	if err != nil {
@@ -526,15 +768,27 @@ func (h *Handler) handleMemoryExport(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	entries, err := store.ExportEntries(r.Context(), memstore.SearchOptions{})
+	q := r.URL.Query()
+	entries, err := store.ExportEntries(r.Context(), memstore.SearchOptions{
+		Query:    strings.TrimSpace(q.Get("q")),
+		Realm:    strings.TrimSpace(q.Get("realm")),
+		Layer:    strings.TrimSpace(q.Get("layer")),
+		Status:   strings.TrimSpace(q.Get("status")),
+		Audience: strings.TrimSpace(q.Get("audience")),
+		Scope:    strings.TrimSpace(q.Get("scope")),
+	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	w.Header().Set("Content-Type", "application/x-ndjson")
+	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="memory-export.ndjson"`)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	enc := json.NewEncoder(w)
 	for _, e := range entries {
-		_ = enc.Encode(e)
+		if err := enc.Encode(e); err != nil {
+			return
+		}
 	}
 }
 

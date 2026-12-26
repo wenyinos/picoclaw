@@ -1187,6 +1187,32 @@
           "exec_timeout": "Časový limit spuštění",
           "service_port": "Port služby"
         }
+      },
+      "ops": {
+        "title": "Systémové operace",
+        "description": "Znovu načtěte běžící gateway, zkontrolujte izolaci sandboxu a ověřte nebo vraťte aktualizace.",
+        "gateway_reload_title": "Živé znovunačtení Gateway",
+        "gateway_reload_desc": "Vyvolá znovunačtení konfigurace v běžícím procesu gateway.",
+        "reload_button": "Znovu načíst gateway",
+        "reloading": "Načítání...",
+        "reload_success": "Znovunačtení gateway bylo spuštěno.",
+        "reload_error": "Nepodařilo se znovu načíst gateway.",
+        "isolation_title": "Izolace sandboxu (bwrap)",
+        "isolation_desc": "Zobrazuje, zda je bubblewrap dostupný pro izolaci podprocesů v Linuxu.",
+        "isolation_status_active": "Aktivní",
+        "isolation_status_available": "Dostupné (vypnuto)",
+        "isolation_status_missing": "bwrap chybí",
+        "isolation_status_unsupported": "Nepodporovaný OS",
+        "update_title": "Aktualizace a vrácení zpět",
+        "update_desc": "Zkontrolujte novější oficiální vydání nebo obnovte předchozí zálohu binárky.",
+        "update_available": "K dispozici nová verze: {{latest}}",
+        "update_up_to_date": "Verze je aktuální.",
+        "check_update": "Zkontrolovat aktualizace",
+        "checking_update": "Kontroluji...",
+        "rollback_button": "Vrátit zpět",
+        "rolling_back": "Vracím zpět...",
+        "rollback_success": "Vrácení provedeno. Restartujte pro použití předchozí verze.",
+        "rollback_error": "Nepodařilo se vrátit aktualizaci."
       }
     },
     "logs": {
@@ -1611,7 +1637,15 @@
       "restartGateway": "Restartovat Gateway",
       "restarting": "Restartuji...",
       "importTitle": "Jednorázový import (pouze CLI)",
-      "importDescription": "Aby dashboard nemohl číst libovolné cesty hostitele, import starého workspace je nyní údržbový příkaz; importovaný obsah je standardně private a čeká na kontrolu."
+      "importDescription": "Aby dashboard nemohl číst libovolné cesty hostitele, import starého workspace je nyní údržbový příkaz; importovaný obsah je standardně private a čeká na kontrolu.",
+      "uploadBackup": "Nahrát zálohu",
+      "downloadBackup": "Stáhnout",
+      "backupUploaded": "Záloha nahrána: {{name}}",
+      "exportMemories": "Exportovat NDJSON",
+      "opsTitle": "Nedávné operace",
+      "opsShow": "Zobrazit",
+      "opsHide": "Skrýt",
+      "opsEmpty": "Zatím žádné záznamy operací."
     }
   },
   "voice": {

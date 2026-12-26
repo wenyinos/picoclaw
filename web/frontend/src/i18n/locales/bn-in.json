@@ -1187,6 +1187,32 @@
           "exec_timeout": "এক্সিকিউশন টাইমআউট",
           "service_port": "পরিষেবা পোর্ট"
         }
+      },
+      "ops": {
+        "title": "সিস্টেম পরিচালনা",
+        "description": "চলমান গেটওয়ে রিলোড করুন, স্যান্ডবক্স আইসোলেশন দেখুন এবং আপডেট পরীক্ষা বা রোলব্যাক করুন।",
+        "gateway_reload_title": "গেটওয়ে হট রিলোড",
+        "gateway_reload_desc": "চলমান গেটওয়ে প্রসেসে লাইভ কনফিগারেশন রিলোড ট্রিগার করুন।",
+        "reload_button": "গেটওয়ে রিলোড করুন",
+        "reloading": "রিলোড হচ্ছে...",
+        "reload_success": "গেটওয়ে রিলোড ট্রিগার হয়েছে।",
+        "reload_error": "গেটওয়ে রিলোড করতে ব্যর্থ।",
+        "isolation_title": "স্যান্ডবক্স আইসোলেশন (bwrap)",
+        "isolation_desc": "Linux সাবপ্রসেস আইসোলেশনের জন্য bubblewrap উপলব্ধ কিনা তা দেখায়।",
+        "isolation_status_active": "সক্রিয়",
+        "isolation_status_available": "উপলব্ধ (নিষ্ক্রিয়)",
+        "isolation_status_missing": "bwrap অনুপস্থিত",
+        "isolation_status_unsupported": "অসমর্থিত OS",
+        "update_title": "আপডেট ও রোলব্যাক",
+        "update_desc": "নতুন অফিসিয়াল রিলিজ পরীক্ষা করুন অথবা পূর্ববর্তী বাইনারি ব্যাকআপ পুনরুদ্ধার করুন।",
+        "update_available": "নতুন সংস্করণ উপলব্ধ: {{latest}}",
+        "update_up_to_date": "ইতিমধ্যেই হালনাগাদ আছে।",
+        "check_update": "আপডেট পরীক্ষা করুন",
+        "checking_update": "পরীক্ষা হচ্ছে...",
+        "rollback_button": "রোলব্যাক",
+        "rolling_back": "রোলব্যাক হচ্ছে...",
+        "rollback_success": "রোলব্যাক প্রয়োগ হয়েছে। পূর্ববর্তী সংস্করণ ব্যবহার করতে রিস্টার্ট করুন।",
+        "rollback_error": "আপডেট রোলব্যাক করতে ব্যর্থ।"
       }
     },
     "logs": {
@@ -1611,7 +1637,15 @@
       "restartGateway": "Gateway রিস্টার্ট",
       "restarting": "রিস্টার্ট হচ্ছে...",
       "importTitle": "একবারের ইমপোর্ট (শুধু CLI)",
-      "importDescription": "dashboard যাতে হোস্টের যেকোনো পথ পড়তে না পারে, তাই পুরোনো workspace ইমপোর্ট এখন রক্ষণাবেক্ষণ কমান্ড; ইমপোর্ট করা বিষয়বস্তু ডিফল্টে private ও পর্যালোচনার অপেক্ষায় থাকে।"
+      "importDescription": "dashboard যাতে হোস্টের যেকোনো পথ পড়তে না পারে, তাই পুরোনো workspace ইমপোর্ট এখন রক্ষণাবেক্ষণ কমান্ড; ইমপোর্ট করা বিষয়বস্তু ডিফল্টে private ও পর্যালোচনার অপেক্ষায় থাকে।",
+      "uploadBackup": "ব্যাকআপ আপলোড করুন",
+      "downloadBackup": "ডাউনলোড",
+      "backupUploaded": "ব্যাকআপ আপলোড হয়েছে: {{name}}",
+      "exportMemories": "NDJSON রপ্তানি করুন",
+      "opsTitle": "সাম্প্রতিক কার্যক্রম",
+      "opsShow": "দেখান",
+      "opsHide": "লুকান",
+      "opsEmpty": "এখনও কোনো কার্যক্রমের লগ নেই।"
     }
   },
   "voice": {

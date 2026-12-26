@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/sipeed/picoclaw/pkg/updater"
 )
 
 type updateCall struct {
@@ -153,4 +155,118 @@ func TestUpdateAPI_ReportsUpdaterError(t *testing.T) {
 	if resp.Status != "error" || !strings.Contains(resp.Message, "signature verification failed") {
 		t.Fatalf("unexpected response: %+v", resp)
 	}
+}
+
+func TestUpdateAPI_CheckAndRollback(t *testing.T) {
+	t.Run("check returns release metadata and rollback availability", func(t *testing.T) {
+		origCheck := checkLatestRelease
+		origAvail := checkRollbackAvailable
+		checkLatestRelease = func(channel string) (updater.LatestReleaseInfo, error) {
+			return updater.LatestReleaseInfo{
+				Channel:     channel,
+				TagName:     "v99.0.0",
+				HTMLURL:     "https://github.com/wenyinos/picoclaw/releases/tag/v99.0.0",
+				PublishedAt: "2026-01-01T00:00:00Z",
+			}, nil
+		}
+		checkRollbackAvailable = func() bool { return true }
+		t.Cleanup(func() {
+			checkLatestRelease = origCheck
+			checkRollbackAvailable = origAvail
+		})
+
+		h := NewHandler("")
+		req := httptest.NewRequest(http.MethodGet, "/api/update/check?channel=nightly", nil)
+		rec := httptest.NewRecorder()
+		h.handleUpdateCheck(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+		}
+		var resp updateCheckResponse
+		if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
+			t.Fatalf("decode check response: %v", err)
+		}
+		if resp.Channel != "nightly" || resp.LatestVersion != "v99.0.0" || !resp.UpdateAvailable ||
+			!resp.RollbackAvailable {
+			t.Fatalf("unexpected check response: %+v", resp)
+		}
+	})
+
+	t.Run("check rejects invalid channel", func(t *testing.T) {
+		h := NewHandler("")
+		req := httptest.NewRequest(http.MethodGet, "/api/update/check?channel=beta", nil)
+		rec := httptest.NewRecorder()
+		h.handleUpdateCheck(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want 400", rec.Code)
+		}
+	})
+
+	t.Run("check reports error gracefully while keeping rollback flag", func(t *testing.T) {
+		origCheck := checkLatestRelease
+		origAvail := checkRollbackAvailable
+		checkLatestRelease = func(string) (updater.LatestReleaseInfo, error) {
+			return updater.LatestReleaseInfo{}, errors.New("network unreachable")
+		}
+		checkRollbackAvailable = func() bool { return true }
+		t.Cleanup(func() {
+			checkLatestRelease = origCheck
+			checkRollbackAvailable = origAvail
+		})
+
+		h := NewHandler("")
+		req := httptest.NewRequest(http.MethodGet, "/api/update/check", nil)
+		rec := httptest.NewRecorder()
+		h.handleUpdateCheck(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", rec.Code)
+		}
+		var resp updateCheckResponse
+		if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
+			t.Fatalf("decode check response: %v", err)
+		}
+		if !resp.RollbackAvailable || !strings.Contains(resp.Error, "network unreachable") {
+			t.Fatalf("unexpected check response: %+v", resp)
+		}
+	})
+
+	t.Run("rollback returns 404 when backup missing", func(t *testing.T) {
+		origAvail := checkRollbackAvailable
+		checkRollbackAvailable = func() bool { return false }
+		t.Cleanup(func() { checkRollbackAvailable = origAvail })
+
+		h := NewHandler("")
+		req := httptest.NewRequest(http.MethodPost, "/api/update/rollback", nil)
+		rec := httptest.NewRecorder()
+		h.handleUpdateRollback(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404", rec.Code)
+		}
+	})
+
+	t.Run("rollback invokes hook and succeeds", func(t *testing.T) {
+		origAvail := checkRollbackAvailable
+		origRollback := rollbackBinary
+		called := false
+		checkRollbackAvailable = func() bool { return true }
+		rollbackBinary = func() error {
+			called = true
+			return nil
+		}
+		t.Cleanup(func() {
+			checkRollbackAvailable = origAvail
+			rollbackBinary = origRollback
+		})
+
+		h := NewHandler("")
+		req := httptest.NewRequest(http.MethodPost, "/api/update/rollback", nil)
+		rec := httptest.NewRecorder()
+		h.handleUpdateRollback(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+		}
+		if !called {
+			t.Fatal("expected rollback hook to be called")
+		}
+	})
 }

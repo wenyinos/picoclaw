@@ -452,7 +452,15 @@ func (t *MCPTool) persistLargeTextArtifact(text string) *ToolResult {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return t.largeTextArtifactFallback(text, err)
 	}
-	// TODO: Add lifecycle cleanup/retention for MCP artifact files.
+	if removed, cleanErr := CleanupExpiredMCPArtifacts(t.workspace, defaultMCPArtifactMaxAge); cleanErr != nil {
+		logger.WarnCF("tool", "Failed to clean expired MCP artifacts", map[string]any{
+			"error": cleanErr.Error(),
+		})
+	} else if removed > 0 {
+		logger.DebugCF("tool", "Cleaned expired MCP artifacts", map[string]any{
+			"removed": removed,
+		})
+	}
 
 	pattern := fmt.Sprintf(
 		"%s_%s_*.txt",
@@ -688,4 +696,46 @@ func compactStrings(parts []string) []string {
 		compact = append(compact, part)
 	}
 	return compact
+}
+
+const defaultMCPArtifactMaxAge = 24 * time.Hour
+
+// CleanupExpiredMCPArtifacts removes regular artifact files under
+// <workspace>/.artifacts/mcp/ whose modification time is older than maxAge.
+// When maxAge is non-positive, defaultMCPArtifactMaxAge (24h) is used.
+func CleanupExpiredMCPArtifacts(workspace string, maxAge time.Duration) (int, error) {
+	workspace = strings.TrimSpace(workspace)
+	if workspace == "" {
+		return 0, nil
+	}
+	if maxAge <= 0 {
+		maxAge = defaultMCPArtifactMaxAge
+	}
+	dir := filepath.Join(workspace, ".artifacts", "mcp")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return 0, nil
+		}
+		return 0, fmt.Errorf("read mcp artifact dir: %w", err)
+	}
+	cutoff := time.Now().Add(-maxAge)
+	removed := 0
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		info, infoErr := entry.Info()
+		if infoErr != nil {
+			continue
+		}
+		if !info.Mode().IsRegular() || !info.ModTime().Before(cutoff) {
+			continue
+		}
+		if rmErr := os.Remove(filepath.Join(dir, entry.Name())); rmErr != nil && !os.IsNotExist(rmErr) {
+			return removed, fmt.Errorf("remove expired mcp artifact %q: %w", entry.Name(), rmErr)
+		}
+		removed++
+	}
+	return removed, nil
 }

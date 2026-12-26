@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"sync"
 
+	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/mcp"
@@ -108,6 +110,9 @@ func (al *AgentLoop) ensureMCPInitialized(ctx context.Context) error {
 
 	al.mcp.initOnce.Do(func() {
 		mcpManager := mcp.NewManager(mcp.WithRuntimeEvents(al.runtimeEvents))
+		mcpManager.SetToolsChangedHandler(func(serverName string, refreshedTools []*mcpsdk.Tool) {
+			al.registerMCPServerTools(mcpManager, mcpCfg, serverName, refreshedTools)
+		})
 
 		defaultAgent := al.registry.GetDefaultAgent()
 		workspacePath := al.cfg.WorkspacePath()
@@ -139,70 +144,7 @@ func (al *AgentLoop) ensureMCPInitialized(ctx context.Context) error {
 
 		for serverName, conn := range servers {
 			uniqueTools += len(conn.Tools)
-
-			// Determine whether this server's tools should be deferred (hidden).
-			// Per-server "deferred" field takes precedence over the global Discovery.Enabled.
-			serverCfg := mcpCfg.Servers[serverName]
-			registerAsHidden := serverIsDeferred(al.cfg.Tools.MCP.Discovery.Enabled, serverCfg)
-			registeredToolsByAgent := make(map[string]map[string]struct{}, len(agentIDs))
-
-			for _, tool := range conn.Tools {
-				for _, agentID := range agentIDs {
-					agent, ok := al.registry.GetAgent(agentID)
-					if !ok {
-						continue
-					}
-					if !agent.AllowsMCPServer(serverName) {
-						logger.DebugCF("agent", "Skipped MCP tool registration by agent mcpServers allowlist",
-							map[string]any{
-								"agent_id": agentID,
-								"server":   serverName,
-								"tool":     tool.Name,
-							})
-						continue
-					}
-
-					mcpTool := tools.NewMCPTool(mcpManager, serverName, tool)
-					toolName := mcpTool.Name()
-					mcpTool.SetWorkspace(agent.Workspace)
-					mcpTool.SetMaxInlineTextRunes(al.cfg.Tools.MCP.GetMaxInlineTextChars())
-					mcpTool.SetEventPublisher(al.runtimeEvents)
-
-					if registerAsHidden {
-						agent.Tools.RegisterHidden(mcpTool)
-					} else {
-						agent.Tools.Register(mcpTool)
-					}
-					if !toolRegistryIncludes(agent.Tools, toolName) {
-						continue
-					}
-
-					recordRegisteredMCPTool(registeredToolsByAgent, agentID, toolName)
-					totalRegistrations++
-					logger.DebugCF("agent", "Registered MCP tool",
-						map[string]any{
-							"agent_id": agentID,
-							"server":   serverName,
-							"tool":     tool.Name,
-							"name":     toolName,
-							"deferred": registerAsHidden,
-						})
-				}
-			}
-
-			for _, agentID := range agentIDs {
-				agent, ok := al.registry.GetAgent(agentID)
-				if !ok {
-					continue
-				}
-				registerMCPServerPromptContributor(
-					agentID,
-					agent,
-					serverName,
-					len(registeredToolsByAgent[agentID]),
-					registerAsHidden,
-				)
-			}
+			totalRegistrations += al.registerMCPServerTools(mcpManager, mcpCfg, serverName, conn.Tools)
 		}
 		logger.InfoCF("agent", "MCP tools registered successfully",
 			map[string]any{
@@ -267,6 +209,82 @@ func (al *AgentLoop) ensureMCPInitialized(ctx context.Context) error {
 	})
 
 	return al.mcp.getInitErr()
+}
+
+func (al *AgentLoop) registerMCPServerTools(
+	mcpManager *mcp.Manager,
+	mcpCfg config.MCPConfig,
+	serverName string,
+	serverTools []*mcpsdk.Tool,
+) int {
+	agentIDs := al.registry.ListAgentIDs()
+	serverCfg := mcpCfg.Servers[serverName]
+	registerAsHidden := serverIsDeferred(al.cfg.Tools.MCP.Discovery.Enabled, serverCfg)
+	registeredToolsByAgent := make(map[string]map[string]struct{}, len(agentIDs))
+	registrations := 0
+
+	for _, tool := range serverTools {
+		if tool == nil {
+			continue
+		}
+		for _, agentID := range agentIDs {
+			agent, ok := al.registry.GetAgent(agentID)
+			if !ok {
+				continue
+			}
+			if !agent.AllowsMCPServer(serverName) {
+				logger.DebugCF("agent", "Skipped MCP tool registration by agent mcpServers allowlist",
+					map[string]any{
+						"agent_id": agentID,
+						"server":   serverName,
+						"tool":     tool.Name,
+					})
+				continue
+			}
+
+			mcpTool := tools.NewMCPTool(mcpManager, serverName, tool)
+			toolName := mcpTool.Name()
+			mcpTool.SetWorkspace(agent.Workspace)
+			mcpTool.SetMaxInlineTextRunes(al.cfg.Tools.MCP.GetMaxInlineTextChars())
+			mcpTool.SetEventPublisher(al.runtimeEvents)
+
+			if registerAsHidden {
+				agent.Tools.RegisterHidden(mcpTool)
+			} else {
+				agent.Tools.Register(mcpTool)
+			}
+			if !toolRegistryIncludes(agent.Tools, toolName) {
+				continue
+			}
+
+			recordRegisteredMCPTool(registeredToolsByAgent, agentID, toolName)
+			registrations++
+			logger.DebugCF("agent", "Registered MCP tool",
+				map[string]any{
+					"agent_id": agentID,
+					"server":   serverName,
+					"tool":     tool.Name,
+					"name":     toolName,
+					"deferred": registerAsHidden,
+				})
+		}
+	}
+
+	for _, agentID := range agentIDs {
+		agent, ok := al.registry.GetAgent(agentID)
+		if !ok {
+			continue
+		}
+		registerMCPServerPromptContributor(
+			agentID,
+			agent,
+			serverName,
+			len(registeredToolsByAgent[agentID]),
+			registerAsHidden,
+		)
+	}
+
+	return registrations
 }
 
 func registerMCPServerPromptContributor(

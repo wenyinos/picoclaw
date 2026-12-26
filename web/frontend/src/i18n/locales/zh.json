@@ -1285,6 +1285,32 @@
           "exec_timeout": "命令执行超时",
           "service_port": "服务端口"
         }
+      },
+      "ops": {
+        "title": "系统运维",
+        "description": "触发运行中 Gateway 热重载、查看沙箱隔离状态，并检查或回滚更新。",
+        "gateway_reload_title": "Gateway 热重载",
+        "gateway_reload_desc": "通知正在运行的 Gateway 进程重新加载配置。",
+        "reload_button": "热重载 Gateway",
+        "reloading": "正在重载…",
+        "reload_success": "已触发 Gateway 热重载。",
+        "reload_error": "触发 Gateway 热重载失败。",
+        "isolation_title": "沙箱隔离 (bwrap)",
+        "isolation_desc": "显示当前系统是否已安装 bubblewrap 以支持 Linux 子进程隔离。",
+        "isolation_status_active": "已启用",
+        "isolation_status_available": "可用（未启用）",
+        "isolation_status_missing": "缺少 bwrap",
+        "isolation_status_unsupported": "当前系统不支持",
+        "update_title": "更新与回滚",
+        "update_desc": "检查官方新版本，或将二进制回滚到上一个备份版本。",
+        "update_available": "发现新版本：{{latest}}",
+        "update_up_to_date": "当前已是最新版本。",
+        "check_update": "检查更新",
+        "checking_update": "检查中…",
+        "rollback_button": "回滚版本",
+        "rolling_back": "正在回滚…",
+        "rollback_success": "已回滚，请重启以使用上一版本。",
+        "rollback_error": "回滚失败。"
       }
     },
     "logs": {
@@ -1709,7 +1735,15 @@
       "restartGateway": "重启 Gateway",
       "restarting": "重启中...",
       "importTitle": "一次性导入（仅 CLI）",
-      "importDescription": "为避免 dashboard 读取任意宿主机路径，旧 workspace 导入改为维护命令；导入内容默认为 private、待审核。"
+      "importDescription": "为避免 dashboard 读取任意宿主机路径，旧 workspace 导入改为维护命令；导入内容默认为 private、待审核。",
+      "uploadBackup": "上传备份",
+      "downloadBackup": "下载",
+      "backupUploaded": "已上传备份：{{name}}",
+      "exportMemories": "导出 NDJSON",
+      "opsTitle": "最近操作记录",
+      "opsShow": "展开",
+      "opsHide": "收起",
+      "opsEmpty": "暂无操作记录。"
     }
   },
   "cron": {

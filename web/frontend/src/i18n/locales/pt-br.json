@@ -1187,6 +1187,32 @@
           "exec_timeout": "Tempo limite de execução",
           "service_port": "Porta do serviço"
         }
+      },
+      "ops": {
+        "title": "Operações do sistema",
+        "description": "Recarregue o gateway em execução, verifique o isolamento sandbox e consulte ou reverta atualizações.",
+        "gateway_reload_title": "Recarga rápida do Gateway",
+        "gateway_reload_desc": "Dispara uma recarga de configuração no processo gateway em execução.",
+        "reload_button": "Recarregar gateway",
+        "reloading": "Recarregando...",
+        "reload_success": "Recarga do gateway disparada.",
+        "reload_error": "Falha ao recarregar o gateway.",
+        "isolation_title": "Isolamento sandbox (bwrap)",
+        "isolation_desc": "Indica se o bubblewrap está disponível para isolamento de subprocessos Linux.",
+        "isolation_status_active": "Ativo",
+        "isolation_status_available": "Disponível (desativado)",
+        "isolation_status_missing": "bwrap ausente",
+        "isolation_status_unsupported": "SO não suportado",
+        "update_title": "Atualizações e reversão",
+        "update_desc": "Verifique versões oficiais mais recentes ou restaure o backup anterior do binário.",
+        "update_available": "Nova versão disponível: {{latest}}",
+        "update_up_to_date": "Já está atualizado.",
+        "check_update": "Verificar atualizações",
+        "checking_update": "Verificando...",
+        "rollback_button": "Reverter",
+        "rolling_back": "Revertendo...",
+        "rollback_success": "Reversão aplicada. Reinicie para usar a versão anterior.",
+        "rollback_error": "Falha ao reverter atualização."
       }
     },
     "logs": {
@@ -1611,7 +1637,15 @@
       "restartGateway": "Reiniciar Gateway",
       "restarting": "Reiniciando...",
       "importTitle": "Importação única (somente CLI)",
-      "importDescription": "Para impedir que o dashboard leia caminhos arbitrários do host, a importação de workspace antigo agora é um comando de manutenção; o conteúdo importado é private e aguarda revisão por padrão."
+      "importDescription": "Para impedir que o dashboard leia caminhos arbitrários do host, a importação de workspace antigo agora é um comando de manutenção; o conteúdo importado é private e aguarda revisão por padrão.",
+      "uploadBackup": "Enviar backup",
+      "downloadBackup": "Baixar",
+      "backupUploaded": "Backup enviado: {{name}}",
+      "exportMemories": "Exportar NDJSON",
+      "opsTitle": "Operações recentes",
+      "opsShow": "Mostrar",
+      "opsHide": "Ocultar",
+      "opsEmpty": "Nenhum registro de operação ainda."
     }
   },
   "voice": {

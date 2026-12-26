@@ -14,13 +14,14 @@ import (
 )
 
 type Server struct {
-	server     *http.Server
-	mu         sync.RWMutex
-	ready      bool
-	checks     map[string]Check
-	startTime  time.Time
-	reloadFunc func() error
-	authToken  string // required bearer token for protected endpoints
+	server        *http.Server
+	mu            sync.RWMutex
+	ready         bool
+	checks        map[string]Check
+	dynamicChecks map[string]func(context.Context) (bool, string)
+	startTime     time.Time
+	reloadFunc    func() error
+	authToken     string // required bearer token for protected endpoints
 }
 
 type Check struct {
@@ -40,10 +41,11 @@ type StatusResponse struct {
 func NewServer(host string, port int, token string) *Server {
 	mux := http.NewServeMux()
 	s := &Server{
-		ready:     false,
-		checks:    make(map[string]Check),
-		startTime: time.Now(),
-		authToken: token,
+		ready:         false,
+		checks:        make(map[string]Check),
+		dynamicChecks: make(map[string]func(context.Context) (bool, string)),
+		startTime:     time.Now(),
+		authToken:     token,
 	}
 
 	mux.HandleFunc("/health", s.healthHandler)
@@ -110,6 +112,20 @@ func (s *Server) RegisterCheck(name string, checkFn func() (bool, string)) {
 		Message:   msg,
 		Timestamp: time.Now(),
 	}
+}
+
+// RegisterDynamicCheck registers a readiness check executed on every /ready
+// request with a bounded timeout instead of caching its result at startup.
+func (s *Server) RegisterDynamicCheck(name string, fn func(context.Context) (bool, string)) {
+	if fn == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.dynamicChecks == nil {
+		s.dynamicChecks = make(map[string]func(context.Context) (bool, string))
+	}
+	s.dynamicChecks[name] = fn
 }
 
 // SetReloadFunc sets the callback function for config reload.
@@ -209,9 +225,23 @@ func (s *Server) readyHandler(w http.ResponseWriter, r *http.Request) {
 
 	s.mu.RLock()
 	ready := s.ready
-	checks := make(map[string]Check)
+	checks := make(map[string]Check, len(s.checks)+len(s.dynamicChecks))
 	maps.Copy(checks, s.checks)
+	dynamicChecks := make(map[string]func(context.Context) (bool, string), len(s.dynamicChecks))
+	maps.Copy(dynamicChecks, s.dynamicChecks)
 	s.mu.RUnlock()
+
+	for name, fn := range dynamicChecks {
+		checkCtx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		ok, msg := fn(checkCtx)
+		cancel()
+		checks[name] = Check{
+			Name:      name,
+			Status:    statusString(ok),
+			Message:   msg,
+			Timestamp: time.Now(),
+		}
+	}
 
 	if !ready {
 		w.WriteHeader(http.StatusServiceUnavailable)

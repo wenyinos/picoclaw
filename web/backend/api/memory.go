@@ -61,6 +61,8 @@ func (h *Handler) registerMemoryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/memory/settings", h.handleMemoryUpdateSettings)
 	mux.HandleFunc("GET /api/memory/backups", h.handleMemoryBackups)
 	mux.HandleFunc("POST /api/memory/backups", h.handleMemoryCreateBackup)
+	mux.HandleFunc("GET /api/memory/backups/{name}/download", h.handleMemoryDownloadBackup)
+	mux.HandleFunc("POST /api/memory/backups/upload", h.handleMemoryUploadBackup)
 	mux.HandleFunc("POST /api/memory/backups/restore", h.handleMemoryRestoreBackup)
 	mux.HandleFunc("DELETE /api/memory/backups/restore", h.handleMemoryCancelRestore)
 	mux.HandleFunc("POST /api/memory/embeddings/backfill", h.handleMemoryEmbeddingBackfill)

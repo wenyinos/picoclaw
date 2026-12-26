@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"os/exec"
 	"reflect"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -128,6 +131,88 @@ func (h *Handler) registerGatewayRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/gateway/start", h.handleGatewayStart)
 	mux.HandleFunc("POST /api/gateway/stop", h.handleGatewayStop)
 	mux.HandleFunc("POST /api/gateway/restart", h.handleGatewayRestart)
+	mux.HandleFunc("POST /api/gateway/reload", h.handleGatewayReload)
+	mux.HandleFunc("GET /api/system/isolation", h.handleSystemIsolation)
+}
+
+func (h *Handler) handleGatewayReload(w http.ResponseWriter, r *http.Request) {
+	pidData := ppid.ReadPidFileWithCheck(globalConfigDir())
+	if pidData == nil || pidData.Token == "" {
+		writeError(w, http.StatusServiceUnavailable, "gateway is not running")
+		return
+	}
+
+	host := pidData.Host
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	targetURL := "http://" + net.JoinHostPort(host, strconv.Itoa(pidData.Port)) + "/reload"
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, targetURL, nil)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, fmt.Sprintf("build gateway reload request: %v", err))
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+pidData.Token)
+
+	client := &http.Client{Timeout: 15 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, fmt.Sprintf("failed to reach gateway: %v", err))
+		return
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(resp.StatusCode)
+	_, _ = io.Copy(w, resp.Body)
+}
+
+type systemIsolationResponse struct {
+	OS                   string `json:"os"`
+	Arch                 string `json:"arch"`
+	IsolationEnabled     bool   `json:"isolation_enabled"`
+	ExecIsolationEnabled bool   `json:"exec_isolation_enabled"`
+	BwrapAvailable       bool   `json:"bwrap_available"`
+	BwrapPath            string `json:"bwrap_path,omitempty"`
+	Status               string `json:"status"`
+}
+
+func (h *Handler) handleSystemIsolation(w http.ResponseWriter, r *http.Request) {
+	cfg, err := config.LoadConfig(h.configPath)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, fmt.Sprintf("failed to load config: %v", err))
+		return
+	}
+
+	resp := systemIsolationResponse{
+		OS:               runtime.GOOS,
+		Arch:             runtime.GOARCH,
+		IsolationEnabled: cfg.Isolation.Enabled,
+	}
+
+	if runtime.GOOS != "linux" {
+		resp.Status = "unsupported"
+		writeJSON(w, http.StatusOK, resp)
+		return
+	}
+
+	if path, lookErr := exec.LookPath("bwrap"); lookErr == nil {
+		resp.BwrapAvailable = true
+		resp.BwrapPath = path
+	}
+
+	switch {
+	case resp.IsolationEnabled && resp.BwrapAvailable:
+		resp.Status = "active"
+	case resp.IsolationEnabled && !resp.BwrapAvailable:
+		resp.Status = "missing"
+	case resp.BwrapAvailable:
+		resp.Status = "available"
+	default:
+		resp.Status = "missing"
+	}
+
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // TryAutoStartGateway checks whether gateway start preconditions are met and

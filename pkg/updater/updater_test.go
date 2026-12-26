@@ -1115,3 +1115,87 @@ func TestApplyUpdateBinary_AtomicAndSymlink(t *testing.T) {
 		assertTargetContent(t, linkTarget, "v2")
 	})
 }
+
+func TestRollbackBinary(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix atomic rename and permissions semantics")
+	}
+
+	t.Run("unavailable when backup missing or empty", func(t *testing.T) {
+		dir := t.TempDir()
+		target := filepath.Join(dir, "picoclaw")
+		if err := os.WriteFile(target, []byte("v2"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if checkRollbackAvailableFor(target) {
+			t.Fatal("expected rollback unavailable when .old missing")
+		}
+		if err := rollbackBinaryFor(target); err == nil {
+			t.Fatal("expected error when .old missing")
+		}
+
+		if err := os.WriteFile(target+".old", nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if checkRollbackAvailableFor(target) {
+			t.Fatal("expected rollback unavailable when .old empty")
+		}
+		if err := rollbackBinaryFor(target); err == nil {
+			t.Fatal("expected error when .old empty")
+		}
+		assertTargetContent(t, target, "v2")
+	})
+
+	t.Run("restores old binary and removes backup", func(t *testing.T) {
+		dir := t.TempDir()
+		target := filepath.Join(dir, "picoclaw")
+		if err := os.WriteFile(target, []byte("v2"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(target+".old", []byte("v1"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if !checkRollbackAvailableFor(target) {
+			t.Fatal("expected rollback available")
+		}
+		if err := rollbackBinaryFor(target); err != nil {
+			t.Fatalf("rollbackBinaryFor failed: %v", err)
+		}
+		assertTargetContent(t, target, "v1")
+		if _, err := os.Stat(target + ".old"); !os.IsNotExist(err) {
+			t.Fatalf("expected .old removed after rollback, got err=%v", err)
+		}
+		if checkRollbackAvailableFor(target) {
+			t.Fatal("expected rollback unavailable after rollback consumed")
+		}
+		info, err := os.Stat(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o755 {
+			t.Fatalf("rolled-back perm = %o, want 755", info.Mode().Perm())
+		}
+	})
+
+	t.Run("public helpers use executablePathFunc hook", func(t *testing.T) {
+		dir := t.TempDir()
+		target := filepath.Join(dir, "picoclaw-launcher")
+		if err := os.WriteFile(target, []byte("v2"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(target+".old", []byte("v1"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		orig := executablePathFunc
+		executablePathFunc = func() (string, error) { return target, nil }
+		t.Cleanup(func() { executablePathFunc = orig })
+
+		if !CheckRollbackAvailable() {
+			t.Fatal("expected CheckRollbackAvailable() true")
+		}
+		if err := RollbackBinary(); err != nil {
+			t.Fatalf("RollbackBinary() failed: %v", err)
+		}
+		assertTargetContent(t, target, "v1")
+	})
+}

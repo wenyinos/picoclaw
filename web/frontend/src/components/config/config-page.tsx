@@ -6,6 +6,12 @@ import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
 import { patchAppConfig, resetAppConfig } from "@/api/channels"
+import {
+  checkForUpdate,
+  getSystemIsolation,
+  reloadGateway,
+  rollbackUpdate,
+} from "@/api/gateway"
 import { launcherFetch } from "@/api/http"
 import { postLauncherDashboardSetup } from "@/api/launcher-auth"
 import {
@@ -151,6 +157,56 @@ export function ConfigPage() {
     queryKey: ["system", "autostart"],
     queryFn: getAutoStartStatus,
   })
+
+  const { data: isolationInfo } = useQuery({
+    queryKey: ["system", "isolation"],
+    queryFn: getSystemIsolation,
+    staleTime: 60 * 1000,
+  })
+
+  const {
+    data: updateInfo,
+    refetch: refetchUpdateCheck,
+    isFetching: isCheckingUpdate,
+  } = useQuery({
+    queryKey: ["system", "update-check"],
+    queryFn: () => checkForUpdate("stable"),
+    enabled: false,
+  })
+
+  const [reloadingGateway, setReloadingGateway] = useState(false)
+  const [rollingBackUpdate, setRollingBackUpdate] = useState(false)
+
+  const handleReloadGateway = async () => {
+    setReloadingGateway(true)
+    try {
+      await reloadGateway()
+      toast.success(t("pages.config.ops.reload_success"))
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : t("pages.config.ops.reload_error"),
+      )
+    } finally {
+      setReloadingGateway(false)
+    }
+  }
+
+  const handleRollbackUpdate = async () => {
+    setRollingBackUpdate(true)
+    try {
+      await rollbackUpdate()
+      toast.success(t("pages.config.ops.rollback_success"))
+      await refetchUpdateCheck()
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : t("pages.config.ops.rollback_error"),
+      )
+    } finally {
+      setRollingBackUpdate(false)
+    }
+  }
 
   useEffect(() => {
     if (!data) return
@@ -930,6 +986,101 @@ export function ConfigPage() {
                 }
                 onAutoStartChange={setAutoStartEnabled}
               />
+
+              <section className="space-y-4 rounded-lg border p-4">
+                <div>
+                  <h2 className="text-base font-semibold">
+                    {t("pages.config.ops.title")}
+                  </h2>
+                  <p className="text-muted-foreground text-sm">
+                    {t("pages.config.ops.description")}
+                  </p>
+                </div>
+                <div className="grid gap-4 md:grid-cols-3">
+                  <div className="space-y-2 rounded-md border p-3 text-sm">
+                    <div className="font-medium">
+                      {t("pages.config.ops.gateway_reload_title")}
+                    </div>
+                    <p className="text-muted-foreground text-xs">
+                      {t("pages.config.ops.gateway_reload_desc")}
+                    </p>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={reloadingGateway}
+                      onClick={handleReloadGateway}
+                    >
+                      {reloadingGateway
+                        ? t("pages.config.ops.reloading")
+                        : t("pages.config.ops.reload_button")}
+                    </Button>
+                  </div>
+
+                  <div className="space-y-2 rounded-md border p-3 text-sm">
+                    <div className="font-medium">
+                      {t("pages.config.ops.isolation_title")}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <Badge variant="secondary">
+                        {isolationInfo
+                          ? t(
+                              `pages.config.ops.isolation_status_${isolationInfo.status}`,
+                            )
+                          : t("labels.loading")}
+                      </Badge>
+                      {isolationInfo?.bwrap_path && (
+                        <span className="text-muted-foreground font-mono">
+                          {isolationInfo.bwrap_path}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-muted-foreground text-xs">
+                      {t("pages.config.ops.isolation_desc")}
+                    </p>
+                  </div>
+
+                  <div className="space-y-2 rounded-md border p-3 text-sm">
+                    <div className="font-medium">
+                      {t("pages.config.ops.update_title")}
+                    </div>
+                    <p className="text-muted-foreground text-xs">
+                      {updateInfo
+                        ? updateInfo.error
+                          ? updateInfo.error
+                          : updateInfo.update_available
+                            ? t("pages.config.ops.update_available", {
+                                latest: updateInfo.latest_version ?? "",
+                              })
+                            : t("pages.config.ops.update_up_to_date")
+                        : t("pages.config.ops.update_desc")}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={isCheckingUpdate}
+                        onClick={() => void refetchUpdateCheck()}
+                      >
+                        {isCheckingUpdate
+                          ? t("pages.config.ops.checking_update")
+                          : t("pages.config.ops.check_update")}
+                      </Button>
+                      {updateInfo?.rollback_available && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={rollingBackUpdate}
+                          onClick={handleRollbackUpdate}
+                        >
+                          {rollingBackUpdate
+                            ? t("pages.config.ops.rolling_back")
+                            : t("pages.config.ops.rollback_button")}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </section>
 
               {!isDirty && actionButtons}
             </div>

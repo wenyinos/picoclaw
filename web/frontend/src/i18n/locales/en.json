@@ -1285,6 +1285,32 @@
           "exec_timeout": "Exec timeout",
           "service_port": "Service port"
         }
+      },
+      "ops": {
+        "title": "System operations",
+        "description": "Reload the running gateway, inspect sandbox isolation, and check or roll back updates.",
+        "gateway_reload_title": "Gateway hot reload",
+        "gateway_reload_desc": "Trigger a live configuration reload on the running gateway process.",
+        "reload_button": "Reload gateway",
+        "reloading": "Reloading...",
+        "reload_success": "Gateway reload triggered.",
+        "reload_error": "Failed to reload gateway.",
+        "isolation_title": "Sandbox isolation (bwrap)",
+        "isolation_desc": "Reports whether bubblewrap is available for Linux subprocess isolation.",
+        "isolation_status_active": "Active",
+        "isolation_status_available": "Available (disabled)",
+        "isolation_status_missing": "bwrap missing",
+        "isolation_status_unsupported": "Unsupported OS",
+        "update_title": "Updates & rollback",
+        "update_desc": "Check for newer official releases or restore the previous binary backup.",
+        "update_available": "New version available: {{latest}}",
+        "update_up_to_date": "Already up to date.",
+        "check_update": "Check updates",
+        "checking_update": "Checking...",
+        "rollback_button": "Rollback",
+        "rolling_back": "Rolling back...",
+        "rollback_success": "Rollback applied. Restart to use the previous version.",
+        "rollback_error": "Failed to roll back update."
       }
     },
     "logs": {
@@ -1709,7 +1735,15 @@
       "restartGateway": "Restart Gateway",
       "restarting": "Restarting...",
       "importTitle": "One-time import (CLI only)",
-      "importDescription": "To prevent the dashboard from reading arbitrary host paths, legacy workspace import is now a maintenance command; imported content defaults to private and pending review."
+      "importDescription": "To prevent the dashboard from reading arbitrary host paths, legacy workspace import is now a maintenance command; imported content defaults to private and pending review.",
+      "uploadBackup": "Upload backup",
+      "downloadBackup": "Download",
+      "backupUploaded": "Backup uploaded: {{name}}",
+      "exportMemories": "Export NDJSON",
+      "opsTitle": "Recent operations",
+      "opsShow": "Show",
+      "opsHide": "Hide",
+      "opsEmpty": "No operation logs yet."
     }
   },
   "cron": {

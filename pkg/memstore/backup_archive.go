@@ -283,6 +283,39 @@ func (s *Store) VerifyBackup(ctx context.Context, archiveName string, migrate bo
 	return info, nil
 }
 
+// VerifyBackupArchiveFile validates an archive at an arbitrary path (such as a
+// staged upload temp file) against the store's schema, checksums and ledger
+// freshness requirements without adding it to the backup listing.
+func (s *Store) VerifyBackupArchiveFile(ctx context.Context, archivePath string, migrate bool) (BackupInfo, error) {
+	if s == nil || s.path == "" {
+		return BackupInfo{}, fmt.Errorf("memstore: memory store unavailable")
+	}
+	stat, err := os.Stat(archivePath)
+	if err != nil {
+		return BackupInfo{}, fmt.Errorf("memstore: stat backup archive: %w", err)
+	}
+	if !stat.Mode().IsRegular() {
+		return BackupInfo{}, fmt.Errorf("memstore: backup archive must be a regular file")
+	}
+	manifest, proof, err := s.verifyMemoryBackup(archivePath, migrate)
+	if err != nil {
+		return BackupInfo{}, err
+	}
+	if err := s.checkRestoreLedgerFreshness(ctx, proof); err != nil {
+		return BackupInfo{}, err
+	}
+	info := BackupInfo{
+		Name:          filepath.Base(archivePath),
+		Size:          stat.Size(),
+		CreatedAt:     manifest.CreatedAt,
+		SchemaVersion: manifest.SchemaVersion,
+	}
+	if manifest.WALBusy {
+		info.Warning = "wal_checkpoint_busy: the archive is consistent, but the live WAL was not truncated"
+	}
+	return info, nil
+}
+
 func inspectSQLiteSchema(path string) (int, error) {
 	db, err := sql.Open("sqlite", path)
 	if err != nil {

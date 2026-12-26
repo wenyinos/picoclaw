@@ -681,6 +681,63 @@ export const memoryApi = {
       { method: "DELETE" },
     )
   },
+  backupDownloadUrl: (name: string, scope: "memory" | "full" = "memory") => {
+    const q = new URLSearchParams({ scope }).toString()
+    return `/api/memory/backups/${encodeURIComponent(name)}/download?${q}`
+  },
+  uploadBackup: async (file: File, scope: "memory" | "full" = "memory") => {
+    const form = new FormData()
+    form.append("file", file)
+    form.append("scope", scope)
+    const q = new URLSearchParams({ scope }).toString()
+    const res = await launcherFetch(`/api/memory/backups/upload?${q}`, {
+      method: "POST",
+      body: form,
+    })
+    if (!res.ok) {
+      const text = await res.text()
+      throw new Error(text || `${res.status} ${res.statusText}`)
+    }
+    return res.json() as Promise<{
+      backup?: MemoryBackupInfo
+      backups?: MemoryBackupInfo[]
+      full_backup?: MemoryBackupInfo
+      full_backups?: MemoryBackupInfo[]
+    }>
+  },
+  exportUrl: (params?: {
+    q?: string
+    realm?: string
+    layer?: string
+    status?: string
+    audience?: string
+    scope?: string
+  }) => {
+    const q = new URLSearchParams()
+    if (params?.q) q.set("q", params.q)
+    if (params?.realm) q.set("realm", params.realm)
+    if (params?.layer) q.set("layer", params.layer)
+    if (params?.status) q.set("status", params.status)
+    if (params?.audience) q.set("audience", params.audience)
+    if (params?.scope) q.set("scope", params.scope)
+    const qs = q.toString()
+    return `/api/memory/export${qs ? `?${qs}` : ""}`
+  },
+  ops: (limit = 20, signal?: AbortSignal) => {
+    const q = new URLSearchParams({ limit: String(limit) }).toString()
+    return request<{
+      operations: Array<{
+        id?: number
+        op?: string
+        action?: string
+        target_id?: string
+        entry_id?: string
+        actor?: string
+        reason?: string
+        created_at?: number
+      }>
+    }>(`/api/memory/ops?${q}`, { signal })
+  },
   backfillEmbeddings: () =>
     request<EmbeddingBackfillResult>("/api/memory/embeddings/backfill", {
       method: "POST",

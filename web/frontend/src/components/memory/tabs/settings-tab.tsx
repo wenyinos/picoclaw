@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
+import { launcherFetch } from "@/api/http"
 import { getModels } from "@/api/models"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -49,6 +50,20 @@ export function SettingsTab({
   const [backupBusy, setBackupBusy] = useState(false)
   const [restoreMigrate, setRestoreMigrate] = useState(false)
   const [backupScope, setBackupScope] = useState<"memory" | "full">("memory")
+  const [recentOps, setRecentOps] = useState<
+    Array<{
+      id?: number
+      op?: string
+      action?: string
+      target_id?: string
+      entry_id?: string
+      actor?: string
+      reason?: string
+      created_at?: number
+    }>
+  >([])
+  const [opsOpen, setOpsOpen] = useState(false)
+  const uploadInputRef = useRef<HTMLInputElement | null>(null)
   const backupsAbortRef = useRef<AbortController | null>(null)
   const backupsSeqRef = useRef(0)
   const migrationAbortRef = useRef<AbortController | null>(null)
@@ -155,6 +170,16 @@ export function SettingsTab({
     reloadDomains()
     reloadMigrationStatus()
     reloadBackups()
+    memoryApi
+      .ops(20, controller.signal)
+      .then((res) => {
+        if (cancelled || controller.signal.aborted) return
+        setRecentOps(res.operations ?? [])
+      })
+      .catch(() => {
+        if (cancelled || controller.signal.aborted) return
+        setRecentOps([])
+      })
     return () => {
       cancelled = true
       controller.abort()
@@ -295,6 +320,55 @@ export function SettingsTab({
       })
       .catch((e: Error) => onError(e.message))
       .finally(() => setBackupBusy(false))
+  }
+
+  const triggerBlobDownload = async (url: string, filename: string) => {
+    const res = await launcherFetch(url)
+    if (!res.ok) {
+      const text = await res.text()
+      throw new Error(text || `${res.status} ${res.statusText}`)
+    }
+    const blob = await res.blob()
+    const objectUrl = URL.createObjectURL(blob)
+    const link = document.createElement("a")
+    link.href = objectUrl
+    link.download = filename
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(objectUrl)
+  }
+
+  const downloadBackup = (name: string) => {
+    if (backupBusy) return
+    setBackupBusy(true)
+    triggerBlobDownload(memoryApi.backupDownloadUrl(name, backupScope), name)
+      .catch((e: Error) => onError(e.message))
+      .finally(() => setBackupBusy(false))
+  }
+
+  const handleUploadBackupFile = (
+    event: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = event.target.files?.[0]
+    event.target.value = ""
+    if (!file || backupBusy) return
+    setBackupBusy(true)
+    memoryApi
+      .uploadBackup(file, backupScope)
+      .then(async (res) => {
+        await reloadBackups()
+        const name = res.backup?.name ?? res.full_backup?.name ?? file.name
+        onNotice(mt("settings.backupUploaded", { name }))
+      })
+      .catch((e: Error) => onError(e.message))
+      .finally(() => setBackupBusy(false))
+  }
+
+  const exportMemories = () => {
+    triggerBlobDownload(memoryApi.exportUrl(), "memory-export.ndjson").catch(
+      (e: Error) => onError(e.message),
+    )
   }
 
   const createDomain = () => {
@@ -831,6 +905,27 @@ export function SettingsTab({
                     : "settings.backupNow",
                 )}
           </Button>
+          <Button
+            variant="outline"
+            disabled={backupBusy}
+            onClick={() => uploadInputRef.current?.click()}
+          >
+            {mt("settings.uploadBackup")}
+          </Button>
+          <input
+            ref={uploadInputRef}
+            type="file"
+            accept=".tar.gz,.tgz,application/gzip"
+            className="hidden"
+            onChange={handleUploadBackupFile}
+          />
+          <Button
+            variant="outline"
+            disabled={backupBusy}
+            onClick={exportMemories}
+          >
+            {mt("settings.exportMemories")}
+          </Button>
           <label className="flex items-center gap-1.5 text-xs">
             <input
               type="checkbox"
@@ -921,14 +1016,22 @@ export function SettingsTab({
                     : backup.warning}
                 </div>
               )}
-              <Button
-                className="mt-2"
-                variant="outline"
-                disabled={backupBusy || Boolean(backup.error)}
-                onClick={() => requestRestore(backup.name)}
-              >
-                {mt("settings.restoreBackup")}
-              </Button>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  disabled={backupBusy || Boolean(backup.error)}
+                  onClick={() => requestRestore(backup.name)}
+                >
+                  {mt("settings.restoreBackup")}
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={backupBusy}
+                  onClick={() => downloadBackup(backup.name)}
+                >
+                  {mt("settings.downloadBackup")}
+                </Button>
+              </div>
             </div>
           ))}
         </div>
@@ -949,6 +1052,48 @@ export function SettingsTab({
         <pre className="bg-muted mt-2 overflow-x-auto rounded p-2 text-xs">
           picoclaw memory import --from /path/to/old-workspace
         </pre>
+      </div>
+      <div className="mt-4 rounded-lg border p-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold">{mt("settings.opsTitle")}</h2>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setOpsOpen((prev) => !prev)}
+          >
+            {opsOpen ? mt("settings.opsHide") : mt("settings.opsShow")}
+          </Button>
+        </div>
+        {opsOpen && (
+          <div className="mt-3 flex flex-col gap-2 text-xs">
+            {recentOps.length === 0 ? (
+              <p className="text-muted-foreground">{mt("settings.opsEmpty")}</p>
+            ) : (
+              recentOps.map((item, idx) => (
+                <div
+                  key={item.id ?? `${item.op ?? item.action ?? "op"}-${idx}`}
+                  className="rounded border p-2"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono font-medium">
+                      {item.op || item.action || "-"}
+                    </span>
+                    <span className="text-muted-foreground">
+                      {item.actor || "-"}
+                    </span>
+                  </div>
+                  {(item.entry_id || item.target_id || item.reason) && (
+                    <div className="text-muted-foreground mt-1 break-all">
+                      {[item.entry_id || item.target_id, item.reason]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        )}
       </div>
       {confirmDialog}
     </div>
