@@ -1,14 +1,14 @@
 # PicoClaw 增强路线图与后续执行方案
 
-> 文档状态：Wave 1（1.0–1.4）已全部完成并随 v1.3.0 发布（PR CI 51707906606 6/6 与 build CI 51707863244 2/2 全绿），Wave 2–4 留待后续单独立项
-> 代码基线：`v1.3.0`（Wave 1 及后台补齐提交 `89c15a17`、`2a277998`、`8e5183ff`、`ac14d1d7`、`5ff21293`、`8d49f527` 均已通过完整 PR CI 与 build CI）
+> 文档状态：Wave 1（1.0–1.4）已全部完成并随 v1.3.0 发布（PR CI 51707906606 6/6 与 build CI 51707863244 2/2 全绿）；v1.3.1 已补充交付 DeepSeek 图片搜索/以图搜图与 IM 统一引用消息；Wave 2–4 留待后续单独立项
+> 代码基线：`v1.3.1`（含 `v1.3.0` Wave 1 提交与 `v1.3.1` 图片搜索/引用消息提交）
 > Schema 约束：主库 Schema v4、配置 Schema v3 不变（无迁移链）
-> 关联文档：[code-audit-remediation-followup.zh.md](./code-audit-remediation-followup.zh.md)
+> 关联文档：[code-audit-remediation-followup.zh.md](./code-audit-remediation-followup.zh.md)、[im-reply-reference-followup.zh.md](./im-reply-reference-followup.zh.md)
 > 适用对象：开发、评审与发布人员
 
 ## 0. 结论与全局硬约束
 
-本轮范围已锁定为 **Wave 1**（**1.0–1.4 与后台配置页补齐已全部完成并随 `v1.3.0` 发布，PR CI `51707906606` 6/6 与 build CI `51707863244` 2/2 全绿**）。**Wave 2、Wave 3、Wave 4 均为后续执行方案，本文不代表相关功能已实现。**
+**Wave 1（1.0–1.4 与后台配置页补齐）已全部完成并随 `v1.3.0` 发布**（PR CI `51707906606` 6/6 与 build CI `51707863244` 2/2 全绿）；**`v1.3.1` 另行交付 DeepSeek 图片搜索/以图搜图与 IM 统一引用消息**。**Wave 2、Wave 3、Wave 4 均为后续执行方案，本文不代表相关功能已实现。**
 
 全局硬约束（所有波次共同遵守）：
 
@@ -33,12 +33,12 @@
 6. **依赖与附件能力边界**：
    - `go.mod` 已包含 `golang.org/x/text`，`web_fetch` 非 UTF-8 网页转码**零新依赖**。
    - OOXML（DOCX/XLSX/PPTX）可用标准库 `archive/zip` + `encoding/xml` **零新依赖**提取文本。
-   - WebP/BMP 解码需引入官方扩展库 `golang.org/x/image`（仅 Wave 1.4 涉及，需先过依赖变更 RISK AUDIT）。
+   - WebP/BMP 解码已在 `v1.3.0`（Wave 1.4）引入官方扩展库 `golang.org/x/image v0.49.0`；后续 Wave 2–3 均为 0 新依赖。
    - Pico Web 出站非图片附件已在 `pkg/channels/pico/pico.go` 打通，仅缺**入站**非图片附件上传。
 
 ---
 
-## 2. Wave 1 范围与当前状态（本次执行）
+## 2. Wave 1 已完成范围（v1.3.0 交付）
 
 | 子项 | 状态 | 范围与核心要点 | 关键源码锚点 | 配置 / 依赖 / Schema |
 |---|---|---|---|---|
@@ -227,5 +227,5 @@ Wave 4 涉及新增产品配置、独立子系统或可选外部依赖，不建�
 ### 统一验收门槛
 
 每个切片完成后均须执行：
-1. 本地纯静态检查：`gofmt -e`、`golangci-lint fmt`、`golangci-lint run --build-tags=stdjson,goolm --new-from-rev=v1.3.0`、`golangci-lint run --no-config --build-tags=stdjson,goolm --default=none --enable=rowserrcheck,ineffassign,wastedassign,unused,nosprintfhostport,unconvert,musttag --new-from-rev=v1.3.0`；涉及前端时执行离线 `prettier --check`、`eslint` 与 `tsc --noEmit`；涉及文档时执行 `./scripts/lint-docs.sh`。
+1. 本地纯静态检查：`gofmt -e`、`golangci-lint fmt`、`golangci-lint run --build-tags=stdjson,goolm --new-from-rev=v1.3.1`、`golangci-lint run --no-config --build-tags=stdjson,goolm --default=none --enable=rowserrcheck,ineffassign,wastedassign,unused,nosprintfhostport,unconvert,musttag --new-from-rev=v1.3.1`；涉及前端时执行离线 `prettier --check`、`eslint` 与 `tsc --noEmit`；涉及文档时执行 `./scripts/lint-docs.sh`。
 2. 远端 GitHub Actions 验收：推送触发 `build.yml`（集成测试 + 全平台核心编译）；并在完成完整波次或涉及核心包/前端改动后手动触发 `pr.yml`（全量 `go test` + 核心包 `-race` + 前端检查构建 + Docker/Launcher 镜像构建 + `govulncheck`）。

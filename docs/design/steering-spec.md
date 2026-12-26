@@ -1,5 +1,7 @@
 # Steering — Implementation Specification
 
+> **Status (`v1.3.1`):** Implemented in `pkg/agent/steering.go` and `pkg/agent/agent_steering.go` (`steering_mode`, `max_parallel_turns`). Since `v1.0.0`, per-channel `message_mode` (`steer` vs `queue`) also supports durable busy-turn queuing via `pkg/agent/busy_queue.go` (persisted per session, restored on restart within a 24-hour TTL with per-item `ack`, falling back to steering when full or on persistence failure). The sections below remain the original steering mechanism specification.
+
 ## Problem
 
 When the agent is running (executing a chain of tool calls), the user has no way to redirect it. They must wait for the full cycle to complete before sending a new message. This creates a poor experience when the agent takes a wrong direction — the user watches it waste time on tools that are no longer relevant.

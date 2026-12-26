@@ -241,7 +241,7 @@ the parity target, not a runtime dependency.
 - API-key-only authentication. OAuth/token login, the credentials page and local token
   storage are removed; Copilot and Matrix/mautrix runtimes are no longer registered.
 - Legacy `matrix` configuration fields still load so an existing `config.json` does not
-  fail strict validation; the channel itself is unavailable.
+  fail strict validation; the channel itself is unavailable. (Matrix goolm E2EE was later restored in 1.0.0/1.0.1.)
 - QQ sends, media, typing, recall and structured messages use the bare
   `group_openid`; session-scope prefixes are normalized before delivery.
 - QQ `allowed_groups` and cron `chat_type`; the `message` tool cannot redirect a reply
@@ -318,22 +318,23 @@ the parity target, not a runtime dependency.
 
 ## IM channel parity follow-ups
 
-1.1.0 retains these capabilities; the items below are the remaining follow-ups.
+1.3.1 retains these capabilities; the items below are the remaining follow-ups.
 
 Deferred:
 
 - Matrix encryption UX: device verification, key backup/SSSS and cross-signing
-  UI. 1.1.0 covers encrypted text, notice and media events.
+  UI. 1.0.1 introduced encrypted text, notice and media events, which remain active in 1.3.1.
 - Real-account acceptance for the channels above; current tests use mock
   transports.
 - Native approval buttons beyond Discord/Telegram/Feishu/QQ (Pico Web buttons are planned for Wave 3.4; other channels use text fallback).
+- Quoted-message context for Slack, OneBot, Matrix, DingTalk, WeCom App, Email and LINE (see `docs/design/im-reply-reference-followup.zh.md`).
 - Office Connector is explicitly out of scope: it is an AI Office cloud
   connector, not an IM channel.
 
 ## Reserved but not wired
 
 The following exist as configuration fields, tables or APIs, but are not active
-production capabilities in 1.1.0:
+production capabilities in 1.3.1:
 
 - Reference-audio voice cloning inside PicoClaw (Voice Studio clones are created in its
   console and referenced by voice ID), Qwen3-TTS and Qwen inline voice design.
@@ -406,3 +407,4 @@ production capabilities in 1.1.0:
 - [Changelog](./changelog.md) — release-level changes.
 - [GitHub Releases](https://github.com/wenyinos/picoclaw/releases) — binaries and notes.
 - [Long-term memory](./memory.md) — the memory contract.
+- Post-Wave-1 enhancement plan (Wave 2–4): tracked in `docs/design/enhancement-roadmap-followup.zh.md` in the repository.

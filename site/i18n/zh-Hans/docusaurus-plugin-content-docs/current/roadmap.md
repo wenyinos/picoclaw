@@ -154,7 +154,7 @@ title: 路线图与边界
 
 - Go 1.27.4 最低工具链与直接依赖更新；保留 `stdjson`/`goolm` 构建标签与纯 Go SQLite。
 - 认证只保留 API Key。移除 OAuth/Token 登录、凭据页与本地 token 存储；Copilot 与 Matrix/mautrix 运行时不再注册。
-- 旧 `matrix` 配置字段仍可加载，避免旧 `config.json` 严格校验失败；但通道本身不可用。
+- 旧 `matrix` 配置字段仍可加载，避免旧 `config.json` 严格校验失败；但通道本身不可用。（Matrix goolm E2EE 已在 1.0.0/1.0.1 恢复）
 - QQ 发送、媒体、输入状态、撤回与结构化消息统一使用裸 `group_openid`；会话作用域前缀在发送前归一化。
 - QQ `allowed_groups` 与 cron `chat_type`；远程渠道的 `message` 工具不能把回复改投到其他会话。
 - `/cron` 页面与 `/api/cron/jobs`，管理持久化定时任务，并与 CLI、gateway 共用 `<workspace>/cron/jobs.json`。
@@ -202,19 +202,20 @@ title: 路线图与边界
 
 ## IM 渠道后续计划
 
-1.1.0 保留上述能力；以下为剩余后续项。
+1.3.1 保留上述能力；以下为剩余后续项。
 
 后续计划：
 
-- Matrix 加密 UX：设备验证、密钥备份/SSSS 与交叉签名 UI。1.1.0 已覆盖
-  text、notice 与媒体事件。
+- Matrix 加密 UX：设备验证、密钥备份/SSSS 与交叉签名 UI。1.0.1 已覆盖
+  text、notice 与媒体事件并延续至 1.3.1。
 - 上述渠道的真实账号验收；当前测试均使用 mock 传输。
 - Discord/Telegram/飞书/QQ 之外渠道的原生审批按钮（Pico Web 按钮拆至后续 Wave 3.4；其他渠道使用文字回退）。
+- Slack、OneBot、Matrix、钉钉、企业微信自建应用、Email、LINE 的引用消息接入（见 `docs/design/im-reply-reference-followup.zh.md`）。
 - Office Connector 明确不在范围内：它是 AI Office 云端连接器，不是 IM 渠道。
 
 ## 已预留但未接线
 
-以下内容以配置字段、表或 API 形式存在，但在 1.1.0 中不是生产可用能力：
+以下内容以配置字段、表或 API 形式存在，但在 1.3.1 中不是生产可用能力：
 
 - 在 PicoClaw 内上传参考音频做音色克隆（Voice Studio 克隆音色在平台控制台创建后用音色 ID 引用）、Qwen3-TTS 与 Qwen 内联音色设计。
 - 每条回复自动转语音，以及超长音频自动拆分。
@@ -247,3 +248,4 @@ title: 路线图与边界
 - [更新日志](./changelog.md)：版本级变更。
 - [GitHub Releases](https://github.com/wenyinos/picoclaw/releases)：二进制与发布说明。
 - [长期记忆](/docs/memory)：记忆契约。
+- Wave 2–4 后续增强路线图：见仓库内 `docs/design/enhancement-roadmap-followup.zh.md`。

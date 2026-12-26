@@ -1,5 +1,8 @@
 # 当前硬件支持现状与串口 Tool 方案
 
+> 文档状态：现状说明与后续演进建议（内建 `serial` Tool 已落地）
+> 代码基线：`v1.3.1`
+
 ## 现状结论
 
 当前项目已有的硬件相关能力主要分为两条线：
@@ -9,31 +12,23 @@
    - 当前只有 Linux USB 热插拔事件源 `pkg/devices/sources/usb_linux.go`。
    - 能力定位是“发现和通知”，不是“总线读写控制”。
 
-2. 硬件控制 Tool
-   - `pkg/tools/hardware/i2c*.go`：I2C Tool，支持 `detect`、`scan`、`read`、`write`。
-   - `pkg/tools/hardware/spi*.go`：SPI Tool，支持 `list`、`transfer`、`read`。
-   - 这两类 Tool 当前都只在 Linux 主机上启用，直接依赖 `/dev/i2c-*` 与 `/dev/spidev*`。
+2. 硬件控制 Tool（默认全部禁用：`NewToolConfig(false, false, false)`）
+   - `pkg/tools/hardware/i2c*.go`：I2C Tool，支持 `detect`、`scan`、`read`、`write`，仅 Linux 启用（依赖 `/dev/i2c-*`）。
+   - `pkg/tools/hardware/spi*.go`：SPI Tool，支持 `list`、`transfer`、`read`，仅 Linux 启用（依赖 `/dev/spidev*`）。
+   - `pkg/tools/hardware/serial*.go`：内建无状态串口/UART Tool，支持 Linux / macOS / Windows（其它平台显式返回 unsupported）；通过 `tools.serial.enabled` 启用，注册于 `pkg/agent/agent_init.go`，Web 工具页 `/api/tools` 展示与切换并在不支持平台返回 `requires_serial_platform` 阻塞状态。
 
 因此，项目在“硬件支持能力”上已经具备：
 
 - Linux USB 设备插拔感知
 - Linux I2C 总线控制
 - Linux SPI 总线控制
+- Linux / macOS / Windows 无状态串口/UART 控制
 
-但还缺少：
+但仍缺少：
 
-- 串口/UART 控制
-- macOS / Windows 下可直接使用的硬件控制 Tool
-- 面向统一硬件抽象的跨总线能力模型
-
-## 本次新增
-
-本次新增内建 `serial` Tool，并接入现有 Tool 体系：
-
-- 配置项：`tools.serial.enabled`
-- Tool 注册：`pkg/agent/agent_init.go`
-- Web 工具页：`/api/tools` 能展示与切换 `serial`
-- 前端状态文案：新增 `requires_serial_platform`
+- 非 Linux 平台的 USB 事件源与 I2C / SPI 控制
+- 会话型持久化串口 Tool（当前为每次调用开闭端口的无状态模型）
+- 面向统一硬件抽象的跨总线能力模型（如 CAN、GPIO、PWM）
 
 ## Serial Tool 设计
 

@@ -1,11 +1,33 @@
 # PicoClaw 记忆系统完整性修复实施计划
 
-> - 文档状态：0.7.25 已实施 A 段主要项；0.7.26 增加一次性升级向导；B/C 与完整 V4 产品能力仍待后续
-> - 编制日期：2026-11-28
-> - 代码基线：`ad3b710f`（0.7.26 升级向导热修；0.7.25 发布 tag 为 `b9249384`）
+> - 文档状态：本文主体为 `0.7.25–0.7.26` 阶段历史整改计划与验收设计；现行代码基线已推进至 `v1.3.1`，最新演进与剩余未做项见下方「v1.3.1 现状复核」
+> - 编制日期：2026-11-28（`v1.3.1` 复核更新于 2026-12-26）
+> - 代码基线：现行 `v1.3.1`（下文历史记录对应 `ad3b710f` / `0.7.26` 与 `b9249384` / `0.7.25`）
 > - Schema 基线：主库 Schema v4；不在 `Open` 中自动迁移或自愈业务数据
 > - 审计依据：当前源码、根 `AGENTS.md`、V4 实施计划 FR-01—FR-41、0.7.20 整改计划与发布说明、用户提供的只读参考快照
-> - 重要边界：计划正文仍是验收设计；已落地范围以 0.7.25 实施记录为准，未列入记录的项目仍按计划待办。本文件不授权修改真实数据库、执行迁移、Replay、Cleanup、提交、打 tag、发布或线上部署
+> - 重要边界：计划正文仍是验收设计；已落地范围以 0.7.25/0.7.26 实施记录及下方 `v1.3.1` 现状复核为准，未列入已落地项的仍按待办管理。本文件不授权修改真实数据库、执行迁移、Replay、Cleanup、提交、打 tag、发布或线上部署
+
+## v1.3.1 现状复核（0.7.26 之后演进与剩余未做项）
+
+**0.9.15–1.3.1 已陆续落地（主库 Schema v4 不变，新增可选能力默认关闭）**
+
+- `0.9.15`：可选模型记忆抽取（`llm_extraction_enabled`）、主动联系（`proactive_recall_enabled`）、本地向量语义检索（`semantic_retrieval_enabled` + 可选表 `entry_embeddings`）、按渠道/会话多域路由（`domain_routes`）。
+- `0.9.16`：`memory` 工具语义检索（共享 LRU 缓存）与按域隔离人设（`personas.domain_id`）。
+- `0.9.30`：可选伴侣状态（助手情绪衰减、owner 确认关系阶段、里程碑）。
+- `0.9.32–0.9.35`：手动「创建索引」回填、分块语义索引（可选表 `entry_embedding_chunks`）、查询分流 + BM25、证据门槛、`semantic_min_similarity`（默认 0.50）/ `retrieval_min_score`（0.12，短词 0.15）与 MMR（λ=0.75）。
+- `1.1.3 / 1.1.5`：经回读校验的记忆备份与整机迁移、同逻辑时点主库+账本配对证明、清理租约 fencing 与 `applied_unverified` 未就绪保护。
+- `1.1.7`：Pico Web 渠道 `boundary_add` / `boundary_correct` 提案审批（`memory_change_plans` pending 计划由 owner 在后台批准）。
+- `1.2.7`：`pinned_core` 的 `realm`/`layer` 可信 Force 守卫与 boundary supersede fail-closed。
+
+**截至 `v1.3.1` 仍未实现（留待后续独立立项）**
+
+- 完整持久 `MemoryUseManifest`。
+- 临时无记忆会话（`/incognito` 无痕模式，规划于 [enhancement-roadmap-followup.zh.md](./enhancement-roadmap-followup.zh.md) Wave 2.2）。
+- 多域 `relationship_state` 隔离（规划于 Wave 2.2 采用 `d:<domain_id>:<logical_key>` 零迁移编码）与多域 `capsule`（当前仍 fail-closed）。
+- 超越确定性相对时间解析器的自动事件时间抽取。
+- 来源撤回跨会话副本/备份同步与遗忘账本 HMAC 密钥轮换。
+- B/C 阶段完整产品能力（自动主题建议、共同经历时间线，以及承诺/纪念日自动提议与勿扰时段闭环，后者规划于 Wave 4.1）。
+- `summary_enabled` 与 `allow_tool_forwarding` 保留字段仍未接线。
 
 ## 0.7.26 一次性升级向导（2026-11-28）
 
