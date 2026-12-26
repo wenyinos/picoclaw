@@ -1630,7 +1630,7 @@ func TestHandleMessage_ReplyToOwnBotMessage_UsesAssistantRole(t *testing.T) {
 	assert.Equal(t, "ti ricordi questo file?", inbound.Content)
 	require.NotNil(t, inbound.Context.ReplyReference)
 	assert.Equal(t, "Fatto! Ho creato il file notizie_2026_03_28.md", inbound.Context.ReplyReference.Content)
-	assert.Equal(t, "Pico", inbound.Context.ReplyReference.AuthorName)
+	assert.Equal(t, "afjcjsbx_picoclaw_bot", inbound.Context.ReplyReference.AuthorName)
 }
 
 func TestTelegramQuotedContent_IncludesVoiceMarkerAlongsideCaption(t *testing.T) {
