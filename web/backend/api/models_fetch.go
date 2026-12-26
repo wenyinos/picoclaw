@@ -582,8 +582,3 @@ func (h *Handler) handleTestInlineModel(w http.ResponseWriter, r *http.Request) 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(result)
 }
-
-// probeModelConnectivity performs a real network probe to verify model endpoint reachability.
-func probeModelConnectivity(m *config.ModelConfig) bool {
-	return providers.ProbeModelConfig(context.Background(), m)
-}

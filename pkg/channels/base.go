@@ -312,10 +312,6 @@ func (c *BaseChannel) effectivePairingChannelKey() string {
 	return c.name
 }
 
-func senderMatchesAllowList(sender bus.SenderInfo, allowList []string) bool {
-	return senderMatchesAllowListWithLinks(sender, allowList, nil)
-}
-
 func senderMatchesAllowListWithLinks(sender bus.SenderInfo, allowList []string, links map[string][]string) bool {
 	for _, allowed := range allowList {
 		if allowed == "*" || identity.MatchAllowedWithLinks(sender, allowed, links) {

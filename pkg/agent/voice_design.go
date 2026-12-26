@@ -33,16 +33,6 @@ func generateVoiceDesignDescriptionWithUsage(
 	return generateVoiceInstructionWithUsage(ctx, provider, model, voiceDesignSystemPrompt, request)
 }
 
-func generateVoiceStyleInstruction(
-	ctx context.Context,
-	provider providers.LLMProvider,
-	model string,
-	request string,
-) (string, error) {
-	text, _, err := generateVoiceStyleInstructionWithUsage(ctx, provider, model, request)
-	return text, err
-}
-
 func generateVoiceStyleInstructionWithUsage(
 	ctx context.Context,
 	provider providers.LLMProvider,
@@ -71,26 +61,6 @@ func generateVoiceInstructionWithUsage(
 		"voice request is empty",
 		"text model returned an empty voice instruction",
 	)
-}
-
-// generateOneShotInstruction performs a single fast text-model call with no
-// tools, used for short helper generations such as voice and image prompts.
-func generateOneShotInstruction(
-	ctx context.Context,
-	provider providers.LLMProvider,
-	model string,
-	systemPrompt string,
-	request string,
-	timeout time.Duration,
-	maxTokens int,
-	temperature float64,
-	emptyRequestErr string,
-	emptyResponseErr string,
-) (string, error) {
-	text, _, err := generateOneShotInstructionWithUsage(
-		ctx, provider, model, systemPrompt, request, timeout, maxTokens, temperature, emptyRequestErr, emptyResponseErr,
-	)
-	return text, err
 }
 
 func generateOneShotInstructionWithUsage(

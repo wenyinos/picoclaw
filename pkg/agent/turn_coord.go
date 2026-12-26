@@ -333,14 +333,6 @@ func (al *AgentLoop) abortTurn(ts *turnState) (turnResult, error) {
 	return turnResult{status: TurnEndStatusAborted}, nil
 }
 
-func (al *AgentLoop) selectCandidates(
-	agent *AgentInstance,
-	userMsg string,
-	history []providers.Message,
-) (candidates []providers.FallbackCandidate, model string, usedLight bool) {
-	return al.selectCandidatesForInput(agent, routing.MessageInput{Text: userMsg}, history)
-}
-
 func (al *AgentLoop) selectCandidatesForInput(
 	agent *AgentInstance,
 	in routing.MessageInput,
