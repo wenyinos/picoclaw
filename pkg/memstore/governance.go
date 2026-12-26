@@ -391,8 +391,15 @@ func (s *Store) forgetAtRevision(
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	// Order matters: snapshot clusters first, then invalidate summaries, then
-	// delete the entry (cascades clear members), and only then log.
+	// Order matters: snapshot clusters first, count used_in dependencies before
+	// deleting them, invalidate summaries, delete the entry, and only then log.
+	var usedInDeps int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM memory_dependencies
+		 WHERE parent_kind=? AND parent_id=? AND dependency_type=?`,
+		ParentKindEntry, id, DependencyTypeUsedIn).Scan(&usedInDeps); err != nil {
+		return nil, fmt.Errorf("memstore: count used_in dependencies for %q: %w", id, err)
+	}
 	if _, err := tx.ExecContext(ctx,
 		`DELETE FROM supersedes WHERE entry_id=? OR superseded_id=?`, id, id); err != nil {
 		return nil, err
@@ -413,10 +420,14 @@ func (s *Store) forgetAtRevision(
 	if _, err := tx.ExecContext(ctx, `DELETE FROM entries WHERE id=?`, id); err != nil {
 		return nil, err
 	}
-	affected := preview.Sources + preview.Relations + preview.Summaries + len(relKeys) + 1
+	affected := preview.Sources + preview.Relations + preview.Summaries + len(relKeys) + usedInDeps + 1
+	reason := "user forget"
+	if usedInDeps > 0 {
+		reason = fmt.Sprintf("user forget (used_in_deps=%d)", usedInDeps)
+	}
 	if err := s.logOperation(ctx, tx, OperationLog{
 		Operation: "forget", TargetEntryID: id, ContentHash: hash,
-		Reason: "user forget", AffectedCount: affected, CreatedAt: now,
+		Reason: reason, AffectedCount: affected, CreatedAt: now,
 		RequestID: intent.RequestID, ReasonCode: "user_request",
 	}); err != nil {
 		return nil, err

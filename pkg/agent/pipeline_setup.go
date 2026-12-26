@@ -39,7 +39,8 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 	initialPromptReq := promptBuildRequestForTurn(ts, history, summary, ts.userMessage, ts.media, cfg)
 	initialPromptReq.Ctx = ctx
 	initialPromptReq.ActiveSkills = append([]string(nil), contextualSkills...)
-	messages, memoryTokens := ts.agent.ContextBuilder.BuildMessagesFromPromptWithUsage(initialPromptReq)
+	messages, memoryTokens, manifest := ts.agent.ContextBuilder.BuildMessagesFromPromptWithManifest(initialPromptReq)
+	ts.SetMemoryManifest(manifest)
 	currentTurnStart := len(messages)
 	if turnHasUserInput(ts) {
 		currentTurnStart = len(messages) - 1
@@ -86,10 +87,11 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 					)
 					rebuildPromptReq.Ctx = ctx
 					rebuildPromptReq.ActiveSkills = append([]string(nil), contextualSkills...)
-					rebuilt, rebuiltMemoryTokens := ts.agent.ContextBuilder.BuildMessagesFromPromptWithUsage(
+					rebuilt, rebuiltMemoryTokens, rebuiltManifest := ts.agent.ContextBuilder.BuildMessagesFromPromptWithManifest(
 						rebuildPromptReq,
 					)
 					memoryTokens = rebuiltMemoryTokens
+					ts.SetMemoryManifest(rebuiltManifest)
 					return rebuilt
 				},
 				ts.agent.ContextWindow,

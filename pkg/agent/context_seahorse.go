@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/memstore"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 	"github.com/sipeed/picoclaw/pkg/seahorse"
@@ -21,6 +22,23 @@ import (
 )
 
 type seahorseSessionKeyCtxKey struct{}
+
+type seahorseMemoryManifestCtxKey struct{}
+
+func withSeahorseMemoryManifest(ctx context.Context, m memstore.MemoryUseManifest) context.Context {
+	return context.WithValue(ctx, seahorseMemoryManifestCtxKey{}, m.Clone())
+}
+
+func seahorseMemoryManifestFromContext(ctx context.Context) (memstore.MemoryUseManifest, bool) {
+	if ctx == nil {
+		return memstore.MemoryUseManifest{}, false
+	}
+	m, ok := ctx.Value(seahorseMemoryManifestCtxKey{}).(memstore.MemoryUseManifest)
+	if !ok || m.IsEmpty() {
+		return memstore.MemoryUseManifest{}, false
+	}
+	return m.Clone(), true
+}
 
 // seahorseManagerConfig holds optional configuration parsed from
 // agents.defaults.context_manager_config.
@@ -436,6 +454,9 @@ func (m *seahorseContextManager) Compact(ctx context.Context, req *CompactReques
 	// context shrinks below budget (spec lines ~1410).
 	if req.Reason == ContextCompressReasonRetry && req.Budget > 0 {
 		_, err := engine.CompactUntilUnder(withSeahorseSessionKey(ctx, req.SessionKey), req.SessionKey, req.Budget)
+		if err == nil {
+			m.recordSummaryManifest(ctx, req.SessionKey, string(req.Reason))
+		}
 		return err
 	}
 
@@ -443,7 +464,34 @@ func (m *seahorseContextManager) Compact(ctx context.Context, req *CompactReques
 		Force:  req.Reason == ContextCompressReasonRetry,
 		Budget: &req.Budget,
 	})
+	if err == nil {
+		m.recordSummaryManifest(ctx, req.SessionKey, string(req.Reason))
+	}
 	return err
+}
+
+func (m *seahorseContextManager) recordSummaryManifest(ctx context.Context, sessionKey, reason string) {
+	manifest, ok := seahorseMemoryManifestFromContext(ctx)
+	if !ok || m == nil || m.al == nil {
+		return
+	}
+	agent := m.al.agentForSession(sessionKey)
+	if agent == nil || agent.ContextBuilder == nil || agent.ContextBuilder.longTerm == nil {
+		return
+	}
+	childID := sessionKey
+	if reason = strings.TrimSpace(reason); reason != "" {
+		childID = sessionKey + ":" + reason
+	}
+	if err := agent.ContextBuilder.longTerm.RecordUseManifest(
+		ctx, memstore.ChildKindSeahorseSummary, childID, manifest,
+	); err != nil {
+		logger.WarnCF("memory", "failed to record seahorse summary memory use manifest", map[string]any{
+			"session_key": sessionKey,
+			"child_id":    childID,
+			"error":       err.Error(),
+		})
+	}
 }
 
 // Ingest records a message into seahorse SQLite.

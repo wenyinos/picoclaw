@@ -13,6 +13,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/memstore"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/session"
 	"github.com/sipeed/picoclaw/pkg/tools"
@@ -258,6 +259,9 @@ type turnState struct {
 	lastFinishReason string               // Last LLM finish_reason
 	lastUsage        *providers.UsageInfo // Last LLM usage info
 
+	// Memory provenance manifest for the current turn (protected by mu)
+	memoryManifest *memstore.MemoryUseManifest
+
 	// Back-reference to the owning AgentLoop (set for SubTurns only, used for hard abort cascade)
 	al *AgentLoop
 }
@@ -425,6 +429,26 @@ func (ts *turnState) finalContentSnapshot() string {
 	ts.mu.RLock()
 	defer ts.mu.RUnlock()
 	return ts.finalContent
+}
+
+// SetMemoryManifest stores a deep copy of the turn's MemoryUseManifest.
+func (ts *turnState) SetMemoryManifest(m memstore.MemoryUseManifest) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	cloned := m.Clone()
+	ts.memoryManifest = &cloned
+}
+
+// MemoryManifest returns a deep copy of the turn's MemoryUseManifest, or nil
+// when none has been recorded.
+func (ts *turnState) MemoryManifest() *memstore.MemoryUseManifest {
+	ts.mu.RLock()
+	defer ts.mu.RUnlock()
+	if ts.memoryManifest == nil {
+		return nil
+	}
+	cloned := ts.memoryManifest.Clone()
+	return &cloned
 }
 
 func (ts *turnState) recordToolKind(tool string) {

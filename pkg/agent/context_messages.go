@@ -86,12 +86,23 @@ func (cb *ContextBuilder) BuildMessagesFromPrompt(req PromptBuildRequest) []prov
 // and returns the rendered long-term memory token usage for this build alone,
 // avoiding cross-turn races on shared ContextBuilder state.
 func (cb *ContextBuilder) BuildMessagesFromPromptWithUsage(req PromptBuildRequest) ([]providers.Message, int) {
+	messages, memoryTokens, _ := cb.BuildMessagesFromPromptWithManifest(req)
+	return messages, memoryTokens
+}
+
+// BuildMessagesFromPromptWithManifest builds the provider message list for req,
+// returning rendered long-term memory token usage and the merged
+// MemoryUseManifest for this single build without mutating shared builder state.
+func (cb *ContextBuilder) BuildMessagesFromPromptWithManifest(
+	req PromptBuildRequest,
+) ([]providers.Message, int, memstore.MemoryUseManifest) {
 	reqCtx := req.Ctx
 	if reqCtx == nil {
 		reqCtx = context.Background()
 	}
 	messages := []providers.Message{}
 	memoryTokens := 0
+	var manifest memstore.MemoryUseManifest
 
 	// The default static part (identity, bootstrap, skills, memory) is cached
 	// locally to avoid repeated file I/O and string building on every call
@@ -199,12 +210,13 @@ func (cb *ContextBuilder) BuildMessagesFromPromptWithUsage(req PromptBuildReques
 			if fixedBudget <= 0 {
 				fixedBudget = 600
 			}
-			fixed, usage := cb.longTerm.BuildFixedContextForDomain(
+			fixed, usage, fixedManifest := cb.longTerm.BuildFixedContextForDomainWithManifest(
 				reqCtx, fixedBudget, cb.longTermCfg.InjectFictional,
 				req.Channel, req.ChatKind, cb.longTermCfg.PrivateChannelExclusions,
 				req.DomainID,
 			)
 			fixedUsage = usage
+			manifest.Merge(fixedManifest)
 			if fixed != "" {
 				fixedPart := PromptPart{
 					ID:      "context.memory.fixed",
@@ -239,13 +251,15 @@ func (cb *ContextBuilder) BuildMessagesFromPromptWithUsage(req PromptBuildReques
 					queryVec, embeddingModel = v, m
 				}
 			}
-			if retrieval := cb.longTerm.BuildRetrievalContextForWithEmbedding(
+			retrieval, retrievalManifest := cb.longTerm.BuildRetrievalContextForWithEmbeddingManifest(
 				reqCtx, req.CurrentMessage, req.Channel, req.ChatKind, budget,
 				cb.longTermCfg.InjectFictional, cb.longTermCfg.PrivateChannelExclusions,
 				queryVec, embeddingModel, req.DomainID,
 				cb.longTermCfg.EffectiveSemanticMinSimilarity(),
 				cb.longTermCfg.EffectiveRetrievalMinScore(),
-			); retrieval != "" {
+			)
+			manifest.Merge(retrievalManifest)
+			if retrieval != "" {
 				retrievalPart := PromptPart{
 					ID:      "context.memory.retrieval",
 					Layer:   PromptLayerContext,
@@ -356,7 +370,7 @@ func (cb *ContextBuilder) BuildMessagesFromPromptWithUsage(req PromptBuildReques
 		messages = append(messages, userPromptMessage("", nil))
 	}
 
-	return messages, memoryTokens
+	return messages, memoryTokens, manifest
 }
 
 func sanitizeHistoryForProvider(history []providers.Message) []providers.Message {

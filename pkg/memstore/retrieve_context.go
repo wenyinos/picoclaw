@@ -47,17 +47,39 @@ func (s *Store) BuildFixedContextForDomain(
 	privateChannels []string,
 	domainID string,
 ) (string, FixedUsage) {
+	text, usage, _ := s.BuildFixedContextForDomainWithManifest(
+		ctx, budget, injectFictional, channel, chatKind, privateChannels, domainID,
+	)
+	return text, usage
+}
+
+// BuildFixedContextForDomainWithManifest is BuildFixedContextForDomain plus a
+// MemoryUseManifest describing every persona, relationship key, and entry that
+// actually entered the rendered prompt.
+func (s *Store) BuildFixedContextForDomainWithManifest(
+	ctx context.Context,
+	budget int,
+	injectFictional bool,
+	channel, chatKind string,
+	privateChannels []string,
+	domainID string,
+) (string, FixedUsage, MemoryUseManifest) {
 	var usage FixedUsage
+	var manifest MemoryUseManifest
 	if s == nil {
-		return "", usage
+		return "", usage, manifest
 	}
 	if strings.TrimSpace(domainID) == "" {
 		domainID = DomainLegacyUnassigned
 	}
+	manifest.DomainID = domainID
+	manifest.Purpose = "fixed_context"
+	manifest.PolicyRevision = s.revision.Load()
 	if budget <= 0 {
 		budget = 600
 	}
 	var parts []string
+	var activePersona *Persona
 	if persona, err := s.GetActivePersonaForChatDomain(
 		ctx,
 		domainID,
@@ -67,8 +89,13 @@ func (s *Store) BuildFixedContextForDomain(
 		injectFictional,
 	); err == nil &&
 		persona != nil {
-		parts = append(parts, "## 角色设定\n"+strings.TrimSpace(persona.Content))
+		content := strings.TrimSpace(persona.Content)
+		if content != "" {
+			parts = append(parts, "## 角色设定\n"+content)
+			activePersona = persona
+		}
 	}
+	var candidateRelKeys []string
 	includeRelationship := chatKindAllowsPrivate(chatKind) &&
 		(channel == "" || channelIsPrivate(channel, privateChannels))
 	if includeRelationship {
@@ -84,16 +111,19 @@ func (s *Store) BuildFixedContextForDomain(
 					continue
 				}
 				lines = append(lines, "- "+r.Key+": "+r.Value)
+				candidateRelKeys = append(candidateRelKeys, r.Key)
 			}
 			if s.companionMoodEnabled.Load() {
 				if mood, err := s.GetCompanionMood(ctx, domainID); err == nil {
 					lines = append(lines, "- 助手状态："+renderCompanionMoodLine(mood))
+					candidateRelKeys = append(candidateRelKeys, "companion_mood")
 				}
 			}
 			if s.relationshipStageEnabled.Load() {
 				if st, err := s.GetRelationshipStage(ctx, domainID); err == nil {
 					lines = append(lines, "- 关系阶段："+stageLabel(st.Stage))
 					lines = append(lines, "- 互动尺度："+stageHint(st.Stage))
+					candidateRelKeys = append(candidateRelKeys, "relationship_stage")
 				}
 			}
 			if len(lines) > 0 {
@@ -108,6 +138,11 @@ func (s *Store) BuildFixedContextForDomain(
 	})
 	now := s.now()
 	var profileLines []string
+	type renderedRef struct {
+		line string
+		ref  ManifestEntryRef
+	}
+	var candidateProfileRefs []renderedRef
 	for _, e := range profile {
 		// TTL is a usage limit, not just an archive trigger (B08): an expired
 		// profile row must not be injected while it still exists.
@@ -120,7 +155,13 @@ func (s *Store) BuildFixedContextForDomain(
 		if !audienceAllowedForChat(e.Audience, chatKind, channel, privateChannels) {
 			continue
 		}
-		profileLines = append(profileLines, "- "+strings.TrimSpace(e.Text))
+		snippet := strings.TrimSpace(e.Text)
+		line := "- " + snippet
+		profileLines = append(profileLines, line)
+		candidateProfileRefs = append(candidateProfileRefs, renderedRef{
+			line: line,
+			ref:  manifestEntryRefFromEntry(e, snippet),
+		})
 	}
 	if len(profileLines) > 0 {
 		parts = append(parts, "## 用户画像\n"+strings.Join(profileLines, "\n"))
@@ -150,13 +191,31 @@ func (s *Store) BuildFixedContextForDomain(
 		milestoneReserve = 0
 	}
 	base := trimToBudget(parts, trimBudget, "# Memory\n\n")
+	if activePersona != nil && strings.Contains(base, "## 角色设定") {
+		manifest.PersonaID = activePersona.ID
+		manifest.PersonaVersion = activePersona.Version
+	}
+	if len(candidateRelKeys) > 0 && strings.Contains(base, "## 关系状态") {
+		manifest.RelationshipKeys = append(manifest.RelationshipKeys, candidateRelKeys...)
+	}
+	if len(candidateProfileRefs) > 0 && strings.Contains(base, "## 用户画像") {
+		for _, item := range candidateProfileRefs {
+			if strings.Contains(base, item.line) {
+				manifest.UsedEntries = append(manifest.UsedEntries, item.ref)
+			}
+		}
+	}
 	milestoneBlock := ""
 	if milestoneReserve > 0 {
 		var tokens, cut int
-		milestoneBlock, tokens, cut = s.renderMilestones(
+		var milestoneRefs []ManifestEntryRef
+		milestoneBlock, tokens, cut, milestoneRefs = s.renderMilestonesWithRefs(
 			ctx, domainID, channel, chatKind, privateChannels, injectFictional, milestoneReserve)
 		usage.MilestoneTokens = tokens
 		usage.MilestoneCut = cut
+		if milestoneBlock != "" && len(milestoneRefs) > 0 {
+			manifest.UsedEntries = append(manifest.UsedEntries, milestoneRefs...)
+		}
 	}
 	if milestoneBlock != "" {
 		if base == "" {
@@ -187,6 +246,7 @@ func (s *Store) BuildFixedContextForDomain(
 	b.WriteString("## 边界")
 	boundaryTokens := EstimateTokens("## 边界")
 	added := 0
+	var boundaryRefs []ManifestEntryRef
 	for _, e := range boundaries {
 		if e.Realm == RealmFictional && !injectFictional {
 			continue
@@ -194,7 +254,8 @@ func (s *Store) BuildFixedContextForDomain(
 		if !audienceAllowedForChat(e.Audience, chatKind, channel, privateChannels) {
 			continue
 		}
-		line := "\n- " + strings.TrimSpace(e.Text)
+		snippet := strings.TrimSpace(e.Text)
+		line := "\n- " + snippet
 		cost := EstimateTokens(line)
 		// Always keep at least one boundary line, even when it alone exceeds
 		// the cap: safety rules outrank the budget.
@@ -205,11 +266,13 @@ func (s *Store) BuildFixedContextForDomain(
 		b.WriteString(line)
 		boundaryTokens += cost
 		added++
+		boundaryRefs = append(boundaryRefs, manifestEntryRefFromEntry(e, snippet))
 	}
 	boundaryText := ""
 	if added > 0 {
 		boundaryText = b.String()
 		usage.BoundaryTokens = boundaryTokens
+		manifest.UsedEntries = append(manifest.UsedEntries, boundaryRefs...)
 	}
 	usage.TotalTokens = usage.BaseTokens + usage.BoundaryTokens
 	if usage.BoundaryTokens > usage.BoundaryBudget {
@@ -218,25 +281,26 @@ func (s *Store) BuildFixedContextForDomain(
 	}
 
 	if boundaryText == "" {
-		return base, usage
+		return base, usage, manifest
 	}
 	if base == "" {
-		return "# Memory\n\n" + boundaryText, usage
+		return "# Memory\n\n" + boundaryText, usage, manifest
 	}
-	return base + "\n\n" + boundaryText, usage
+	return base + "\n\n" + boundaryText, usage, manifest
 }
 
-// renderMilestones renders up to three active relationship milestones within
-// the reserve. Pending candidates are never injected.
-func (s *Store) renderMilestones(
+// renderMilestonesWithRefs renders up to three active relationship milestones
+// within the reserve and returns manifest references for entries that fit.
+// Pending candidates are never injected.
+func (s *Store) renderMilestonesWithRefs(
 	ctx context.Context,
 	domainID, channel, chatKind string,
 	privateChannels []string,
 	injectFictional bool,
 	budget int,
-) (string, int, int) {
+) (string, int, int, []ManifestEntryRef) {
 	if budget <= 0 {
-		return "", 0, 0
+		return "", 0, 0, nil
 	}
 	entries, err := s.List(ctx, SearchOptions{
 		Status: StatusActive, Layer: LayerEpisodic, Facet: FacetMilestone, Realm: RealmReal,
@@ -244,13 +308,14 @@ func (s *Store) renderMilestones(
 		PrivateChannelExclusions: privateChannels, ExcludeExpired: true,
 	})
 	if err != nil {
-		return "", 0, 0
+		return "", 0, 0, nil
 	}
 	var b strings.Builder
 	b.WriteString("## 共同经历")
 	used := EstimateTokens("## 共同经历")
 	cut := 0
 	added := 0
+	var refs []ManifestEntryRef
 	for _, e := range entries {
 		if e.Realm == RealmFictional && !injectFictional {
 			continue
@@ -267,7 +332,8 @@ func (s *Store) renderMilestones(
 		if v, ok := e.Attributes["milestone_kind"].(string); ok {
 			kind = v
 		}
-		line := "\n- " + date + " " + milestoneKindLabel(kind) + "：" + strings.TrimSpace(e.Text)
+		snippet := strings.TrimSpace(e.Text)
+		line := "\n- " + date + " " + milestoneKindLabel(kind) + "：" + snippet
 		cost := EstimateTokens(line)
 		if used+cost > budget {
 			cut++
@@ -276,12 +342,13 @@ func (s *Store) renderMilestones(
 		b.WriteString(line)
 		used += cost
 		added++
+		refs = append(refs, manifestEntryRefFromEntry(e, snippet))
 	}
 	if added == 0 {
-		return "", 0, cut
+		return "", 0, cut, nil
 	}
 	block := b.String()
-	return block, EstimateTokens(block), cut
+	return block, EstimateTokens(block), cut, refs
 }
 
 // BuildRetrievalContext renders the retrieval block for a private-chat caller.
@@ -324,12 +391,39 @@ func (s *Store) BuildRetrievalContextForWithEmbedding(
 	domainID string,
 	semanticMinSimilarity, retrievalMinScore float64,
 ) string {
+	text, _ := s.BuildRetrievalContextForWithEmbeddingManifest(
+		ctx, query, channel, chatKind, budget,
+		injectFictional, privateChannels,
+		queryVector, embeddingModel, domainID,
+		semanticMinSimilarity, retrievalMinScore,
+	)
+	return text
+}
+
+// BuildRetrievalContextForWithEmbeddingManifest is
+// BuildRetrievalContextForWithEmbedding plus a MemoryUseManifest capturing every
+// entry that actually entered the rendered retrieval block.
+func (s *Store) BuildRetrievalContextForWithEmbeddingManifest(
+	ctx context.Context,
+	query, channel, chatKind string,
+	budget int,
+	injectFictional bool,
+	privateChannels []string,
+	queryVector []float32,
+	embeddingModel string,
+	domainID string,
+	semanticMinSimilarity, retrievalMinScore float64,
+) (string, MemoryUseManifest) {
+	var manifest MemoryUseManifest
 	if s == nil || strings.TrimSpace(query) == "" || budget <= 0 {
-		return ""
+		return "", manifest
 	}
 	if strings.TrimSpace(domainID) == "" {
 		domainID = DomainLegacyUnassigned
 	}
+	manifest.DomainID = domainID
+	manifest.Purpose = "retrieval_context"
+	manifest.PolicyRevision = s.revision.Load()
 	opts := SearchOptions{
 		Query: query, Channel: channel, Limit: 200, IncludeFic: injectFictional,
 		PrivateChannelExclusions: privateChannels,
@@ -343,9 +437,14 @@ func (s *Store) BuildRetrievalContextForWithEmbedding(
 	}
 	entries, err := s.Search(ctx, opts)
 	if err != nil {
-		return ""
+		return "", manifest
+	}
+	type renderedRef struct {
+		line string
+		ref  ManifestEntryRef
 	}
 	var lines []string
+	var candidateRefs []renderedRef
 	used := map[string]bool{}
 	relationshipCount := 0
 	otherCount := 0
@@ -386,6 +485,10 @@ func (s *Store) BuildRetrievalContextForWithEmbedding(
 			break
 		}
 		lines = append(lines, line)
+		candidateRefs = append(candidateRefs, renderedRef{
+			line: line,
+			ref:  manifestEntryRefFromEntry(e, text),
+		})
 		used[e.ID] = true
 		usedTokens += cost
 	}
@@ -426,6 +529,10 @@ func (s *Store) BuildRetrievalContextForWithEmbedding(
 				break
 			}
 			lines = append(lines, line)
+			candidateRefs = append(candidateRefs, renderedRef{
+				line: line,
+				ref:  manifestEntryRefFromEntry(e, text),
+			})
 			used[e.ID] = true
 			usedTokens += cost
 			relatedCount++
@@ -433,14 +540,23 @@ func (s *Store) BuildRetrievalContextForWithEmbedding(
 	}
 
 	if len(lines) == 0 {
-		return ""
+		return "", manifest
 	}
-	usedIDs := make([]string, 0, len(used))
-	for id := range used {
-		usedIDs = append(usedIDs, id)
+	out := trimToBudget([]string{"## 相关记忆\n" + strings.Join(lines, "\n")}, budget, "# Memory\n\n")
+	if out == "" {
+		return "", manifest
 	}
-	s.RecordUsage(usedIDs)
-	return trimToBudget([]string{"## 相关记忆\n" + strings.Join(lines, "\n")}, budget, "# Memory\n\n")
+	usedIDs := make([]string, 0, len(candidateRefs))
+	for _, item := range candidateRefs {
+		if strings.Contains(out, item.line) {
+			manifest.UsedEntries = append(manifest.UsedEntries, item.ref)
+			usedIDs = append(usedIDs, item.ref.EntryID)
+		}
+	}
+	if len(usedIDs) > 0 {
+		s.RecordUsage(usedIDs)
+	}
+	return out, manifest
 }
 
 func truncateRunes(s string, maxRunes int) string {

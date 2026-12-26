@@ -9,8 +9,10 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
+	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/memstore"
 	"github.com/sipeed/picoclaw/pkg/providers"
+	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 )
 
 // Finalize handles turn finalization, either:
@@ -92,6 +94,9 @@ func (p *Pipeline) Finalize(
 		}
 	}
 
+	// Persist memory provenance edges for non-incognito turns.
+	recordTurnMemoryManifest(turnCtx, ts)
+
 	// Extract durable memories after the response path; failures never affect
 	// the turn result. Group/public chats are skipped: shared conversation is
 	// not private evidence and must not enter the owner's profile (0.7.3).
@@ -147,4 +152,27 @@ func (p *Pipeline) Finalize(
 		followUps:    append([]bus.InboundMessage(nil), ts.followUps...),
 		contextUsage: exec.contextUsage,
 	}, nil
+}
+
+func recordTurnMemoryManifest(ctx context.Context, ts *turnState) {
+	if ts == nil || ts.opts.NoHistory || toolshared.ToolIncognito(ctx) {
+		return
+	}
+	manifest := ts.MemoryManifest()
+	if manifest == nil || manifest.IsEmpty() {
+		return
+	}
+	if ts.agent == nil || ts.agent.ContextBuilder == nil || ts.agent.ContextBuilder.longTerm == nil {
+		return
+	}
+	childID := ts.sessionKey + ":" + ts.turnID
+	if err := ts.agent.ContextBuilder.longTerm.RecordUseManifest(
+		ctx, memstore.ChildKindTurn, childID, *manifest,
+	); err != nil {
+		logger.WarnCF("memory", "failed to record turn memory use manifest", map[string]any{
+			"session_key": ts.sessionKey,
+			"turn_id":     ts.turnID,
+			"error":       err.Error(),
+		})
+	}
 }
