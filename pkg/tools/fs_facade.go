@@ -10,6 +10,7 @@ import (
 type (
 	ReadFileTool      = fstools.ReadFileTool
 	ReadFileLinesTool = fstools.ReadFileLinesTool
+	ReadOfficeTool    = fstools.ReadOfficeTool
 	WriteFileTool     = fstools.WriteFileTool
 	ListDirTool       = fstools.ListDirTool
 	EditFileTool      = fstools.EditFileTool
@@ -47,6 +48,14 @@ func NewReadFileLinesTool(
 	allowPaths ...[]*regexp.Regexp,
 ) *ReadFileLinesTool {
 	return fstools.NewReadFileLinesTool(workspace, restrict, maxReadFileSize, allowPaths...)
+}
+
+func NewReadOfficeTool(
+	workspace string,
+	restrict bool,
+	allowPaths ...[]*regexp.Regexp,
+) *ReadOfficeTool {
+	return fstools.NewReadOfficeTool(workspace, restrict, allowPaths...)
 }
 
 func NewWriteFileTool(

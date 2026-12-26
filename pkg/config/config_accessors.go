@@ -730,6 +730,8 @@ func (t *ToolsConfig) toolConfigFor(name string) (*ToolConfig, bool) {
 	switch name {
 	case "write_file":
 		return &t.WriteFile, true
+	case "read_office":
+		return &t.ReadOffice, true
 	case "edit_file":
 		return &t.EditFile, true
 	case "append_file":
@@ -844,6 +846,8 @@ func (t *ToolsConfig) IsToolEnabled(name string) bool {
 		return t.Question.Enabled
 	case "read_file":
 		return t.ReadFile.Enabled
+	case "read_office":
+		return t.ReadOffice.Enabled
 	case "search_files":
 		return t.SearchFiles.Enabled
 	case "serial":

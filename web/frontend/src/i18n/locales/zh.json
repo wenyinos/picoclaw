@@ -109,6 +109,7 @@
       "clear_app_id": "清除已保存的 App ID",
       "provider_teleai": "TeleAI（短语音）",
       "provider_mimo": "MiMo ASR",
+      "provider_whisper": "OpenAI Whisper（兼容接口）",
       "language": "语种",
       "language_auto": "自动检测",
       "language_zh": "中文",

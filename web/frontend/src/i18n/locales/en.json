@@ -109,6 +109,7 @@
       "clear_app_id": "Clear stored App ID",
       "provider_teleai": "TeleAI (short ASR)",
       "provider_mimo": "MiMo ASR",
+      "provider_whisper": "OpenAI Whisper (compatible)",
       "language": "Language",
       "language_auto": "Auto detect",
       "language_zh": "Chinese",

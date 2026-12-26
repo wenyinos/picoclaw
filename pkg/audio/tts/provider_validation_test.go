@@ -55,7 +55,15 @@ func TestProvidersRejectBadMP3BeforeMediaStore(t *testing.T) {
 		}
 		dir := t.TempDir()
 		store := media.NewFileMediaStoreWithCleanup(media.MediaCleanerConfig{Dir: dir})
-		if _, err := SynthesizeAndStore(context.Background(), provider, store, "hello", "", "discord", "chat"); err == nil {
+		if _, err := SynthesizeAndStore(
+			context.Background(),
+			provider,
+			store,
+			"hello",
+			"",
+			"discord",
+			"chat",
+		); err == nil {
 			t.Fatal("expected bad MP3 rejection")
 		}
 		assertNoMediaFiles(t, dir)
@@ -118,10 +126,85 @@ func TestProvidersRejectBadMP3BeforeMediaStore(t *testing.T) {
 			}
 			dir := t.TempDir()
 			store := media.NewFileMediaStoreWithCleanup(media.MediaCleanerConfig{Dir: dir})
-			if _, err := SynthesizeAndStore(context.Background(), provider, store, "hello", "", "discord", "chat"); err == nil {
+			if _, err := SynthesizeAndStore(
+				context.Background(),
+				provider,
+				store,
+				"hello",
+				"",
+				"discord",
+				"chat",
+			); err == nil {
 				t.Fatal("expected bad MP3 rejection")
 			}
 			assertNoMediaFiles(t, dir)
 		})
+	}
+}
+
+func TestOpenAITTSProviderFromConfig_DefaultsToMP3AndSupportsRequest(t *testing.T) {
+	var gotBody map[string]any
+	var gotPath string
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		if got := r.Header.Get("Authorization"); got != "Bearer sk-tts-test" {
+			t.Errorf("Authorization = %q, want Bearer sk-tts-test", got)
+		}
+		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
+			t.Fatalf("decode request body: %v", err)
+		}
+		w.Header().Set("Content-Type", "audio/mpeg")
+		_, _ = w.Write([]byte("fake-mp3"))
+	}))
+	defer server.Close()
+
+	profile := newVoiceProfile(server.URL+"/v1", "gpt-4o-mini-tts", "alloy", "sk-tts-test")
+	provider, err := NewProviderFromProfile(ProviderOpenAI, profile)
+	if err != nil {
+		t.Fatalf("NewProviderFromProfile(openai) error: %v", err)
+	}
+	reqProvider, ok := provider.(RequestTTSProvider)
+	if !ok {
+		t.Fatalf("expected OpenAITTSProvider to implement RequestTTSProvider")
+	}
+
+	res, err := reqProvider.SynthesizeWithRequest(context.Background(), SynthesisRequest{
+		Text:  "hello",
+		Voice: "nova",
+	})
+	if err != nil {
+		t.Fatalf("SynthesizeWithRequest() error: %v", err)
+	}
+	_ = res.Stream.Close()
+
+	if gotPath != "/v1/audio/speech" {
+		t.Errorf("path = %q, want /v1/audio/speech", gotPath)
+	}
+	if gotBody["response_format"] != "mp3" {
+		t.Errorf("response_format = %v, want mp3", gotBody["response_format"])
+	}
+	if gotBody["voice"] != "nova" {
+		t.Errorf("voice = %v, want nova", gotBody["voice"])
+	}
+	if res.FileExt != ".mp3" || res.ContentType != "audio/mpeg" {
+		t.Errorf("audio meta = (%q, %q), want (.mp3, audio/mpeg)", res.FileExt, res.ContentType)
+	}
+}
+
+func TestOpenAITTSProviderValidation(t *testing.T) {
+	if err := ValidateProviderBaseURL(ProviderOpenAI, "https://api.openai.com/v1"); err != nil {
+		t.Fatalf("expected valid OpenAI base URL, got: %v", err)
+	}
+	if err := ValidateProviderBaseURL(ProviderOpenAI, "ftp://invalid"); err == nil {
+		t.Fatal("expected error for non-http(s) base URL")
+	}
+	if _, ok := ProviderPresetByID(ProviderOpenAI); !ok {
+		t.Fatal("expected OpenAI preset to be registered")
+	}
+	if _, err := NewOpenAITTSProviderFromConfig(
+		newVoiceProfile("https://api.openai.com/v1", "gpt-4o-mini-tts", "alloy", ""),
+	); err == nil {
+		t.Fatal("expected error for missing api key")
 	}
 }

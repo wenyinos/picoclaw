@@ -268,6 +268,9 @@ func computeConfigSignature(cfg *config.Config) string {
 	if cfg.Tools.ReadFile.Enabled {
 		toolSignatures = append(toolSignatures, "read_file")
 	}
+	if cfg.Tools.ReadOffice.Enabled {
+		toolSignatures = append(toolSignatures, "read_office")
+	}
 	if cfg.Tools.WriteFile.Enabled {
 		toolSignatures = append(toolSignatures, "write_file")
 	}
@@ -447,7 +450,7 @@ func computeConfigSignature(cfg *config.Config) string {
 	}
 	scopeParts := make([]string, 0, 32)
 	for _, name := range []string{
-		"read_file", "write_file", "list_dir", "edit_file", "append_file",
+		"read_file", "read_office", "write_file", "list_dir", "edit_file", "append_file",
 		"download_file", "search_files", "exec", "run_program", "web_search",
 		"web_fetch", "message", "reaction", "question", "todo", "send_file",
 		"send_image", "send_tts", "generate_image", "transcribe_audio", "cron", "find_skills", "install_skill",

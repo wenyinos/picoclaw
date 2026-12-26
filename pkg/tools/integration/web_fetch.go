@@ -1,6 +1,7 @@
 package integrationtools
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,9 @@ import (
 	"net/url"
 	"strings"
 	"sync/atomic"
+	"unicode/utf8"
+
+	htmlcharset "golang.org/x/net/html/charset"
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
@@ -216,7 +220,6 @@ func (t *WebFetchTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 		}
 	}
 
-	bodyStr := string(body)
 	contentType := resp.Header.Get("Content-Type")
 
 	mediaType, params, err := mime.ParseMediaType(contentType)
@@ -231,18 +234,19 @@ func (t *WebFetchTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 		mediaType = "application/octet-stream"
 	}
 
-	charset, hasCharset := params["charset"]
+	declaredCharset, hasCharset := params["charset"]
 	if hasCharset {
-		// If the charset is not utf-8, we might have to convert the bodyStr
-		// before passing it to the HTML/Markdown parser
-		if strings.ToLower(charset) != "utf-8" {
+		lowerCharset := strings.ToLower(strings.TrimSpace(declaredCharset))
+		if lowerCharset != "utf-8" && lowerCharset != "utf8" {
 			logger.WarnCF(
 				"tool",
 				"Note: the content is not in UTF-8",
-				map[string]any{"charset": charset},
+				map[string]any{"charset": declaredCharset},
 			)
 		}
 	}
+
+	bodyStr := decodeWebFetchBody(body, contentType, mediaType, declaredCharset, limit)
 
 	var text, extractor string
 
@@ -317,6 +321,51 @@ func (t *WebFetchTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 	}
 }
 
+func decodeWebFetchBody(body []byte, contentType, mediaType, declaredCharset string, limit int64) string {
+	if len(body) == 0 {
+		return ""
+	}
+	shouldDecode := strings.HasPrefix(mediaType, "text/") ||
+		mediaType == "application/xhtml+xml" ||
+		mediaType == "application/xml" ||
+		looksLikeHTML(string(body[:min(len(body), 512)]))
+	if !shouldDecode {
+		return string(body)
+	}
+	lowerCharset := strings.ToLower(strings.TrimSpace(declaredCharset))
+	if (lowerCharset == "utf-8" || lowerCharset == "utf8") && utf8.Valid(body) {
+		return string(body)
+	}
+	reader, err := htmlcharset.NewReader(bytes.NewReader(body), contentType)
+	if err != nil {
+		logger.WarnCF("tool", "Failed to decode response charset", map[string]any{
+			"content_type": contentType,
+			"error":        err.Error(),
+		})
+		return string(body)
+	}
+	decodeLimit := limit * 4
+	if decodeLimit <= 0 {
+		decodeLimit = defaultFetchLimitBytes * 4
+	}
+	decoded, err := io.ReadAll(io.LimitReader(reader, decodeLimit+1))
+	if err != nil {
+		logger.WarnCF("tool", "Failed to read decoded response body", map[string]any{
+			"content_type": contentType,
+			"error":        err.Error(),
+		})
+		return string(body)
+	}
+	if int64(len(decoded)) > decodeLimit {
+		logger.WarnCF("tool", "Decoded response body exceeded expansion limit; truncating", map[string]any{
+			"content_type": contentType,
+			"limit_bytes":  decodeLimit,
+		})
+		decoded = decoded[:decodeLimit]
+	}
+	return string(decoded)
+}
+
 func looksLikeHTML(body string) bool {
 	if body == "" {
 		return false
@@ -324,7 +373,7 @@ func looksLikeHTML(body string) bool {
 
 	lower := strings.ToLower(body)
 
-	return strings.HasPrefix(body, "<!doctype") ||
+	return strings.HasPrefix(lower, "<!doctype") ||
 		strings.HasPrefix(lower, "<html")
 }
 

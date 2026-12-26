@@ -511,6 +511,7 @@ export function VoicePage() {
                         <SelectItem value="voice-studio">
                           Voice Studio
                         </SelectItem>
+                        <SelectItem value="openai">OpenAI TTS</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>

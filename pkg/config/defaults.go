@@ -423,6 +423,12 @@ func DefaultConfig() *Config {
 						Language:       "auto",
 						TimeoutSeconds: 600,
 					},
+					ASRProviderWhisper: {
+						BaseURL:        "https://api.openai.com/v1",
+						Model:          "whisper-1",
+						Language:       "auto",
+						TimeoutSeconds: 120,
+					},
 				},
 			},
 			ZhihuKnowledge:  NewToolConfig(true, true, false),
@@ -544,6 +550,9 @@ func DefaultConfig() *Config {
 				Enabled:         true,
 				Mode:            ReadFileModeBytes,
 				MaxReadFileSize: 64 * 1024, // 64KB
+			},
+			ReadOffice: ToolConfig{
+				Enabled: true,
 			},
 			Serial: NewToolConfig(false, false, false), // Hardware tool - requires host serial ports
 			Spawn: ToolConfig{

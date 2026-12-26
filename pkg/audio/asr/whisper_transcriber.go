@@ -20,12 +20,19 @@ import (
 )
 
 type WhisperTranscriber struct {
-	apiKey       string
-	apiBase      string
-	modelID      string
-	providerName string
-	httpClient   *http.Client
+	apiKey          string
+	apiBase         string
+	modelID         string
+	providerName    string
+	defaultLanguage string
+	httpClient      *http.Client
 }
+
+const (
+	whisperDefaultBaseURL = "https://api.openai.com/v1"
+	whisperDefaultModel   = "whisper-1"
+	whisperDefaultTimeout = 120
+)
 
 func NewWhisperTranscriber(modelCfg *config.ModelConfig) *WhisperTranscriber {
 	if modelCfg == nil {
@@ -76,6 +83,42 @@ func newWhisperTranscriber(apiKey, apiBase, modelID, providerName string) *Whisp
 			Timeout: 60 * time.Second,
 		},
 	}
+}
+
+// NewWhisperProviderFromConfig builds a Whisper-compatible ASR provider from the
+// dashboard transcribe_audio profile.
+func NewWhisperProviderFromConfig(profile config.TranscribeAudioProviderConfig) (*WhisperTranscriber, error) {
+	baseURL := strings.TrimRight(strings.TrimSpace(profile.BaseURL), "/")
+	if baseURL == "" {
+		baseURL = whisperDefaultBaseURL
+	}
+	if !strings.HasPrefix(baseURL, "http://") && !strings.HasPrefix(baseURL, "https://") {
+		return nil, fmt.Errorf("speech provider base_url must be http(s)")
+	}
+	apiKey := strings.TrimSpace(profile.APIKey.String())
+	if apiKey == "" {
+		return nil, fmt.Errorf("speech provider api_key is not configured")
+	}
+	model := strings.TrimSpace(profile.Model)
+	if model == "" {
+		model = whisperDefaultModel
+	}
+	timeout := profile.TimeoutSeconds
+	if timeout <= 0 {
+		timeout = whisperDefaultTimeout
+	}
+	if timeout < 60 {
+		timeout = 60
+	}
+	if timeout > 1800 {
+		timeout = 1800
+	}
+	tr := newWhisperTranscriber(apiKey, baseURL, model, config.ASRProviderWhisper)
+	tr.defaultLanguage = strings.TrimSpace(profile.Language)
+	tr.httpClient = &http.Client{
+		Timeout: time.Duration(timeout) * time.Second,
+	}
+	return tr, nil
 }
 
 func (t *WhisperTranscriber) transcriptionURL() string {
@@ -131,6 +174,16 @@ func (t *WhisperTranscriber) TranscribeData(
 }
 
 func (t *WhisperTranscriber) Transcribe(ctx context.Context, audioFilePath string) (*TranscriptionResponse, error) {
+	return t.TranscribeFile(ctx, audioFilePath, TranscribeOptions{})
+}
+
+// TranscribeFile uploads a local audio file to a Whisper-compatible endpoint.
+// Language is taken from the configured profile (t.defaultLanguage).
+func (t *WhisperTranscriber) TranscribeFile(
+	ctx context.Context,
+	audioFilePath string,
+	_ TranscribeOptions,
+) (*TranscriptionResponse, error) {
 	logger.InfoCF("voice", "Starting whisper transcription", map[string]any{
 		"audio_file": audioFilePath,
 		"model":      t.modelID,
@@ -166,6 +219,12 @@ func (t *WhisperTranscriber) Transcribe(ctx context.Context, audioFilePath strin
 
 	if err = writer.WriteField("response_format", "json"); err != nil {
 		return nil, fmt.Errorf("failed to write response_format field: %w", err)
+	}
+
+	if lang := strings.TrimSpace(t.defaultLanguage); lang != "" && !strings.EqualFold(lang, "auto") {
+		if err = writer.WriteField("language", lang); err != nil {
+			return nil, fmt.Errorf("failed to write language field: %w", err)
+		}
 	}
 
 	if err = writer.Close(); err != nil {

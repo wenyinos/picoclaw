@@ -83,6 +83,12 @@ var toolCatalog = []toolCatalogEntry{
 		ConfigKey:   "read_file",
 	},
 	{
+		Name:        "read_office",
+		Description: "Extract readable text from Office documents (.docx, .xlsx, .pptx) within the workspace or allowed paths.",
+		Category:    "filesystem",
+		ConfigKey:   "read_office",
+	},
+	{
 		Name:        "write_file",
 		Description: "Create or overwrite files within the writable workspace scope.",
 		Category:    "filesystem",
@@ -553,6 +559,8 @@ func applyToolState(cfg *config.Config, toolName string, enabled bool) error {
 	switch toolName {
 	case "read_file":
 		cfg.Tools.ReadFile.Enabled = enabled
+	case "read_office":
+		cfg.Tools.ReadOffice.Enabled = enabled
 	case "write_file":
 		cfg.Tools.WriteFile.Enabled = enabled
 	case "list_dir":

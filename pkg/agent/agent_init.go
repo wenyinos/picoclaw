@@ -522,6 +522,15 @@ func registerSharedTools(
 			agent.Tools.Register(loadImageTool)
 		}
 
+		if cfg.Tools.IsToolEnabled("read_office") {
+			readOfficeTool := tools.NewReadOfficeTool(
+				agent.Workspace,
+				cfg.Agents.Defaults.RestrictToWorkspace,
+				allowReadPaths,
+			)
+			agent.Tools.Register(readOfficeTool)
+		}
+
 		// Skill discovery and installation tools
 		skills_enabled := cfg.Tools.IsToolEnabled("skills")
 		find_skills_enable := cfg.Tools.IsToolEnabled("find_skills")

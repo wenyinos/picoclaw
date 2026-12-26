@@ -1682,6 +1682,7 @@
       "clear_app_id": "Vymazat uložený App ID",
       "provider_teleai": "TeleAI (krátké ASR)",
       "provider_mimo": "MiMo ASR",
+      "provider_whisper": "OpenAI Whisper (kompatibilní)",
       "language": "Jazyk",
       "language_auto": "Automaticky detekovat",
       "language_zh": "Čínština",

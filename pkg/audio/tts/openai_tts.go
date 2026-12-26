@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/providers/common"
 )
@@ -51,6 +52,33 @@ func (e *openAITTSAPIError) Error() string {
 
 func NewOpenAITTSProvider(apiKey string, apiBase string, proxyURL string, model string) *OpenAITTSProvider {
 	return NewOpenAITTSProviderWithOptions(apiKey, apiBase, proxyURL, model, OpenAITTSOptions{})
+}
+
+// NewOpenAITTSProviderFromConfig builds an OpenAI-compatible TTS provider from
+// a dashboard voice profile. It defaults to mp3 to preserve the cross-channel
+// MP3 voice contract.
+func NewOpenAITTSProviderFromConfig(profile config.VoiceTTSProviderConfig) (*OpenAITTSProvider, error) {
+	if err := validateProviderProfile(ProviderOpenAI, profile); err != nil {
+		return nil, err
+	}
+	apiKey := providerAPIKey(profile)
+	if apiKey == "" {
+		return nil, fmt.Errorf("voice tts API key is not configured")
+	}
+	endpoint, err := resolveOpenAIEndpoint(profile.BaseURL)
+	if err != nil {
+		return nil, err
+	}
+	return NewOpenAITTSProviderWithOptions(
+		apiKey,
+		endpoint,
+		"",
+		strings.TrimSpace(profile.Model),
+		OpenAITTSOptions{
+			Voice:          strings.TrimSpace(profile.DefaultVoice),
+			ResponseFormat: "mp3",
+		},
+	), nil
 }
 
 func NewOpenAITTSProviderWithOptions(
@@ -138,8 +166,35 @@ func (t *OpenAITTSProvider) Name() string {
 func (t *OpenAITTSProvider) Synthesize(ctx context.Context, text string) (io.ReadCloser, error) {
 	logger.DebugCF("voice-tts", "Starting TTS synthesis", map[string]any{"text_len": len(text)})
 
+	return t.synthesizeWithVoice(ctx, text, t.voice)
+}
+
+// SynthesizeWithRequest synthesizes text with optional per-request voice
+// override without mutating shared provider state.
+func (t *OpenAITTSProvider) SynthesizeWithRequest(ctx context.Context, req SynthesisRequest) (*SynthesisResult, error) {
+	voice := strings.TrimSpace(req.Voice)
+	if voice == "" {
+		voice = t.voice
+	}
+	stream, err := t.synthesizeWithVoice(ctx, req.Text, voice)
+	if err != nil {
+		return nil, err
+	}
+	fileExt := ".mp3"
+	contentType := "audio/mpeg"
+	if meta, ok := stream.(ttsAudioMetaProvider); ok {
+		fileExt, contentType = meta.AudioFileMeta()
+	}
+	return &SynthesisResult{
+		Stream:      stream,
+		FileExt:     fileExt,
+		ContentType: contentType,
+	}, nil
+}
+
+func (t *OpenAITTSProvider) synthesizeWithVoice(ctx context.Context, text, voice string) (io.ReadCloser, error) {
 	responseFormat := t.responseFormat
-	stream, err := t.doSpeechRequest(ctx, text, responseFormat)
+	stream, err := t.doSpeechRequest(ctx, text, voice, responseFormat)
 	if err != nil {
 		var apiErr *openAITTSAPIError
 		if errors.As(err, &apiErr) && shouldRetryWithoutResponseFormat(apiErr.body) {
@@ -147,7 +202,7 @@ func (t *OpenAITTSProvider) Synthesize(ctx context.Context, text string) (io.Rea
 				"model": t.model,
 			})
 			responseFormat = ""
-			stream, err = t.doSpeechRequest(ctx, text, responseFormat)
+			stream, err = t.doSpeechRequest(ctx, text, voice, responseFormat)
 		}
 		if err != nil {
 			return nil, err
@@ -165,12 +220,13 @@ func (t *OpenAITTSProvider) Synthesize(ctx context.Context, text string) (io.Rea
 func (t *OpenAITTSProvider) doSpeechRequest(
 	ctx context.Context,
 	text string,
+	voice string,
 	responseFormat string,
 ) (io.ReadCloser, error) {
 	reqBody := map[string]any{
 		"model": t.model,
 		"input": text,
-		"voice": t.voice,
+		"voice": voice,
 	}
 	if responseFormat != "" {
 		reqBody["response_format"] = responseFormat

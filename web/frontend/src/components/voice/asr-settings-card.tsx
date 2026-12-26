@@ -262,7 +262,12 @@ export function ASRSettingsCard() {
                       ? t("voice.asr.provider_teleai", "TeleAI (short ASR)")
                       : id === "mimo"
                         ? t("voice.asr.provider_mimo", "MiMo ASR")
-                        : id}
+                        : id === "whisper"
+                          ? t(
+                              "voice.asr.provider_whisper",
+                              "OpenAI Whisper (compatible)",
+                            )
+                          : id}
                   </SelectItem>
                 ))}
               </SelectContent>

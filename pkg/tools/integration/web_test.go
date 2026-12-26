@@ -1684,3 +1684,62 @@ func TestResolveWebSearchProviderName_ZhihuOnly(t *testing.T) {
 		t.Fatalf("ResolveWebSearchProviderName() = %q, want zhihu_search", got)
 	}
 }
+
+func TestWebTool_WebFetch_GBKDecoding(t *testing.T) {
+	withPrivateWebFetchHostsAllowed(t)
+
+	// GBK bytes for "中文测试" and "你好"
+	gbkTitle := []byte{0xD6, 0xD0, 0xCE, 0xC4, 0xB2, 0xE2, 0xCA, 0xD4}
+	gbkBody := []byte{0xC4, 0xE3, 0xBA, 0xC3}
+	var payload bytes.Buffer
+	payload.WriteString("<!DOCTYPE html><html><head><meta charset=\"gbk\"><title>")
+	payload.Write(gbkTitle)
+	payload.WriteString("</title></head><body><p>")
+	payload.Write(gbkBody)
+	payload.WriteString("</p></body></html>")
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=gbk")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(payload.Bytes())
+	}))
+	defer server.Close()
+
+	tool, err := NewWebFetchTool(50000, "plaintext", testFetchLimit)
+	if err != nil {
+		t.Fatalf("NewWebFetchTool() error: %v", err)
+	}
+
+	result := tool.Execute(context.Background(), map[string]any{"url": server.URL})
+	if result.IsError {
+		t.Fatalf("Expected success, got IsError=true: %s", result.ForLLM)
+	}
+	if !strings.Contains(result.ForLLM, "中文测试") {
+		t.Errorf("Expected decoded title '中文测试' in ForLLM, got: %s", result.ForLLM)
+	}
+	if !strings.Contains(result.ForLLM, "你好") {
+		t.Errorf("Expected decoded body '你好' in ForLLM, got: %s", result.ForLLM)
+	}
+}
+
+func TestLooksLikeHTML_UppercaseDoctype(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want bool
+	}{
+		{name: "uppercase DOCTYPE", body: "<!DOCTYPE html><html><body>hi</body></html>", want: true},
+		{name: "lowercase doctype", body: "<!doctype html><html><body>hi</body></html>", want: true},
+		{name: "mixed case DocType", body: "<!DocType HTML>", want: true},
+		{name: "uppercase HTML tag", body: "<HTML><BODY>hi</BODY></HTML>", want: true},
+		{name: "plain text", body: "just plain text", want: false},
+		{name: "empty", body: "", want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := looksLikeHTML(tc.body); got != tc.want {
+				t.Errorf("looksLikeHTML(%q) = %v, want %v", tc.body, got, tc.want)
+			}
+		})
+	}
+}

@@ -444,6 +444,7 @@ type ToolsConfig struct {
 	Message         MessageToolsConfig    `json:"message"           yaml:"-"`
 	Question        ToolConfig            `json:"question"          yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_QUESTION_"`
 	ReadFile        ReadFileToolConfig    `json:"read_file"         yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_READ_FILE_"`
+	ReadOffice      ToolConfig            `json:"read_office"       yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_READ_OFFICE_"`
 	SearchFiles     ToolConfig            `json:"search_files"      yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_SEARCH_FILES_"`
 	Serial          ToolConfig            `json:"serial"            yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_SERIAL_"`
 	SendFile        ToolConfig            `json:"send_file"         yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_SEND_FILE_"`
@@ -471,6 +472,7 @@ const (
 	ImageProviderAgnes  = "agnes"
 	ASRProviderTeleAI   = "teleai"
 	ASRProviderMimo     = "mimo"
+	ASRProviderWhisper  = "whisper"
 )
 
 // GenerateImageConfig configures the image generation tool. The active

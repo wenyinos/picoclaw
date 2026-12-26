@@ -132,6 +132,8 @@ func NewProviderFromProfile(
 		return NewQwenTTSProviderFromConfig(profile)
 	case ProviderVoiceStudio:
 		return NewVoiceStudioTTSProviderFromConfig(profile)
+	case ProviderOpenAI:
+		return NewOpenAITTSProviderFromConfig(profile)
 	default:
 		return nil, fmt.Errorf("unsupported voice tts provider %q", providerID)
 	}

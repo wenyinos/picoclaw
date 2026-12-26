@@ -1682,6 +1682,7 @@
       "clear_app_id": "সংরক্ষিত App ID মুছুন",
       "provider_teleai": "TeleAI (সংক্ষিপ্ত ASR)",
       "provider_mimo": "MiMo ASR",
+      "provider_whisper": "OpenAI Whisper (সামঞ্জস্যপূর্ণ)",
       "language": "ভাষা",
       "language_auto": "স্বয়ংক্রিয় শনাক্ত",
       "language_zh": "চীনা",

@@ -12,6 +12,7 @@ const (
 	ProviderMimo        = "mimo"
 	ProviderQwenAudio   = "qwen-audio-tts"
 	ProviderVoiceStudio = "voice-studio"
+	ProviderOpenAI      = "openai"
 
 	ModePreset = "preset"
 	ModeStyle  = "style"
@@ -202,6 +203,22 @@ func qwenAudioVoiceOptions() []ProviderVoiceOption {
 	}
 }
 
+func openAIVoiceOptions() []ProviderVoiceOption {
+	return []ProviderVoiceOption{
+		{ID: "alloy", Label: "Alloy"},
+		{ID: "ash", Label: "Ash"},
+		{ID: "ballad", Label: "Ballad"},
+		{ID: "coral", Label: "Coral"},
+		{ID: "echo", Label: "Echo"},
+		{ID: "fable", Label: "Fable"},
+		{ID: "nova", Label: "Nova"},
+		{ID: "onyx", Label: "Onyx"},
+		{ID: "sage", Label: "Sage"},
+		{ID: "shimmer", Label: "Shimmer"},
+		{ID: "verse", Label: "Verse"},
+	}
+}
+
 func ProviderPresets() []ProviderPreset {
 	return []ProviderPreset{
 		{
@@ -228,6 +245,14 @@ func ProviderPresets() []ProviderPreset {
 			Model:          "cosyvoice-v3-flash",
 			SampleRate:     24000,
 			SupportedModes: []string{ModePreset, ModeStyle},
+		},
+		{
+			ID:             ProviderOpenAI,
+			BaseURL:        "https://api.openai.com/v1",
+			Model:          "gpt-4o-mini-tts",
+			DefaultVoice:   "alloy",
+			SupportedModes: []string{ModePreset},
+			Voices:         openAIVoiceOptions(),
 		},
 	}
 }
@@ -329,6 +354,26 @@ func resolveVoiceStudioEndpoint(raw string) (string, error) {
 	return u.String(), nil
 }
 
+// resolveOpenAIEndpoint validates a standard HTTP(S) OpenAI-compatible TTS base
+// URL and resolves its /audio/speech endpoint.
+func resolveOpenAIEndpoint(raw string) (string, error) {
+	u, err := validateAbsoluteBaseURL(raw)
+	if err != nil {
+		return "", err
+	}
+	path := strings.TrimRight(u.Path, "/")
+	if !strings.HasSuffix(path, "/audio/speech") {
+		if path == "" {
+			path = "/v1/audio/speech"
+		} else {
+			path += "/audio/speech"
+		}
+	}
+	u.Path = path
+	u.RawPath = ""
+	return u.String(), nil
+}
+
 // ValidateProviderBaseURL validates the provider-specific base URL contract.
 func ValidateProviderBaseURL(providerID, raw string) error {
 	var err error
@@ -339,6 +384,8 @@ func ValidateProviderBaseURL(providerID, raw string) error {
 		_, err = resolveQwenEndpoint(raw)
 	case ProviderVoiceStudio:
 		_, err = resolveVoiceStudioEndpoint(raw)
+	case ProviderOpenAI:
+		_, err = resolveOpenAIEndpoint(raw)
 	default:
 		return fmt.Errorf("unsupported voice tts provider %q", providerID)
 	}
@@ -405,6 +452,9 @@ func validateProviderProfile(providerID string, profile config.VoiceTTSProviderC
 			}
 			return fmt.Errorf("%s default instruction is required for custom-preset style mode", name)
 		}
+	case ProviderOpenAI:
+		// OpenAI TTS preset mode requires only base URL, model, and voice,
+		// all of which are validated above.
 	}
 	return nil
 }

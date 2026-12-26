@@ -292,6 +292,8 @@ func NewProviderFromConfig(
 		return NewTeleAIProvider(profile)
 	case config.ASRProviderMimo:
 		return NewMimoProvider(profile)
+	case config.ASRProviderWhisper:
+		return NewWhisperProviderFromConfig(profile)
 	default:
 		return nil, fmt.Errorf("unsupported speech provider %q", providerID)
 	}
