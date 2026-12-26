@@ -12,6 +12,7 @@ import (
 	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/providers"
+	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 )
 
 func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipeline) (turnResult, error) {
@@ -25,8 +26,12 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 	ts.setTurnCancel(turnCancel)
 
 	// Inject turnState and AgentLoop into context so tools (e.g. spawn) can retrieve them.
+	isIncognito := al.isIncognitoSession(ts.sessionKey)
 	turnCtx = withTurnState(turnCtx, ts)
 	turnCtx = WithAgentLoop(turnCtx, al)
+	if isIncognito {
+		turnCtx = toolshared.WithToolIncognito(turnCtx, true)
+	}
 
 	al.registerActiveTurn(ts)
 	defer al.clearActiveTurn(ts)
@@ -37,6 +42,9 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 
 	turnStatus := TurnEndStatusCompleted
 	defer func() {
+		if isIncognito {
+			return
+		}
 		attemptedSkills := ts.attemptedSkillsSnapshot()
 		skillContextSnapshots := ts.skillContextSnapshotsSnapshot()
 		finalSuccessfulPath := []string(nil)

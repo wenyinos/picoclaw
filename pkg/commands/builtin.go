@@ -35,5 +35,6 @@ func BuiltinDefinitions() []Definition {
 		menuCommand(),
 		permissionCommand(),
 		deliveryCommand(),
+		incognitoCommand(),
 	}
 }

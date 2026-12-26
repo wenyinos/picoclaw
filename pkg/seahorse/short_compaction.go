@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -97,7 +98,7 @@ func (e *CompactionEngine) Compact(ctx context.Context, convID int64, input Comp
 				mu := lockFor(sessionKey)
 				mu.Lock()
 				defer mu.Unlock()
-				e.runCondensedLoop(e.shutdownCtx, convID)
+				e.runCondensedLoop(WithSessionKey(e.shutdownCtx, sessionKey), convID)
 			}()
 		}
 	}
@@ -592,7 +593,12 @@ func (e *CompactionEngine) generateLeafSummary(
 	targetTokens := minInt(LeafTargetTokens, int(float64(inputTokens)*0.35))
 
 	// Level 1: normal prompt
-	prompt := buildLeafSummaryPrompt(sourceText, previousSummary, targetTokens)
+	prompt := buildLeafSummaryPromptWithTemplate(
+		e.config.SummaryPromptTemplate,
+		sourceText,
+		previousSummary,
+		targetTokens,
+	)
 	content, err := e.complete(ctx, prompt, CompleteOptions{
 		MaxTokens:   LeafTargetTokens * 2,
 		Temperature: 0.3,
@@ -781,10 +787,23 @@ func formatSummariesForCondensation(summaries []Summary) string {
 	return result
 }
 
-func buildLeafSummaryPrompt(sourceText, previousSummary string, targetTokens int) string {
+func buildLeafSummaryPromptWithTemplate(tmpl, sourceText, previousSummary string, targetTokens int) string {
 	prev := "(none)"
 	if previousSummary != "" {
 		prev = previousSummary
+	}
+	trimmed := strings.TrimSpace(tmpl)
+	if trimmed != "" {
+		replacer := strings.NewReplacer(
+			"{{source}}", sourceText,
+			"{{previous_summary}}", prev,
+			"{{target_tokens}}", fmt.Sprintf("%d", targetTokens),
+		)
+		rendered := replacer.Replace(trimmed)
+		if !strings.Contains(trimmed, "{{source}}") {
+			rendered += "\n\n<conversation_segment>\n" + sourceText + "\n</conversation_segment>"
+		}
+		return rendered
 	}
 	return fmt.Sprintf(`You summarize a SEGMENT of a conversation for future model turns.
 Treat this as incremental memory compaction input, not a full-conversation summary.

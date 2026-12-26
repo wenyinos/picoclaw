@@ -12,6 +12,7 @@ import (
 
 	"github.com/sipeed/picoclaw/cmd/picoclaw/internal"
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/evolution"
 	sessionmem "github.com/sipeed/picoclaw/pkg/memory"
 	"github.com/sipeed/picoclaw/pkg/memstore"
 	"github.com/sipeed/picoclaw/pkg/pid"
@@ -583,7 +584,10 @@ func newCleanupCommand() *cobra.Command {
 				value, _, _ := ledger.Digest(text)
 				return value
 			}
-			cleaners := cliCleanerGroup{sessionmem.NewLocatorCleaner(sessionStore, digest)}
+			cleaners := cliCleanerGroup{
+				sessionmem.NewLocatorCleaner(sessionStore, digest),
+				evolution.NewLocatorCleaner(cfg.Agents.Defaults.Workspace, digest),
+			}
 			seahorseEngine, seahorseErr := seahorse.NewEngine(seahorse.Config{
 				DBPath: filepath.Join(cfg.Agents.Defaults.Workspace, "sessions", "seahorse.db"),
 			}, nil)

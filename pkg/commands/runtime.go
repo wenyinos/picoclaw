@@ -93,4 +93,6 @@ type Runtime struct {
 	SwitchWorkspace    func(name string) error
 	BindProactive      func(botID, targetID string) error
 	UnbindProactive    func()
+	SetIncognito       func(enabled bool) error
+	GetIncognito       func() bool
 }

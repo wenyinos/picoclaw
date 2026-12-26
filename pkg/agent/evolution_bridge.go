@@ -27,6 +27,7 @@ type evolutionBridge struct {
 	closed         bool
 	wg             sync.WaitGroup
 	isCurrent      func(*evolutionBridge) bool
+	isIncognito    func(string) bool
 
 	scheduledMu         sync.Mutex
 	scheduledWorkspaces map[string]struct{}
@@ -217,6 +218,9 @@ func (b *evolutionBridge) handleRuntimeTurnEnd(evt runtimeevents.Event) bool {
 
 func (b *evolutionBridge) handleTurnEndAsync(meta EventMeta, payload TurnEndPayload) bool {
 	if b == nil || b.runtime == nil {
+		return false
+	}
+	if b.isIncognito != nil && b.isIncognito(meta.SessionKey) {
 		return false
 	}
 

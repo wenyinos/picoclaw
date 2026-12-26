@@ -73,6 +73,8 @@ type AgentLoop struct {
 	pendingQuestions  sync.Map
 	pendingSkills     sync.Map
 	pendingStops      sync.Map
+	incognitoMu       sync.RWMutex
+	incognitoSessions map[string]bool
 	cleanupOnce       sync.Once
 	extractionRunning atomic.Bool
 	embeddingRunning  atomic.Bool
@@ -475,6 +477,7 @@ func (al *AgentLoop) ReloadProviderAndConfig(
 			map[string]any{"error": evolutionErr.Error()})
 	}
 	if newEvolution != nil {
+		newEvolution.isIncognito = al.isIncognitoSession
 		newEvolution.setCurrentCheck(al.isCurrentEvolutionBridge)
 		if err := newEvolution.subscribeRuntimeEvents(al.runtimeEvents.Channel()); err != nil {
 			logger.WarnCF("agent", "Failed to subscribe reloaded evolution bridge to runtime events",
@@ -647,14 +650,21 @@ func (al *AgentLoop) runAgentLoop(
 
 	// Capture the previous inbound time before RecordLastChannel refreshes the
 	// state timestamp, then let the opt-in companion state follow this turn.
+	isIncognito := al.isIncognitoSession(opts.Dispatch.SessionKey)
+	if isIncognito {
+		opts.NoHistory = true
+	}
+
 	previousSeen := al.LastSeenAt()
-	al.recordCompanionInbound(opts, previousSeen)
+	if !isIncognito {
+		al.recordCompanionInbound(opts, previousSeen)
+	}
 
 	// Record last channel for heartbeat notifications (skip internal channels,
-	// cli and synthetic heartbeat turns so a heartbeat cannot overwrite the
-	// real inbound audience).
+	// cli, synthetic heartbeat turns, and incognito sessions).
 	isHeartbeatTurn := strings.EqualFold(strings.TrimSpace(opts.Dispatch.SessionKey), "heartbeat")
-	if !isHeartbeatTurn &&
+	if !isIncognito &&
+		!isHeartbeatTurn &&
 		opts.Dispatch.Channel() != "" &&
 		opts.Dispatch.ChatID() != "" &&
 		!constants.IsInternalChannel(opts.Dispatch.Channel()) {
@@ -680,12 +690,14 @@ func (al *AgentLoop) runAgentLoop(
 		}
 	}
 
-	ensureSessionMetadata(
-		agent.Sessions,
-		opts.Dispatch.SessionKey,
-		opts.Dispatch.SessionScope,
-		opts.Dispatch.SessionAliases,
-	)
+	if !isIncognito {
+		ensureSessionMetadata(
+			agent.Sessions,
+			opts.Dispatch.SessionKey,
+			opts.Dispatch.SessionScope,
+			opts.Dispatch.SessionAliases,
+		)
+	}
 
 	turnScope := al.newTurnEventScope(
 		agent.ID,
@@ -814,3 +826,40 @@ func (al *AgentLoop) runAgentLoop(
 // web_search tool removed. Used when native provider search is preferred.
 
 // Helper to extract provider from registry for cleanup
+
+// isIncognitoSession reports whether sessionKey is currently marked incognito.
+// State is process-local and resets to false on restart.
+func (al *AgentLoop) isIncognitoSession(sessionKey string) bool {
+	if al == nil {
+		return false
+	}
+	key := strings.TrimSpace(sessionKey)
+	if key == "" {
+		return false
+	}
+	al.incognitoMu.RLock()
+	enabled := al.incognitoSessions[key]
+	al.incognitoMu.RUnlock()
+	return enabled
+}
+
+// setIncognitoSession toggles incognito mode for sessionKey in memory.
+func (al *AgentLoop) setIncognitoSession(sessionKey string, enabled bool) {
+	if al == nil {
+		return
+	}
+	key := strings.TrimSpace(sessionKey)
+	if key == "" {
+		return
+	}
+	al.incognitoMu.Lock()
+	defer al.incognitoMu.Unlock()
+	if !enabled {
+		delete(al.incognitoSessions, key)
+		return
+	}
+	if al.incognitoSessions == nil {
+		al.incognitoSessions = make(map[string]bool)
+	}
+	al.incognitoSessions[key] = true
+}

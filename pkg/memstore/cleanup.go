@@ -235,30 +235,54 @@ func enqueueReplayCleanupJobTx(ctx context.Context, tx *sql.Tx, requestID, manif
 }
 
 func normalizeCleanupReceipts(locators []SourceLocator, produced []LocatorReceipt) []LocatorReceipt {
-	byKey := map[string]LocatorReceipt{}
+	byBackendKey := map[string]LocatorReceipt{}
+	order := make([]string, 0, len(produced))
+	primaryByKey := map[string]LocatorReceipt{}
 	for _, receipt := range produced {
 		if receipt.LocatorKey == "" || receipt.Backend == "" {
 			continue
 		}
-		if existing, ok := byKey[receipt.LocatorKey]; ok {
+		compositeKey := receipt.Backend + "|" + receipt.LocatorKey
+		if existing, ok := byBackendKey[compositeKey]; ok {
 			if receiptSeverity(receipt.State) > receiptSeverity(existing.State) {
-				byKey[receipt.LocatorKey] = receipt
+				byBackendKey[compositeKey] = receipt
 			}
-			continue
+		} else {
+			byBackendKey[compositeKey] = receipt
+			order = append(order, compositeKey)
 		}
-		byKey[receipt.LocatorKey] = receipt
+		if existing, ok := primaryByKey[receipt.LocatorKey]; ok {
+			if receiptSeverity(receipt.State) > receiptSeverity(existing.State) {
+				primaryByKey[receipt.LocatorKey] = receipt
+			}
+		} else {
+			primaryByKey[receipt.LocatorKey] = receipt
+		}
 	}
-	out := make([]LocatorReceipt, 0, len(locators))
+	out := make([]LocatorReceipt, 0, len(order)+len(locators))
+	seen := map[string]bool{}
 	for _, loc := range locators {
 		key := LocatorReceiptKey(loc)
-		receipt, ok := byKey[key]
-		if !ok {
-			receipt = LocatorReceipt{
-				Backend: cleanupBackendForLocator(loc), LocatorKey: key,
-				State: ReceiptUnavailable, ReasonCode: "no_backend_receipt",
-			}
+		primaryBackend := cleanupBackendForLocator(loc)
+		compositeKey := primaryBackend + "|" + key
+		if receipt, ok := byBackendKey[compositeKey]; ok {
+			out = append(out, receipt)
+			seen[compositeKey] = true
+			continue
 		}
-		out = append(out, receipt)
+		if _, ok := primaryByKey[key]; !ok {
+			out = append(out, LocatorReceipt{
+				Backend: primaryBackend, LocatorKey: key,
+				State: ReceiptUnavailable, ReasonCode: "no_backend_receipt",
+			})
+			continue
+		}
+	}
+	for _, compositeKey := range order {
+		if seen[compositeKey] {
+			continue
+		}
+		out = append(out, byBackendKey[compositeKey])
 	}
 	return out
 }

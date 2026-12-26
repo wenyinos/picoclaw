@@ -8,13 +8,17 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/fileutil"
+	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/resourcelock"
 	"github.com/sipeed/picoclaw/pkg/skills"
 )
 
@@ -77,7 +81,10 @@ func (s *Store) appendJSONLRecords(ctx context.Context, path string, records []L
 	default:
 	}
 
-	unlock := lockStoreFile(path)
+	unlock, err := lockStoreFileWithContext(ctx, path, resourcelock.Exclusive)
+	if err != nil {
+		return err
+	}
 	defer unlock()
 
 	if mkdirErr := os.MkdirAll(filepath.Dir(path), 0o700); mkdirErr != nil {
@@ -147,6 +154,15 @@ func (s *Store) LoadPatternRecords() ([]LearningRecord, error) {
 }
 
 func (s *Store) loadRecordsFromPath(path string) ([]LearningRecord, error) {
+	unlock, err := lockStoreFileWithContext(context.Background(), path, resourcelock.Shared)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	return s.loadRecordsFromPathLocked(path)
+}
+
+func (s *Store) loadRecordsFromPathLocked(path string) ([]LearningRecord, error) {
 	var records []LearningRecord
 	if err := decodeJSONLLines(path, func(line []byte) error {
 		var record LearningRecord
@@ -209,10 +225,13 @@ func (s *Store) MarkTaskRecordsClustered(ids []string) error {
 		return nil
 	}
 
-	unlock := lockStoreFile(s.paths.TaskRecords)
+	unlock, err := lockStoreFileWithContext(context.Background(), s.paths.TaskRecords, resourcelock.Exclusive)
+	if err != nil {
+		return err
+	}
 	defer unlock()
 
-	current, err := s.loadRecordsFromPath(s.paths.TaskRecords)
+	current, err := s.loadRecordsFromPathLocked(s.paths.TaskRecords)
 	if err != nil {
 		return err
 	}
@@ -260,10 +279,13 @@ func (s *Store) MergePatternRecords(records []LearningRecord) error {
 		return nil
 	}
 
-	unlock := lockStoreFile(s.paths.PatternRecords)
+	unlock, err := lockStoreFileWithContext(context.Background(), s.paths.PatternRecords, resourcelock.Exclusive)
+	if err != nil {
+		return err
+	}
 	defer unlock()
 
-	current, err := s.loadRecordsFromPath(s.paths.PatternRecords)
+	current, err := s.loadRecordsFromPathLocked(s.paths.PatternRecords)
 	if err != nil {
 		return err
 	}
@@ -276,7 +298,10 @@ func (s *Store) MergePatternRecords(records []LearningRecord) error {
 }
 
 func (s *Store) saveJSONLRecords(path string, records []LearningRecord) error {
-	unlock := lockStoreFile(path)
+	unlock, err := lockStoreFileWithContext(context.Background(), path, resourcelock.Exclusive)
+	if err != nil {
+		return err
+	}
 	defer unlock()
 
 	return s.saveJSONLRecordsLocked(path, records)
@@ -299,10 +324,13 @@ func (s *Store) SaveTaskJudgeResults(updates []LearningRecord) error {
 		return nil
 	}
 
-	unlock := lockStoreFile(s.paths.TaskRecords)
+	unlock, err := lockStoreFileWithContext(context.Background(), s.paths.TaskRecords, resourcelock.Exclusive)
+	if err != nil {
+		return err
+	}
 	defer unlock()
 
-	current, err := s.loadRecordsFromPath(s.paths.TaskRecords)
+	current, err := s.loadRecordsFromPathLocked(s.paths.TaskRecords)
 	if err != nil {
 		return err
 	}
@@ -605,6 +633,30 @@ func draftKey(workspaceID, id string) string {
 func isInvalidJSON(err error) bool {
 	var syntaxErr *json.SyntaxError
 	return errors.As(err, &syntaxErr)
+}
+
+const storeLockTimeout = 15 * time.Second
+
+func lockStoreFileWithContext(ctx context.Context, path string, mode resourcelock.Mode) (func(), error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	unlockMem := lockStoreFile(path)
+	lockDir := filepath.Join(filepath.Dir(path), ".locks")
+	handle, err := resourcelock.Acquire(ctx, lockDir, storeLockTimeout, resourcelock.PathSpec(path, mode))
+	if err != nil {
+		unlockMem()
+		return nil, fmt.Errorf("evolution: acquire lock for %s: %w", path, err)
+	}
+	return func() {
+		if relErr := handle.ReleaseErr(); relErr != nil {
+			logger.WarnCF("evolution", "failed to release store resource lock", map[string]any{
+				"path":  path,
+				"error": relErr.Error(),
+			})
+		}
+		unlockMem()
+	}, nil
 }
 
 func lockStoreFile(path string) func() {

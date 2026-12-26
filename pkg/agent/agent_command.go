@@ -422,6 +422,25 @@ func (al *AgentLoop) buildCommandsRuntime(
 			return al.askSideQuestion(ctx, agent, opts, question)
 		}
 
+		rt.GetIncognito = func() bool {
+			if opts == nil {
+				return false
+			}
+			return al.isIncognitoSession(opts.Dispatch.SessionKey)
+		}
+
+		rt.SetIncognito = func(enabled bool) error {
+			if opts == nil {
+				return fmt.Errorf("process options not available")
+			}
+			sessionKey := strings.TrimSpace(opts.Dispatch.SessionKey)
+			if sessionKey == "" {
+				return fmt.Errorf("session key is unavailable")
+			}
+			al.setIncognitoSession(sessionKey, enabled)
+			return nil
+		}
+
 		rt.GetContextStats = func() *commands.ContextStats {
 			if opts == nil || agent.Sessions == nil {
 				return nil

@@ -55,6 +55,7 @@ var (
 	ctxKeySessionKey       = &toolCtxKey{"sessionKey"}
 	ctxKeySessionScope     = &toolCtxKey{"sessionScope"}
 	ctxKeyApprovedCWD      = &toolCtxKey{"approvedCWD"}
+	ctxKeyIncognito        = &toolCtxKey{"incognito"}
 )
 
 // WithToolContext returns a child context carrying channel and chatID.
@@ -204,6 +205,21 @@ func WithApprovedCWD(ctx context.Context, cwd string) context.Context {
 func ToolApprovedCWD(ctx context.Context) string {
 	v, _ := ctx.Value(ctxKeyApprovedCWD).(string)
 	return v
+}
+
+// WithToolIncognito returns a child context marking whether the current turn
+// runs in an incognito session where persistent writes are forbidden.
+func WithToolIncognito(ctx context.Context, incognito bool) context.Context {
+	return context.WithValue(ctx, ctxKeyIncognito, incognito)
+}
+
+// ToolIncognito reports whether the current turn is running in incognito mode.
+func ToolIncognito(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, ok := ctx.Value(ctxKeyIncognito).(bool)
+	return ok && v
 }
 
 func ToolSessionScope(ctx context.Context) *session.SessionScope {

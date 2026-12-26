@@ -217,7 +217,9 @@ func (al *AgentLoop) processMessage(ctx context.Context, msg bus.InboundMessage)
 	if handled, reply := al.handleBatchInput(&msg, sessionKey); handled {
 		return reply, nil
 	}
-	al.mirrorProactiveUser(sessionKey, msg.Channel, msg.ChatID, msg.Content)
+	if !al.isIncognitoSession(sessionKey) {
+		al.mirrorProactiveUser(sessionKey, msg.Channel, msg.ChatID, msg.Content)
+	}
 
 	// Reset message-tool state for this round so we don't skip publishing due to a previous round.
 	if tool, ok := agent.Tools.Get("message"); ok {

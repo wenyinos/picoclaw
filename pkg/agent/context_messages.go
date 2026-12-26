@@ -10,6 +10,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/memstore"
 	"github.com/sipeed/picoclaw/pkg/providers"
+	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 )
 
 // buildDynamicContext returns a short dynamic context string with per-request info.
@@ -182,7 +183,8 @@ func (cb *ContextBuilder) BuildMessagesFromPromptWithUsage(req PromptBuildReques
 
 		// Fixed memory blocks plus query-relevant memories. Both are filtered
 		// by audience/channel here, where the current channel is known.
-		memoryEnabled := cb.longTerm != nil && cb.longTermCfg.Enabled
+		// Incognito turns skip long-term memory injection and RecordUsage.
+		memoryEnabled := cb.longTerm != nil && cb.longTermCfg.Enabled && !toolshared.ToolIncognito(reqCtx)
 		if memoryEnabled {
 			if err := cb.longTerm.RequireOperational(reqCtx); err != nil {
 				memoryEnabled = false

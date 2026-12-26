@@ -238,6 +238,9 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 
 	switch action {
 	case "add":
+		if toolshared.ToolIncognito(ctx) {
+			return ErrorResult("memory write is disabled in incognito session")
+		}
 		text, _ := args["text"].(string)
 		if strings.TrimSpace(text) == "" {
 			return ErrorResult("text is required for action=add")
@@ -394,6 +397,9 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 		return ErrorResult("memory confirm requires owner approval in the dashboard or CLI")
 
 	case "correct":
+		if toolshared.ToolIncognito(ctx) {
+			return ErrorResult("memory write is disabled in incognito session")
+		}
 		id, _ := args["id"].(string)
 		text, _ := args["text"].(string)
 		if strings.TrimSpace(id) == "" || strings.TrimSpace(text) == "" {

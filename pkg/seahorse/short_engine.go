@@ -21,6 +21,7 @@ type Config struct {
 	DBPath                   string   `json:"dbPath"`
 	IgnoreSessionPatterns    []string `json:"ignoreSessionPatterns,omitempty"`
 	StatelessSessionPatterns []string `json:"statelessSessionPatterns,omitempty"`
+	SummaryPromptTemplate    string   `json:"summaryPromptTemplate,omitempty"`
 }
 
 // CompleteFn is the LLM completion function type.

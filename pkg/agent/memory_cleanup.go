@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg/evolution"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	sessionmem "github.com/sipeed/picoclaw/pkg/memory"
 	"github.com/sipeed/picoclaw/pkg/memstore"
@@ -145,6 +146,23 @@ func (al *AgentLoop) runForgetCleanup(ctx context.Context) {
 		cleaners = append(cleaners, sessionmem.NewLocatorCleaner(fallback, digest))
 	}
 	cleaners = append(cleaners, al.seahorseCleanersForCleanup(digest)...)
+	seenEvolutionWS := map[string]bool{}
+	addEvolutionCleaner := func(ws string) {
+		ws = strings.TrimSpace(ws)
+		if ws == "" || seenEvolutionWS[ws] {
+			return
+		}
+		seenEvolutionWS[ws] = true
+		cleaners = append(cleaners, evolution.NewLocatorCleaner(ws, digest))
+	}
+	addEvolutionCleaner(workspace)
+	if al.registry != nil {
+		for _, agentID := range al.registry.ListAgentIDs() {
+			if agent, ok := al.registry.GetAgent(agentID); ok && agent != nil {
+				addEvolutionCleaner(agent.Workspace)
+			}
+		}
+	}
 
 	run := func() {
 		runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)

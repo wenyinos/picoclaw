@@ -6,7 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/logger"
@@ -15,55 +17,108 @@ import (
 	"github.com/sipeed/picoclaw/pkg/seahorse"
 	"github.com/sipeed/picoclaw/pkg/session"
 	"github.com/sipeed/picoclaw/pkg/tokenizer"
+	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 )
 
 type seahorseSessionKeyCtxKey struct{}
 
-func withSeahorseSessionKey(ctx context.Context, sessionKey string) context.Context {
-	if strings.TrimSpace(sessionKey) == "" {
-		return ctx
+// seahorseManagerConfig holds optional configuration parsed from
+// agents.defaults.context_manager_config.
+type seahorseManagerConfig struct {
+	DBPath                   string   `json:"db_path,omitempty"`
+	PerAgentDB               bool     `json:"per_agent_db,omitempty"`
+	SummaryModel             string   `json:"summary_model,omitempty"`
+	SummaryPromptTemplate    string   `json:"summary_prompt_template,omitempty"`
+	IgnoreSessionPatterns    []string `json:"ignore_session_patterns,omitempty"`
+	StatelessSessionPatterns []string `json:"stateless_session_patterns,omitempty"`
+}
+
+func parseSeahorseManagerConfig(raw json.RawMessage) (seahorseManagerConfig, error) {
+	var cfg seahorseManagerConfig
+	if len(strings.TrimSpace(string(raw))) == 0 {
+		return cfg, nil
 	}
-	return context.WithValue(ctx, seahorseSessionKeyCtxKey{}, sessionKey)
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return cfg, fmt.Errorf("seahorse: parse context_manager_config: %w", err)
+	}
+	cfg.DBPath = strings.TrimSpace(cfg.DBPath)
+	cfg.SummaryModel = strings.TrimSpace(cfg.SummaryModel)
+	cfg.SummaryPromptTemplate = strings.TrimSpace(cfg.SummaryPromptTemplate)
+	return cfg, nil
+}
+
+func withSeahorseSessionKey(ctx context.Context, sessionKey string) context.Context {
+	return seahorse.WithSessionKey(ctx, sessionKey)
 }
 
 func seahorseSessionKeyFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	if value := seahorse.SessionKeyFromContext(ctx); value != "" {
+		return value
+	}
 	value, _ := ctx.Value(seahorseSessionKeyCtxKey{}).(string)
 	return value
 }
 
 // seahorseContextManager adapts seahorse.Engine to agent.ContextManager.
 type seahorseContextManager struct {
-	engine   *seahorse.Engine
-	sessions session.SessionStore // for startup bootstrap
-	al       *AgentLoop           // for resolving the agent that owns a session
+	engine           *seahorse.Engine
+	sessions         session.SessionStore // for startup bootstrap
+	al               *AgentLoop           // for resolving the agent that owns a session
+	cfg              seahorseManagerConfig
+	defaultAgentID   string
+	defaultWorkspace string
+	defaultDBPath    string
+	completeFn       seahorse.CompleteFn
+
+	mu      sync.RWMutex
+	engines map[string]*seahorse.Engine
 }
 
 // newSeahorseContextManager creates a seahorse-backed ContextManager.
-func newSeahorseContextManager(_ json.RawMessage, al *AgentLoop) (ContextManager, error) {
+func newSeahorseContextManager(rawCfg json.RawMessage, al *AgentLoop) (ContextManager, error) {
 	if al == nil {
 		return nil, fmt.Errorf("seahorse: AgentLoop is required")
 	}
 
-	// Resolve workspace for DB path
-	// DB stores session data, so it goes in sessions/ directory
+	parsedCfg, err := parseSeahorseManagerConfig(rawCfg)
+	if err != nil {
+		return nil, err
+	}
+
+	// Resolve workspace for DB path. DB stores session data, so it defaults to sessions/.
 	agent := al.registry.GetDefaultAgent()
-	dbPath := agent.Workspace + "/sessions/seahorse.db"
+	dbPath := parsedCfg.DBPath
+	if dbPath == "" {
+		dbPath = filepath.Join(agent.Workspace, "sessions", "seahorse.db")
+	}
 
 	// Create CompleteFn from provider
-	completeFn := providerToCompleteFn(al)
+	completeFn := providerToCompleteFnWithModel(al, parsedCfg.SummaryModel)
 
 	// Create engine
 	engine, err := seahorse.NewEngine(seahorse.Config{
-		DBPath: dbPath,
+		DBPath:                   dbPath,
+		IgnoreSessionPatterns:    parsedCfg.IgnoreSessionPatterns,
+		StatelessSessionPatterns: parsedCfg.StatelessSessionPatterns,
+		SummaryPromptTemplate:    parsedCfg.SummaryPromptTemplate,
 	}, completeFn)
 	if err != nil {
 		return nil, fmt.Errorf("seahorse: create engine: %w", err)
 	}
 
 	mgr := &seahorseContextManager{
-		engine:   engine,
-		sessions: agent.Sessions,
-		al:       al,
+		engine:           engine,
+		sessions:         agent.Sessions,
+		al:               al,
+		cfg:              parsedCfg,
+		defaultAgentID:   agent.ID,
+		defaultWorkspace: filepath.Clean(agent.Workspace),
+		defaultDBPath:    filepath.Clean(dbPath),
+		completeFn:       completeFn,
+		engines:          map[string]*seahorse.Engine{filepath.Clean(dbPath): engine},
 	}
 
 	// Register seahorse tools with the agent's tool registry
@@ -87,12 +142,20 @@ func newSeahorseContextManager(_ json.RawMessage, al *AgentLoop) (ContextManager
 // session context so a background summary never reuses another agent's (or a
 // stale default agent's) recipient identity.
 func providerToCompleteFn(al *AgentLoop) seahorse.CompleteFn {
+	return providerToCompleteFnWithModel(al, "")
+}
+
+func providerToCompleteFnWithModel(al *AgentLoop, summaryModel string) seahorse.CompleteFn {
+	overrideModel := strings.TrimSpace(summaryModel)
 	return func(ctx context.Context, prompt string, opts seahorse.CompleteOptions) (string, error) {
 		agent := al.seahorseSummaryAgent(ctx)
 		if agent == nil || agent.Provider == nil {
 			return "", fmt.Errorf("seahorse: summary provider is unavailable")
 		}
 		providerName, model := agentPrimaryRecipient(agent)
+		if overrideModel != "" {
+			providerName, model = resolveSeahorseSummaryRecipient(al, providerName, overrideModel)
+		}
 		if err := checkMemoryEgressFor(al.GetConfig(), providerName, model, true); err != nil {
 			return "", err
 		}
@@ -112,6 +175,132 @@ func providerToCompleteFn(al *AgentLoop) seahorse.CompleteFn {
 		}
 		return resp.Content, nil
 	}
+}
+
+func resolveSeahorseSummaryRecipient(al *AgentLoop, fallbackProvider, summaryModel string) (string, string) {
+	providerName := fallbackProvider
+	model := summaryModel
+	if cfg := al.GetConfig(); cfg != nil {
+		if mc, err := cfg.GetModelConfig(summaryModel); err == nil && mc != nil {
+			if strings.TrimSpace(mc.Provider) != "" {
+				providerName = strings.TrimSpace(mc.Provider)
+			}
+			if strings.TrimSpace(mc.Model) != "" {
+				model = strings.TrimSpace(mc.Model)
+			}
+			return providerName, model
+		}
+	}
+	if p, m, ok := strings.Cut(summaryModel, "/"); ok && strings.TrimSpace(p) != "" && strings.TrimSpace(m) != "" {
+		return strings.TrimSpace(p), strings.TrimSpace(m)
+	}
+	return providerName, model
+}
+
+func (m *seahorseContextManager) dbPathForAgent(agent *AgentInstance) string {
+	if agent == nil {
+		return m.defaultDBPath
+	}
+	agentWS := filepath.Clean(agent.Workspace)
+	if m.cfg.PerAgentDB {
+		if m.cfg.DBPath != "" && strings.EqualFold(agent.ID, m.defaultAgentID) {
+			return m.defaultDBPath
+		}
+		return filepath.Join(agentWS, "sessions", fmt.Sprintf("seahorse-%s.db", agent.ID))
+	}
+	if m.cfg.DBPath != "" {
+		return m.defaultDBPath
+	}
+	if agentWS != "" && agentWS != m.defaultWorkspace {
+		return filepath.Join(agentWS, "sessions", "seahorse.db")
+	}
+	return m.defaultDBPath
+}
+
+func (m *seahorseContextManager) engineForAgent(agent *AgentInstance) (*seahorse.Engine, error) {
+	if m == nil {
+		return nil, fmt.Errorf("seahorse: context manager is nil")
+	}
+	dbPath := filepath.Clean(m.dbPathForAgent(agent))
+	if dbPath == "" || dbPath == m.defaultDBPath {
+		return m.engine, nil
+	}
+	m.mu.RLock()
+	existing, ok := m.engines[dbPath]
+	m.mu.RUnlock()
+	if ok && existing != nil {
+		return existing, nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if existing, ok := m.engines[dbPath]; ok && existing != nil {
+		return existing, nil
+	}
+	engine, err := seahorse.NewEngine(seahorse.Config{
+		DBPath:                   dbPath,
+		IgnoreSessionPatterns:    m.cfg.IgnoreSessionPatterns,
+		StatelessSessionPatterns: m.cfg.StatelessSessionPatterns,
+		SummaryPromptTemplate:    m.cfg.SummaryPromptTemplate,
+	}, m.completeFn)
+	if err != nil {
+		return nil, fmt.Errorf("seahorse: create agent engine (%s): %w", dbPath, err)
+	}
+	if m.engines == nil {
+		m.engines = make(map[string]*seahorse.Engine)
+	}
+	m.engines[dbPath] = engine
+	return engine, nil
+}
+
+func (m *seahorseContextManager) engineForSession(sessionKey string) (*seahorse.Engine, error) {
+	if m.al == nil || m.al.registry == nil {
+		return m.engine, nil
+	}
+	agent := m.al.agentForSession(sessionKey)
+	return m.engineForAgent(agent)
+}
+
+func (m *seahorseContextManager) isIncognito(ctx context.Context, sessionKey string) bool {
+	if toolshared.ToolIncognito(ctx) {
+		return true
+	}
+	if m != nil && m.al != nil && m.al.isIncognitoSession(sessionKey) {
+		return true
+	}
+	return false
+}
+
+// Close closes the default engine and all lazily created per-agent engines.
+func (m *seahorseContextManager) Close() error {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	engines := make([]*seahorse.Engine, 0, len(m.engines)+1)
+	seen := make(map[*seahorse.Engine]struct{}, len(m.engines)+1)
+	if m.engine != nil {
+		seen[m.engine] = struct{}{}
+		engines = append(engines, m.engine)
+	}
+	for _, eng := range m.engines {
+		if eng == nil {
+			continue
+		}
+		if _, ok := seen[eng]; ok {
+			continue
+		}
+		seen[eng] = struct{}{}
+		engines = append(engines, eng)
+	}
+	m.mu.Unlock()
+
+	var firstErr error
+	for _, eng := range engines {
+		if err := eng.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
 }
 
 // seahorseSummaryAgent resolves the agent that owns the conversation being
@@ -166,7 +355,13 @@ func (m *seahorseContextManager) resolveTrustedConversation(
 		return 0, fmt.Errorf("cannot prove exactly one owner for this session")
 	}
 
-	conversation, err := m.engine.GetRetrieval().Store().GetConversationBySessionKey(ctx, sessionKey)
+	engine := m.engine
+	if owner, ok := m.al.registry.GetAgent(agentID); ok && owner != nil {
+		if resolvedEngine, engErr := m.engineForAgent(owner); engErr == nil && resolvedEngine != nil {
+			engine = resolvedEngine
+		}
+	}
+	conversation, err := engine.GetRetrieval().Store().GetConversationBySessionKey(ctx, sessionKey)
 	if err != nil {
 		return 0, err
 	}
@@ -180,6 +375,9 @@ func (m *seahorseContextManager) resolveTrustedConversation(
 func (m *seahorseContextManager) Assemble(ctx context.Context, req *AssembleRequest) (*AssembleResponse, error) {
 	if req == nil {
 		return nil, fmt.Errorf("seahorse assemble: nil request")
+	}
+	if m.isIncognito(ctx, req.SessionKey) {
+		return &AssembleResponse{}, nil
 	}
 
 	budget := req.Budget
@@ -197,11 +395,18 @@ func (m *seahorseContextManager) Assemble(ctx context.Context, req *AssembleRequ
 		effectiveBudget = budget / 2
 	}
 
-	result, err := m.engine.Assemble(withSeahorseSessionKey(ctx, req.SessionKey), req.SessionKey, seahorse.AssembleInput{
+	engine, err := m.engineForSession(req.SessionKey)
+	if err != nil {
+		return nil, fmt.Errorf("seahorse assemble: %w", err)
+	}
+	result, err := engine.Assemble(withSeahorseSessionKey(ctx, req.SessionKey), req.SessionKey, seahorse.AssembleInput{
 		Budget: effectiveBudget,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("seahorse assemble: %w", err)
+	}
+	if result == nil {
+		return &AssembleResponse{}, nil
 	}
 
 	history := seahorseToProviderMessages(result)
@@ -218,15 +423,23 @@ func (m *seahorseContextManager) Compact(ctx context.Context, req *CompactReques
 	if req == nil {
 		return nil
 	}
+	if m.isIncognito(ctx, req.SessionKey) {
+		return nil
+	}
+
+	engine, err := m.engineForSession(req.SessionKey)
+	if err != nil {
+		return err
+	}
 
 	// For retry (LLM overflow), use aggressive CompactUntilUnder to guarantee
 	// context shrinks below budget (spec lines ~1410).
 	if req.Reason == ContextCompressReasonRetry && req.Budget > 0 {
-		_, err := m.engine.CompactUntilUnder(withSeahorseSessionKey(ctx, req.SessionKey), req.SessionKey, req.Budget)
+		_, err := engine.CompactUntilUnder(withSeahorseSessionKey(ctx, req.SessionKey), req.SessionKey, req.Budget)
 		return err
 	}
 
-	_, err := m.engine.Compact(withSeahorseSessionKey(ctx, req.SessionKey), req.SessionKey, seahorse.CompactInput{
+	_, err = engine.Compact(withSeahorseSessionKey(ctx, req.SessionKey), req.SessionKey, seahorse.CompactInput{
 		Force:  req.Reason == ContextCompressReasonRetry,
 		Budget: &req.Budget,
 	})
@@ -239,15 +452,26 @@ func (m *seahorseContextManager) Ingest(ctx context.Context, req *IngestRequest)
 	if req == nil {
 		return nil
 	}
+	if m.isIncognito(ctx, req.SessionKey) {
+		return nil
+	}
 
+	engine, err := m.engineForSession(req.SessionKey)
+	if err != nil {
+		return err
+	}
 	msg := providerToSeahorseMessage(req.Message)
-	_, err := m.engine.Ingest(ctx, req.SessionKey, []seahorse.Message{msg})
+	_, err = engine.Ingest(ctx, req.SessionKey, []seahorse.Message{msg})
 	return err
 }
 
 // Clear removes all stored context for a session (seahorse DB + JSONL).
 func (m *seahorseContextManager) Clear(ctx context.Context, sessionKey string) error {
-	if err := m.engine.ClearSession(ctx, sessionKey); err != nil {
+	engine, err := m.engineForSession(sessionKey)
+	if err != nil {
+		return err
+	}
+	if err := engine.ClearSession(ctx, sessionKey); err != nil {
 		return err
 	}
 	// The session may belong to a routed (non-default) agent whose JSONL
