@@ -224,8 +224,13 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 	if strings.TrimSpace(domainID) == "" {
 		domainID = memstore.DomainLegacyUnassigned
 	}
+	actorID := ""
+	if scope := toolshared.ToolSessionScope(ctx); scope != nil && scope.Values != nil {
+		actorID = strings.TrimSpace(scope.Values["sender"])
+	}
 	mc := memstore.MemoryContext{
 		DomainID:    domainID,
+		ActorID:     actorID,
 		ChatKind:    toolshared.ToolChatKind(ctx),
 		Channel:     toolshared.ToolChannel(ctx),
 		ChannelType: toolshared.ToolChannelType(ctx),

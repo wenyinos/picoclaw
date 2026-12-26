@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/sipeed/picoclaw/pkg/identity"
 	"github.com/sipeed/picoclaw/pkg/routing"
 )
 
@@ -129,7 +130,7 @@ func CanonicalSessionIdentityID(channel, rawID string, identityLinks map[string]
 	if normalizedID == "" {
 		return ""
 	}
-	if linked := resolveLinkedPeerID(identityLinks, channel, normalizedID); linked != "" {
+	if linked := identity.ResolveLinkedID(channel, normalizedID, identityLinks); linked != "" {
 		normalizedID = linked
 	}
 	return strings.ToLower(normalizedID)
@@ -141,43 +142,6 @@ func normalizeLegacyChannel(channel string) string {
 		return "unknown"
 	}
 	return channel
-}
-
-func resolveLinkedPeerID(identityLinks map[string][]string, channel, peerID string) string {
-	if len(identityLinks) == 0 {
-		return ""
-	}
-	peerID = strings.TrimSpace(peerID)
-	if peerID == "" {
-		return ""
-	}
-
-	candidates := make(map[string]bool)
-	rawCandidate := strings.ToLower(peerID)
-	if rawCandidate != "" {
-		candidates[rawCandidate] = true
-	}
-	channel = strings.ToLower(strings.TrimSpace(channel))
-	if channel != "" {
-		candidates[fmt.Sprintf("%s:%s", channel, rawCandidate)] = true
-	}
-	if idx := strings.Index(rawCandidate, ":"); idx > 0 && idx < len(rawCandidate)-1 {
-		candidates[rawCandidate[idx+1:]] = true
-	}
-
-	for canonical, ids := range identityLinks {
-		canonicalName := strings.TrimSpace(canonical)
-		if canonicalName == "" {
-			continue
-		}
-		for _, id := range ids {
-			normalized := strings.ToLower(strings.TrimSpace(id))
-			if normalized != "" && candidates[normalized] {
-				return canonicalName
-			}
-		}
-	}
-	return ""
 }
 
 // CanonicalScopeSignature returns a stable serialized representation of scope.

@@ -486,3 +486,41 @@ func TestRequestToolApprovalCallsCleanerAndPassesSummary(t *testing.T) {
 		t.Fatal("expected fallback text message")
 	}
 }
+
+func TestResolveApprovalWithIdentityLinks(t *testing.T) {
+	al := &AgentLoop{
+		cfg: &config.Config{
+			Session: config.SessionConfig{
+				IdentityLinks: map[string][]string{
+					"alice": {"telegram:tg-1", "discord:dc-1"},
+				},
+			},
+		},
+		pendingApprovals: newApprovalStore(),
+	}
+	p := &pendingApproval{
+		id:        "ap_link_1",
+		channel:   "telegram",
+		chatID:    "chat-1",
+		senderID:  "tg-1",
+		tool:      "exec",
+		createdAt: time.Now(),
+		decision:  make(chan ApprovalDecision, 1),
+	}
+	al.pendingApprovals.put(p)
+
+	if ok, _ := al.resolveApprovalForChannel("ap_link_1", "discord", "dc-intruder", true); ok {
+		t.Fatal("intruder must not resolve approval")
+	}
+	if ok, reply := al.resolveApprovalForChannel("ap_link_1", "discord", "dc-1", true); !ok {
+		t.Fatalf("linked sender should resolve approval, got: %s", reply)
+	}
+	select {
+	case d := <-p.decision:
+		if !d.Approved {
+			t.Fatal("expected Approved=true")
+		}
+	default:
+		t.Fatal("expected decision on channel")
+	}
+}

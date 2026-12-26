@@ -4,6 +4,7 @@
 package identity
 
 import (
+	"sort"
 	"strings"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
@@ -92,6 +93,88 @@ func MatchAllowed(sender bus.SenderInfo, allowed string) bool {
 	}
 
 	return false
+}
+
+// ResolveLinkedID collapses a channel/sender pair to its canonical linked
+// identity name from links (map[canonicalName][]aliasID). It returns "" when
+// no link matches. Canonical keys are checked in sorted order for determinism.
+func ResolveLinkedID(channel, senderID string, links map[string][]string) string {
+	if len(links) == 0 {
+		return ""
+	}
+	peerID := strings.TrimSpace(senderID)
+	if peerID == "" {
+		return ""
+	}
+
+	candidates := make(map[string]bool, 3)
+	rawCandidate := strings.ToLower(peerID)
+	candidates[rawCandidate] = true
+	normChannel := strings.ToLower(strings.TrimSpace(channel))
+	if normChannel != "" {
+		candidates[normChannel+":"+rawCandidate] = true
+	}
+	if idx := strings.Index(rawCandidate, ":"); idx > 0 && idx < len(rawCandidate)-1 {
+		candidates[rawCandidate[idx+1:]] = true
+	}
+
+	canonicals := make([]string, 0, len(links))
+	for canonical := range links {
+		canonicals = append(canonicals, canonical)
+	}
+	sort.Strings(canonicals)
+
+	for _, canonical := range canonicals {
+		canonicalName := strings.TrimSpace(canonical)
+		if canonicalName == "" {
+			continue
+		}
+		for _, id := range links[canonical] {
+			normalized := strings.ToLower(strings.TrimSpace(id))
+			if normalized != "" && candidates[normalized] {
+				return canonicalName
+			}
+		}
+	}
+	return ""
+}
+
+// MatchAllowedWithLinks checks whether sender matches allowed directly via
+// MatchAllowed or through identity_links canonicalization.
+func MatchAllowedWithLinks(sender bus.SenderInfo, allowed string, links map[string][]string) bool {
+	if MatchAllowed(sender, allowed) {
+		return true
+	}
+	allowed = strings.TrimSpace(allowed)
+	if len(links) == 0 || allowed == "" {
+		return false
+	}
+
+	platform := strings.TrimSpace(sender.Platform)
+	rawID := strings.TrimSpace(sender.PlatformID)
+	if rawID == "" && sender.CanonicalID != "" {
+		if p, id, ok := ParseCanonicalID(sender.CanonicalID); ok {
+			if platform == "" {
+				platform = p
+			}
+			rawID = id
+		} else {
+			rawID = strings.TrimSpace(sender.CanonicalID)
+		}
+	}
+	if rawID == "" {
+		return false
+	}
+
+	senderLinked := ResolveLinkedID(platform, rawID, links)
+	if senderLinked == "" {
+		return false
+	}
+	if strings.EqualFold(senderLinked, allowed) {
+		return true
+	}
+	allowedLinked := ResolveLinkedID("", allowed, links)
+	return allowedLinked != "" && strings.EqualFold(senderLinked, allowedLinked)
 }
 
 // isNumeric returns true if s consists entirely of digits, allowing for an optional leading minus sign

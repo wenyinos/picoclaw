@@ -97,6 +97,14 @@ func WithDMAllowList(allowList []string) BaseChannelOption {
 	}
 }
 
+// WithIdentityLinks sets optional cross-platform identity links for allowlist
+// and DM authorization matching.
+func WithIdentityLinks(links map[string][]string) BaseChannelOption {
+	return func(c *BaseChannel) {
+		c.SetIdentityLinks(links)
+	}
+}
+
 // MessageLengthProvider is an opt-in interface that channels implement
 // to advertise their maximum message length. The Manager uses this via
 // type assertion to decide whether to split outbound messages.
@@ -122,6 +130,7 @@ type BaseChannel struct {
 	pairingStore        *PairingStore
 	pairingChannelKey   string
 	dmPolicy            string
+	identityLinks       map[string][]string
 }
 
 func NewBaseChannel(
@@ -280,6 +289,22 @@ func (c *BaseChannel) SetPairingConfig(channelKey, dmPolicy string, store *Pairi
 	c.pairingStore = store
 }
 
+// SetIdentityLinks replaces the optional cross-platform identity links used
+// for allowlist and DM authorization matching.
+func (c *BaseChannel) SetIdentityLinks(links map[string][]string) {
+	if len(links) == 0 {
+		c.identityLinks = nil
+		return
+	}
+	cloned := make(map[string][]string, len(links))
+	for k, v := range links {
+		dup := make([]string, len(v))
+		copy(dup, v)
+		cloned[k] = dup
+	}
+	c.identityLinks = cloned
+}
+
 func (c *BaseChannel) effectivePairingChannelKey() string {
 	if c.pairingChannelKey != "" {
 		return c.pairingChannelKey
@@ -288,8 +313,12 @@ func (c *BaseChannel) effectivePairingChannelKey() string {
 }
 
 func senderMatchesAllowList(sender bus.SenderInfo, allowList []string) bool {
+	return senderMatchesAllowListWithLinks(sender, allowList, nil)
+}
+
+func senderMatchesAllowListWithLinks(sender bus.SenderInfo, allowList []string, links map[string][]string) bool {
 	for _, allowed := range allowList {
-		if allowed == "*" || identity.MatchAllowed(sender, allowed) {
+		if allowed == "*" || identity.MatchAllowedWithLinks(sender, allowed, links) {
 			return true
 		}
 	}
@@ -324,7 +353,7 @@ func (c *BaseChannel) IsDMAllowedWithList(sender bus.SenderInfo, allowList []str
 	case config.DMPolicyOpen:
 		return true
 	case config.DMPolicyPairing, config.DMPolicyAllowlist:
-		if senderMatchesAllowList(sender, allowList) {
+		if senderMatchesAllowListWithLinks(sender, allowList, c.identityLinks) {
 			return true
 		}
 		return c.IsApprovedByPairing(sender)
@@ -334,7 +363,7 @@ func (c *BaseChannel) IsDMAllowedWithList(sender bus.SenderInfo, allowList []str
 		if len(allowList) == 0 {
 			return true
 		}
-		if senderMatchesAllowList(sender, allowList) {
+		if senderMatchesAllowListWithLinks(sender, allowList, c.identityLinks) {
 			return true
 		}
 		return c.IsApprovedByPairing(sender)
@@ -402,7 +431,7 @@ func (c *BaseChannel) IsAllowedSender(sender bus.SenderInfo) bool {
 		return true
 	}
 
-	if senderMatchesAllowList(sender, c.allowList) {
+	if senderMatchesAllowListWithLinks(sender, c.allowList, c.identityLinks) {
 		return true
 	}
 
@@ -513,7 +542,16 @@ func (c *BaseChannel) HandleMessageWithContext(
 			}
 		} else {
 			dmAllow := c.effectiveDMAllowList()
-			if len(dmAllow) == 0 || !senderMatchesAllowList(bus.SenderInfo{PlatformID: senderID}, dmAllow) {
+			if len(dmAllow) == 0 ||
+				!senderMatchesAllowListWithLinks(
+					bus.SenderInfo{
+						Platform:    c.name,
+						PlatformID:  senderID,
+						CanonicalID: identity.BuildCanonicalID(c.name, senderID),
+					},
+					dmAllow,
+					c.identityLinks,
+				) {
 				return nil
 			}
 		}

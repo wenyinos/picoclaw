@@ -594,3 +594,36 @@ func TestBaseChannelCaptureGroupHistoryAndCapabilityGate(t *testing.T) {
 		t.Fatalf("expected CapabilityGroupHistory=false to block capture, got %+v", skipped.Messages)
 	}
 }
+
+func TestBaseChannelWithIdentityLinks(t *testing.T) {
+	msgBus := bus.NewMessageBus()
+	defer msgBus.Close()
+
+	links := map[string][]string{
+		"alice": {"telegram:123", "discord:456"},
+	}
+	bc := NewBaseChannel(
+		"discord",
+		nil,
+		msgBus,
+		[]string{"alice"},
+		WithIdentityLinks(links),
+	)
+	bc.SetPairingConfig("discord", config.DMPolicyAllowlist, nil)
+
+	dcAlice := bus.SenderInfo{Platform: "discord", PlatformID: "456", CanonicalID: "discord:456"}
+	dcOther := bus.SenderInfo{Platform: "discord", PlatformID: "999", CanonicalID: "discord:999"}
+
+	if !bc.IsAllowedSender(dcAlice) {
+		t.Fatal("expected linked sender to pass IsAllowedSender")
+	}
+	if bc.IsAllowedSender(dcOther) {
+		t.Fatal("expected unlinked sender to be rejected by IsAllowedSender")
+	}
+	if !bc.IsDMAllowed(dcAlice) {
+		t.Fatal("expected linked sender to pass IsDMAllowed")
+	}
+	if bc.IsDMAllowed(dcOther) {
+		t.Fatal("expected unlinked sender to be rejected by IsDMAllowed")
+	}
+}

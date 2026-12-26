@@ -441,3 +441,38 @@ func TestResolveOutboundPart_RejectsUnsafeRefs(t *testing.T) {
 		})
 	}
 }
+
+func TestWeixinSendMediaResult_QuotaQueuesAndReportsUnknown(t *testing.T) {
+	ch := &WeixinChannel{
+		BaseChannel: basechannels.NewBaseChannel("weixin", nil, bus.NewMessageBus(), nil),
+		api: &ApiClient{
+			BaseURL: "https://example.invalid",
+			HttpClient: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				// Return quota error on sendmessage for caption.
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Body: io.NopCloser(
+						bytes.NewReader([]byte(`{"ret":-2,"errcode":0,"errmsg":"quota exceeded"}`)),
+					),
+					Header: make(http.Header),
+				}, nil
+			})},
+		},
+		typingCache: make(map[string]typingTicketCacheEntry),
+	}
+	ch.SetRunning(true)
+	ch.contextTokens.Store("user-1", "ctx-1")
+
+	res := ch.SendMediaResult(context.Background(), bus.OutboundMediaMessage{
+		ChatID: "user-1",
+		Parts: []bus.MediaPart{
+			{Type: "image", Caption: "hello"},
+		},
+	})
+	if res.State != basechannels.DeliveryUnknown {
+		t.Fatalf("quota state = %s, want unknown to avoid duplicate outer retry", res.State)
+	}
+	if !errors.Is(res.Err, basechannels.ErrRateLimit) {
+		t.Fatalf("quota err = %v, want ErrRateLimit", res.Err)
+	}
+}

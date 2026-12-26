@@ -36,5 +36,7 @@ func BuiltinDefinitions() []Definition {
 		permissionCommand(),
 		deliveryCommand(),
 		incognitoCommand(),
+		outboxCommand(),
+		whoamiCommand(),
 	}
 }

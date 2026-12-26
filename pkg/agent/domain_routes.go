@@ -6,8 +6,26 @@ import (
 	"strings"
 
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/identity"
 	"github.com/sipeed/picoclaw/pkg/memstore"
 )
+
+// resolveActorID returns the canonical actor identifier for memory operations.
+// When identity links match channel+senderID, the linked canonical name is
+// returned; otherwise it falls back to "platform:id" (or raw senderID).
+func resolveActorID(channel, senderID string, links map[string][]string) string {
+	senderID = strings.TrimSpace(senderID)
+	if senderID == "" {
+		return ""
+	}
+	if linked := identity.ResolveLinkedID(channel, senderID, links); linked != "" {
+		return strings.ToLower(linked)
+	}
+	if canonical := identity.BuildCanonicalID(channel, senderID); canonical != "" {
+		return canonical
+	}
+	return senderID
+}
 
 // resolveDomainRoute picks the memory domain for one inbound request from the
 // owner-configured routes. Precedence: exact channel+chat_id, then a

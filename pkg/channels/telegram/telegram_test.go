@@ -1998,3 +1998,60 @@ func TestBeginStream_FinalizePlainTextFallbackResetsHTML(t *testing.T) {
 	assert.Equal(t, "", fallbackReq.ParseMode)
 	assert.Equal(t, content, fallbackReq.Text)
 }
+
+func TestTelegramSendMediaResult_TracksPartialAndMissingRef(t *testing.T) {
+	store := media.NewFileMediaStore()
+	tmp := filepath.Join(t.TempDir(), "photo.png")
+	require.NoError(t, os.WriteFile(tmp, []byte("png"), 0o600))
+	ref, err := store.Store(tmp, media.MediaMeta{Filename: "photo.png", ContentType: "image/png"}, "telegram:1:1")
+	require.NoError(t, err)
+
+	calls := 0
+	caller := &stubCaller{
+		callFn: func(ctx context.Context, url string, data *ta.RequestData) (*ta.Response, error) {
+			if strings.Contains(url, "sendMessage") {
+				return successResponse(t), nil
+			}
+			calls++
+			if calls == 1 {
+				return successResponse(t), nil
+			}
+			return nil, errors.New("upload failed")
+		},
+	}
+	ch := newTestChannel(t, caller)
+	ch.SetRunning(true)
+	ch.SetMediaStore(store)
+
+	// 1. Missing ref is not silently skipped.
+	res := ch.SendMediaResult(context.Background(), bus.OutboundMediaMessage{
+		ChatID: "12345",
+		Parts:  []bus.MediaPart{{Ref: "media://does-not-exist", Type: "file"}},
+	})
+	assert.Equal(t, channels.DeliveryFailed, res.State)
+	assert.Equal(t, 0, res.FailedPart)
+
+	// 2. First part succeeds, second part fails -> DeliveryPartial.
+	res = ch.SendMediaResult(context.Background(), bus.OutboundMediaMessage{
+		ChatID: "12345",
+		Parts: []bus.MediaPart{
+			{Ref: ref, Type: "file", Filename: "a.bin"},
+			{Ref: ref, Type: "file", Filename: "b.bin"},
+		},
+	})
+	assert.Equal(t, channels.DeliveryPartial, res.State)
+	assert.Equal(t, 1, res.FailedPart)
+	assert.NotEmpty(t, res.MessageIDs)
+
+	// 3. Long leading caption succeeds, then missing media ref -> DeliveryPartial.
+	longCaption := strings.Repeat("a", telegramCaptionLimit+10)
+	res = ch.SendMediaResult(context.Background(), bus.OutboundMediaMessage{
+		ChatID: "12345",
+		Parts: []bus.MediaPart{
+			{Ref: "media://does-not-exist", Type: "file", Caption: longCaption},
+		},
+	})
+	assert.Equal(t, channels.DeliveryPartial, res.State)
+	assert.Equal(t, 0, res.FailedPart)
+	assert.NotEmpty(t, res.MessageIDs)
+}

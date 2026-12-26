@@ -18,6 +18,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/identity"
 	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
@@ -502,6 +503,34 @@ func (al *AgentLoop) RequestToolApproval(
 
 // resolveApproval resolves one pending approval. Only the requester may decide.
 func (al *AgentLoop) resolveApproval(id, userID string, approved bool) (bool, string) {
+	return al.resolveApprovalForChannel(id, "", userID, approved)
+}
+
+func (al *AgentLoop) approvalSenderMatches(p *pendingApproval, channel, userID string) bool {
+	trimmedUser := strings.TrimSpace(userID)
+	if p == nil || trimmedUser == "" {
+		return false
+	}
+	if trimmedUser == p.senderID {
+		return true
+	}
+	if al == nil || al.cfg == nil || len(al.cfg.Session.IdentityLinks) == 0 {
+		return false
+	}
+	links := al.cfg.Session.IdentityLinks
+	reqLinked := identity.ResolveLinkedID(p.channel, p.senderID, links)
+	if reqLinked == "" {
+		return false
+	}
+	actorChannel := strings.TrimSpace(channel)
+	if actorChannel == "" {
+		actorChannel = p.channel
+	}
+	actorLinked := identity.ResolveLinkedID(actorChannel, trimmedUser, links)
+	return actorLinked != "" && strings.EqualFold(reqLinked, actorLinked)
+}
+
+func (al *AgentLoop) resolveApprovalForChannel(id, channel, userID string, approved bool) (bool, string) {
 	if al == nil || al.pendingApprovals == nil {
 		return false, "no pending approval"
 	}
@@ -509,7 +538,7 @@ func (al *AgentLoop) resolveApproval(id, userID string, approved bool) (bool, st
 	if p == nil {
 		return false, "approval not found or expired"
 	}
-	if strings.TrimSpace(userID) == "" || userID != p.senderID {
+	if !al.approvalSenderMatches(p, channel, userID) {
 		return false, "only the requester can decide"
 	}
 	reason := ""
@@ -563,7 +592,7 @@ func (al *AgentLoop) tryHandleApprovalCommand(msg bus.InboundMessage) bool {
 	if !approved && action != "reject" && action != "no" && action != "拒绝" && action != "不同意" {
 		return false
 	}
-	handled, reply := al.resolveApproval(fields[1], msg.SenderID, approved)
+	handled, reply := al.resolveApprovalForChannel(fields[1], msg.Channel, msg.SenderID, approved)
 	if !handled {
 		reply = "Approval failed: " + reply
 	}
@@ -607,7 +636,7 @@ func (al *AgentLoop) tryHandleApprovalText(msg bus.InboundMessage) bool {
 		)
 		return true
 	}
-	handled, reply := al.resolveApproval(list[0].id, msg.SenderID, approved)
+	handled, reply := al.resolveApprovalForChannel(list[0].id, msg.Channel, msg.SenderID, approved)
 	if handled {
 		al.sendApprovalReplyAsync(msg.Channel, msg.ChatID, reply, &msg.Context, msg.MessageID)
 	}

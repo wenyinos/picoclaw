@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
@@ -56,14 +57,18 @@ func TestOutboundOutboxPersistsLimitsAndDrains(t *testing.T) {
 
 func TestOutboundOutboxRetriesStopAtLimit(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state", "outbound-failed.json")
+	now := time.Unix(1700000000, 0)
 	o := newOutboundOutbox(path)
+	o.now = func() time.Time { return now }
 	o.Add(bus.OutboundMessage{Channel: "telegram", ChatID: "chat-1", Content: "reply"})
+
 	for i := 0; i < outboundOutboxMaxTries+1; i++ {
 		o.Drain(context.Background(), func(context.Context, bus.OutboundMessage) error {
 			return errors.New("temporary")
 		})
+		now = now.Add(20 * time.Minute)
 	}
-	entries := o.loadLocked()
+	entries := o.List()
 	if len(entries) != 1 || entries[0].Attempts != outboundOutboxMaxTries {
 		t.Fatalf("entries = %+v", entries)
 	}
@@ -71,7 +76,9 @@ func TestOutboundOutboxRetriesStopAtLimit(t *testing.T) {
 
 func TestOutboundOutboxRetainsFailureAndClearsAfterRecovery(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state", "outbound-failed.json")
+	now := time.Unix(1700000000, 0)
 	o := newOutboundOutbox(path)
+	o.now = func() time.Time { return now }
 	o.Add(bus.OutboundMessage{Channel: "telegram", ChatID: "chat-1", Content: "reply"})
 	got := o.Drain(context.Background(), func(context.Context, bus.OutboundMessage) error {
 		return errors.New("temporary failure")
@@ -79,16 +86,95 @@ func TestOutboundOutboxRetainsFailureAndClearsAfterRecovery(t *testing.T) {
 	if got != 0 {
 		t.Fatalf("drained = %d, want 0", got)
 	}
-	entries := o.loadLocked()
+	entries := o.List()
 	if len(entries) != 1 || entries[0].Attempts != 1 {
 		t.Fatalf("entries after failure = %+v", entries)
 	}
+	// Backoff 1m not yet elapsed — must skip.
+	if got = o.Drain(context.Background(), func(context.Context, bus.OutboundMessage) error { return nil }); got != 0 {
+		t.Fatalf("drained before backoff elapsed = %d, want 0", got)
+	}
+	// Advance past 1m backoff — must succeed and clear.
+	now = now.Add(61 * time.Second)
 	got = o.Drain(context.Background(), func(context.Context, bus.OutboundMessage) error { return nil })
 	if got != 1 {
 		t.Fatalf("drained after recovery = %d, want 1", got)
 	}
-	if entries = o.loadLocked(); len(entries) != 0 {
+	if entries = o.List(); len(entries) != 0 {
 		t.Fatalf("entries after recovery = %+v", entries)
+	}
+}
+
+func TestOutboundOutboxBackoffAndManualOps(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state", "outbound-failed.json")
+	now := time.Unix(1700000000, 0)
+	o := newOutboundOutbox(path)
+	o.now = func() time.Time { return now }
+	o.Add(bus.OutboundMessage{Channel: "telegram", ChatID: "chat-1", Content: "hello"})
+
+	// 1st failure -> +1m
+	o.Drain(context.Background(), func(context.Context, bus.OutboundMessage) error {
+		return errors.New("temp")
+	})
+	entries := o.List()
+	if entries[0].NextRetryAt != now.Add(1*time.Minute).Unix() {
+		t.Fatalf("1st backoff next_retry_at = %d, want %d", entries[0].NextRetryAt, now.Add(1*time.Minute).Unix())
+	}
+
+	// 2nd failure -> +5m
+	now = now.Add(1 * time.Minute)
+	o.Drain(context.Background(), func(context.Context, bus.OutboundMessage) error {
+		return errors.New("temp")
+	})
+	entries = o.List()
+	if entries[0].NextRetryAt != now.Add(5*time.Minute).Unix() {
+		t.Fatalf("2nd backoff next_retry_at = %d, want %d", entries[0].NextRetryAt, now.Add(5*time.Minute).Unix())
+	}
+
+	// 3rd failure -> +15m
+	now = now.Add(5 * time.Minute)
+	o.Drain(context.Background(), func(context.Context, bus.OutboundMessage) error {
+		return errors.New("temp")
+	})
+	entries = o.List()
+	if entries[0].NextRetryAt != now.Add(15*time.Minute).Unix() {
+		t.Fatalf("3rd backoff next_retry_at = %d, want %d", entries[0].NextRetryAt, now.Add(15*time.Minute).Unix())
+	}
+
+	// Manual retry succeeds even after hitting backoff limit.
+	id := entries[0].ID
+	if err := o.RetryID(
+		context.Background(),
+		id,
+		func(context.Context, bus.OutboundMessage) error { return nil },
+	); err != nil {
+		t.Fatalf("RetryID failed: %v", err)
+	}
+	if len(o.List()) != 0 {
+		t.Fatalf("expected empty outbox after RetryID")
+	}
+
+	// Unknown outcome cannot be retried manually.
+	o.AddWithOutcome(
+		bus.OutboundMessage{Channel: "telegram", ChatID: "chat-1", Content: "amb"},
+		string(channels.DeliveryUnknown),
+	)
+	ambID := o.List()[0].ID
+	if err := o.RetryID(
+		context.Background(),
+		ambID,
+		func(context.Context, bus.OutboundMessage) error { return nil },
+	); err == nil {
+		t.Fatal("expected error retrying unknown entry")
+	}
+	if err := o.DropID(ambID); err != nil {
+		t.Fatalf("DropID failed: %v", err)
+	}
+	if len(o.List()) != 0 {
+		t.Fatalf("expected empty outbox after DropID")
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(path), ".locks")); err != nil {
+		t.Fatalf("expected .locks dir created: %v", err)
 	}
 }
 

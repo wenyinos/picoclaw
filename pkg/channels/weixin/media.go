@@ -1063,11 +1063,37 @@ func (c *WeixinChannel) StartTyping(ctx context.Context, chatID string) (func(),
 
 // SendMedia implements channels.MediaSender.
 func (c *WeixinChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMessage) ([]string, error) {
+	res := c.SendMediaResult(ctx, msg)
+	if res.State == basechannels.DeliveryConfirmed {
+		return res.MessageIDs, nil
+	}
+	if res.Err != nil {
+		return res.MessageIDs, res.Err
+	}
+	return res.MessageIDs, fmt.Errorf("weixin send media: %w", basechannels.ErrSendFailed)
+}
+
+// SendMediaResult implements channels.MediaResultSender.
+// When a quota error occurs, remaining parts are handed off to Weixin's
+// internal retry queue and reported as DeliveryUnknown so the outer manager
+// does not re-send the whole batch and cause duplicate messages.
+func (c *WeixinChannel) SendMediaResult(
+	ctx context.Context,
+	msg bus.OutboundMediaMessage,
+) basechannels.MediaSendResult {
 	if !c.IsRunning() {
-		return nil, basechannels.ErrNotRunning
+		return basechannels.MediaSendResult{
+			State:      basechannels.DeliveryFailed,
+			FailedPart: -1,
+			Err:        basechannels.ErrNotRunning,
+		}
 	}
 	if err := c.ensureSessionActive(); err != nil {
-		return nil, err
+		return basechannels.MediaSendResult{
+			State:      basechannels.DeliveryFailed,
+			FailedPart: -1,
+			Err:        err,
+		}
 	}
 
 	contextToken := ""
@@ -1075,16 +1101,31 @@ func (c *WeixinChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMess
 		contextToken, _ = v.(string)
 	}
 	if contextToken == "" {
-		return nil, fmt.Errorf(
-			"weixin send media: missing context token for chat %s: %w",
-			msg.ChatID,
-			basechannels.ErrSendFailed,
-		)
+		return basechannels.MediaSendResult{
+			State:      basechannels.DeliveryFailed,
+			FailedPart: -1,
+			Err: fmt.Errorf(
+				"weixin send media: missing context token for chat %s: %w",
+				msg.ChatID,
+				basechannels.ErrSendFailed,
+			),
+		}
 	}
 
 	failedAt, err := c.sendMediaParts(ctx, msg.ChatID, contextToken, msg.Parts)
+	partResults := make([]basechannels.MediaPartResult, len(msg.Parts))
 	if err == nil {
-		return nil, nil
+		for i := range msg.Parts {
+			partResults[i] = basechannels.MediaPartResult{
+				Index: i,
+				State: basechannels.DeliveryConfirmed,
+			}
+		}
+		return basechannels.MediaSendResult{
+			State:      basechannels.DeliveryConfirmed,
+			Parts:      partResults,
+			FailedPart: -1,
+		}
 	}
 
 	logger.ErrorCF("weixin", "Failed to send outbound media", map[string]any{
@@ -1092,20 +1133,75 @@ func (c *WeixinChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMess
 		"index":   failedAt,
 		"error":   err.Error(),
 	})
+
+	for i := 0; i < failedAt && i < len(partResults); i++ {
+		partResults[i] = basechannels.MediaPartResult{
+			Index: i,
+			State: basechannels.DeliveryConfirmed,
+		}
+	}
+
 	if isWeixinQuotaError(err) {
 		// Captions delivered before the failing part are cleared so the queue
 		// does not repeat them.
 		remaining := cloneMediaParts(msg.Parts, failedAt)
 		c.enqueueOutbound(msg.ChatID, queuedWeixinOutbound{Parts: remaining})
-		return nil, fmt.Errorf("weixin send media: %w: %v", basechannels.ErrRateLimit, err)
+		wrappedErr := fmt.Errorf("weixin send media: %w: %v", basechannels.ErrRateLimit, err)
+		for i := failedAt; i >= 0 && i < len(partResults); i++ {
+			partResults[i] = basechannels.MediaPartResult{
+				Index: i,
+				State: basechannels.DeliveryUnknown,
+				Err:   wrappedErr,
+			}
+		}
+		// Report DeliveryUnknown rather than DeliveryFailed/Partial so the outer
+		// manager does not retry parts already owned by Weixin's internal queue.
+		return basechannels.MediaSendResult{
+			State:      basechannels.DeliveryUnknown,
+			Parts:      partResults,
+			FailedPart: failedAt,
+			Err:        wrappedErr,
+		}
 	}
-	if c.remainingPause() > 0 {
-		return nil, fmt.Errorf("weixin send media: %w", basechannels.ErrSendFailed)
+
+	var wrappedErr error
+	switch {
+	case c.remainingPause() > 0:
+		wrappedErr = fmt.Errorf("weixin send media: %w", basechannels.ErrSendFailed)
+	case errors.Is(err, basechannels.ErrSendFailed):
+		wrappedErr = fmt.Errorf("weixin send media: %w", err)
+	case errors.Is(err, context.DeadlineExceeded),
+		errors.Is(err, context.Canceled),
+		errors.Is(err, basechannels.ErrOutcomeUnknown):
+		wrappedErr = fmt.Errorf("weixin send media: %w", err)
+	default:
+		wrappedErr = fmt.Errorf("weixin send media: %w", basechannels.ErrTemporary)
 	}
-	if errors.Is(err, basechannels.ErrSendFailed) {
-		return nil, fmt.Errorf("weixin send media: %w", err)
+
+	failState := basechannels.DeliveryFailed
+	if errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, context.Canceled) ||
+		errors.Is(err, basechannels.ErrOutcomeUnknown) {
+		failState = basechannels.DeliveryUnknown
 	}
-	return nil, fmt.Errorf("weixin send media: %w", basechannels.ErrTemporary)
+	if failedAt >= 0 && failedAt < len(partResults) {
+		partResults[failedAt] = basechannels.MediaPartResult{
+			Index: failedAt,
+			State: failState,
+			Err:   wrappedErr,
+		}
+	}
+
+	overallState := failState
+	if failedAt > 0 {
+		overallState = basechannels.DeliveryPartial
+	}
+	return basechannels.MediaSendResult{
+		State:      overallState,
+		Parts:      partResults,
+		FailedPart: failedAt,
+		Err:        wrappedErr,
+	}
 }
 
 // sendMediaParts sends parts in order, honouring per-part captions as separate

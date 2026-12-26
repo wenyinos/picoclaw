@@ -175,7 +175,7 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 	al.runRecoveryPreflight(ctx)
 	al.cleanupOnce.Do(func() { go al.runForgetCleanup(ctx) })
 	go al.restorePendingInbound(ctx)
-	go al.drainOutboundOutbox(ctx)
+	go al.runOutboundOutboxReplayer(ctx)
 
 	idleTicker := time.NewTicker(100 * time.Millisecond)
 	defer idleTicker.Stop()

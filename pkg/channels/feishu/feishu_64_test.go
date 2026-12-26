@@ -528,3 +528,71 @@ func TestHandleMessageReceiveCapturesGroupHistoryOnEarlyReturn(t *testing.T) {
 		t.Fatalf("archived SenderID = %q, want u_alice", got.SenderID)
 	}
 }
+
+func TestFeishuSendMediaResult(t *testing.T) {
+	ch := &FeishuChannel{
+		BaseChannel: channels.NewBaseChannel("feishu", nil, bus.NewMessageBus(), nil),
+		progress:    channels.NewToolFeedbackAnimator(nil),
+	}
+	ch.SetRunning(true)
+	ch.SetMediaStore(media.NewFileMediaStore())
+
+	// 1. All parts + caption succeed with collected IDs.
+	call := 0
+	ch.sendMediaPartWithID = func(_ context.Context, _ string, _ bus.MediaPart, _ media.MediaStore) (string, error) {
+		call++
+		return "om_part_" + string(rune('0'+call)), nil
+	}
+	ch.sendTextFn = func(_ context.Context, _, _ string) (string, error) {
+		return "om_cap", nil
+	}
+	res := ch.SendMediaResult(context.Background(), bus.OutboundMediaMessage{
+		ChatID: "oc_1",
+		Parts:  []bus.MediaPart{{Type: "image", Caption: "hi"}, {Type: "file"}},
+	})
+	if res.State != channels.DeliveryConfirmed || len(res.MessageIDs) != 3 {
+		t.Fatalf("confirmed res = %+v", res)
+	}
+
+	// 2. Second part fails after first succeeded -> DeliveryPartial at index 1.
+	call = 0
+	ch.sendMediaPartWithID = func(_ context.Context, _ string, _ bus.MediaPart, _ media.MediaStore) (string, error) {
+		call++
+		if call == 2 {
+			return "", errors.New("upload error")
+		}
+		return "om_ok", nil
+	}
+	res = ch.SendMediaResult(context.Background(), bus.OutboundMediaMessage{
+		ChatID: "oc_1",
+		Parts:  []bus.MediaPart{{Type: "image"}, {Type: "file"}},
+	})
+	if res.State != channels.DeliveryPartial || res.FailedPart != 1 || len(res.MessageIDs) != 1 {
+		t.Fatalf("partial part res = %+v", res)
+	}
+
+	// 3. Caption fails after parts succeeded -> DeliveryPartial.
+	ch.sendMediaPartWithID = func(_ context.Context, _ string, _ bus.MediaPart, _ media.MediaStore) (string, error) {
+		return "om_ok", nil
+	}
+	ch.sendTextFn = func(_ context.Context, _, _ string) (string, error) {
+		return "", errors.New("caption failed")
+	}
+	res = ch.SendMediaResult(context.Background(), bus.OutboundMediaMessage{
+		ChatID: "oc_1",
+		Parts:  []bus.MediaPart{{Type: "image", Caption: "hi"}},
+	})
+	if res.State != channels.DeliveryPartial || len(res.MessageIDs) != 1 {
+		t.Fatalf("partial caption res = %+v", res)
+	}
+
+	// 4. Unresolvable ref is not silently skipped.
+	ch.sendMediaPartWithID = ch.sendMediaPartID
+	res = ch.SendMediaResult(context.Background(), bus.OutboundMediaMessage{
+		ChatID: "oc_1",
+		Parts:  []bus.MediaPart{{Ref: "media://missing", Type: "image"}},
+	})
+	if res.State != channels.DeliveryFailed || res.FailedPart != 0 {
+		t.Fatalf("missing ref res = %+v", res)
+	}
+}

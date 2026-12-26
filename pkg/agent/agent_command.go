@@ -14,6 +14,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/commands"
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/identity"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
@@ -635,6 +636,59 @@ func (al *AgentLoop) buildCommandsRuntime(
 			if opts != nil {
 				al.unbindProactiveTarget(opts.SessionKey)
 			}
+		}
+		rt.ListOutbox = func() []commands.OutboxEntry {
+			if al.outboundOutbox == nil {
+				return nil
+			}
+			entries := al.outboundOutbox.List()
+			out := make([]commands.OutboxEntry, 0, len(entries))
+			for _, e := range entries {
+				out = append(out, commands.OutboxEntry{
+					ID:          e.ID,
+					Channel:     e.Channel,
+					ChatID:      e.ChatID,
+					Attempts:    e.Attempts,
+					Outcome:     e.Outcome,
+					CreatedAt:   e.CreatedAt,
+					NextRetryAt: e.NextRetryAt,
+					Preview:     truncateRunes(strings.Join(strings.Fields(e.Content), " "), 40),
+				})
+			}
+			return out
+		}
+		rt.RetryOutbox = func(retryCtx context.Context, id string) error {
+			if al.outboundOutbox == nil || al.channelManager == nil {
+				return fmt.Errorf("outbox unavailable")
+			}
+			return al.outboundOutbox.RetryID(retryCtx, id, al.sendOutboxMessage)
+		}
+		rt.DropOutbox = func(id string) error {
+			if al.outboundOutbox == nil {
+				return fmt.Errorf("outbox unavailable")
+			}
+			return al.outboundOutbox.DropID(id)
+		}
+		rt.GetWhoami = func(req commands.Request) commands.WhoamiInfo {
+			channel := strings.TrimSpace(req.Channel)
+			senderID := strings.TrimSpace(req.SenderID)
+			var links map[string][]string
+			if cfg != nil {
+				links = cfg.Session.IdentityLinks
+			}
+			info := commands.WhoamiInfo{
+				Channel:        channel,
+				ChatID:         strings.TrimSpace(req.ChatID),
+				ChatType:       strings.TrimSpace(req.ChatType),
+				SenderID:       senderID,
+				CanonicalID:    identity.BuildCanonicalID(channel, senderID),
+				LinkedIdentity: identity.ResolveLinkedID(channel, senderID, links),
+			}
+			if opts != nil {
+				info.SessionKey = opts.SessionKey
+				info.DomainID = opts.DomainID
+			}
+			return info
 		}
 	}
 	return rt

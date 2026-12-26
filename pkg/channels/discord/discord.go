@@ -2,6 +2,7 @@ package discord
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -70,6 +71,9 @@ type DiscordChannel struct {
 
 	// approvals tracks approval IDs and their allowed requester with TTL cleanup.
 	approvals channels.ApprovalRequesterStore
+
+	// sendComplexFn is an optional test hook wrapping session.ChannelMessageSendComplex.
+	sendComplexFn func(context.Context, string, *discordgo.MessageSend) (*discordgo.Message, error)
 }
 
 func NewDiscordChannel(
@@ -281,23 +285,55 @@ func (c *DiscordChannel) voiceConnectionForTTS(channelID string) (*discordgo.Voi
 
 // SendMedia implements the channels.MediaSender interface.
 func (c *DiscordChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMessage) ([]string, error) {
+	res := c.SendMediaResult(ctx, msg)
+	if res.State == channels.DeliveryConfirmed {
+		return res.MessageIDs, nil
+	}
+	if res.Err != nil {
+		return res.MessageIDs, res.Err
+	}
+	return res.MessageIDs, fmt.Errorf("discord send media: %w", channels.ErrSendFailed)
+}
+
+func (c *DiscordChannel) sendComplexMessage(
+	ctx context.Context,
+	channelID string,
+	data *discordgo.MessageSend,
+) (*discordgo.Message, error) {
+	if c.sendComplexFn != nil {
+		return c.sendComplexFn(ctx, channelID, data)
+	}
+	return c.session.ChannelMessageSendComplex(channelID, data, discordgo.WithContext(ctx))
+}
+
+// SendMediaResult implements channels.MediaResultSender.
+func (c *DiscordChannel) SendMediaResult(ctx context.Context, msg bus.OutboundMediaMessage) channels.MediaSendResult {
 	if !c.IsRunning() {
-		return nil, channels.ErrNotRunning
+		return channels.MediaSendResult{State: channels.DeliveryFailed, FailedPart: -1, Err: channels.ErrNotRunning}
 	}
 
 	channelID := msg.ChatID
 	if channelID == "" {
-		return nil, fmt.Errorf("channel ID is empty")
+		return channels.MediaSendResult{
+			State:      channels.DeliveryFailed,
+			FailedPart: -1,
+			Err:        fmt.Errorf("channel ID is empty: %w", channels.ErrSendFailed),
+		}
 	}
 	trackedMsgID, hasTrackedMsg := c.currentToolFeedbackMessage(channelID)
 
 	store := c.GetMediaStore()
 	if store == nil {
-		return nil, fmt.Errorf("no media store available: %w", channels.ErrSendFailed)
+		return channels.MediaSendResult{
+			State:      channels.DeliveryFailed,
+			FailedPart: -1,
+			Err:        fmt.Errorf("no media store available: %w", channels.ErrSendFailed),
+		}
 	}
 
-	// Collect all files into a single ChannelMessageSendComplex call
+	partResults := make([]channels.MediaPartResult, len(msg.Parts))
 	files := make([]*discordgo.File, 0, len(msg.Parts))
+	sentIndices := make([]int, 0, len(msg.Parts))
 	opened := make([]*os.File, 0, len(msg.Parts))
 	defer func() {
 		for _, f := range opened {
@@ -305,14 +341,29 @@ func (c *DiscordChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMes
 		}
 	}()
 	var caption string
+	firstFailedPart := -1
+	var firstFailedErr error
 
-	for _, part := range msg.Parts {
+	recordPartFailure := func(idx int, err error) {
+		partResults[idx] = channels.MediaPartResult{
+			Index: idx,
+			State: channels.DeliveryFailed,
+			Err:   err,
+		}
+		if firstFailedPart < 0 {
+			firstFailedPart = idx
+			firstFailedErr = err
+		}
+	}
+
+	for idx, part := range msg.Parts {
 		localPath, err := store.Resolve(part.Ref)
 		if err != nil {
 			logger.ErrorCF("discord", "Failed to resolve media ref", map[string]any{
 				"ref":   part.Ref,
 				"error": err.Error(),
 			})
+			recordPartFailure(idx, fmt.Errorf("discord resolve media ref %q: %w", part.Ref, err))
 			continue
 		}
 
@@ -322,6 +373,7 @@ func (c *DiscordChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMes
 				"path":  localPath,
 				"error": statErr.Error(),
 			})
+			recordPartFailure(idx, fmt.Errorf("discord stat media file %q: %w", localPath, statErr))
 			continue
 		}
 		if info.Size() > discordMaxUploadBytes {
@@ -329,6 +381,10 @@ func (c *DiscordChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMes
 				"path": localPath,
 				"size": info.Size(),
 			})
+			recordPartFailure(
+				idx,
+				fmt.Errorf("discord media file exceeds limit (%d bytes): %w", info.Size(), channels.ErrSendFailed),
+			)
 			continue
 		}
 		file, err := os.Open(localPath)
@@ -337,6 +393,7 @@ func (c *DiscordChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMes
 				"path":  localPath,
 				"error": err.Error(),
 			})
+			recordPartFailure(idx, fmt.Errorf("discord open media file %q: %w", localPath, err))
 			continue
 		}
 		opened = append(opened, file)
@@ -351,6 +408,7 @@ func (c *DiscordChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMes
 			ContentType: part.ContentType,
 			Reader:      file,
 		})
+		sentIndices = append(sentIndices, idx)
 
 		if part.Caption != "" && caption == "" {
 			caption = part.Caption
@@ -358,30 +416,89 @@ func (c *DiscordChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMes
 	}
 
 	if len(files) == 0 {
-		return nil, nil
+		if firstFailedPart >= 0 {
+			return channels.MediaSendResult{
+				State:      channels.DeliveryFailed,
+				Parts:      partResults,
+				FailedPart: firstFailedPart,
+				Err:        firstFailedErr,
+			}
+		}
+		return channels.MediaSendResult{State: channels.DeliveryConfirmed, Parts: partResults, FailedPart: -1}
 	}
 
 	sendCtx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
 
-	sentMsg, err := c.session.ChannelMessageSendComplex(
+	sentMsg, err := c.sendComplexMessage(
+		sendCtx,
 		channelID,
 		&discordgo.MessageSend{
 			Content: caption,
 			Files:   files,
 		},
-		discordgo.WithContext(sendCtx),
 	)
 	if err != nil {
+		state := channels.DeliveryFailed
+		var sendErr error
 		if sendCtx.Err() != nil {
-			return nil, sendCtx.Err()
+			state = channels.DeliveryUnknown
+			sendErr = sendCtx.Err()
+		} else if errors.Is(err, context.DeadlineExceeded) ||
+			errors.Is(err, context.Canceled) ||
+			errors.Is(err, channels.ErrOutcomeUnknown) {
+			state = channels.DeliveryUnknown
+			sendErr = fmt.Errorf("discord send media: %w", err)
+		} else {
+			sendErr = fmt.Errorf("discord send media: %w: %v", channels.ErrTemporary, err)
 		}
-		return nil, fmt.Errorf("discord send media: %w", channels.ErrTemporary)
+		for _, idx := range sentIndices {
+			partResults[idx] = channels.MediaPartResult{
+				Index: idx,
+				State: state,
+				Err:   sendErr,
+			}
+		}
+		failedPart := sentIndices[0]
+		if firstFailedPart >= 0 && firstFailedPart < failedPart {
+			failedPart = firstFailedPart
+		}
+		return channels.MediaSendResult{
+			State:      state,
+			Parts:      partResults,
+			FailedPart: failedPart,
+			Err:        sendErr,
+		}
+	}
+	var msgIDs []string
+	if sentMsg != nil && sentMsg.ID != "" {
+		msgIDs = []string{sentMsg.ID}
+	}
+	for _, idx := range sentIndices {
+		partResults[idx] = channels.MediaPartResult{
+			Index:      idx,
+			State:      channels.DeliveryConfirmed,
+			MessageIDs: append([]string(nil), msgIDs...),
+		}
 	}
 	if hasTrackedMsg {
 		c.dismissTrackedToolFeedbackMessage(ctx, channelID, trackedMsgID)
 	}
-	return []string{sentMsg.ID}, nil
+	if firstFailedPart >= 0 {
+		return channels.MediaSendResult{
+			State:      channels.DeliveryPartial,
+			Parts:      partResults,
+			MessageIDs: msgIDs,
+			FailedPart: firstFailedPart,
+			Err:        firstFailedErr,
+		}
+	}
+	return channels.MediaSendResult{
+		State:      channels.DeliveryConfirmed,
+		Parts:      partResults,
+		MessageIDs: msgIDs,
+		FailedPart: -1,
+	}
 }
 
 // EditMessage implements channels.MessageEditor.

@@ -411,7 +411,7 @@ func (c *TelegramChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]
 			allowRich:     !isToolFeedback,
 		})
 		if err != nil {
-			return nil, err
+			return messageIDs, err
 		}
 		messageIDs = append(messageIDs, msgID)
 		// Only the first chunk should be a reply; subsequent chunks are normal messages.
@@ -727,68 +727,193 @@ func (c *TelegramChannel) SendPlaceholder(ctx context.Context, chatID string) (s
 
 // SendMedia implements the channels.MediaSender interface.
 func (c *TelegramChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMessage) ([]string, error) {
+	res := c.SendMediaResult(ctx, msg)
+	if res.State == channels.DeliveryConfirmed {
+		return res.MessageIDs, nil
+	}
+	if res.Err != nil {
+		return res.MessageIDs, res.Err
+	}
+	return res.MessageIDs, fmt.Errorf("telegram send media: %w", channels.ErrSendFailed)
+}
+
+func telegramDeliveryStateForError(err error) channels.DeliveryState {
+	if errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, context.Canceled) ||
+		errors.Is(err, channels.ErrOutcomeUnknown) {
+		return channels.DeliveryUnknown
+	}
+	return channels.DeliveryFailed
+}
+
+// SendMediaResult implements channels.MediaResultSender.
+func (c *TelegramChannel) SendMediaResult(ctx context.Context, msg bus.OutboundMediaMessage) channels.MediaSendResult {
 	if !c.IsRunning() {
-		return nil, channels.ErrNotRunning
+		return channels.MediaSendResult{State: channels.DeliveryFailed, FailedPart: -1, Err: channels.ErrNotRunning}
 	}
 	trackedChatID := telegramToolFeedbackChatKey(msg.ChatID, &msg.Context)
 	trackedMsgID, hasTrackedMsg := c.currentToolFeedbackMessage(trackedChatID)
 
 	chatID, threadID, err := resolveTelegramOutboundTarget(msg.ChatID, &msg.Context)
 	if err != nil {
-		return nil, fmt.Errorf("invalid chat ID %s: %w", msg.ChatID, channels.ErrSendFailed)
+		return channels.MediaSendResult{
+			State:      channels.DeliveryFailed,
+			FailedPart: -1,
+			Err:        fmt.Errorf("invalid chat ID %s: %w", msg.ChatID, channels.ErrSendFailed),
+		}
 	}
 
 	store := c.GetMediaStore()
 	if store == nil {
-		return nil, fmt.Errorf("no media store available: %w", channels.ErrSendFailed)
+		return channels.MediaSendResult{
+			State:      channels.DeliveryFailed,
+			FailedPart: -1,
+			Err:        fmt.Errorf("no media store available: %w", channels.ErrSendFailed),
+		}
 	}
 
+	partResults := make([]channels.MediaPartResult, len(msg.Parts))
 	var messageIDs []string
 	leadingCaption := telegramLeadingCaption(msg.Parts)
 	if len([]rune(leadingCaption)) > telegramCaptionLimit {
 		leadingIDs, leadingErr := c.sendCaptionText(ctx, chatID, threadID, leadingCaption)
-		if leadingErr != nil {
-			return nil, leadingErr
-		}
 		messageIDs = append(messageIDs, leadingIDs...)
+		if leadingErr != nil {
+			state := telegramDeliveryStateForError(leadingErr)
+			if len(messageIDs) > 0 {
+				state = channels.DeliveryPartial
+			}
+			return channels.MediaSendResult{
+				State:      state,
+				Parts:      partResults,
+				MessageIDs: messageIDs,
+				FailedPart: 0,
+				Err:        leadingErr,
+			}
+		}
 		msg = telegramClearMediaCaptions(msg)
 	}
 
 	if len(msg.Parts) > 1 && telegramCanSendMediaGroup(msg.Parts) {
-		groupIDs, err := c.sendImageMediaGroups(ctx, chatID, threadID, store, msg.Parts)
-		if err != nil {
-			logger.ErrorCF("telegram", "Failed to send media group", map[string]any{
-				"count": len(msg.Parts),
-				"error": err.Error(),
-			})
-			return nil, fmt.Errorf("telegram send media group: %w", channels.ErrTemporary)
-		}
+		groupIDs, groupErr := c.sendImageMediaGroups(ctx, chatID, threadID, store, msg.Parts)
 		if len(groupIDs) > 0 {
 			messageIDs = append(messageIDs, groupIDs...)
+		}
+		if groupErr != nil {
+			logger.ErrorCF("telegram", "Failed to send media group", map[string]any{
+				"count": len(msg.Parts),
+				"error": groupErr.Error(),
+			})
+			confirmedCount := len(groupIDs)
+			for i := 0; i < confirmedCount && i < len(partResults); i++ {
+				partResults[i] = channels.MediaPartResult{
+					Index:      i,
+					State:      channels.DeliveryConfirmed,
+					MessageIDs: []string{groupIDs[i]},
+				}
+			}
+			failedIdx := confirmedCount
+			if failedIdx >= len(partResults) {
+				failedIdx = len(partResults) - 1
+			}
+			wrappedErr := groupErr
+			if !errors.Is(groupErr, context.DeadlineExceeded) &&
+				!errors.Is(groupErr, context.Canceled) &&
+				!errors.Is(groupErr, channels.ErrOutcomeUnknown) {
+				wrappedErr = fmt.Errorf("telegram send media group: %w: %v", channels.ErrTemporary, groupErr)
+			}
+			state := telegramDeliveryStateForError(wrappedErr)
+			if len(messageIDs) > 0 {
+				state = channels.DeliveryPartial
+			}
+			if failedIdx >= 0 && failedIdx < len(partResults) {
+				partResults[failedIdx] = channels.MediaPartResult{
+					Index: failedIdx,
+					State: telegramDeliveryStateForError(wrappedErr),
+					Err:   wrappedErr,
+				}
+			}
+			return channels.MediaSendResult{
+				State:      state,
+				Parts:      partResults,
+				MessageIDs: messageIDs,
+				FailedPart: failedIdx,
+				Err:        wrappedErr,
+			}
+		}
+		if len(groupIDs) > 0 {
+			for i := range msg.Parts {
+				var pIDs []string
+				if i < len(groupIDs) && groupIDs[i] != "" {
+					pIDs = []string{groupIDs[i]}
+				}
+				partResults[i] = channels.MediaPartResult{
+					Index:      i,
+					State:      channels.DeliveryConfirmed,
+					MessageIDs: pIDs,
+				}
+			}
 			if hasTrackedMsg {
 				c.dismissTrackedToolFeedbackMessage(ctx, trackedChatID, trackedMsgID)
 			}
-			return messageIDs, nil
+			return channels.MediaSendResult{
+				State:      channels.DeliveryConfirmed,
+				Parts:      partResults,
+				MessageIDs: messageIDs,
+				FailedPart: -1,
+			}
 		}
 	}
 
-	for _, part := range msg.Parts {
-		localPath, err := store.Resolve(part.Ref)
-		if err != nil {
+	for idx, part := range msg.Parts {
+		localPath, resolveErr := store.Resolve(part.Ref)
+		if resolveErr != nil {
 			logger.ErrorCF("telegram", "Failed to resolve media ref", map[string]any{
 				"ref":   part.Ref,
-				"error": err.Error(),
+				"error": resolveErr.Error(),
 			})
-			continue
+			partErr := fmt.Errorf("telegram resolve media ref %q: %w: %v", part.Ref, channels.ErrSendFailed, resolveErr)
+			partResults[idx] = channels.MediaPartResult{
+				Index: idx,
+				State: channels.DeliveryFailed,
+				Err:   partErr,
+			}
+			state := channels.DeliveryFailed
+			if len(messageIDs) > 0 {
+				state = channels.DeliveryPartial
+			}
+			return channels.MediaSendResult{
+				State:      state,
+				Parts:      partResults,
+				MessageIDs: messageIDs,
+				FailedPart: idx,
+				Err:        partErr,
+			}
 		}
 
-		file, err := os.Open(localPath)
-		if err != nil {
+		file, openErr := os.Open(localPath)
+		if openErr != nil {
 			logger.ErrorCF("telegram", "Failed to open media file", map[string]any{
 				"path":  localPath,
-				"error": err.Error(),
+				"error": openErr.Error(),
 			})
-			continue
+			partErr := fmt.Errorf("telegram open media file %q: %w: %v", localPath, channels.ErrSendFailed, openErr)
+			partResults[idx] = channels.MediaPartResult{
+				Index: idx,
+				State: channels.DeliveryFailed,
+				Err:   partErr,
+			}
+			state := channels.DeliveryFailed
+			if len(messageIDs) > 0 {
+				state = channels.DeliveryPartial
+			}
+			return channels.MediaSendResult{
+				State:      state,
+				Parts:      partResults,
+				MessageIDs: messageIDs,
+				FailedPart: idx,
+				Err:        partErr,
+			}
 		}
 
 		var tgResult *telego.Message
@@ -804,7 +929,23 @@ func (c *TelegramChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMe
 			if err != nil && strings.Contains(err.Error(), "PHOTO_INVALID_DIMENSIONS") {
 				if _, seekErr := file.Seek(0, io.SeekStart); seekErr != nil {
 					file.Close()
-					return nil, fmt.Errorf("telegram rewind media after photo failure: %w", channels.ErrTemporary)
+					partErr := fmt.Errorf("telegram rewind media after photo failure: %w", channels.ErrTemporary)
+					partResults[idx] = channels.MediaPartResult{
+						Index: idx,
+						State: channels.DeliveryFailed,
+						Err:   partErr,
+					}
+					state := channels.DeliveryFailed
+					if len(messageIDs) > 0 {
+						state = channels.DeliveryPartial
+					}
+					return channels.MediaSendResult{
+						State:      state,
+						Parts:      partResults,
+						MessageIDs: messageIDs,
+						FailedPart: idx,
+						Err:        partErr,
+					}
 				}
 
 				docParams := &telego.SendDocumentParams{
@@ -858,8 +999,11 @@ func (c *TelegramChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMe
 			tgResult, err = c.bot.SendDocument(ctx, params)
 		}
 
+		var partIDs []string
 		if tgResult != nil {
-			messageIDs = append(messageIDs, strconv.Itoa(tgResult.MessageID))
+			idStr := strconv.Itoa(tgResult.MessageID)
+			messageIDs = append(messageIDs, idStr)
+			partIDs = []string{idStr}
 		}
 		file.Close()
 
@@ -868,7 +1012,35 @@ func (c *TelegramChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMe
 				"type":  part.Type,
 				"error": err.Error(),
 			})
-			return nil, fmt.Errorf("telegram send media: %w", channels.ErrTemporary)
+			wrappedErr := err
+			if !errors.Is(err, context.DeadlineExceeded) &&
+				!errors.Is(err, context.Canceled) &&
+				!errors.Is(err, channels.ErrOutcomeUnknown) {
+				wrappedErr = fmt.Errorf("telegram send media: %w: %v", channels.ErrTemporary, err)
+			}
+			partState := telegramDeliveryStateForError(wrappedErr)
+			partResults[idx] = channels.MediaPartResult{
+				Index:      idx,
+				State:      partState,
+				MessageIDs: partIDs,
+				Err:        wrappedErr,
+			}
+			overall := partState
+			if len(messageIDs) > 0 {
+				overall = channels.DeliveryPartial
+			}
+			return channels.MediaSendResult{
+				State:      overall,
+				Parts:      partResults,
+				MessageIDs: messageIDs,
+				FailedPart: idx,
+				Err:        wrappedErr,
+			}
+		}
+		partResults[idx] = channels.MediaPartResult{
+			Index:      idx,
+			State:      channels.DeliveryConfirmed,
+			MessageIDs: partIDs,
 		}
 	}
 
@@ -876,7 +1048,12 @@ func (c *TelegramChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMe
 		c.dismissTrackedToolFeedbackMessage(ctx, trackedChatID, trackedMsgID)
 	}
 
-	return messageIDs, nil
+	return channels.MediaSendResult{
+		State:      channels.DeliveryConfirmed,
+		Parts:      partResults,
+		MessageIDs: messageIDs,
+		FailedPart: -1,
+	}
 }
 
 func telegramCanSendMediaGroup(parts []bus.MediaPart) bool {
@@ -908,7 +1085,7 @@ func (c *TelegramChannel) sendImageMediaGroups(
 		}
 		groupIDs, err := c.sendSingleImageMediaGroup(ctx, chatID, threadID, store, parts[start:end])
 		if err != nil {
-			return nil, err
+			return messageIDs, err
 		}
 		messageIDs = append(messageIDs, groupIDs...)
 	}
@@ -1001,7 +1178,7 @@ func (c *TelegramChannel) sendCaptionText(
 			useMarkdownV2: false,
 		})
 		if err != nil {
-			return nil, err
+			return messageIDs, err
 		}
 		messageIDs = append(messageIDs, msgID)
 	}

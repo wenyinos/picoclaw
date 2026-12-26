@@ -59,6 +59,30 @@ type ModelInfo struct {
 	Current  bool
 }
 
+// OutboxEntry describes one persisted outbound outbox item for /outbox.
+type OutboxEntry struct {
+	ID          string
+	Channel     string
+	ChatID      string
+	Attempts    int
+	Outcome     string
+	CreatedAt   int64
+	NextRetryAt int64
+	Preview     string
+}
+
+// WhoamiInfo describes the caller's resolved identity and routing metadata for /whoami.
+type WhoamiInfo struct {
+	Channel        string
+	ChatID         string
+	ChatType       string
+	SenderID       string
+	CanonicalID    string
+	LinkedIdentity string
+	SessionKey     string
+	DomainID       string
+}
+
 // Runtime provides runtime dependencies to command handlers. It is constructed
 // per-request by the agent loop so that per-request state (like session scope)
 // can coexist with long-lived callbacks (like GetModelInfo).
@@ -95,4 +119,8 @@ type Runtime struct {
 	UnbindProactive    func()
 	SetIncognito       func(enabled bool) error
 	GetIncognito       func() bool
+	ListOutbox         func() []OutboxEntry
+	RetryOutbox        func(ctx context.Context, id string) error
+	DropOutbox         func(id string) error
+	GetWhoami          func(req Request) WhoamiInfo
 }

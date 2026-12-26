@@ -5,6 +5,7 @@ package feishu
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand"
@@ -58,10 +59,11 @@ type FeishuChannel struct {
 	mu     sync.Mutex
 	cancel context.CancelFunc
 
-	progress        *channels.ToolFeedbackAnimator
-	deleteMessageFn func(context.Context, string, string) error
-	sendMediaPartFn func(context.Context, string, bus.MediaPart, media.MediaStore) error
-	sendTextFn      func(context.Context, string, string) (string, error)
+	progress            *channels.ToolFeedbackAnimator
+	deleteMessageFn     func(context.Context, string, string) error
+	sendMediaPartFn     func(context.Context, string, bus.MediaPart, media.MediaStore) error
+	sendMediaPartWithID func(context.Context, string, bus.MediaPart, media.MediaStore) (string, error)
+	sendTextFn          func(context.Context, string, string) (string, error)
 }
 
 type cachedMessage struct {
@@ -89,7 +91,7 @@ func NewFeishuChannel(bc *config.Channel, cfg *config.FeishuSettings, bus *bus.M
 		client:      lark.NewClient(cfg.AppID, cfg.AppSecret.String(), opts...),
 	}
 	ch.deleteMessageFn = ch.deleteMessageAPI
-	ch.sendMediaPartFn = ch.sendMediaPart
+	ch.sendMediaPartWithID = ch.sendMediaPartID
 	ch.sendTextFn = ch.sendText
 	ch.progress = channels.NewToolFeedbackAnimator(ch.EditMessage)
 	ch.SetOwner(ch)
@@ -499,31 +501,113 @@ func (c *FeishuChannel) ReactToMessage(ctx context.Context, chatID, messageID st
 // SendMedia implements channels.MediaSender.
 // Uploads images/files via Feishu API then sends as messages.
 func (c *FeishuChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMessage) ([]string, error) {
+	res := c.SendMediaResult(ctx, msg)
+	if res.State == channels.DeliveryConfirmed {
+		return res.MessageIDs, nil
+	}
+	if res.Err != nil {
+		return res.MessageIDs, res.Err
+	}
+	return res.MessageIDs, fmt.Errorf("feishu send media: %w", channels.ErrSendFailed)
+}
+
+func feishuDeliveryStateForError(err error) channels.DeliveryState {
+	if errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, context.Canceled) ||
+		errors.Is(err, channels.ErrOutcomeUnknown) {
+		return channels.DeliveryUnknown
+	}
+	return channels.DeliveryFailed
+}
+
+// SendMediaResult implements channels.MediaResultSender.
+func (c *FeishuChannel) SendMediaResult(ctx context.Context, msg bus.OutboundMediaMessage) channels.MediaSendResult {
 	if !c.IsRunning() {
-		return nil, channels.ErrNotRunning
+		return channels.MediaSendResult{State: channels.DeliveryFailed, FailedPart: -1, Err: channels.ErrNotRunning}
 	}
 	trackedMsgID, hasTrackedMsg := c.currentToolFeedbackMessage(msg.ChatID)
 
 	if msg.ChatID == "" {
-		return nil, fmt.Errorf("chat ID is empty: %w", channels.ErrSendFailed)
+		return channels.MediaSendResult{
+			State:      channels.DeliveryFailed,
+			FailedPart: -1,
+			Err:        fmt.Errorf("chat ID is empty: %w", channels.ErrSendFailed),
+		}
 	}
 
 	store := c.GetMediaStore()
 	if store == nil {
-		return nil, fmt.Errorf("no media store available: %w", channels.ErrSendFailed)
+		return channels.MediaSendResult{
+			State:      channels.DeliveryFailed,
+			FailedPart: -1,
+			Err:        fmt.Errorf("no media store available: %w", channels.ErrSendFailed),
+		}
 	}
 
 	caption := firstMediaCaption(msg.Parts)
+	partResults := make([]channels.MediaPartResult, len(msg.Parts))
+	var messageIDs []string
 	sentAny := false
-	for _, part := range msg.Parts {
-		if err := c.sendMediaPartFn(ctx, msg.ChatID, part, store); err != nil {
-			return nil, err
+	for idx, part := range msg.Parts {
+		var (
+			msgID string
+			err   error
+		)
+		if c.sendMediaPartFn != nil {
+			err = c.sendMediaPartFn(ctx, msg.ChatID, part, store)
+		} else if c.sendMediaPartWithID != nil {
+			msgID, err = c.sendMediaPartWithID(ctx, msg.ChatID, part, store)
+		} else {
+			msgID, err = c.sendMediaPartID(ctx, msg.ChatID, part, store)
+		}
+		if err != nil {
+			failState := feishuDeliveryStateForError(err)
+			partResults[idx] = channels.MediaPartResult{
+				Index: idx,
+				State: failState,
+				Err:   err,
+			}
+			overall := failState
+			if sentAny {
+				overall = channels.DeliveryPartial
+			}
+			return channels.MediaSendResult{
+				State:      overall,
+				Parts:      partResults,
+				MessageIDs: messageIDs,
+				FailedPart: idx,
+				Err:        err,
+			}
+		}
+		var partIDs []string
+		if msgID != "" {
+			partIDs = []string{msgID}
+			messageIDs = append(messageIDs, msgID)
+		}
+		partResults[idx] = channels.MediaPartResult{
+			Index:      idx,
+			State:      channels.DeliveryConfirmed,
+			MessageIDs: partIDs,
 		}
 		sentAny = true
 	}
 	if sentAny && caption != "" {
-		if _, err := c.sendTextFn(ctx, msg.ChatID, caption); err != nil {
-			return nil, err
+		sendText := c.sendTextFn
+		if sendText == nil {
+			sendText = c.sendText
+		}
+		captionID, err := sendText(ctx, msg.ChatID, caption)
+		if err != nil {
+			return channels.MediaSendResult{
+				State:      channels.DeliveryPartial,
+				Parts:      partResults,
+				MessageIDs: messageIDs,
+				FailedPart: len(msg.Parts) - 1,
+				Err:        fmt.Errorf("feishu send media caption: %w", err),
+			}
+		}
+		if captionID != "" {
+			messageIDs = append(messageIDs, captionID)
 		}
 	}
 
@@ -531,7 +615,12 @@ func (c *FeishuChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMess
 		c.dismissTrackedToolFeedbackMessage(ctx, msg.ChatID, trackedMsgID)
 	}
 
-	return nil, nil
+	return channels.MediaSendResult{
+		State:      channels.DeliveryConfirmed,
+		Parts:      partResults,
+		MessageIDs: messageIDs,
+		FailedPart: -1,
+	}
 }
 
 // sendMediaPart resolves and sends a single media part.
@@ -541,13 +630,23 @@ func (c *FeishuChannel) sendMediaPart(
 	part bus.MediaPart,
 	store media.MediaStore,
 ) error {
+	_, err := c.sendMediaPartID(ctx, chatID, part, store)
+	return err
+}
+
+func (c *FeishuChannel) sendMediaPartID(
+	ctx context.Context,
+	chatID string,
+	part bus.MediaPart,
+	store media.MediaStore,
+) (string, error) {
 	localPath, err := store.Resolve(part.Ref)
 	if err != nil {
 		logger.ErrorCF("feishu", "Failed to resolve media ref", map[string]any{
 			"ref":   part.Ref,
 			"error": err.Error(),
 		})
-		return nil // skip this part
+		return "", fmt.Errorf("feishu resolve media ref %q: %w: %v", part.Ref, channels.ErrSendFailed, err)
 	}
 
 	file, err := os.Open(localPath)
@@ -556,19 +655,20 @@ func (c *FeishuChannel) sendMediaPart(
 			"path":  localPath,
 			"error": err.Error(),
 		})
-		return nil // skip this part
+		return "", fmt.Errorf("feishu open media file %q: %w: %v", localPath, channels.ErrSendFailed, err)
 	}
 	defer file.Close()
 
+	var msgID string
 	switch part.Type {
 	case "image":
-		err = c.sendImage(ctx, chatID, file)
+		msgID, err = c.sendImage(ctx, chatID, file)
 	default:
 		filename := part.Filename
 		if filename == "" {
 			filename = "file"
 		}
-		err = c.sendFile(ctx, chatID, file, filename, part.Type)
+		msgID, err = c.sendFile(ctx, chatID, file, filename, part.Type)
 	}
 
 	if err != nil {
@@ -576,9 +676,14 @@ func (c *FeishuChannel) sendMediaPart(
 			"type":  part.Type,
 			"error": err.Error(),
 		})
-		return fmt.Errorf("feishu send media: %w", channels.ErrTemporary)
+		if errors.Is(err, context.DeadlineExceeded) ||
+			errors.Is(err, context.Canceled) ||
+			errors.Is(err, channels.ErrOutcomeUnknown) {
+			return "", fmt.Errorf("feishu send media: %w", err)
+		}
+		return "", fmt.Errorf("feishu send media: %w: %v", channels.ErrTemporary, err)
 	}
-	return nil
+	return msgID, nil
 }
 
 func firstMediaCaption(parts []bus.MediaPart) string {
@@ -1363,7 +1468,7 @@ func (c *FeishuChannel) sendTextWithOptions(
 }
 
 // sendImage uploads an image and sends it as a message.
-func (c *FeishuChannel) sendImage(ctx context.Context, chatID string, file *os.File) error {
+func (c *FeishuChannel) sendImage(ctx context.Context, chatID string, file *os.File) (string, error) {
 	// Upload image to get image_key
 	uploadReq := larkim.NewCreateImageReqBuilder().
 		Body(larkim.NewCreateImageReqBodyBuilder().
@@ -1374,14 +1479,14 @@ func (c *FeishuChannel) sendImage(ctx context.Context, chatID string, file *os.F
 
 	uploadResp, err := c.client.Im.V1.Image.Create(ctx, uploadReq)
 	if err != nil {
-		return fmt.Errorf("feishu image upload: %w", err)
+		return "", fmt.Errorf("feishu image upload: %w", err)
 	}
 	if !uploadResp.Success() {
 		c.invalidateTokenOnAuthError(uploadResp.Code)
-		return fmt.Errorf("feishu image upload api error (code=%d msg=%s)", uploadResp.Code, uploadResp.Msg)
+		return "", fmt.Errorf("feishu image upload api error (code=%d msg=%s)", uploadResp.Code, uploadResp.Msg)
 	}
 	if uploadResp.Data == nil || uploadResp.Data.ImageKey == nil {
-		return fmt.Errorf("feishu image upload: no image_key returned")
+		return "", fmt.Errorf("feishu image upload: no image_key returned")
 	}
 
 	imageKey := *uploadResp.Data.ImageKey
@@ -1399,17 +1504,25 @@ func (c *FeishuChannel) sendImage(ctx context.Context, chatID string, file *os.F
 
 	resp, err := c.client.Im.V1.Message.Create(ctx, req)
 	if err != nil {
-		return fmt.Errorf("feishu image send: %w", err)
+		return "", fmt.Errorf("feishu image send: %w", err)
 	}
 	if !resp.Success() {
 		c.invalidateTokenOnAuthError(resp.Code)
-		return fmt.Errorf("feishu image send api error (code=%d msg=%s)", resp.Code, resp.Msg)
+		return "", fmt.Errorf("feishu image send api error (code=%d msg=%s)", resp.Code, resp.Msg)
 	}
-	return nil
+	if resp.Data != nil && resp.Data.MessageId != nil {
+		return *resp.Data.MessageId, nil
+	}
+	return "", nil
 }
 
 // sendFile uploads a file and sends it as a message.
-func (c *FeishuChannel) sendFile(ctx context.Context, chatID string, file *os.File, filename, fileType string) error {
+func (c *FeishuChannel) sendFile(
+	ctx context.Context,
+	chatID string,
+	file *os.File,
+	filename, fileType string,
+) (string, error) {
 	// Map part type to Feishu file type
 	feishuFileType := "stream"
 	switch fileType {
@@ -1430,14 +1543,14 @@ func (c *FeishuChannel) sendFile(ctx context.Context, chatID string, file *os.Fi
 
 	uploadResp, err := c.client.Im.V1.File.Create(ctx, uploadReq)
 	if err != nil {
-		return fmt.Errorf("feishu file upload: %w", err)
+		return "", fmt.Errorf("feishu file upload: %w", err)
 	}
 	if !uploadResp.Success() {
 		c.invalidateTokenOnAuthError(uploadResp.Code)
-		return fmt.Errorf("feishu file upload api error (code=%d msg=%s)", uploadResp.Code, uploadResp.Msg)
+		return "", fmt.Errorf("feishu file upload api error (code=%d msg=%s)", uploadResp.Code, uploadResp.Msg)
 	}
 	if uploadResp.Data == nil || uploadResp.Data.FileKey == nil {
-		return fmt.Errorf("feishu file upload: no file_key returned")
+		return "", fmt.Errorf("feishu file upload: no file_key returned")
 	}
 
 	fileKey := *uploadResp.Data.FileKey
@@ -1455,13 +1568,16 @@ func (c *FeishuChannel) sendFile(ctx context.Context, chatID string, file *os.Fi
 
 	resp, err := c.client.Im.V1.Message.Create(ctx, req)
 	if err != nil {
-		return fmt.Errorf("feishu file send: %w", err)
+		return "", fmt.Errorf("feishu file send: %w", err)
 	}
 	if !resp.Success() {
 		c.invalidateTokenOnAuthError(resp.Code)
-		return fmt.Errorf("feishu file send api error (code=%d msg=%s)", resp.Code, resp.Msg)
+		return "", fmt.Errorf("feishu file send api error (code=%d msg=%s)", resp.Code, resp.Msg)
 	}
-	return nil
+	if resp.Data != nil && resp.Data.MessageId != nil {
+		return *resp.Data.MessageId, nil
+	}
+	return "", nil
 }
 
 func extractFeishuSenderID(sender *larkim.EventSender) string {

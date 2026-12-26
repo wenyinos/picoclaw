@@ -2,10 +2,13 @@ package discord
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -20,6 +23,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/grouphistory"
+	"github.com/sipeed/picoclaw/pkg/media"
 )
 
 type stubTTSProvider struct{}
@@ -437,5 +441,72 @@ func TestHandleMessage_GroupHistoryCapturesSkippedMessages(t *testing.T) {
 	}
 	if !strings.Contains(history, "[attachment: report.pdf]") {
 		t.Fatalf("group history missing attachment placeholder: %q", history)
+	}
+}
+
+func TestDiscordSendMediaResult(t *testing.T) {
+	store := media.NewFileMediaStore()
+	tmp := filepath.Join(t.TempDir(), "img.png")
+	if err := os.WriteFile(tmp, []byte("png-data"), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	ref, err := store.Store(tmp, media.MediaMeta{Filename: "img.png", ContentType: "image/png"}, "discord:c1:m1")
+	if err != nil {
+		t.Fatalf("store.Store: %v", err)
+	}
+
+	newCh := func(sendFn func(context.Context, string, *discordgo.MessageSend) (*discordgo.Message, error)) *DiscordChannel {
+		ch := &DiscordChannel{
+			BaseChannel:   channels.NewBaseChannel("discord", nil, bus.NewMessageBus(), nil),
+			sendComplexFn: sendFn,
+		}
+		ch.SetRunning(true)
+		ch.SetMediaStore(store)
+		return ch
+	}
+
+	// 1. Confirmed sends all parts with message ID.
+	chOK := newCh(func(context.Context, string, *discordgo.MessageSend) (*discordgo.Message, error) {
+		return &discordgo.Message{ID: "dc-msg-1"}, nil
+	})
+	res := chOK.SendMediaResult(context.Background(), bus.OutboundMediaMessage{
+		ChatID: "c1",
+		Parts:  []bus.MediaPart{{Ref: ref, Type: "image", Filename: "img.png"}},
+	})
+	if res.State != channels.DeliveryConfirmed || len(res.MessageIDs) != 1 || res.MessageIDs[0] != "dc-msg-1" {
+		t.Fatalf("confirmed res = %+v", res)
+	}
+
+	// 2. Timeout reports DeliveryUnknown.
+	chTimeout := newCh(func(context.Context, string, *discordgo.MessageSend) (*discordgo.Message, error) {
+		return nil, context.DeadlineExceeded
+	})
+	res = chTimeout.SendMediaResult(context.Background(), bus.OutboundMediaMessage{
+		ChatID: "c1",
+		Parts:  []bus.MediaPart{{Ref: ref, Type: "image", Filename: "img.png"}},
+	})
+	if res.State != channels.DeliveryUnknown {
+		t.Fatalf("timeout state = %s, want unknown", res.State)
+	}
+
+	// 3. Regular error reports DeliveryFailed.
+	chFail := newCh(func(context.Context, string, *discordgo.MessageSend) (*discordgo.Message, error) {
+		return nil, errors.New("boom")
+	})
+	res = chFail.SendMediaResult(context.Background(), bus.OutboundMediaMessage{
+		ChatID: "c1",
+		Parts:  []bus.MediaPart{{Ref: ref, Type: "image", Filename: "img.png"}},
+	})
+	if res.State != channels.DeliveryFailed {
+		t.Fatalf("fail state = %s, want failed", res.State)
+	}
+
+	// 4. Unresolvable ref is not silently skipped.
+	res = chOK.SendMediaResult(context.Background(), bus.OutboundMediaMessage{
+		ChatID: "c1",
+		Parts:  []bus.MediaPart{{Ref: "media://missing-ref", Type: "image"}},
+	})
+	if res.State != channels.DeliveryFailed || res.FailedPart != 0 {
+		t.Fatalf("missing ref res = %+v, want failed at part 0", res)
 	}
 }

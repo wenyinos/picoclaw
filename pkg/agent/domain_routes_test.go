@@ -42,3 +42,21 @@ func TestResolveDomainRoute_NoRoutes(t *testing.T) {
 		t.Fatalf("got %q want legacy", got)
 	}
 }
+
+func TestResolveActorID(t *testing.T) {
+	links := map[string][]string{
+		"Alice": {"telegram:123", "discord:456"},
+	}
+	if got := resolveActorID("telegram", "123", links); got != "alice" {
+		t.Fatalf("linked actor = %q, want alice", got)
+	}
+	if got := resolveActorID("discord", "456", links); got != "alice" {
+		t.Fatalf("cross-platform linked actor = %q, want alice", got)
+	}
+	if got := resolveActorID("telegram", "999", links); got != "telegram:999" {
+		t.Fatalf("unlinked actor = %q, want telegram:999", got)
+	}
+	if got := resolveActorID("telegram", "   ", links); got != "" {
+		t.Fatalf("empty sender actor = %q, want empty", got)
+	}
+}
