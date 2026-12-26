@@ -69,8 +69,8 @@ func TestPipeline_SetupTurn_UsesStructuredMediaAndRealHistoryDepth(t *testing.T)
 	if exec.usedLight {
 		t.Fatal("expected pure image turn to bypass light model")
 	}
-	if exec.llmModelName != "primary-model" {
-		t.Fatalf("exec.llmModelName = %q, want %q", exec.llmModelName, "primary-model")
+	if exec.llmModelName != "primary" {
+		t.Fatalf("exec.llmModelName = %q, want %q", exec.llmModelName, "primary")
 	}
 }
 
